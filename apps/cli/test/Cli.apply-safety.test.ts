@@ -1123,7 +1123,7 @@ it.each(["fresh", "lost success", "unconfirmed"] as const)(
 )
 
 it(
-	"recovers a pending Agent only with the same normalized harness",
+	"recovers a pending Agent only with the same definition",
 	() =>
 		Effect.runPromise(
 			testProject(({ apply, readLock, run, write }) =>
@@ -1152,16 +1152,15 @@ it(
 					yield* write(reporter, source)
 					expect((yield* applyAgent(true)).exitCode).toBe(RETRY_EXIT_CODE)
 					expect(requests).toHaveLength(1)
-					expect(JSON.parse(requests[0]?.body ?? "{}")).toMatchObject({ harness: "pi" })
 					const pending = (yield* readLock).pending_creates
 					expect(pending?.[`./${reporter}`]).toMatchObject({ key: requests[0]?.key })
 
-					yield* write(reporter, source + "harness: deepseek\n")
+					yield* write(reporter, source + "description: Changed\n")
 					expect((yield* applyAgent(false, ["--yes", "--force"])).exitCode).toBe(USAGE_EXIT_CODE)
 					expect((yield* readLock).pending_creates).toEqual(pending)
 					expect(requests).toHaveLength(1)
 
-					yield* write(reporter, source + "harness: pi\n")
+					yield* write(reporter, source)
 					const id = idOf(rows(yield* applyAgent(false)), reporter)
 					expect(requests).toEqual([requests[0], requests[0]])
 					expect(yield* readLock).not.toHaveProperty("pending_creates")
@@ -1170,7 +1169,7 @@ it(
 					const listed = yield* run(["agents", "list"])
 					expect(listed.exitCode).toBe(0)
 					expect(JSON.parse(listed.stdout)).toMatchObject({
-						data: [expect.objectContaining({ id, harness: "pi", version: 1 })],
+						data: [expect.objectContaining({ id, version: 1 })],
 					})
 				}),
 			),

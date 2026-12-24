@@ -233,7 +233,7 @@ it.skipIf(!required && !chrome)(
 						const name = "review-the-catalog"
 						const task = "Review the reading room catalog."
 						const description = "Use this when reviewing a reading room catalog."
-						const [model] = (await owner.models.list({ harness: "pi", limit: 1 })).data
+						const [model] = (await owner.models.list({ limit: 1 })).data
 						assert.ok(model)
 						const agent = await owner.agents.create({ name: "Reading room guide", model: model.id })
 						const environment = await owner.environments.create({ name: "Reading room" })

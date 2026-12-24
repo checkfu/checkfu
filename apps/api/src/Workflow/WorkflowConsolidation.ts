@@ -13,8 +13,9 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { mergeThreeWay } from "../Memory/ThreeWayMerge.ts"
-import { MemoryVersions, automationRunAuthor } from "../MemoryAccess.ts"
+import { MemoryVersions, automationRunAuthor, eraseMemoryVersions } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
+import { RepoClient } from "../Repo/RepoClient.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type {
@@ -129,6 +130,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
 	const versionsOf = yield* MemoryVersions
+	const repos = yield* RepoClient
 	// Optional, so an executor without it refuses the step instead of needing it to start.
 	const digestOpt = yield* Effect.serviceOption(Digest.Digest)
 
@@ -305,8 +307,10 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						return "written" as const
 					case "precondition_failed":
 						return "changed" as const
-					case "path_conflict":
 					case "store_not_found":
+						yield* eraseMemoryVersions(store).pipe(Effect.provideService(RepoClient, repos))
+						return yield* Effect.fail(memoryFailed)
+					case "path_conflict":
 					case "store_archived":
 					case "limit_reached":
 						return yield* Effect.fail(memoryFailed)

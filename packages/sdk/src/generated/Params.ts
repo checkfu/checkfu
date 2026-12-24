@@ -309,6 +309,11 @@ export type SessionEventsSendParams = PromiseOperationTypes["sessions.events.sen
 export type SessionEventsStreamParams = StreamSessionEventsParams
 /** Parameters for `sessions.outputs.history`. */
 export type SessionOutputsHistoryParams = PromiseOperationTypes["sessions.outputs.history"]["query"]
+/** Parameters for `sessions.processes.output`. */
+export type SessionProcessesOutputParams =
+	PromiseOperationTypes["sessions.processes.output"]["query"]
+/** Parameters for `sessions.processes.start`. */
+export type SessionProcessesStartParams = PromiseOperationTypes["sessions.processes.start"]["body"]
 /** Parameters for `sessions.resources.add`. */
 export type SessionResourcesAddParams = PromiseOperationTypes["sessions.resources.add"]["body"]
 /** Parameters for `sessions.resources.delete`. */
@@ -560,6 +565,8 @@ export interface ParamsByOperation {
 	readonly "sessions.events.send": SessionEventsSendParams
 	readonly "sessions.events.stream": SessionEventsStreamParams
 	readonly "sessions.outputs.history": SessionOutputsHistoryParams
+	readonly "sessions.processes.output": SessionProcessesOutputParams
+	readonly "sessions.processes.start": SessionProcessesStartParams
 	readonly "sessions.resources.add": SessionResourcesAddParams
 	readonly "sessions.resources.list": SessionResourcesListParams
 	readonly "sessions.resources.update": SessionResourcesUpdateParams

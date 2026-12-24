@@ -487,6 +487,26 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			runId,
 		) !== undefined
 
+	/**
+	 * Pauses the automation for a run that ended with `reason`, once per run: a settlement delivered
+	 * again leaves an automation that was turned back on alone. True while the pause for `reason` stands.
+	 */
+	const pauseAfterRun = (runId: string, reason: string): boolean => {
+		const first = sqlOne(
+			sql,
+			"UPDATE admission_runs SET paused_at = ? WHERE run_id = ? AND paused_at IS NULL RETURNING run_id",
+			now(),
+			runId,
+		)
+		const config = getConfig()
+		if (first !== undefined && config?.status === "active") {
+			runtimeStore.patchDetails({ pause_reason: reason })
+			upsertConfig({ ...config, status: "paused" })
+			return true
+		}
+		return config?.status === "paused" && runtimeStore.getDetails().pause_reason === reason
+	}
+
 	const activeRunCount = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM admission_runs WHERE status = 'running'")
 		return row === undefined ? 0 : rowNumber(row, "count")
@@ -526,6 +546,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		setPollingCursor,
 		admitRun,
 		releaseRun,
+		pauseAfterRun,
 		activeRunCount,
 		eraseAll,
 	}
@@ -679,6 +700,19 @@ const batchItemRow = (row: SqlRow): RunBatchItem => {
 export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now) => {
 	const migrationReport = applyMigrations(sql, AUTOMATION_RUN_MIGRATIONS, now(), INITIAL_RUN_SCHEMA)
 
+	// Once read, the record is there until the run is erased: a live run's writes ask nothing more.
+	let hasRecord = false
+	/**
+	 * An erased run keeps its cancel mark without its record. A drive still at work elsewhere stops on
+	 * the mark, and nothing it writes on the way is kept.
+	 */
+	const isErased = (): boolean =>
+		!hasRecord &&
+		sqlOne(
+			sql,
+			"SELECT 1 FROM run_details WHERE cancel_requested = 1 AND NOT EXISTS (SELECT 1 FROM run_meta)",
+		) !== undefined
+
 	const initRun = (input: {
 		readonly runId: string
 		readonly automationId: string
@@ -689,6 +723,9 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		const existing = getRun()
 		if (existing !== null) {
 			return existing
+		}
+		if (isErased()) {
+			throw new Error(`Automation run ${input.runId} is erased`)
 		}
 		const ts = now()
 		sql.exec(
@@ -716,6 +753,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		if (row === undefined) {
 			return null
 		}
+		hasRecord = true
 		const rawStatus = rowString(row, "status")
 		const status: AutomationRunStatus =
 			rawStatus === "waiting" ||
@@ -742,36 +780,35 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 
 	const recordStep = (input: RunStepInput): RunStepRecord => {
 		const ts = now()
-		const finishedAt = input.status === "running" ? null : ts
-		sql.exec(
-			"INSERT INTO run_steps (node_id, step_schema_version, status, input_json, output_json, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			input.nodeId,
-			input.stepSchemaVersion ?? CURRENT_STEP_SCHEMA_VERSION,
-			input.status,
-			input.inputJson,
-			input.outputJson ?? null,
-			input.error ?? null,
-			ts,
-			finishedAt,
-		)
+		const step = {
+			nodeId: input.nodeId,
+			stepSchemaVersion: input.stepSchemaVersion ?? CURRENT_STEP_SCHEMA_VERSION,
+			status: input.status,
+			inputJson: input.inputJson,
+			outputJson: input.outputJson ?? null,
+			error: input.error ?? null,
+			startedAt: ts,
+			finishedAt: input.status === "running" ? null : ts,
+		}
+		if (isErased()) {
+			return { stepSeq: 0, ...step }
+		}
 		const row = sqlOne(
 			sql,
-			"SELECT step_seq, node_id, step_schema_version, status, input_json, output_json, error, started_at, finished_at FROM run_steps ORDER BY step_seq DESC LIMIT 1",
+			"INSERT INTO run_steps (node_id, step_schema_version, status, input_json, output_json, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING step_seq",
+			step.nodeId,
+			step.stepSchemaVersion,
+			step.status,
+			step.inputJson,
+			step.outputJson,
+			step.error,
+			step.startedAt,
+			step.finishedAt,
 		)
 		if (row === undefined) {
 			throw new Error("Failed to read back inserted run_steps row")
 		}
-		return {
-			stepSeq: rowNumber(row, "step_seq"),
-			nodeId: rowString(row, "node_id"),
-			stepSchemaVersion: rowNumber(row, "step_schema_version"),
-			status: rowString(row, "status"),
-			inputJson: rowString(row, "input_json"),
-			outputJson: rowNullableString(row, "output_json"),
-			error: rowNullableString(row, "error"),
-			startedAt: rowNumber(row, "started_at"),
-			finishedAt: rowNullableNumber(row, "finished_at"),
-		}
+		return { stepSeq: rowNumber(row, "step_seq"), ...step }
 	}
 
 	const listSteps = (limit = 200): ReadonlyArray<RunStepRecord> =>
@@ -807,20 +844,22 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		readonly deadlineAt?: number | null
 	}): RunWaitRecord => {
 		const ts = now()
-		sql.transaction(() => {
-			sql.exec(
-				"INSERT INTO run_waits (wait_id, node_id, kind, status, deadline_at, signal_payload_json, created_at, resolved_at) VALUES (?, ?, ?, 'open', ?, NULL, ?, NULL)",
-				input.waitId,
-				input.nodeId,
-				input.kind,
-				input.deadlineAt ?? null,
-				ts,
-			)
-			sql.exec(
-				"UPDATE run_meta SET status = 'waiting', updated_at = ? WHERE id = 1 AND status NOT IN ('completed', 'failed', 'cancelled')",
-				ts,
-			)
-		})
+		if (!isErased()) {
+			sql.transaction(() => {
+				sql.exec(
+					"INSERT INTO run_waits (wait_id, node_id, kind, status, deadline_at, signal_payload_json, created_at, resolved_at) VALUES (?, ?, ?, 'open', ?, NULL, ?, NULL)",
+					input.waitId,
+					input.nodeId,
+					input.kind,
+					input.deadlineAt ?? null,
+					ts,
+				)
+				sql.exec(
+					"UPDATE run_meta SET status = 'waiting', updated_at = ? WHERE id = 1 AND status NOT IN ('completed', 'failed', 'cancelled')",
+					ts,
+				)
+			})
+		}
 		return {
 			waitId: input.waitId,
 			nodeId: input.nodeId,
@@ -869,6 +908,10 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 	}
 
 	const openForkBranch = (branchId: string, forkNodeId: string): void => {
+		// Refused rather than ignored: the caller would start a branch that no erasure reaches.
+		if (isErased()) {
+			throw new Error("The automation run is erased")
+		}
 		sql.exec(
 			"INSERT OR IGNORE INTO run_branches (branch_id, fork_node_id, status, output_json, created_at, finished_at) VALUES (?, ?, 'running', NULL, ?, NULL)",
 			branchId,
@@ -882,6 +925,9 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		status: "completed" | "failed",
 		outputJson: string,
 	): ForkBranchSettleResult => {
+		if (isErased()) {
+			return { allSettled: false }
+		}
 		const row = sqlOne(
 			sql,
 			"SELECT fork_node_id, status FROM run_branches WHERE branch_id = ?",
@@ -944,28 +990,38 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return { exhausted: outcome.exhausted, strikesInWindow: outcome.strikesInWindow }
 	}
 
-	const finishRun = (finish: Omit<AutomationRunFinish, "settlement">): void => {
+	/** Ends the run. False when it had already ended; one its strikes failed has no outcome yet. */
+	const finishRun = (finish: Omit<AutomationRunFinish, "settlement">): boolean => {
 		const ts = now()
-		runRuntimeStore.patchDetails({ position_json: finish.positionJson })
-		sql.transaction(() => {
-			sql.exec(
-				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
+		const ended = sql.transaction(() => {
+			const written = sqlOne(
+				sql,
+				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1 AND (finished_at IS NULL OR outputs_json = '{}') RETURNING id",
 				finish.status,
 				finish.outputsJson,
 				finish.error,
 				ts,
 				ts,
 			)
+			if (written === undefined) {
+				return false
+			}
 			sql.exec(
 				"UPDATE run_waits SET status = 'resolved', resolved_at = ? WHERE status = 'open'",
 				ts,
 			)
+			return true
 		})
+		if (ended) {
+			runRuntimeStore.patchDetails({ position_json: finish.positionJson })
+		}
+		return ended
 	}
 
 	// A non-idempotent action claims its marker before it is sent. A second claim, after a Worker
 	// restart, finds the marker taken and reports the outcome as unconfirmed instead of resending.
 	const claimDispatch = (marker: string): boolean =>
+		!isErased() &&
 		sqlOne(
 			sql,
 			"INSERT INTO run_dispatch_claims (marker, claimed_at) VALUES (?, ?) ON CONFLICT (marker) DO NOTHING RETURNING marker",
@@ -990,6 +1046,9 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 	// A request is kept once, so one taken up again after a crash is neither counted nor sent twice.
 	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RunModelSpend =>
 		sql.transaction(() => {
+			if (isErased()) {
+				return getModelSpend()
+			}
 			const ts = now()
 			sql.exec(
 				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING",
@@ -1067,9 +1126,14 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		})
 
 	const runRuntimeStore = makeAutomationRunRuntimeStore(sql, recordStep)
+	const patchDetails: typeof runRuntimeStore.patchDetails = (patch) =>
+		isErased() ? runRuntimeStore.getDetails() : runRuntimeStore.patchDetails(patch)
 
 	/** Keeps one item's state; an item that already has an outcome keeps it. */
 	const putBatchItem = (node: string, visit: number, item: RunBatchItem): void => {
+		if (isErased()) {
+			return
+		}
 		const { state } = item
 		sql.exec(
 			"INSERT INTO run_batch_items (node_id, visit, idx, status, session_id, turn, since, output, error_type, error_message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (node_id, visit, idx) DO UPDATE SET status = excluded.status, session_id = excluded.session_id, turn = excluded.turn, since = excluded.since, output = excluded.output, error_type = excluded.error_type, error_message = excluded.error_message, updated_at = excluded.updated_at WHERE run_batch_items.status = 'running'",
@@ -1132,22 +1196,35 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return counts
 	}
 
-	const eraseAll = (): void => {
+	/**
+	 * Erases the run and returns the inline branches to erase with it. Their ids stay, so an erasure
+	 * cut before it reached them finds them again.
+	 */
+	const eraseAll = (): ReadonlyArray<string> =>
 		sql.transaction(() => {
+			hasRecord = false
 			runRuntimeStore.eraseRuntimeTables()
+			sql.exec("INSERT INTO run_details (id, cancel_requested) VALUES (1, 1)")
 			sql.exec("DELETE FROM run_steps")
 			sql.exec("DELETE FROM run_waits")
-			sql.exec("DELETE FROM run_branches")
+			sql.exec(
+				String.raw`DELETE FROM run_branches WHERE branch_id NOT LIKE 'wfbranch\_%' ESCAPE '\'`,
+			)
+			sql.exec("UPDATE run_branches SET output_json = NULL")
 			sql.exec("DELETE FROM run_batch_items")
 			sql.exec("DELETE FROM run_dispatch_claims")
 			sql.exec("DELETE FROM run_model_requests")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM run_meta")
+			return sqlAll(sql, "SELECT branch_id FROM run_branches").map((row) =>
+				rowString(row, "branch_id"),
+			)
 		})
-	}
 
 	return {
 		...runRuntimeStore,
+		patchDetails,
+		isErased,
 		migrationReport,
 		initRun,
 		getRun,

@@ -63,7 +63,7 @@ checkfu export project
 checkfu apply project --dry-run
 ```
 
-`export` writes each live Agent, Environment, Automation, Memory Store and Vault to `agents/`, `environments/`, `automations/`, `memory_stores/` and `vaults/`, and writes a `checkfu-lock.json` that matches them, so the dry run reports every one unchanged. An Automation names the exported resources by file, and pins an Agent version only when it runs an older one. `--include agents,automations` exports only those kinds. Secrets are never written: Vault credentials stay in the Vault. Channel files in `channels/` refer to exported agents and environments by file. With `--include channels` alone, they use IDs instead. The lockfile records the existing reply credential by ID. Pruning or replacing an exported channel leaves that credential in the vault.
+`export` writes each live Agent, Environment, Automation, Memory Store, Vault, webhook and budget to `agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, `webhooks/` and `budgets/`, and writes a `checkfu-lock.json` that matches them, so the dry run reports every one unchanged. An Automation names the exported resources by file, and pins an Agent version only when it runs an older one. `--include agents,automations` exports only those kinds. Secrets are never written: Vault credentials stay in the Vault. Channel files in `channels/` refer to exported agents and environments by file. With `--include channels` alone, they use IDs instead. The lockfile records the existing reply credential by ID. Pruning or replacing an exported channel leaves that credential in the vault.
 
 Channel files suggest environment variable names for tokens and other secrets. Set those variables before recreating a channel or rotating its secrets. You can run a dry run against the original workspace without setting them. Finish pending channel setups before exporting channels. If the channel service is unavailable, the default export warns and skips channels. Explicitly requesting channels makes that error stop the export.
 
@@ -72,8 +72,8 @@ Channel files suggest environment variable names for tokens and other secrets. S
 Each file defines one resource following its create-request schema. Unknown fields are rejected.
 
 - **Markdown files:** YAML frontmatter holds structured fields; the body populates `system` (Agent), `description` (Environment), or a single `user.message` in `initial_events` (Automation).
-- **Discovery:** `checkfu apply` infers each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, or `channels/`), or a filename prefix. Unclassified files like `README.md` are skipped. For `channels/*.yaml`, see [Add a chat channel](/guides/add-a-channel#from-a-project-file).
-- **Editor schemas:** Your deployment serves JSON Schemas at `$CHECKFU_BASE_URL/schemas/apply/` for `agent.json`, `environment.json`, `automation.json`, `memory_store.json`, `vault.json`, and `channel.json`.
+- **Discovery:** `checkfu apply` infers each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, `webhooks/`, `budgets/`, or `channels/`), or a filename prefix. Unclassified files like `README.md` are skipped. For `channels/*.yaml`, see [Add a chat channel](/guides/add-a-channel#from-a-project-file).
+- **Editor schemas:** Your deployment serves JSON Schemas at `$CHECKFU_BASE_URL/schemas/apply/` for `agent.json`, `environment.json`, `automation.json`, `memory_store.json`, `vault.json`, `webhook.json`, `budget.json`, and `channel.json`.
 
 Validate an Agent file offline before applying:
 
@@ -83,26 +83,29 @@ checkfu agent info agents/support.md
 
 ## References and metadata
 
-Automations and Channels can reference sibling files by relative path instead of resource IDs:
+Automations, Channels and Agents can reference sibling files by relative path instead of resource IDs:
 
 - `agent: ../agents/support.md` tracks the latest version produced by this apply. To pin a specific version, use `agent: { path: ../agents/support.md, version: 3 }`. Both forms also work inside workflow `agent` steps.
+- An Agent lists its [subagents](/concepts/agents#subagents) the same way: `subagents.agents: [{ agent_id: ./researcher.md }]`. Without `version`, changing the subagent's file also updates the Agent that lists it.
 - `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
 - **Metadata:** For Memory Stores, Vaults, and Automations, project files declare the complete desired metadata map (omitting a key deletes it; omitting the map clears it). Direct API updates patch metadata instead.
 
 ## Lockfile and flags
 
-| Flag               | Effect                                                                                                                                      |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--dry-run`        | Print the plan without writing anything.                                                                                                    |
-| `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                    |
-| `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                |
-| `--prune`          | Archive Agents, Environments, and Automations whose files were removed, and revoke removed Channels. Refused while an Automation uses them. |
-| `--rotate-secrets` | Re-read every Channel's secrets from its environment variables and replace each Channel.                                                    |
+| Flag               | Effect                                                                                                                                                                        |
+| :----------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`        | Print the plan without writing anything.                                                                                                                                      |
+| `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                                                      |
+| `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                                                  |
+| `--prune`          | Archive Agents, Environments, Automations, and budgets whose files were removed, delete removed webhooks, and revoke removed Channels. Refused while an Automation uses them. |
+| `--rotate-secrets` | Re-read every Channel's secrets from its environment variables and replace each Channel.                                                                                      |
 
 - **Lockfile versions:** `checkfu-lock.json` stays at version 1 until a project tracks a Channel, at which point `apply` writes version 2 (older CLIs refuse v2 lockfiles).
 - **Multiple deployments:** Each lockfile is bound to one `base_url`. Pass `--lock-file checkfu-lock.staging.json` for a second deployment.
 - **Drift protection:** If a resource is edited outside git (such as in the Dashboard), `apply` stops with `Remote configuration changed`. Copy the edit into git or pass `--force`.
 - **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry.
+- **Webhooks:** `filters.agent_ids` and `filters.automation_ids` take file paths or IDs. Apply does not print the signing secret of a webhook it creates. Run the `checkfu webhooks rotate-secret` command it prints to get one.
+- **Budgets:** `scope_resource_id` takes an Agent's file path or ID. `scope_kind`, `scope_resource_id`, `metric` and `window_kind` cannot change after a budget is created, because a new budget starts its count at zero. Put the new budget in another file and remove the old one with `--prune`. Export leaves out budgets that cover one Session.
 - **Stale process lock:** Only one `checkfu apply` can touch a lockfile at once. If a crashed run leaves an empty mutex file under `.checkfu-apply-locks/` next to `checkfu-lock.json`, confirm no apply is running, remove that empty lock file, and retry.
 
 ## Check drift in CI

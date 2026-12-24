@@ -1,6 +1,5 @@
 import { agentWrites, environmentWrites } from "../resource-writes-api.ts"
-import { DEFAULT_AGENT_HARNESS } from "@checkfu/sdk/AgentInput"
-import { AgentHarness, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -121,7 +120,6 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 	args: {
 		kind: Kind,
 		name: Schema.String,
-		harness: AgentHarness,
 		model: Schema.String,
 		credential: ModelCredential,
 		instructions: Schema.NullOr(Schema.String),
@@ -132,40 +130,37 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 		ListWorkspaceItems.entry({ kind: kind === "agent" ? "agents" : "environments" }),
 	],
 }) {
-	static readonly layer = this.toLayer(
-		({ kind, name, harness, model, credential, instructions, key }) =>
-			Effect.promise(async () => {
-				try {
-					const choice =
-						kind === "agent"
-							? await agentWrites.create(
-									{
-										name,
-										harness,
-										model: {
-											id: model,
-											...(credential === null ? {} : { provider_credential_id: credential }),
-										},
-										...(instructions === null ? {} : { system: instructions }),
+	static readonly layer = this.toLayer(({ kind, name, model, credential, instructions, key }) =>
+		Effect.promise(async () => {
+			try {
+				const choice =
+					kind === "agent"
+						? await agentWrites.create(
+								{
+									name,
+									model: {
+										id: model,
+										...(credential === null ? {} : { provider_credential_id: credential }),
 									},
-									key,
-								)
-							: await environmentWrites.create({ name }, key)
-					return Message.Saved({ choice: setupChoiceOf(choice) })
-				} catch (error) {
-					return Message.Failed({
-						error: errorMessage(error),
-						refused: refused(error),
-						signedOut: isSignedOut(error),
-					})
-				}
-			}),
+									...(instructions === null ? {} : { system: instructions }),
+								},
+								key,
+							)
+						: await environmentWrites.create({ name }, key)
+				return Message.Saved({ choice: setupChoiceOf(choice) })
+			} catch (error) {
+				return Message.Failed({
+					error: errorMessage(error),
+					refused: refused(error),
+					signedOut: isSignedOut(error),
+				})
+			}
+		}),
 	)
 }
 
 const SetupModel = Schema.Struct({
 	name: Schema.String,
-	harness: AgentHarness,
 	model: Schema.String,
 	credential: ModelCredential,
 	instructions: Schema.String,
@@ -190,7 +185,6 @@ const draftState = (kind: Kind, model: SetupModel): typeof SetupDraft.Type => {
 		return "saving"
 	}
 	return model.name !== proposedName(kind) ||
-		model.harness !== DEFAULT_AGENT_HARNESS ||
 		model.model !== "" ||
 		model.credential !== null ||
 		model.instructions !== "" ||
@@ -231,7 +225,7 @@ export const SessionResourceSetup = Html.component({
 			query: ListModels,
 			args: ({ model, props }) =>
 				(props.kind === "agent" && model.finding) || showStarterModels(props, model)
-					? { search: model.finding ? model.modelSearch : "", harness: model.harness }
+					? { search: model.finding ? model.modelSearch : "" }
 					: undefined,
 			dropPrevious: true,
 			debounce: "150 millis",
@@ -242,7 +236,6 @@ export const SessionResourceSetup = Html.component({
 		init: ($) => {
 			const initial = {
 				name: proposedName($.props.kind),
-				harness: DEFAULT_AGENT_HARNESS,
 				model: "",
 				credential: null,
 				instructions: "",
@@ -278,7 +271,7 @@ export const SessionResourceSetup = Html.component({
 			RetryModels: ($) =>
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
-					: $.run(RefreshModels.make({ search: $.model.modelSearch, harness: $.model.harness })),
+					: $.run(RefreshModels.make({ search: $.model.modelSearch })),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			AddCredential: ($) => reportDraft($, $.evolve({ addingCredential: true })),
 			CredentialAdded: ($, { id }) =>
@@ -296,14 +289,14 @@ export const SessionResourceSetup = Html.component({
 			},
 			Create: ($) => {
 				const { kind } = $.props
-				const { harness, credential, pending, submission } = $.model
+				const { credential, pending, submission } = $.model
 				const name = $.model.name.trim()
 				const model = $.model.model.trim()
 				if (pending || name === "" || (kind === "agent" && model === "")) {
 					return $.model
 				}
 				const instructions = $.model.instructions.trim() === "" ? null : $.model.instructions
-				const body = JSON.stringify({ name, harness, model, credential, instructions })
+				const body = JSON.stringify({ name, model, credential, instructions })
 				const attempt =
 					submission?.body === body
 						? submission
@@ -314,7 +307,6 @@ export const SessionResourceSetup = Html.component({
 						CreateChoice.make({
 							kind,
 							name,
-							harness,
 							model,
 							credential,
 							instructions,
@@ -347,7 +339,6 @@ export const SessionResourceSetup = Html.component({
 			h,
 			{
 				name,
-				harness,
 				model,
 				credential,
 				instructions,

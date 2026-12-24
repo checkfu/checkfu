@@ -9615,7 +9615,7 @@
 										},
 										"required": ["new_work"],
 										"additionalProperties": false,
-										"description": "Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared."
+										"description": "Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set, except that a process left running ends when its machine is next checked for idleness. An omitted reason is cleared."
 									},
 									"limits": {
 										"type": "object",
@@ -14400,7 +14400,20 @@
 			"post": {
 				"tags": ["budgets"],
 				"operationId": "budgets.create",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
 				"security": [
 					{
 						"bearer": []
@@ -15073,7 +15086,7 @@
 											"agent_ms",
 											"storage_bytes"
 										],
-										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent running tool calls, \"agent_ms\", the milliseconds their turns spent running, or \"storage_bytes\", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert)."
+										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent working, a process left running included, \"agent_ms\", the milliseconds their turns spent running, or \"storage_bytes\", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert)."
 									},
 									"window_kind": {
 										"type": "string",
@@ -15084,7 +15097,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991,
-										"description": "Warning threshold in metric units (defaults to 80% of hard_limit)."
+										"description": "Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1)."
 									},
 									"hard_limit": {
 										"type": "integer",
@@ -25975,10 +25988,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -25988,6 +25997,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -25999,7 +26024,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -27170,7 +27195,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -27693,11 +27717,6 @@
 										"type": "boolean",
 										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 									},
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Agent harness. Defaults to pi."
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -27711,6 +27730,22 @@
 														"type": "string",
 														"minLength": 1
 													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+													},
 													"effort": {
 														"anyOf": [
 															{
@@ -27721,7 +27756,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+														"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 													},
 													"provider_credential_id": {
 														"anyOf": [
@@ -29001,7 +29036,7 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 8,
-														"description": "How many subagents may run at once"
+														"description": "How many subagents may run at once (default: 4)"
 													},
 													"agents": {
 														"type": "array",
@@ -29026,14 +29061,13 @@
 														"maxItems": 8
 													}
 												},
-												"required": ["max_concurrent"],
 												"additionalProperties": false
 											},
 											{
 												"type": "null"
 											}
 										],
-										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
+										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off)."
 									},
 									"requires_action_timeout_seconds": {
 										"type": "integer",
@@ -29273,10 +29307,6 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"harness": {
-														"type": "string",
-														"minLength": 1
-													},
 													"replies_only": {
 														"type": "boolean"
 													},
@@ -29286,6 +29316,22 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															},
 															"effort": {
 																"anyOf": [
@@ -29297,7 +29343,7 @@
 																		"type": "null"
 																	}
 																],
-																"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+																"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 															},
 															"provider_credential_id": {
 																"anyOf": [
@@ -30494,7 +30540,6 @@
 													"type",
 													"version",
 													"name",
-													"harness",
 													"model",
 													"system",
 													"description",
@@ -31005,10 +31050,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -31018,6 +31059,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -31029,7 +31086,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -32200,7 +32257,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -32682,10 +32738,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -32695,6 +32747,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -32706,7 +32774,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -33877,7 +33945,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -34411,11 +34478,6 @@
 										"type": "boolean",
 										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 									},
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Agent harness for the new version"
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -34429,6 +34491,22 @@
 														"type": "string",
 														"minLength": 1
 													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+													},
 													"effort": {
 														"anyOf": [
 															{
@@ -34439,7 +34517,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+														"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 													},
 													"provider_credential_id": {
 														"anyOf": [
@@ -35733,7 +35811,7 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 8,
-														"description": "How many subagents may run at once"
+														"description": "How many subagents may run at once (default: 4)"
 													},
 													"agents": {
 														"type": "array",
@@ -35758,7 +35836,6 @@
 														"maxItems": 8
 													}
 												},
-												"required": ["max_concurrent"],
 												"additionalProperties": false
 											},
 											{
@@ -36021,10 +36098,6 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"harness": {
-														"type": "string",
-														"minLength": 1
-													},
 													"replies_only": {
 														"type": "boolean"
 													},
@@ -36034,6 +36107,22 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															},
 															"effort": {
 																"anyOf": [
@@ -36045,7 +36134,7 @@
 																		"type": "null"
 																	}
 																],
-																"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+																"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 															},
 															"provider_credential_id": {
 																"anyOf": [
@@ -37242,7 +37331,6 @@
 													"type",
 													"version",
 													"name",
-													"harness",
 													"model",
 													"system",
 													"description",
@@ -37748,10 +37836,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -37761,6 +37845,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -37772,7 +37872,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -38943,7 +39043,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -39466,11 +39565,6 @@
 										"type": "boolean",
 										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 									},
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Agent harness. Defaults to pi."
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -39484,6 +39578,22 @@
 														"type": "string",
 														"minLength": 1
 													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+													},
 													"effort": {
 														"anyOf": [
 															{
@@ -39494,7 +39604,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+														"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 													},
 													"provider_credential_id": {
 														"anyOf": [
@@ -40774,7 +40884,7 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 8,
-														"description": "How many subagents may run at once"
+														"description": "How many subagents may run at once (default: 4)"
 													},
 													"agents": {
 														"type": "array",
@@ -40799,14 +40909,13 @@
 														"maxItems": 8
 													}
 												},
-												"required": ["max_concurrent"],
 												"additionalProperties": false
 											},
 											{
 												"type": "null"
 											}
 										],
-										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
+										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off)."
 									},
 									"requires_action_timeout_seconds": {
 										"type": "integer",
@@ -40991,10 +41100,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -41004,6 +41109,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -41015,7 +41136,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -42186,7 +42307,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -42662,10 +42782,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -42675,6 +42791,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -42686,7 +42818,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -43857,7 +43989,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -44448,10 +44579,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -44461,6 +44588,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -44472,7 +44615,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -45643,7 +45786,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -46252,10 +46394,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -46265,6 +46403,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -46276,7 +46430,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -47447,7 +47601,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -47943,23 +48096,13 @@
 				"operationId": "models.list",
 				"parameters": [
 					{
-						"name": "harness",
-						"in": "query",
-						"schema": {
-							"type": "string",
-							"enum": ["pi"],
-							"description": "Only models this harness can run (default pi)."
-						},
-						"required": false
-					},
-					{
 						"name": "page",
 						"in": "query",
 						"schema": {
 							"type": "string",
 							"maxLength": 2182,
 							"pattern": "^[A-Za-z0-9_-]+$",
-							"description": "Page token returned by a previous list request with the same harness, model search, and available providers."
+							"description": "Page token returned by a previous list request with the same model search and available providers."
 						},
 						"required": false
 					},
@@ -48635,7 +48778,7 @@
 						}
 					}
 				},
-				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
@@ -49293,7 +49436,7 @@
 						}
 					}
 				},
-				"description": "Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
+				"description": "Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed.",
 				"summary": "Retrieve a model",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "retrieve",
@@ -74678,6 +74821,12 @@
 															"minimum": 60,
 															"maximum": 3600,
 															"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+														},
+														"max_awake_seconds": {
+															"type": "integer",
+															"minimum": 60,
+															"maximum": 86400,
+															"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 														}
 													},
 													"additionalProperties": false,
@@ -75605,6 +75754,12 @@
 														"minimum": 60,
 														"maximum": 3600,
 														"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+													},
+													"max_awake_seconds": {
+														"type": "integer",
+														"minimum": 60,
+														"maximum": 86400,
+														"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 													}
 												},
 												"additionalProperties": false,
@@ -76160,6 +76315,12 @@
 																		"minimum": 60,
 																		"maximum": 3600,
 																		"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+																	},
+																	"max_awake_seconds": {
+																		"type": "integer",
+																		"minimum": 60,
+																		"maximum": 86400,
+																		"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 																	}
 																},
 																"additionalProperties": false,
@@ -77019,6 +77180,12 @@
 															"minimum": 60,
 															"maximum": 3600,
 															"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+														},
+														"max_awake_seconds": {
+															"type": "integer",
+															"minimum": 60,
+															"maximum": 86400,
+															"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 														}
 													},
 													"additionalProperties": false,
@@ -78079,6 +78246,12 @@
 															"minimum": 60,
 															"maximum": 3600,
 															"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+														},
+														"max_awake_seconds": {
+															"type": "integer",
+															"minimum": 60,
+															"maximum": 86400,
+															"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 														}
 													},
 													"additionalProperties": false,
@@ -79044,6 +79217,12 @@
 															"minimum": 60,
 															"maximum": 3600,
 															"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+														},
+														"max_awake_seconds": {
+															"type": "integer",
+															"minimum": 60,
+															"maximum": 86400,
+															"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 														}
 													},
 													"additionalProperties": false,
@@ -79984,6 +80163,12 @@
 														"minimum": 60,
 														"maximum": 3600,
 														"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+													},
+													"max_awake_seconds": {
+														"type": "integer",
+														"minimum": 60,
+														"maximum": 86400,
+														"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 													}
 												},
 												"additionalProperties": false,
@@ -81462,6 +81647,12 @@
 															"minimum": 60,
 															"maximum": 3600,
 															"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+														},
+														"max_awake_seconds": {
+															"type": "integer",
+															"minimum": 60,
+															"maximum": 86400,
+															"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 														}
 													},
 													"additionalProperties": false,
@@ -82958,6 +83149,12 @@
 															"minimum": 60,
 															"maximum": 3600,
 															"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+														},
+														"max_awake_seconds": {
+															"type": "integer",
+															"minimum": 60,
+															"maximum": 86400,
+															"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 														}
 													},
 													"additionalProperties": false,
@@ -85467,10 +85664,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -85488,7 +85681,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -85500,6 +85693,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -86657,16 +86866,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -86678,7 +86899,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -87638,7 +87859,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -88615,13 +88835,29 @@
 																			"id": {
 																				"type": "string",
 																				"minLength": 1
+																			},
+																			"fallbacks": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"minLength": 1
+																						}
+																					},
+																					"required": ["id"],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 3,
+																				"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																			}
 																		},
 																		"required": ["id"],
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+																"description": "Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -90697,10 +90933,6 @@
 													"runtime": {
 														"type": "object",
 														"properties": {
-															"harness": {
-																"type": "string",
-																"enum": ["pi"]
-															},
 															"model": {
 																"type": "object",
 																"properties": {
@@ -90718,7 +90950,7 @@
 																"maximum": 9007199254740991
 															}
 														},
-														"required": ["harness", "model", "generation"],
+														"required": ["model", "generation"],
 														"additionalProperties": false
 													},
 													"overrides": {
@@ -90730,6 +90962,22 @@
 																	"id": {
 																		"type": "string",
 																		"minLength": 1
+																	},
+																	"fallbacks": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1
+																				}
+																			},
+																			"required": ["id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 3,
+																		"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																	}
 																},
 																"required": ["id"],
@@ -91894,16 +92142,28 @@
 																"minLength": 1,
 																"maxLength": 256
 															},
-															"harness": {
-																"type": "string",
-																"minLength": 1
-															},
 															"model": {
 																"type": "object",
 																"properties": {
 																	"id": {
 																		"type": "string",
 																		"minLength": 1
+																	},
+																	"fallbacks": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1
+																				}
+																			},
+																			"required": ["id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 3,
+																		"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																	},
 																	"effort": {
 																		"anyOf": [
@@ -91915,7 +92175,7 @@
 																				"type": "null"
 																			}
 																		],
-																		"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+																		"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 																	},
 																	"provider_credential_id": {
 																		"anyOf": [
@@ -92879,7 +93139,6 @@
 															"type",
 															"version",
 															"name",
-															"harness",
 															"model",
 															"system",
 															"description",
@@ -93866,10 +94125,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -93887,7 +94142,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -93899,6 +94154,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -95056,16 +95327,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -95077,7 +95360,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -96037,7 +96320,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -96972,10 +97254,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -96993,7 +97271,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -97005,6 +97283,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -98162,16 +98456,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -98183,7 +98489,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -99143,7 +99449,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -101959,10 +102264,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -101980,7 +102281,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -101992,6 +102293,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -103149,16 +103466,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -103170,7 +103499,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -104130,7 +104459,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -105063,11 +105391,6 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Only pi, which it is when left out."
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -105161,7 +105484,12 @@
 											"type": "array",
 											"items": {
 												"type": "string",
-												"enum": ["events:read", "events:write", "actions:respond"]
+												"enum": [
+													"events:read",
+													"events:write",
+													"actions:respond",
+													"processes:write"
+												]
 											}
 										},
 										"expires_at": {
@@ -105675,7 +106003,7 @@
 										"type": "array",
 										"items": {
 											"type": "string",
-											"enum": ["events:read", "events:write", "actions:respond"]
+											"enum": ["events:read", "events:write", "actions:respond", "processes:write"]
 										},
 										"minItems": 1,
 										"description": "Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes."
@@ -108419,13 +108747,29 @@
 																			"id": {
 																				"type": "string",
 																				"minLength": 1
+																			},
+																			"fallbacks": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"minLength": 1
+																						}
+																					},
+																					"required": ["id"],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 3,
+																				"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																			}
 																		},
 																		"required": ["id"],
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+																"description": "Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -124810,7 +125154,7 @@
 					"name": "sessions_listWorkspaceFiles"
 				},
 				"x-checkfu-cli": {
-					"groupDescription": "Read and restore the files a session saved in its workspace",
+					"groupDescription": "Read, search, write, move, delete and restore the files a session saved in its workspace",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -127002,6 +127346,2070 @@
 				}
 			}
 		},
+		"/v1/sessions/{session_id}/processes": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.listProcesses",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["session_process"]
+													},
+													"id": {
+														"type": "string",
+														"pattern": "^p[0-9a-f]{12}$"
+													},
+													"command": {
+														"type": "string",
+														"description": "The command's first 200 characters"
+													},
+													"started_by": {
+														"type": "string",
+														"enum": ["agent", "api"]
+													},
+													"status": {
+														"type": "string",
+														"enum": ["running", "exited", "ended"],
+														"description": "exited is a process that finished with exit_code; ended is one that was killed or lost before it could report a code."
+													},
+													"exit_code": {
+														"anyOf": [
+															{
+																"type": "integer",
+																"minimum": -9007199254740991,
+																"maximum": 9007199254740991
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The exit code of an exited process. 124 is one stopped at its max_seconds."
+													}
+												},
+												"required": ["type", "id", "command", "started_by", "status", "exit_code"],
+												"additionalProperties": false
+											}
+										}
+									},
+									"required": ["data"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+				"summary": "List a session's background processes",
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "listProcesses"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_listProcesses"
+				},
+				"x-checkfu-cli": {
+					"groupDescription": "Start, read and stop the background processes of a session's machine"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
+					"session_token_scopes": ["processes:write"]
+				}
+			},
+			"post": {
+				"tags": ["sessions"],
+				"operationId": "sessions.startProcess",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["session_process_started"]
+										},
+										"id": {
+											"type": "string",
+											"pattern": "^p[0-9a-f]{12}$"
+										}
+									},
+									"required": ["type", "id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409.",
+				"summary": "Start a background process in a session's machine",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"command": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 65536,
+										"description": "The command, run with bash as the agent's own commands are."
+									},
+									"cwd": {
+										"type": "string",
+										"pattern": "^\\/[^\\0]*$",
+										"description": "The directory to run in, /workspace when omitted."
+									},
+									"max_seconds": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 86400,
+										"description": "Seconds after which the process is stopped, 3600 when omitted."
+									}
+								},
+								"required": ["command"],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "start",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "startProcess"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_startProcess",
+					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:write",
+					"session_token_scopes": ["processes:write"]
+				}
+			}
+		},
+		"/v1/sessions/{session_id}/processes/{process_id}/output": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.readProcessOutput",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					},
+					{
+						"name": "process_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^p[0-9a-f]{12}$"
+						},
+						"required": true
+					},
+					{
+						"name": "after",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,15}$",
+							"description": "Read output from this byte on, 0 when omitted"
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["session_process_output"]
+										},
+										"id": {
+											"type": "string",
+											"pattern": "^p[0-9a-f]{12}$"
+										},
+										"status": {
+											"type": "string",
+											"enum": ["running", "exited", "ended"],
+											"description": "exited is a process that finished with exit_code; ended is one that was killed or lost before it could report a code."
+										},
+										"exit_code": {
+											"anyOf": [
+												{
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The exit code of an exited process. 124 is one stopped at its max_seconds."
+										},
+										"text": {
+											"type": "string",
+											"description": "Standard output and error from `after` on, at most 48 KiB in one answer"
+										},
+										"next": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "Pass as `after` to read on from here"
+										},
+										"size": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "Bytes of output so far"
+										}
+									},
+									"required": ["type", "id", "status", "exit_code", "text", "next", "size"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+				"summary": "Read a background process's output",
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "output",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "readProcessOutput"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_readProcessOutput"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
+					"session_token_scopes": ["processes:write"]
+				}
+			}
+		},
+		"/v1/sessions/{session_id}/processes/{process_id}/stop": {
+			"post": {
+				"tags": ["sessions"],
+				"operationId": "sessions.stopProcess",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					},
+					{
+						"name": "process_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^p[0-9a-f]{12}$"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["session_process_stopped"]
+										},
+										"id": {
+											"type": "string",
+											"pattern": "^p[0-9a-f]{12}$"
+										}
+									},
+									"required": ["type", "id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+				"summary": "Stop a background process",
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "stop",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "stopProcess"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_stopProcess",
+					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:write",
+					"session_token_scopes": ["processes:write"]
+				}
+			}
+		},
 		"/v1/sessions/{session_id}/workspace/files/raw": {
 			"get": {
 				"tags": ["sessions"],
@@ -129139,10 +131547,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -129160,7 +131564,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -129172,6 +131576,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -130329,16 +132749,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -130350,7 +132782,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -131310,7 +133742,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -132276,13 +134707,29 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															}
 														},
 														"required": ["id"],
 														"additionalProperties": false
 													}
 												],
-												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+												"description": "Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 											},
 											"effort": {
 												"type": "string",
@@ -133647,10 +136094,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -133668,7 +136111,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -133680,6 +136123,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -134837,16 +137296,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -134858,7 +137329,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -135818,7 +138289,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -138034,10 +140504,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -138055,7 +140521,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -138067,6 +140533,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -139224,16 +141706,28 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -139245,7 +141739,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -140205,7 +142699,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -142094,9 +144587,11 @@
 									"span.model_request_end",
 									"session.status_idle",
 									"session.error",
+									"session.model_fallback",
 									"session.status_terminated",
 									"session.archived",
-									"session.subagent_idle"
+									"session.subagent_idle",
+									"session.machine_used"
 								]
 							},
 							"description": "Return events with one of these types."
@@ -228945,12 +231440,14 @@
 					"started_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step started, in milliseconds since the Unix epoch."
 					},
 					"finished_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step finished, in milliseconds since the Unix epoch."
 					},
 					"visit": {
 						"type": "integer",
@@ -229339,12 +231836,14 @@
 					"started_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step started, in milliseconds since the Unix epoch."
 					},
 					"finished_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step finished, in milliseconds since the Unix epoch."
 					},
 					"visit": {
 						"type": "integer",
@@ -239346,6 +241845,60 @@
 							},
 							"type": {
 								"type": "string",
+								"enum": ["session.model_fallback"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"from": {
+								"type": "string",
+								"description": "The model whose provider failed, as provider/model."
+							},
+							"to": {
+								"type": "string",
+								"description": "The model the rest of the turn runs on, as provider/model."
+							},
+							"error_type": {
+								"type": "string",
+								"description": "What the provider answered, such as model_overloaded_error."
+							}
+						},
+						"required": [
+							"id",
+							"seq",
+							"type",
+							"created_at",
+							"processed_at",
+							"from",
+							"to",
+							"error_type"
+						],
+						"additionalProperties": false,
+						"description": "The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks."
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
 								"enum": ["session.status_terminated"]
 							},
 							"created_at": {
@@ -239492,6 +242045,65 @@
 						],
 						"additionalProperties": false,
 						"description": "A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session."
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
+								"enum": ["session.machine_used"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"reason": {
+								"type": "string",
+								"enum": ["request", "background_process", "verify", "prepare"],
+								"description": "request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call."
+							},
+							"machine": {
+								"type": "object",
+								"properties": {
+									"started_at": {
+										"type": "string"
+									},
+									"duration_ms": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"setup_ms": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991,
+										"description": "Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up"
+									}
+								},
+								"required": ["started_at", "duration_ms"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["id", "seq", "type", "created_at", "processed_at", "reason", "machine"],
+						"additionalProperties": false,
+						"description": "The session's machine worked outside a tool call. It counts as machine time, as a tool result's machine field does. Time close together is reported once, up to a minute later, so the event can arrive while the session is idle."
 					}
 				]
 			},
@@ -241427,11 +244039,6 @@
 								"type": "boolean",
 								"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 							},
-							"harness": {
-								"type": "string",
-								"enum": ["pi"],
-								"description": "Agent harness for the new version"
-							},
 							"model": {
 								"anyOf": [
 									{
@@ -241445,6 +244052,22 @@
 												"type": "string",
 												"minLength": 1
 											},
+											"fallbacks": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"id": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"required": ["id"],
+													"additionalProperties": false
+												},
+												"maxItems": 3,
+												"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+											},
 											"effort": {
 												"anyOf": [
 													{
@@ -241455,7 +244078,7 @@
 														"type": "null"
 													}
 												],
-												"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+												"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 											},
 											"provider_credential_id": {
 												"anyOf": [

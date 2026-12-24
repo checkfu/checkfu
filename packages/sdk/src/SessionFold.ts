@@ -40,6 +40,8 @@ export interface ToolCallOutcome {
 	readonly truncated: boolean
 	readonly rejected: ToolRejection | undefined
 	readonly unconfirmed?: true
+	/** The session a `subagent_start` call began. */
+	readonly subagentSessionId?: string
 }
 
 export type ToolCallAnswer =
@@ -300,6 +302,9 @@ export const foldSessionEvents = (
 						truncated: event.truncated === true,
 						rejected: event.rejected,
 						...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
+						...(event.type === "agent.tool_result" && event.subagent_session_id !== undefined
+							? { subagentSessionId: event.subagent_session_id }
+							: {}),
 					},
 				}))
 				break

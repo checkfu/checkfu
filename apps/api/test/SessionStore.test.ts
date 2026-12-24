@@ -283,6 +283,18 @@ describe("SessionDO SQLite store", () => {
 			await status("sevt_park_again", 9000, "session.status_idle", "requires_action")
 			await status("sevt_run_2", 60_000, "session.status_running")
 			await status("sevt_done", 61_500, "session.status_idle", "end_turn")
+			for (const _ of ["first", "repeat"]) {
+				await store.appendEvent({
+					eventId: "machine_1",
+					turn: 1,
+					type: "session.machine_used",
+					payload: {
+						type: "session.machine_used",
+						reason: "background_process",
+						machine: { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 600_000 },
+					},
+				})
+			}
 			sql.exec(
 				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES ('machine_usage', ?, 0, 0, 0, NULL)",
 				JSON.stringify({
@@ -304,6 +316,7 @@ describe("SessionDO SQLite store", () => {
 			expect(times).toEqual([
 				["sevt_park", "agent", 3000],
 				["sevt_done", "agent", 1500],
+				["machine_1", "machine", 600_000],
 				["sevt_tool_result", "machine", 7],
 			])
 		} finally {

@@ -2315,8 +2315,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			// The object's own job lists the session if this request dies before it does.
 			if (yield* stub.beginPublish(fork)) {
 				const published = yield* stub.getSnapshot()
-				if (published !== null) {
-					yield* publishSessionTo(tenants, published)
+				if (published !== null && !(yield* publishSessionTo(tenants, published))) {
+					yield* stub.beginDeletion({ workspaceId: input.workspace_id })
+					yield* stub.driveDeletionCleanup().pipe(Effect.catchDefect(() => Effect.void))
+					return yield* Effect.die(new Error(`Workspace ${input.workspace_id} is being deleted`))
 				}
 				yield* stub.finishPublish()
 			}

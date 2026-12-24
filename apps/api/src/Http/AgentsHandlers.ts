@@ -39,7 +39,6 @@ import {
 } from "@checkfu/pi/providers"
 import {
 	DEFAULT_AGENT_HARNESS,
-	isAgentHarness,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
@@ -53,12 +52,7 @@ import {
 	BROWSER_TOOL_NAMES,
 	ProviderCredentialId,
 } from "@checkfu/sdk/Schemas"
-import type {
-	AgentHarness,
-	AgentMemoryStores,
-	AgentModelWithCredential,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import type { AgentMemoryStores, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -87,6 +81,7 @@ import {
 	decodeHandoffTools,
 	encodeHandoffTools,
 	handoffToolsField,
+	modelFallbacksField,
 } from "../Tenant/TenantResourceHelpers.ts"
 import type {
 	TenantAgentRecord,
@@ -184,16 +179,19 @@ const storedModel = (model: AgentModelWithCredential): AgentModel => ({
 	id: model.id,
 	provider_credential_id: model.provider_credential_id ?? "",
 	effort: model.effort ?? "",
+	...(model.fallbacks === undefined ? {} : { fallbacks: model.fallbacks }),
 })
 
 const publicModel = ({
 	id,
 	provider_credential_id,
 	effort,
+	fallbacks,
 }: AgentModel): AgentModelWithCredential => ({
 	id,
 	...(provider_credential_id === "" ? {} : { provider_credential_id }),
 	...(isAgentEffort(effort) ? { effort } : {}),
+	...(fallbacks === undefined ? {} : { fallbacks }),
 })
 
 // Wilson score interval for a binomial proportion at 95% confidence.
@@ -283,7 +281,6 @@ type AgentUpdate = Omit<UpdateAgentBody, "target">
 
 /** What an update sends to leave a field as a new agent has it. */
 const NEW_AGENT = {
-	harness: DEFAULT_AGENT_HARNESS,
 	replies_only: false,
 	system: null,
 	description: null,
@@ -308,7 +305,7 @@ const replacingAgent = (head: TenantAgentRecord, payload: CreateAgentBody): Agen
 	return {
 		...NEW_AGENT,
 		...payload,
-		model: { ...model, effort: model.effort ?? null },
+		model: { ...model, effort: model.effort ?? null, fallbacks: model.fallbacks ?? [] },
 		metadata: {
 			...Object.fromEntries(Object.keys(metadata).map((name) => [name, null])),
 			...payload.metadata,
@@ -332,12 +329,12 @@ const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 	type: "agent" as const,
 	version: record.version,
 	name: record.name,
-	harness: record.harness,
 	replies_only: record.replies_only,
 	model: publicModel({
 		id: record.model_id,
 		provider_credential_id: record.provider_credential_id,
 		effort: record.model_effort,
+		...modelFallbacksField(record.model_fallbacks),
 	}),
 	system: record.has_system ? record.system : null,
 	description: record.has_description ? record.description : null,
@@ -377,12 +374,12 @@ const agentVersionResource =
 		type: "agent" as const,
 		version: snapshot.version,
 		name: snapshot.name,
-		harness: snapshot.harness,
 		replies_only: snapshot.replies_only,
 		model: publicModel({
 			id: snapshot.model_id,
 			provider_credential_id: snapshot.provider_credential_id,
 			effort: snapshot.model_effort,
+			...modelFallbacksField(snapshot.model_fallbacks),
 		}),
 		system: snapshot.has_system ? snapshot.system : null,
 		description: snapshot.has_description ? snapshot.description : null,
@@ -561,6 +558,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					id: snapshot.model_id,
 					provider_credential_id: snapshot.provider_credential_id,
 					effort: snapshot.model_effort,
+					...modelFallbacksField(snapshot.model_fallbacks),
 				},
 				system: snapshot.has_system ? snapshot.system : null,
 				description: snapshot.has_description ? snapshot.description : null,
@@ -572,7 +570,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const declaredSubagents = Effect.fnUntraced(function* (
 			subagents: AgentSubagents | null,
 			coordinator: {
-				readonly harness: AgentHarness
 				readonly repliesOnly: boolean | undefined
 				readonly model: AgentModelWithCredential
 			},
@@ -580,9 +577,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		) {
 			if (subagents === null) {
 				return NO_AGENT_SUBAGENTS
-			}
-			if (coordinator.harness !== "pi") {
-				return yield* reject(400, "Subagents run only on the pi harness.")
 			}
 			if (coordinator.repliesOnly === true) {
 				return yield* reject(400, "A replies_only agent cannot run subagents.")
@@ -714,6 +708,27 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return model
 			})
 
+		/** Every fallback must be a model the agent could run on: known, not retired, and on its credential's provider. */
+		const validateFallbacks = (model: AgentModelWithCredential, workspaceId: WorkspaceId) =>
+			Effect.forEach(
+				model.fallbacks ?? [],
+				({ id }) =>
+					Effect.gen(function* () {
+						yield* validateExecution({ id }, workspaceId)
+						if (
+							typeof model.provider_credential_id === "string" &&
+							(yield* providerForModel(id, workspaceId)) !==
+								(yield* providerForModel(model.id, workspaceId))
+						) {
+							return yield* reject(
+								400,
+								`Fallback model "${id}" must use the provider of the agent's credential.`,
+							)
+						}
+					}),
+				{ discard: true },
+			)
+
 		/**
 		 * Checks an update against the agent as it is. In publish mode it also saves the result as the
 		 * next version (and drops the draft when the update is that draft); in draft mode it saves nothing.
@@ -812,16 +827,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				(server) => server.name,
 			)
 			const savedTools = decodeAgentTools(head.tools)
-			const harness = named.harness ?? head.harness
 			const repliesOnly = named.replies_only ?? head.replies_only
-			if (!isAgentHarness(harness)) {
-				return yield* reject(400, "Choose an available harness to update this agent.")
-			}
 			const submittedModel =
 				modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
 			const providerChanged =
 				modelInput !== undefined &&
-				isAgentHarness(head.harness) &&
 				(yield* providerForModel(head.model_id, workspaceId)) !==
 					(yield* providerForModel(submittedModel.id, workspaceId))
 			const credentialId =
@@ -840,14 +850,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				id: submittedModel.id,
 				...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
 				...(effort === undefined ? {} : { effort }),
+				...(submittedModel.fallbacks === undefined
+					? modelFallbacksField(head.model_fallbacks)
+					: { fallbacks: submittedModel.fallbacks }),
 			}
 			let resolvedModel: AgentModelWithCredential = model
-			if (
-				named.harness !== undefined ||
-				modelInput !== undefined ||
-				declared !== undefined ||
-				toolsInput !== undefined
-			) {
+			if (modelInput !== undefined || declared !== undefined || toolsInput !== undefined) {
 				if (toolsInput === undefined) {
 					yield* toolsetsNameServers(savedTools, serverNames)
 				}
@@ -857,6 +865,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						submittedModel.provider_credential_id === undefined &&
 						(providerChanged || head.provider_credential_id === ""),
 				})
+				yield* validateFallbacks(resolvedModel, workspaceId)
 			}
 			const tools =
 				toolsInput === undefined
@@ -865,6 +874,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
 			const nextName = named.name ?? head.name
 			const nextModel = storedModel(resolvedModel)
+			const nextModelFallbacks = JSON.stringify(nextModel.fallbacks ?? [])
 			const nextSystem =
 				named.system === undefined ? (head.has_system ? head.system : null) : named.system
 			const nextDescription =
@@ -880,14 +890,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const keptSubagents = decodeAgentSubagents(head.subagents)
 			const nextSubagents =
 				subagentsInput === undefined &&
-				named.harness === undefined &&
 				named.replies_only === undefined &&
 				modelInput === undefined &&
 				(keptSubagents?.agents ?? []).length === 0
 					? head.subagents
 					: yield* declaredSubagents(
 							subagentsInput === undefined ? keptSubagents : subagentsInput,
-							{ harness, repliesOnly, model: resolvedModel },
+							{ repliesOnly, model: resolvedModel },
 							workspaceId,
 						)
 			const nextActionTimeout =
@@ -936,11 +945,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						)
 			const unchanged =
 				nextName === head.name &&
-				harness === head.harness &&
+				head.harness === DEFAULT_AGENT_HARNESS &&
 				repliesOnly === head.replies_only &&
 				nextModel.id === head.model_id &&
 				nextModel.provider_credential_id === head.provider_credential_id &&
 				nextModel.effort === head.model_effort &&
+				nextModelFallbacks === head.model_fallbacks &&
 				nextSystem === (head.has_system ? head.system : null) &&
 				nextDescription === (head.has_description ? head.description : null) &&
 				nextMcpServers === head.mcp_servers &&
@@ -975,11 +985,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return yield* publish(workspaceId, id, head, {
 				name: nextName,
-				harness,
+				harness: DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly,
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,
 				model_effort: nextModel.effort,
+				model_fallbacks: nextModelFallbacks,
 				has_system: nextSystem !== null,
 				system: nextSystem ?? "",
 				has_description: nextDescription !== null,
@@ -1046,7 +1057,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const tenant = tenants.forTenant(workspaceId)
 			const {
 				name,
-				harness,
 				replies_only: repliesOnly,
 				model,
 				system,
@@ -1074,7 +1084,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				scope: workspaceScope,
 				body: {
 					name,
-					harness,
+					// Keys already claimed hash the body with this value.
+					harness: DEFAULT_AGENT_HARNESS,
 					...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
 					model,
 					system,
@@ -1130,6 +1141,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					emptyCreate: idempotencyKey !== undefined,
 					autoResolveCredential: model.provider_credential_id === undefined,
 				})
+				yield* validateFallbacks(resolvedModel, workspaceId)
 				const declared = yield* declaredTools(
 					yield* imported(toolInput ?? [], serverNames),
 					serverNames,
@@ -1142,7 +1154,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				subagentsText = yield* declaredSubagents(
 					subagents ?? null,
 					{
-						harness,
 						repliesOnly,
 						model: resolvedModel,
 					},
@@ -1157,11 +1168,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				workspace_id: workspaceId,
 				version_id: versionId,
 				name,
-				harness,
+				harness: DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly === true,
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,
 				model_effort: nextModel.effort,
+				model_fallbacks: JSON.stringify(nextModel.fallbacks ?? []),
 				has_system: system !== null,
 				system: system ?? "",
 				has_description: description !== null,

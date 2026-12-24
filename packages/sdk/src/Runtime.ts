@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "./RequestFields.ts"
 import * as Clock from "effect/Clock"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Duration from "effect/Duration"
@@ -485,7 +486,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 								new BadRequestError({
 									status: 400,
 									errorType: "invalid_request_error",
-									message: `Invalid request parameters (checked before sending): ${error.message}`,
+									message: `Invalid request parameters (checked before sending): ${requestSchemaMessage(error)}`,
 								}),
 							)
 						}

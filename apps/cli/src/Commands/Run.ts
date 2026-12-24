@@ -1,5 +1,4 @@
 import type { SessionRunResource } from "@checkfu/sdk/Api"
-import { DEFAULT_AGENT_HARNESS } from "@checkfu/sdk/AgentInput"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
@@ -280,7 +279,7 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 					yield* client.api.sessions
 						.selectRuntime({
 							params: { session_id: sessionId },
-							payload: { harness: DEFAULT_AGENT_HARNESS, model },
+							payload: { model },
 						})
 						.pipe(Effect.mapError(formatClientError))
 				}

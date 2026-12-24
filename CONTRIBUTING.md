@@ -22,7 +22,7 @@ Run these from the repository root, in this order:
 2. `bun run check`: generated files, public surface, formatting and lint.
 3. `bun run typecheck`.
 4. `bun run knip`, which finds unused files and exports.
-5. The tests beside the code you changed, for example `bun run --cwd apps/api test test/Api.webhooks.test.ts`. A Worker-level test runs with `bun run --cwd apps/api test:workerd test/workerd/<file>`. The full suite runs in CI.
+5. The tests beside the code you changed, for example `bun run --cwd apps/api test test/Api.webhooks.test.ts`. A Worker-level test runs with `bun run --cwd apps/api test:workerd test/workerd/<file>`. A pull request runs the package tests and a few Worker-level files. The full Worker-level and browser suites run on `main` after the merge; to run a group of them on your branch first, dispatch the **Candidate verification** workflow with your commit and the group.
 
 A bug fix starts with a test that fails without the fix. Put it beside the code it covers.
 

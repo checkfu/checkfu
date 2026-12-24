@@ -6,17 +6,39 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
+import { eraseMemoryVersions } from "../MemoryAccess.ts"
+import type { RepoClient } from "../Repo/RepoClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 
 const DELETION_PAGE_SIZE = 25
+const PHASE_KIND = {
+	runs: "deployment_run",
+	sessions: "session",
+	automations: "automation",
+	run_records: "deployment_run",
+} as const
+const AFTER = {
+	runs: "sessions",
+	sessions: "automations",
+	automations: "run_records",
+	run_records: "memories",
+} as const
 const UNSETTLED_RUNS = ["queued", "running", "waiting"]
 
 /** One page of a workspace deletion: what it purges and where the last page ended. */
 export const WorkspaceDeletionStep = Schema.Struct({
 	workspace_id: WorkspaceId,
-	phase: Schema.Literals(["sessions", "runs", "vaults", "records"]),
+	phase: Schema.Literals([
+		"runs",
+		"sessions",
+		"automations",
+		"run_records",
+		"memories",
+		"vaults",
+		"records",
+	]),
 	after: Schema.NullOr(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
 	step: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
@@ -24,7 +46,7 @@ export type WorkspaceDeletionStep = typeof WorkspaceDeletionStep.Type
 
 export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceDeletionStep => ({
 	workspace_id: workspaceId,
-	phase: "sessions",
+	phase: "runs",
 	after: null,
 	step: 0,
 })
@@ -35,13 +57,18 @@ export type WorkspaceDeletionServices =
 	| TenantClient
 	| SessionRunner
 	| AutomationRunExecutor
+	| RepoClient
 	| VaultCustodySettler
 
 /**
  * One workspace callback owns progress. A page handles up to 25 sessions, runs or vaults.
- * Session and run work has four concurrent calls. Seals must settle before record erasure.
+ * Session and run work has four concurrent calls. The workspace first takes no new session, file,
+ * artifact or memory store, so none appears behind the walk. Every run is cancelled before the
+ * sessions it could open are walked, and an automation's stored step outputs are sealed as they are
+ * erased, so no late step writes one back.
+ * Seals must settle before record erasure.
  * The records phase waits for all File and Artifact owners, including pending purges, before
- * deleting usage and audit records. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
+ * deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
  * walk that restarts from any page reaches the same end.
  */
 export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: WorkspaceDeletionStep) {
@@ -59,15 +86,34 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 		step: step.step + 1,
 	})
 	yield* lifecycleBoundary(`workspace_delete.${step.phase}`, workspaceId)
-	if (step.phase === "sessions" || step.phase === "runs") {
+	const first = firstWorkspaceDeletionStep(workspaceId)
+	if ((yield* tenant.beginRecordErasure(workspaceId)) && step.phase !== first.phase) {
+		// The release before this one saved this page after fewer phases, in another order.
+		return first
+	}
+	const nextPage = (
+		rows: ReadonlyArray<{ readonly id: string; readonly created_at: number }>,
+		after: WorkspaceDeletionStep["phase"],
+	): WorkspaceDeletionStep => {
+		const last = rows.at(-1)
+		return rows.length === DELETION_PAGE_SIZE && last !== undefined
+			? { ...step, after: { id: last.id, created_at: last.created_at }, step: step.step + 1 }
+			: next(after)
+	}
+	if (step.phase === "memories") {
+		const stores = yield* tenant.deleteMemoryStorePage(workspaceId, step.after, DELETION_PAGE_SIZE)
+		yield* Effect.forEach(stores, eraseMemoryVersions, { concurrency: 4, discard: true })
+		return nextPage(stores, "vaults")
+	}
+	if (step.phase !== "vaults" && step.phase !== "records") {
 		const rows = yield* tenant.pageListingRows(
 			{
-				kind: step.phase === "sessions" ? "session" : "deployment_run",
+				kind: PHASE_KIND[step.phase],
 				workspace_id: workspaceId,
 				agent_id: null,
 				order: "asc",
 				include_archived: true,
-				...(step.phase === "sessions" ? {} : { run_statuses: UNSETTLED_RUNS }),
+				...(step.phase === "runs" ? { run_statuses: UNSETTLED_RUNS } : {}),
 			},
 			step.after ?? undefined,
 			DELETION_PAGE_SIZE,
@@ -81,16 +127,14 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 			)
 		} else {
 			const executor = yield* AutomationRunExecutor
-			yield* Effect.forEach(rows, (row) => executor.requestCancel(row.id), {
-				concurrency: 4,
-				discard: true,
-			})
+			const visit = {
+				runs: executor.requestCancel,
+				automations: (id: string) => executor.eraseAutomation(id, workspaceId),
+				run_records: executor.eraseRun,
+			}[step.phase]
+			yield* Effect.forEach(rows, (row) => visit(row.id), { concurrency: 4, discard: true })
 		}
-		const last = rows.at(-1)
-		if (rows.length === DELETION_PAGE_SIZE && last !== undefined) {
-			return { ...step, after: { id: last.id, created_at: last.created_at }, step: step.step + 1 }
-		}
-		return next(step.phase === "sessions" ? "runs" : "vaults")
+		return nextPage(rows, AFTER[step.phase])
 	}
 	if (step.phase === "vaults") {
 		const settler = yield* VaultCustodySettler
@@ -149,8 +193,7 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 		)
 		return next("records")
 	}
-	yield* tenant.deleteUsageLedgerRowsByWorkspace(workspaceId)
-	yield* tenant.deleteAuditChainRowsByWorkspace(workspaceId)
+	yield* tenant.eraseWorkspaceRecords(workspaceId)
 	yield* lifecycleBoundary("workspace_delete.directory", workspaceId)
 	yield* tenants.directory.completeWorkspaceErasure(workspaceId)
 	return null

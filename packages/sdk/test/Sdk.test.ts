@@ -577,7 +577,6 @@ const sampleAgent = (overrides?: {
 	id: "agent_1",
 	type: "agent" as const,
 	metadata: {},
-	harness: "pi" as const,
 	mcp_servers: [],
 	tools: [],
 	skills: [],
@@ -6642,8 +6641,7 @@ describe("requests the SDK sends", () => {
 			run((client) => client.agents.list({ limit: "5" as unknown as number })),
 		).rejects.toMatchObject({
 			status: 400,
-			message:
-				'Invalid request parameters (checked before sending): Expected number\n  at ["limit"]',
+			message: "Invalid request parameters (checked before sending): Expected number\n  at limit",
 		})
 		expect(requests).toEqual([])
 	})
@@ -6664,7 +6662,7 @@ describe("requests the SDK sends", () => {
 			)
 		await expect(create({ document_url: "" })).rejects.toMatchObject({
 			message:
-				'Invalid request parameters (checked before sending): A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at ["tools"][0]["document_url"]',
+				"Invalid request parameters (checked before sending): A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at tools[0].document_url",
 		})
 		for (const source of [
 			{},
@@ -6672,11 +6670,11 @@ describe("requests the SDK sends", () => {
 		]) {
 			await expect(create(source)).rejects.toMatchObject({
 				message:
-					'Invalid request parameters (checked before sending): An openapi_toolset needs exactly one of operations, document or document_url.\n  at ["tools"][0]',
+					"Invalid request parameters (checked before sending): An openapi_toolset needs exactly one of operations, document or document_url.\n  at tools[0]",
 			})
 		}
 		await expect(create({ operations: [] })).rejects.toMatchObject({
-			message: expect.stringContaining('at ["tools"][0]["operations"]'),
+			message: expect.stringContaining("at tools[0].operations"),
 		})
 		expect(requests).toEqual([])
 	})

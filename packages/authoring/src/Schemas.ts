@@ -2,19 +2,25 @@ import {
 	AgentProfileName,
 	CreateAgentBody,
 	CreateAutomationBody,
+	CreateBudgetBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	CreateVaultBody,
+	CreateWebhookBody,
 } from "@checkfu/sdk/Api"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import {
+	AgentSubagents,
 	AutomationAgentNode,
 	AutomationNode,
 	AutomationNodeId,
 	AutomationSessionResourceInput,
 	MAX_SESSION_RESOURCES,
+	MAX_WEBHOOK_FILTER_IDS,
+	MAX_SUBAGENT_AGENTS,
 	MemoryStoreParams,
 	PositiveInt,
+	WebhookFilters,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { ChannelDefinition } from "./Channel.ts"
@@ -96,11 +102,65 @@ const automationProject = Schema.Struct({
 	),
 })
 
+const webhookFilterReferences = Schema.optionalKey(
+	Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_WEBHOOK_FILTER_IDS)),
+)
+
+const agentProject = Schema.Struct({
+	...CreateAgentBody.fields,
+	...metadata("agent"),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(
+			Schema.Struct({
+				...AgentSubagents.fields,
+				agents: Schema.optionalKey(
+					Schema.Array(
+						Schema.Struct({
+							agent_id: RelativeResourcePath,
+							version: Schema.optionalKey(
+								PositiveInt.annotate({
+									description: "Version to use (default: the current version)",
+								}),
+							),
+						}),
+					).check(Schema.isMaxLength(MAX_SUBAGENT_AGENTS)),
+				),
+			}),
+		).annotate({
+			description: Schema.resolveAnnotations(CreateAgentBody.fields.subagents.schema)?.description,
+		}),
+	),
+})
+
 export const projectSchemas = {
-	agent: Schema.Struct({ ...CreateAgentBody.fields, ...metadata("agent") }),
+	agent: agentProject,
 	environment: Schema.Struct({ ...CreateEnvironmentBody.fields, ...metadata("environment") }),
 	memory_store: Schema.Struct({ ...CreateMemoryStoreBody.fields, ...metadata("memory_store") }),
 	vault: Schema.Struct({ ...CreateVaultBody.fields, ...metadata("vault") }),
 	automation: automationProject,
+	webhook: Schema.Struct({
+		...CreateWebhookBody.fields,
+		...metadata("webhook"),
+		filters: Schema.optionalKey(
+			Schema.Struct({
+				...WebhookFilters.fields,
+				agent_ids: webhookFilterReferences,
+				automation_ids: webhookFilterReferences,
+			}).annotate({
+				description: Schema.resolveAnnotations(CreateWebhookBody.fields.filters.schema)
+					?.description,
+			}),
+		),
+	}),
+	budget: Schema.Struct({
+		...CreateBudgetBody.fields,
+		...metadata("budget"),
+		scope_resource_id: Schema.optionalKey(
+			Schema.NullOr(RelativeResourcePath).annotate({
+				description:
+					"The agent an agent budget covers: its ID, or a path to its file relative to this definition.",
+			}),
+		),
+	}),
 	channel: Schema.Struct({ ...ChannelDefinition.fields, ...metadata("channel") }),
 }

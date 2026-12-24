@@ -134,7 +134,7 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	}
 
-	it.live("selects a harness and model for the next Session turn", () =>
+	it.live("selects a model for the next Session turn", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
@@ -144,8 +144,6 @@ describe("CLI sessions:events and sessions connect", () => {
 					"select-runtime",
 					"--session-id",
 					sessionId,
-					"--harness",
-					"pi",
 					"--model",
 					"claude-sonnet-4-6",
 				])
@@ -153,8 +151,8 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(selected.exitCode).toBe(0)
 				expect(JSON.parse(selected.stdout) as unknown).toMatchObject({
 					id: sessionId,
-					agent: { harness: "pi", version: 1 },
-					runtime: { harness: "pi", model: { id: "claude-sonnet-4-6" }, generation: 1 },
+					agent: { version: 1 },
+					runtime: { model: { id: "claude-sonnet-4-6" }, generation: 1 },
 				})
 			}),
 		),
@@ -2735,7 +2733,6 @@ describe("CLI sessions:events and sessions connect", () => {
 							type: "agent",
 							version: 1,
 							name: "Assistant",
-							harness: "pi",
 							model: { id: "gpt-6.2-sol" },
 							mcp_servers: [],
 							tools: [],
@@ -3597,7 +3594,6 @@ describe("CLI sessions:events and sessions connect", () => {
 								type: "agent",
 								version: 1,
 								name: "Assistant",
-								harness: "pi",
 								model: { id: "gpt-6.2-sol" },
 								mcp_servers: [],
 								tools: [],
@@ -5028,7 +5024,6 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 							type: "agent",
 							version: 1,
 							name: "Assistant",
-							harness: "pi",
 							model: { id: "gpt-6.2-sol" },
 							mcp_servers: [],
 							tools: [],
@@ -6101,7 +6096,6 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
 					const encoder = new TextEncoder()
 					const cli = yield* makeTestServer({
 						generate: (args) =>
@@ -6115,7 +6109,7 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 					})
 					const sessionId = yield* createReadySession(cli)
 					const turn1Rendered = yield* Deferred.make<void>()
-					const releaseSecondChunk = yield* Deferred.make<void>()
+					const endRendered = yield* Deferred.make<void>()
 
 					const archiver = yield* Deferred.await(turn1Rendered).pipe(
 						Effect.andThen(Effect.sleep("25 millis")),
@@ -6126,7 +6120,8 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 					const pipedStdin = Stream.concat(
 						Stream.make(encoder.encode("first turn\n")),
 						Stream.fromEffect(
-							Deferred.await(releaseSecondChunk).pipe(
+							Deferred.await(endRendered).pipe(
+								Effect.andThen(Effect.sleep("5 millis")),
 								Effect.as(encoder.encode("second unread turn\n")),
 							),
 						),
@@ -6138,37 +6133,10 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 							chunk.includes("Reply-1:first turn")
 								? Deferred.succeed(turn1Rendered, undefined).pipe(Effect.asVoid)
 								: Effect.void,
-						interceptFetch: async (next, request) => {
-							if (!request.url.includes("/events/stream")) {
-								return next(request)
-							}
-							const response = await next(request)
-							if (response.status !== 200 || response.body === null) {
-								return response
-							}
-							const reader = response.body.getReader()
-							const decoder = new TextDecoder()
-							const observed = new ReadableStream<Uint8Array>({
-								async pull(controller) {
-									const chunk = await reader.read()
-									if (chunk.done) {
-										controller.close()
-										return
-									}
-									const text = decoder.decode(chunk.value, { stream: true })
-									controller.enqueue(chunk.value)
-									if (text.includes("session.archived")) {
-										setTimeout(() => {
-											void runPromise(Deferred.succeed(releaseSecondChunk, undefined))
-										}, 5)
-									}
-								},
-								cancel(reason) {
-									return reader.cancel(reason)
-								},
-							})
-							return new Response(observed, { status: 200, headers: response.headers })
-						},
+						onStderrChunk: (chunk) =>
+							chunk.includes("[session archived]")
+								? Deferred.succeed(endRendered, undefined).pipe(Effect.asVoid)
+								: Effect.void,
 					})
 					yield* Fiber.await(archiver)
 

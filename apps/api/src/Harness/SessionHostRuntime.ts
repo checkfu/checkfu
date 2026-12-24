@@ -341,6 +341,14 @@ export const sessionHostRoutes = (
 					"editFile",
 					Effect.orDie(workspace(sessionId).editFile(token, edit)),
 				),
+			workspaceProcess: (sessionId, token, call) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"process",
+					Effect.orDie(workspace(sessionId).process(token, call)),
+				),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				traceRpcEffect(
 					telemetry,

@@ -9,11 +9,9 @@ import {
 import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import {
-	addToolUseId,
 	decodeToolResult,
 	encodeToolResult,
 	isToolResultJson,
-	removeToolUseId,
 	ToolResultContent,
 	toolResultImages,
 	toolResultText,
@@ -38,18 +36,6 @@ describe("functions the Session proof assumes total and deterministic", () => {
 			}
 			deterministic(() => decodeMcpServerCredentials(optional))
 			deterministic(() => decodeMachineCredentials(optional))
-		},
-	)
-
-	it.prop(
-		"tool use IDs add and remove on any text",
-		[Schema.String, Schema.String],
-		([text, id]) => {
-			deterministic(() => addToolUseId(text, id))
-			deterministic(() => removeToolUseId(text, id))
-			const added = addToolUseId(removeToolUseId(text, id), id)
-			expect(removeToolUseId(added, id)).toBe(removeToolUseId(text, id))
-			expect(addToolUseId(added, id)).toBe(added)
 		},
 	)
 

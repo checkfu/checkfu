@@ -159,14 +159,6 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -318,10 +310,6 @@ const agentsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness. Defaults to pi."),
-			FlagOptional,
-		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -368,7 +356,7 @@ const agentsCreateCommand = CommandMake(
 		subagents: FlagString("subagents").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off). (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -997,14 +985,6 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -1152,10 +1132,6 @@ const agentsPutByKeyCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness. Defaults to pi."),
-			FlagOptional,
-		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -1202,7 +1178,7 @@ const agentsPutByKeyCommand = CommandMake(
 		subagents: FlagString("subagents").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off). (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -1554,14 +1530,6 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -1715,10 +1683,6 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithDescription(
 				"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 			),
-			FlagOptional,
-		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness for the new version"),
 			FlagOptional,
 		),
 		model: FlagString("model").pipe(
@@ -5691,6 +5655,14 @@ const budgetsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -5720,7 +5692,7 @@ const budgetsCreateCommand = CommandMake(
 			"storage_bytes",
 		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 			),
 			FlagOptional,
 		),
@@ -5730,7 +5702,9 @@ const budgetsCreateCommand = CommandMake(
 		),
 		softLimit: FlagInt("soft-limit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Warning threshold in metric units (defaults to 80% of hard_limit)."),
+			FlagWithDescription(
+				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
+			),
 			FlagOptional,
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
@@ -5742,6 +5716,11 @@ const budgetsCreateCommand = CommandMake(
 		),
 		action: FlagLiterals("action", ["alert", "block"]).pipe(
 			FlagWithDescription('Action when hard_limit is reached: "alert" (default) or "block".'),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},
@@ -10981,14 +10960,6 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: false,
 	flags: [
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -11028,13 +10999,9 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 const modelsListCommand = CommandMake(
 	"list",
 	{
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Only models this harness can run (default pi)."),
-			FlagOptional,
-		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
-				"Page token returned by a previous list request with the same harness, model search, and available providers.",
+				"Page token returned by a previous list request with the same model search and available providers.",
 			),
 			FlagOptional,
 		),
@@ -11059,7 +11026,7 @@ const modelsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+		"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 	),
 )
 
@@ -11091,7 +11058,7 @@ const modelsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
+		"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed.",
 	),
 )
 
@@ -13238,14 +13205,6 @@ const sessionsSelectRuntimeCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -13262,10 +13221,6 @@ const sessionsSelectRuntimeCommand = CommandMake(
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Session ID"),
-		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Only pi, which it is when left out."),
-			FlagOptional,
 		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -13940,6 +13895,207 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 			description: "Download the first file after the Session saves its outputs",
 		},
 	]),
+)
+
+const sessionsProcessesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes list",
+	apiGroup: "sessions",
+	apiEndpoint: "listProcesses",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsProcessesListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+	),
+)
+
+const sessionsProcessesOutputCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes output",
+	apiGroup: "sessions",
+	apiEndpoint: "readProcessOutput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "processId",
+			flagName: "process-id",
+			wireName: "process_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "after",
+			flagName: "after",
+			wireName: "after",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsProcessesOutputCommand = CommandMake(
+	"output",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		processId: FlagString("process-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Process ID"),
+		),
+		after: FlagString("after").pipe(
+			FlagWithDescription("Read output from this byte on, 0 when omitted"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesOutputCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+	),
+)
+
+const sessionsProcessesStartCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes start",
+	apiGroup: "sessions",
+	apiEndpoint: "startProcess",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "command",
+			flagName: "command",
+			wireName: "command",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "cwd",
+			flagName: "cwd",
+			wireName: "cwd",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "maxSeconds",
+			flagName: "max-seconds",
+			wireName: "max_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsProcessesStartCommand = CommandMake(
+	"start",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		command: FlagString("command").pipe(
+			FlagWithDescription("Required. The command, run with bash as the agent's own commands are."),
+			FlagOptional,
+		),
+		cwd: FlagString("cwd").pipe(
+			FlagWithDescription("The directory to run in, /workspace when omitted."),
+			FlagOptional,
+		),
+		maxSeconds: FlagInt("max-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Seconds after which the process is stopped, 3600 when omitted."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesStartCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsProcessesStopCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes stop",
+	apiGroup: "sessions",
+	apiEndpoint: "stopProcess",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "processId",
+			flagName: "process-id",
+			wireName: "process_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsProcessesStopCommand = CommandMake(
+	"stop",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		processId: FlagString("process-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Process ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesStopCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+	),
 )
 
 const sessionsResourcesAddCommandSpec: GeneratedOperationDescriptor = {
@@ -17406,7 +17562,7 @@ const workspacesUpdateCommand = CommandMake(
 		admission: FlagString("admission").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared. (JSON, YAML, or @file)",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set, except that a process left running ends when its machine is next checked for idleness. An omitted reason is cleared. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -17891,6 +18047,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsInputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsProcessesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsTurnsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17950,6 +18107,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:inputs"?: SessionsInputsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
+	readonly "sessions:processes"?: SessionsProcessesExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:runs"?: SessionsRunsExtras
 	readonly "sessions:turns"?: SessionsTurnsExtras
@@ -18425,6 +18583,18 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["sessions:outputs"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("sessions:processes").pipe(
+			CommandWithDescription(
+				"Start, read and stop the background processes of a session's machine",
+			),
+			CommandWithSubcommands([
+				sessionsProcessesListCommand,
+				sessionsProcessesOutputCommand,
+				sessionsProcessesStartCommand,
+				sessionsProcessesStopCommand,
+				...(extras?.["sessions:processes"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("sessions:resources").pipe(
 			CommandWithDescription("List, add and remove session resources and rotate repository tokens"),
 			CommandWithSubcommands([
@@ -18468,7 +18638,9 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:workspace").pipe(
-			CommandWithDescription("Read and restore the files a session saved in its workspace"),
+			CommandWithDescription(
+				"Read, search, write, move, delete and restore the files a session saved in its workspace",
+			),
 			CommandWithSubcommands([
 				sessionsWorkspaceDeleteFileCommand,
 				sessionsWorkspaceListCommitsCommand,
