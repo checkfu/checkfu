@@ -1127,11 +1127,14 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						Effect.sync(() => body.getReader()),
 						(reader) => Effect.promise(() => reader.cancel()),
 					)
-					const first = yield* Effect.promise(() => reader.read()).pipe(
-						Effect.timeout("10 seconds"),
-					)
-					expect(first.done).toBe(false)
-					expect(new TextDecoder().decode(first.value)).toContain("event: session.error")
+					yield* Effect.promise(async () => {
+						let text = ""
+						while (!text.includes("event: session.error")) {
+							const { done, value } = await reader.read()
+							expect(done).toBe(false)
+							text += new TextDecoder().decode(value)
+						}
+					}).pipe(Effect.timeout("10 seconds"))
 					yield* Deferred.await(waiting).pipe(Effect.timeout("10 seconds"))
 					expect(Deferred.isDoneUnsafe(subscribed)).toBe(false)
 					delayed = false
@@ -2383,6 +2386,34 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						Layer.succeed(SseKeepaliveInterval, "20 millis").pipe(Layer.provideMerge(layer)),
 					),
 				),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("sends a stream's first bytes when it opens, so a proxy forwards its headers at once", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const stream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events/stream`,
+						headers: AUTH_HEADERS,
+					})
+					const reader = stream.body?.getReader()
+					if (reader === undefined) {
+						throw new Error("Expected SSE response body stream")
+					}
+					const first = yield* Effect.promise(() => reader.read()).pipe(Effect.timeout("2 seconds"))
+					expect(new TextDecoder().decode(first.value)).toBe(": keepalive\n\n")
+					yield* Effect.promise(() => reader.cancel())
+				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
 			await closeAll()
