@@ -1670,8 +1670,8 @@ describe("Model usage a harness reports to the session's own object", () => {
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
 			expect(await begin({})).toEqual({ ok: true })
 
-			expect(await settle("sesn_someone_else")).toEqual({ ok: false })
-			expect(await settle(sessionId)).toEqual({ ok: true })
+			expect(await settle("sesn_someone_else")).toEqual({ ok: false, abortRunaway: false })
+			expect(await settle(sessionId)).toEqual({ ok: true, abortRunaway: false })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toMatchObject({
 				status: "settled",
 			})
