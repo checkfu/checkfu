@@ -633,6 +633,26 @@ describe("automation graph", () => {
 		}),
 	)
 
+	it("refuses a reference to the output of a step that has none", () => {
+		const graph = (reference: string) =>
+			decodeGraph(
+				JSON.stringify({
+					start: "hold",
+					nodes: {
+						hold: {
+							type: "wait",
+							until: { signal: "ready", timeout: 60 },
+							then: { out: "done", timed_out: "done" },
+						},
+						done: { type: "end", result: `Resumed: {{nodes.hold.${reference}}}` },
+					},
+				}),
+			)
+		expect(graphProblems(Option.getOrThrow(graph("output")))).toEqual([
+			'done: "hold" is a step of type wait, which has no output. {{nodes.hold.answer}} is the exit it took.',
+		])
+		expect(graphProblems(Option.getOrThrow(graph("answer")))).toEqual([])
+	})
 	it("validates upstream nodes and URI escapes in JSON Pointer references", () => {
 		const graph = (result: string): AutomationGraph => ({
 			start: "first",
