@@ -867,6 +867,7 @@ export const makeWorkspaceMachine = (options: {
 	const saveWorkspace = async (
 		mode: "sleep" | "checkpoint",
 		signal?: AbortSignal,
+		message = `workspace ${mode}`,
 	): Promise<void> => {
 		attached = undefined
 		const enteredAt = clock()
@@ -891,17 +892,15 @@ export const makeWorkspaceMachine = (options: {
 				const committed =
 					agent === undefined
 						? undefined
-						: await commitThroughAgent(agent, sandbox, `workspace ${mode}`).catch(
-								(error: unknown) => {
-									signal?.throwIfAborted()
-									emit({
-										level: "warning",
-										event: "workspace.save.failed",
-										fields: { session_id: options.key, mode, cause: errorMessage(error) },
-									})
-									return undefined
-								},
-							)
+						: await commitThroughAgent(agent, sandbox, message).catch((error: unknown) => {
+								signal?.throwIfAborted()
+								emit({
+									level: "warning",
+									event: "workspace.save.failed",
+									fields: { session_id: options.key, mode, cause: errorMessage(error) },
+								})
+								return undefined
+							})
 				if (agent !== undefined && committed !== undefined) {
 					bytes = committed
 					if (agent.depCache !== undefined) {
@@ -1455,10 +1454,10 @@ export const makeWorkspaceMachine = (options: {
 			)
 			return { ok: exitCode === 0, output: stdout }
 		},
-		checkpoint: (signal?: AbortSignal): Promise<void> =>
+		checkpoint: (signal?: AbortSignal, message?: string): Promise<void> =>
 			inTurn(async () => {
 				if (record().phase === "awake") {
-					await saveWorkspace("checkpoint", signal)
+					await saveWorkspace("checkpoint", signal, message)
 				}
 			}),
 		sleep: (): Promise<boolean> =>
