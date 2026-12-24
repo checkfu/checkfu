@@ -226,8 +226,6 @@ export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	finishedAt: Schema.Int,
 	firstTokenMs: Schema.NullOr(Schema.Int),
 	firstToolMs: Schema.NullOr(Schema.Int),
-	/** The idle event that settled the run, whose webhook this delivery sends; left out by an older build. */
-	idleSeq: Schema.optionalKey(Schema.Int),
 	/** The tool whose successful call ended a completed turn, which hands the work off when the agent lists it. */
 	handoffCandidate: Schema.optionalKey(Schema.String),
 	/** The person the run is for; left out by an older build. */
@@ -265,6 +263,11 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 		}),
 	),
 )
+
+/** A stored idle webhook, which the object sends as soon as the ending is committed. */
+export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+	readonly outboxSeq: number
+}
 
 /** A delayed failure may only close the segment and request it observed. */
 export interface TurnFailureFence {
@@ -312,8 +315,13 @@ export type EndTurnSegmentResult =
 			readonly type: "ended"
 			readonly stopReason: StopReason
 			readonly events: ReadonlyArray<SessionEventRow>
+			readonly webhook: StoredIdleWebhook | null
 	  }
-	| { readonly type: "paused" | "continues"; readonly events: ReadonlyArray<SessionEventRow> }
+	| {
+			readonly type: "paused" | "continues"
+			readonly events: ReadonlyArray<SessionEventRow>
+			readonly webhook: StoredIdleWebhook | null
+	  }
 	/** Nothing is written: the workspace has to name the budget that stopped the turn. */
 	| {
 			readonly type: "needs_budget_stop"
@@ -1224,14 +1232,23 @@ export const makeSessionStore = (
 		kind: SessionOutboxItem["kind"],
 		payload: unknown,
 		ts: number = now(),
-	): void => {
-		sql.exec(
-			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL)",
+	): number => {
+		const row = sqlOne(
+			sql,
+			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL) RETURNING seq",
 			kind,
 			JSON.stringify(payload),
 			ts,
 			ts,
 		)
+		if (row === undefined) {
+			throw new Error("The outbox row was not stored")
+		}
+		return rowNumber(row, "seq")
+	}
+
+	const deleteOutboxRow = (seq: number): void => {
+		sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
 	}
 
 	const recordRunStarted = (runId: string, turn: number, ts: number): void => {
@@ -2246,7 +2263,6 @@ FROM session_meta WHERE id=1`,
 				finishedAt: settledBy.createdAt,
 				firstTokenMs: timing?.first_token_ms ?? null,
 				firstToolMs: timing?.first_tool_ms ?? null,
-				...(settledBy.type === "session.status_idle" ? { idleSeq: settledBy.seq } : {}),
 				...(candidate === undefined ? {} : { handoffCandidate: candidate }),
 				actor: run.actor ?? null,
 			} satisfies SessionRunSummaryOutboxPayload,
@@ -3170,7 +3186,7 @@ FROM session_meta WHERE id=1`,
 			readonly context?: (context: SessionExtendedContext) => SessionExtendedContext
 		},
 		atMs: number,
-	): ReadonlyArray<SessionEventRow> => {
+	) => {
 		const events: Array<SessionEventRow> = []
 		const append = <Payload extends { readonly type: string }>(
 			prefix: string,
@@ -3252,20 +3268,19 @@ FROM session_meta WHERE id=1`,
 					: {}),
 			}),
 		})
-		if (status?.type === "paused" && settled !== undefined) {
-			// An ended turn's run summary carries its webhook; a pause settles no run.
-			enqueueOutbox(
-				"idle_webhook",
-				{
-					sessionId: meta.sessionId,
-					workspaceId: meta.tenantId,
-					seq: settled.seq,
-					occurred_at: settled.createdAt,
-				},
-				atMs,
-			)
+		if (settled === undefined || status?.type === "terminated") {
+			return { events, webhook: null }
 		}
-		return events
+		const webhook = {
+			sessionId: meta.sessionId,
+			workspaceId: meta.tenantId,
+			seq: settled.seq,
+			occurred_at: settled.createdAt,
+		}
+		return {
+			events,
+			webhook: { ...webhook, outboxSeq: enqueueOutbox("idle_webhook", webhook, atMs) },
+		}
 	}
 
 	/**
@@ -3307,7 +3322,7 @@ FROM session_meta WHERE id=1`,
 				if (callIds.length > 0) {
 					apply({ type: "pause_for_action", callIds })
 				}
-				const events = closeSegmentInTx(
+				const closed = closeSegmentInTx(
 					snapshot,
 					input,
 					{
@@ -3324,7 +3339,7 @@ FROM session_meta WHERE id=1`,
 					},
 					atMs,
 				)
-				return { type: callIds.length === 0 ? "continues" : "paused", events }
+				return { type: callIds.length === 0 ? "continues" : "paused", ...closed }
 			}
 
 			const admission = checkSpendAdmission(state.spend)
@@ -3378,7 +3393,7 @@ FROM session_meta WHERE id=1`,
 						},
 			)
 			const cancelled = cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }
-			const events = closeSegmentInTx(
+			const closed = closeSegmentInTx(
 				snapshot,
 				input,
 				{
@@ -3421,7 +3436,7 @@ FROM session_meta WHERE id=1`,
 				},
 				atMs,
 			)
-			return { type: "ended", stopReason, events }
+			return { type: "ended", stopReason, ...closed }
 		})
 
 	const failRunningTurn = (
@@ -3469,7 +3484,7 @@ FROM session_meta WHERE id=1`,
 							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
 						}
 					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
-			const events = closeSegmentInTx(
+			const closed = closeSegmentInTx(
 				snapshot,
 				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
@@ -3486,7 +3501,7 @@ FROM session_meta WHERE id=1`,
 				},
 				atMs,
 			)
-			return { sessionId: meta.sessionId, events }
+			return { sessionId: meta.sessionId, events: closed.events }
 		})
 
 	const submitUserInput = async (
@@ -4028,6 +4043,7 @@ FROM session_meta WHERE id=1`,
 	return {
 		...runtimeStore,
 		commitToolAnswer,
+		deleteOutboxRow,
 		endTurnSegment,
 		failRunningTurn,
 		migrationReport,

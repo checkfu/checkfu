@@ -1213,6 +1213,71 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		},
 	)
 
+	it.each(["reply", "terminal failure"] as const)(
+		"arms the alarm of a %s in the step that commits it",
+		async (kind) => {
+			const db = new DatabaseSync(":memory:")
+			const sql = makeNodeDoSql(db)
+			let committed = false
+			const armed: Array<number> = []
+			const controller = makeSessionObjectController({
+				sql: {
+					...sql,
+					transaction: (run) => {
+						const result = sql.transaction(run)
+						committed = true
+						queueMicrotask(() => {
+							committed = false
+						})
+						return result
+					},
+				},
+				now: () => 1_700_960_000_000,
+				alarmPlatform: {
+					...NOOP_ALARM,
+					setAlarm: (dueAt) => {
+						if (committed) {
+							armed.push(dueAt)
+						}
+					},
+				},
+			})
+			const { store } = controller
+			try {
+				store.initSession({
+					sessionId: "sesn_armed_ending",
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_in_do",
+					agentVersion: 1,
+					environmentId: "env_in_do",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+				})
+				store.applyAction({ type: "start_turn", runId: "run_1" })
+				store.patchDetails({ open_model_request_id: "req_1", model_requests_started: 1 })
+				await Effect.runPromise(
+					controller.endTurnSegment({
+						turn: 1,
+						segment: 1,
+						openRequestId: "req_1",
+						usage: { input_tokens: 1, output_tokens: 1 },
+						ending:
+							kind === "reply"
+								? { type: "replied", stopReason: "end_turn", input: ["one"], text: "Answer" }
+								: {
+										type: "failed",
+										error: { type: "api_error", message: "Failed." },
+										terminal: true,
+									},
+					}),
+				)
+				expect(armed.at(-1)).toBe(1_700_960_000_000 + (kind === "reply" ? 3000 : 0))
+			} finally {
+				db.close()
+			}
+		},
+	)
+
 	it.each(["terminal failure", "failure", "abort", "lost harness"] as const)(
 		"ignores a late %s of a turn that was already given up",
 		async (late) => {
@@ -1300,7 +1365,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		},
 	)
 
-	it.each(["hangs", "fails"] as const)(
+	it.each(["succeeds", "hangs", "fails"] as const)(
 		"runs the next turn while the webhook of the last one %s",
 		async (delivery) => {
 			const db = new DatabaseSync(":memory:")
@@ -1312,7 +1377,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			const sessionId = SessionId.make(`sesn_webhook_${delivery}`)
 			const published: Array<string> = []
 			const traced: Array<string> = []
-			let broken = true
+			let broken = delivery !== "succeeds"
 			const controller = makeSessionObjectController({
 				sql: makeNodeDoSql(db),
 				now,
@@ -1375,8 +1440,13 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						yield* runner.openSession(makeOpenSessionInput(sessionId))
 						yield* runner.sendUserMessage({ ...ids, text: "one" })
 						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						if (delivery === "succeeds") {
+							expect(published).toHaveLength(1)
+							expect(armedAt).toBe(clockMs + 3000)
+						}
+						clockMs += 3000
 						const first = alarm()
-						if (delivery === "fails") {
+						if (delivery !== "hangs") {
 							yield* Effect.promise(() => first)
 						}
 						yield* runner.sendUserMessage({ ...ids, text: "two" })
@@ -1384,7 +1454,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							settled: true,
 							snapshot: { status: "idle" },
 						})
-						if (delivery === "fails") {
+						if (delivery !== "hangs") {
 							for (let retry = 0; retry < 3; retry += 1) {
 								clockMs += 60_000
 								yield* Effect.promise(alarm)
@@ -1482,7 +1552,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							text: "one",
 						})
 						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
-						void controller.fireAlarm(now())
+						void controller.fireAlarm(now() + 3000)
 						const recorded = Effect.gen(function* () {
 							const runs = yield* tenantMem.service
 								.forTenant(WORKSPACE_ID)

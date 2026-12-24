@@ -51,9 +51,8 @@ const inWorld = async (
 	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionClient>,
 	limiter: WorkspaceRateLimiterService = WorkspaceRateLimiter.defaultValue(),
 	failedKeys: Context.Service.Shape<typeof FailedKeyLimiter> = FailedKeyLimiter.defaultValue(),
-	options?: Parameters<typeof makePiDurableTestLayer>[1],
 ): Promise<void> => {
-	const base = makePiDurableTestLayer(handler, options)
+	const base = makePiDurableTestLayer(handler)
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -484,9 +483,6 @@ it(
 					yield* Effect.promise(() => hosted.sessionClient.controllerFor(first).fireAlarm(tick))
 					expect((yield* send(second, "After the tick")).status).toBeLessThan(300)
 				}),
-			undefined,
-			undefined,
-			{ flushTurnEnd: false },
 		)
 	},
 )

@@ -513,7 +513,6 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					expect(waited.settled).toBe(true)
 					expect(waited.snapshot?.state.lastStopReason).toBe("end_turn")
 					yield* waitOutputs(c, 1)
-					yield* c.flushTenantOutbox()
 
 					const kept = [
 						"readTurnContext",
@@ -1163,7 +1162,6 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					yield* releaseTurn.open
 					expect((yield* c.runnerWaitForTurnSettlement(sid, 1, 5000)).settled).toBe(true)
 					yield* waitOutputs(c, 1)
-					yield* c.flushTenantOutbox()
 					expect(counted.countOf("listWebhookEndpoints")).toBe(1)
 					const delivered = yield* deliveryStore.listDeliveries(webhookId, { limit: 20 })
 					expect(delivered.data.map((d) => d.event_type)).toEqual(["session.status_idled"])
@@ -1177,7 +1175,6 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					})
 					expect((yield* c.runnerWaitForTurnSettlement(sid, 2, 5000)).settled).toBe(true)
 					yield* waitOutputs(c, 2)
-					yield* c.flushTenantOutbox()
 					const after = yield* deliveryStore.listDeliveries(webhookId, { limit: 20 })
 					expect(after.data).toHaveLength(1)
 				}).pipe(Effect.ensuring(releaseTurn.open)),

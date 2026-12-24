@@ -102,6 +102,7 @@ import type {
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
+	StoredIdleWebhook,
 } from "./SessionStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
 
@@ -1332,7 +1333,7 @@ export const makeSessionObjectController = (
 			})
 		})
 
-	const publishIdledWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
+	const publishIdleWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
 		if (options.webhookEvents !== undefined) {
 			await runEffect(
 				options.webhookEvents.publish(
@@ -1342,64 +1343,12 @@ export const makeSessionObjectController = (
 		}
 	}
 
-	const recordRun = async (
-		tenantClient: TenantClientService,
-		run: SessionRunSummaryOutboxPayload,
-	): Promise<void> => {
-		const goals = await runEffect(
-			tenantClient
-				.forTenant(run.workspaceId)
-				.listGoals(run.workspaceId, run.agentId)
-				.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
-		)
-		const measured = goals.filter((goal) => goal.created_at <= run.finishedAt)
-		const results =
-			measured.length === 0
-				? {}
-				: scoreRunGoals(measured, store().runEventTypes(run.turn), store().getRun(run.turn)?.output)
-		await runEffect(
-			tenantClient
-				.forTenant(run.workspaceId)
-				.recordRunIndex({
-					goal_results: results,
-					id: run.runId,
-					workspace_id: run.workspaceId,
-					session_id: run.sessionId,
-					agent_id: run.agentId,
-					agent_version: run.agentVersion,
-					turn: run.turn,
-					status: run.status,
-					stop_reason: run.stopReason,
-					error_type: run.errorType,
-					actor: run.actor ?? null,
-					cost_micro_usd: run.costMicroUsd,
-					...(run.unpricedRequests === undefined
-						? {}
-						: { unpriced_requests: run.unpricedRequests }),
-					input_tokens: run.inputTokens,
-					output_tokens: run.outputTokens,
-					tool_calls: run.toolCalls,
-					started_at: run.startedAt,
-					finished_at: run.finishedAt,
-					first_token_ms: run.firstTokenMs,
-					first_tool_ms: run.firstToolMs,
-					handoff_candidate: run.handoffCandidate ?? null,
-				})
-				.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
-		)
-		if (run.evalRunId !== undefined && options.evalSettlement !== undefined) {
-			await runEffect(
-				options.evalSettlement.deliver({
-					workspaceId: run.workspaceId,
-					evalRunId: run.evalRunId,
-					sessionId: run.sessionId,
-					getRunForEvent: store().getRunForEvent,
-				}),
-			)
-		}
-		if (run.parentSessionId !== undefined) {
-			await runEffect(tellParent(run.parentSessionId, run))
-		}
+	/** Sends a stored webhook without holding the turn. If this fails, the outbox alarm sends the same event id. */
+	const sendIdleWebhook = (webhook: StoredIdleWebhook) => {
+		const sending = publishIdleWebhook(webhook)
+			.then(() => store().deleteOutboxRow(webhook.outboxSeq))
+			.catch(() => undefined)
+		options.waitUntil?.(sending)
 	}
 
 	const deliverOutboxItem = async (
@@ -1412,7 +1361,7 @@ export const makeSessionObjectController = (
 			)
 		}
 		if (item.kind === "idle_webhook") {
-			await publishIdledWebhook(decodeIdleWebhook(item.payloadJson))
+			await publishIdleWebhook(decodeIdleWebhook(item.payloadJson))
 			return
 		}
 		if (item.kind === "trace_export") {
@@ -1451,19 +1400,64 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "run_summary") {
 			const run = decodeSessionRunSummaryOutboxPayload(item.payloadJson)
-			// Neither waits for the other: a webhook that hangs or fails must not hide the run.
-			const results = await Promise.allSettled([
-				recordRun(tenantClient, run),
-				run.idleSeq === undefined
-					? undefined
-					: publishIdledWebhook({ ...run, seq: run.idleSeq, occurred_at: run.finishedAt }),
-			])
-			for (const result of results) {
-				if (result.status === "rejected") {
-					throw result.reason
-				}
+			const goals = await runEffect(
+				tenantClient
+					.forTenant(run.workspaceId)
+					.listGoals(run.workspaceId, run.agentId)
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			const measured = goals.filter((goal) => goal.created_at <= run.finishedAt)
+			const results =
+				measured.length === 0
+					? {}
+					: scoreRunGoals(
+							measured,
+							store().runEventTypes(run.turn),
+							store().getRun(run.turn)?.output,
+						)
+			await runEffect(
+				tenantClient
+					.forTenant(run.workspaceId)
+					.recordRunIndex({
+						goal_results: results,
+						id: run.runId,
+						workspace_id: run.workspaceId,
+						session_id: run.sessionId,
+						agent_id: run.agentId,
+						agent_version: run.agentVersion,
+						turn: run.turn,
+						status: run.status,
+						stop_reason: run.stopReason,
+						error_type: run.errorType,
+						actor: run.actor ?? null,
+						cost_micro_usd: run.costMicroUsd,
+						...(run.unpricedRequests === undefined
+							? {}
+							: { unpriced_requests: run.unpricedRequests }),
+						input_tokens: run.inputTokens,
+						output_tokens: run.outputTokens,
+						tool_calls: run.toolCalls,
+						started_at: run.startedAt,
+						finished_at: run.finishedAt,
+						first_token_ms: run.firstTokenMs,
+						first_tool_ms: run.firstToolMs,
+						handoff_candidate: run.handoffCandidate ?? null,
+					})
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			if (run.evalRunId !== undefined && options.evalSettlement !== undefined) {
+				await runEffect(
+					options.evalSettlement.deliver({
+						workspaceId: run.workspaceId,
+						evalRunId: run.evalRunId,
+						sessionId: run.sessionId,
+						getRunForEvent: store().getRunForEvent,
+					}),
+				)
 			}
-			// Last, since a retry would queue every trace again.
+			if (run.parentSessionId !== undefined) {
+				await runEffect(tellParent(run.parentSessionId, run))
+			}
 			if (options.traces?.sendTrace !== undefined) {
 				await runEffect(
 					queueTraces(tenantClient, store(), run).pipe(
@@ -1874,12 +1868,19 @@ export const makeSessionObjectController = (
 					if (result === null || result.type === "needs_budget_stop") {
 						return result
 					}
-					if (archiving !== null) {
-						await scheduleArchiveTeardown(archiving, nowMs)
+					const expedite = expediteTurnEnd && result.type !== "continues"
+					if (expedite) {
+						expediteTurnEnd = false
 					}
+					// Nothing may be awaited between the commit and these alarms: together they are one write.
+					await Promise.all([
+						scheduleOutboxFlush(nowMs, expedite ? "immediate" : "enqueue"),
+						archiving === null ? undefined : scheduleArchiveTeardown(archiving, nowMs),
+					])
 					await syncRecoveryAlarm(nowMs, currentStore.getState())
-					expediteTurnEnd = false
-					await scheduleOutboxFlush(nowMs, "immediate")
+					if (result.webhook !== null) {
+						sendIdleWebhook(result.webhook)
+					}
 					const sessionId = localSessionId ?? currentStore.getMeta().sessionId
 					for (const row of result.events) {
 						await publishEventIfBus(sessionId, row)

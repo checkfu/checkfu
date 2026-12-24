@@ -456,7 +456,6 @@ export const makePiDurableTestLayer = (
 		builtinTools,
 		webhookSender,
 		webhookAutoDrain,
-		flushTurnEnd = true,
 		webhookPublicationCompleted,
 		systemOneNetwork = fetch,
 		automationHttpNetwork = fetch,
@@ -479,8 +478,6 @@ export const makePiDurableTestLayer = (
 		readonly builtinTools?: Parameters<Registry["install"]>[0]
 		readonly webhookSender?: WebhookHttpSender
 		readonly webhookAutoDrain?: boolean
-		/** Whether a session's outbox runs as its turn ends. Without it a test fires the alarm itself. */
-		readonly flushTurnEnd?: boolean
 		readonly webhookPublicationCompleted?: (event: WebhookEventPublication) => void
 		readonly systemOneNetwork?: typeof fetch
 		readonly automationHttpNetwork?: typeof fetch
@@ -1272,11 +1269,6 @@ export const makePiDurableTestLayer = (
 				const inner = sessionClientMem.service.forSession(sessionId)
 				return {
 					...inner,
-					// No alarm fires here, so the object's outbox runs with the write that fills it.
-					endTurnSegment: (input) =>
-						flushTurnEnd
-							? inner.endTurnSegment(input).pipe(Effect.tap(() => inner.flushTenantOutbox()))
-							: inner.endTurnSegment(input),
 					getToolConfirmation: (id) =>
 						Effect.suspend(() =>
 							Effect.andThen(
