@@ -30,7 +30,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { SessionCoreState } from "./SessionState.ts"
-import type { SessionDetailsRecord, SessionMeta } from "./SessionStore.ts"
+import type { SessionMeta, SessionSnapshot } from "./SessionStore.ts"
 
 /** Streaming preview cursor identifiers persisted inside session extended context. */
 export interface SessionPreviewStateRecord {
@@ -399,7 +399,7 @@ export const decodeModelSpendLimitMicroUsd = (
 export const buildSessionViewSnapshot = (
 	meta: SessionMeta,
 	state: SessionCoreState,
-	details: SessionDetailsRecord,
+	details: SessionSnapshot["details"],
 ): SessionViewSnapshot => {
 	const ext = decodeSessionExtendedContext(details.system_context_json)
 	const resources = decodeSessionResourcesJson(details.resources_json)
@@ -466,5 +466,6 @@ export const buildSessionViewSnapshot = (
 		created_at: DateTime.makeUnsafe(meta.createdAt),
 		updated_at: DateTime.makeUnsafe(meta.updatedAt),
 		archived_at: details.archived_at === null ? null : DateTime.makeUnsafe(details.archived_at),
+		...(details.stopping === undefined ? {} : { stopping: details.stopping }),
 	}
 }

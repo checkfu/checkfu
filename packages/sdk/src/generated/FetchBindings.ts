@@ -9754,7 +9754,12 @@ export type JsonSessionErrorBody = {
 	readonly mcp_server_name?: string
 	readonly resource_id?: string
 }
-export type JsonMachineUseReason = "request" | "background_process" | "verify" | "prepare"
+export type JsonMachineUseReason =
+	| "request"
+	| "background_process"
+	| "verify"
+	| "prepare"
+	| "interrupted_call"
 export type JsonToolConfirmationResultInput = "allow" | "deny"
 export type JsonSendSessionEventsBodyInput = {
 	readonly events: ReadonlyArray<
@@ -15109,6 +15114,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15235,6 +15241,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15373,6 +15380,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15531,6 +15539,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly stopping?: true
 				readonly agent: {
 					readonly id: string
 					readonly type: "agent"
@@ -15654,6 +15663,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15780,6 +15790,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15906,6 +15917,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -16026,6 +16038,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
