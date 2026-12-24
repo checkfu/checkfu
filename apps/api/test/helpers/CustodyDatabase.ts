@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite"
-import type { SQLInputValue } from "node:sqlite"
 import { BEARER_SEND } from "@checkfu/sdk/CredentialTarget"
 import { makeAesGcmCustodyCipher } from "../../src/Connection/CustodyCipher.ts"
 import type { CustodyEncryption } from "../../src/Connection/CustodyCipher.ts"
+import { makeNodeDoSql } from "../../src/Sqlite/NodeSqlStorage.ts"
 import type { CustodySql, HeldSecret } from "../../src/Connection/SecretCustody.ts"
 
 const testCustodyCipher = makeAesGcmCustodyCipher({ keys: ["test-vault-key"] })
@@ -27,35 +27,24 @@ export const makeCustodyDatabase = (path = ":memory:") => {
 	const db = new DatabaseSync(path)
 	let failNext: string | undefined
 	let failNextCommit = false
+	const node = makeNodeDoSql(db)
 	const sql: CustodySql = {
 		exec: (query, ...bindings) => {
 			if (failNext !== undefined && query.startsWith(failNext)) {
 				failNext = undefined
 				throw new Error(`stopped at ${query}`)
 			}
-			const statement = db.prepare(query)
-			const values = bindings as ReadonlyArray<SQLInputValue>
-			if (statement.columns().length > 0) {
-				return statement.all(...values)
-			}
-			statement.run(...values)
-			return []
+			return node.exec(query, ...bindings)
 		},
-		transaction: (run) => {
-			db.exec("BEGIN")
-			try {
+		transaction: (run) =>
+			node.transaction(() => {
 				const result = run()
 				if (failNextCommit) {
 					failNextCommit = false
 					throw new Error("stopped before COMMIT")
 				}
-				db.exec("COMMIT")
 				return result
-			} catch (error) {
-				db.exec("ROLLBACK")
-				throw error
-			}
-		},
+			}),
 	}
 	const ids = (query: string): ReadonlyArray<string> =>
 		db

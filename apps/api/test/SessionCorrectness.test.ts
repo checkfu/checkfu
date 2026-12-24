@@ -28,32 +28,10 @@ import {
 } from "../src/Session/SessionState.ts"
 import { makeSessionStore } from "../src/Session/SessionStore.ts"
 import type { SessionStore } from "../src/Session/SessionStore.ts"
-import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("ws_correctness")
-
-const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
-	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
-		const stmt = db.prepare(query)
-		if (stmt.columns().length > 0) {
-			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
-		}
-		stmt.run(...bindings)
-		return []
-	},
-	transaction: <A>(fn: () => A): A => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const out = fn()
-			db.exec("COMMIT")
-			return out
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
-})
 
 const makeReply = (text: string): HarnessReply => ({
 	thinking: null,
@@ -147,7 +125,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 
 		// 2. Two separate SessionRunner isolates sharing one SQLite SessionDO database.
 		const db = new DatabaseSync(":memory:")
-		const sql = wrapNodeSqlite(db)
+		const sql = makeNodeDoSql(db)
 		const fixedClock = 1_700_000_000_000
 		const store: SessionStore = makeSessionStore(sql, { now: () => fixedClock })
 		const sharedClient = makeSessionClientFromStores(() => store)
@@ -267,7 +245,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 
 	it("persists cross-isolate queued messages in SQLite, drains on completion, and records zero false strikes on ensureTurnActive", async () => {
 		const db = new DatabaseSync(":memory:")
-		const sql = wrapNodeSqlite(db)
+		const sql = makeNodeDoSql(db)
 		const nowMs = 1_700_000_100_000
 		const store: SessionStore = makeSessionStore(sql, { now: () => nowMs })
 		const sharedClient = makeSessionClientFromStores(() => store)
@@ -373,7 +351,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 
 	it("drives autonomous SessionDO recovery alarms with alarm-only strikes, survives isolate replacement, and seals after 3 strikes in 15m", async () => {
 		const db = new DatabaseSync(":memory:")
-		const sql = wrapNodeSqlite(db)
+		const sql = makeNodeDoSql(db)
 		let clockMs = 1_700_000_200_000
 		let scheduledAlarmAt: number | null = null
 		let activeRecoveryDriver: SessionRecoveryDriverService | undefined
@@ -591,7 +569,7 @@ for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 		"commits " + cause + " exactly once for request %s",
 		async (openRequestId) => {
 			using db = new DatabaseSync(":memory:")
-			const sql = wrapNodeSqlite(db)
+			const sql = makeNodeDoSql(db)
 			const getStore = () => makeSessionStore(sql, { now: () => 1000 })
 			const published: Array<string> = []
 			const tenant = makeTenantClientMemory(() => 1000)
