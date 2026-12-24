@@ -37,6 +37,8 @@ export type FakeOpenAIAction =
 			readonly kind: "http_error"
 			readonly status: number
 			readonly message: string
+			/** Seconds the provider asks to wait; 0 by default. */
+			readonly retryAfter?: number
 	  }
 	| {
 			readonly kind: "reply"
@@ -581,7 +583,10 @@ export const startFakeOpenAIResponsesServer = async (
 				return
 			}
 			if (action.kind === "http_error") {
-				res.writeHead(action.status, { "content-type": "application/json", "retry-after": "0" })
+				res.writeHead(action.status, {
+					"content-type": "application/json",
+					"retry-after": String(action.retryAfter ?? 0),
+				})
 				res.end(
 					JSON.stringify({
 						error: {

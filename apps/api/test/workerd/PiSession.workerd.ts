@@ -127,6 +127,8 @@ const largePng = () => {
 		pngChunk("IEND", Buffer.alloc(0)),
 	])
 }
+// Longer than a turn waits for a provider, so the first failure ends the turn.
+const AN_HOUR = 3600
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -404,8 +406,17 @@ describe("PiSession real Durable Object under workerd", () => {
 				}
 				await ready
 				return failure === "truncated stream"
-					? { kind: "hold", release: Promise.resolve(null) }
-					: { kind: "http_error", status: failure === "rate limit" ? 429 : 503, message: failure }
+					? {
+							kind: "reply",
+							text: "Half an answer.",
+							holdAfter: { splitAt: 4, release: Promise.reject(new Error("The stream was cut.")) },
+						}
+					: {
+							kind: "http_error",
+							status: failure === "rate limit" ? 429 : 503,
+							message: failure,
+							retryAfter: AN_HOUR,
+						}
 			})
 			try {
 				expect(
@@ -931,7 +942,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			})
 			fakeOpenAI.setHandler((request) => {
 				if (request.lastUserText.startsWith("Refund")) {
-					return { kind: "http_error", status: 429, message: "rate limit" }
+					return { kind: "http_error", status: 429, message: "rate limit", retryAfter: AN_HOUR }
 				}
 				const n = Number(/What is (\d+) plus \1\?/u.exec(request.lastUserText)?.[1] ?? "0")
 				return {
@@ -1195,7 +1206,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			})
 			fakeOpenAI.setHandler((request) =>
 				request.lastUserText.startsWith("Fail")
-					? { kind: "http_error", status: 429, message: "rate limit" }
+					? { kind: "http_error", status: 429, message: "rate limit", retryAfter: AN_HOUR }
 					: { kind: "reply", text: `Echo: ${request.lastUserText}` },
 			)
 			const session = await createResource<SessionResource>("/v1/sessions", {

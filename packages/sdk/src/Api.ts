@@ -4979,7 +4979,7 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	),
 }).annotate({
 	description:
-		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action.",
+		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action.",
 })
 /** Wire schema for a `session.error` session event. */
 export const SessionErrorSessionEvent = wireSessionEvent(

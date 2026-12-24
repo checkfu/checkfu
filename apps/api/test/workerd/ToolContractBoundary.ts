@@ -100,11 +100,11 @@ export const assertManagedToolBoundary = (options: {
 		expect(
 			events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
 			diagnostic,
-		).toBe("retries_exhausted")
+		).toBe("tool_limit")
 		expect(
 			events.filter(({ type }) => type === "session.error"),
 			diagnostic,
-		).toMatchObject([{ error: { type: "tool_limit", retry_status: { type: "exhausted" } } }])
+		).toEqual([])
 	}
 
 	expect(physicalCalls, diagnostic).toEqual(expectedEchoCalls)
