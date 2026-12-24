@@ -78,8 +78,18 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 				return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
 			}
 			if (argv[0] === "mkdir" && argv[1] === "-p") {
-				mkdirSync(toHost(argv.at(-1) ?? ""), { recursive: true })
+				for (const path of argv.slice(3)) {
+					mkdirSync(toHost(path), { recursive: true })
+				}
 				return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
+			}
+			if (argv[0] === "sh" && argv[2]?.startsWith("while ")) {
+				const ran = spawnSync(
+					"sh",
+					argv.slice(1).map((arg) => (arg.startsWith("/") ? toHost(arg) : arg)),
+					{ encoding: "utf8", input: options?.stdin },
+				)
+				return Effect.succeed({ exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr })
 			}
 			if (argv[0] === "find") {
 				const root = argv[2] ?? ""
@@ -255,6 +265,25 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(largestRead).toBeLessThanOrEqual(MOUNT_PART_BYTES)
 		expect(largestWrite).toBeLessThanOrEqual(MOUNT_PART_BYTES)
 	}, 120_000)
+
+	it("writes many mounted files in a few commands", async () => {
+		const { sandbox, commands, toHost } = makeFakeSandbox()
+		const notes = Array.from({ length: 250 }, (_, index) => ({
+			relativePath: `topic ${index % 5}/it's $HOME ${index}.md`,
+			content: index === 7 ? "" : `é note ${index}\n`.repeat(index % 40),
+		}))
+		await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [{ name: "notes", access: "read_write", files: notes }],
+			}),
+		)
+		for (const { relativePath, content } of notes) {
+			expect(readFileSync(toHost(`${MEMORY_MOUNT_ROOT}/notes/${relativePath}`), "utf8")).toBe(
+				content,
+			)
+		}
+		expect(commands.length).toBeLessThan(20)
+	})
 
 	it("materializes skills, uploads, and artifacts as read-only root-owned files and writable memory stores for the agent user", async () => {
 		const { sandbox, files, commands } = makeFakeSandbox()
