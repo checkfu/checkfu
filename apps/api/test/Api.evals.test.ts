@@ -23,7 +23,12 @@ import {
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
-const call = <A>(apiFetch: ApiFetch, method: "GET" | "POST", path: string, body?: unknown) =>
+const call = <A>(
+	apiFetch: ApiFetch,
+	method: "GET" | "POST" | "DELETE",
+	path: string,
+	body?: unknown,
+) =>
 	Effect.gen(function* () {
 		const res = yield* sendRequest(apiFetch, {
 			method,
@@ -283,6 +288,52 @@ describe("Evals", () => {
 			)
 		} finally {
 			gate.resolve()
+			await closeAll()
+		}
+	})
+	it("deletes a set with its versions and results, and still knows its cases' sessions", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, "a private reply", 10, 1)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Answer",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Copied",
+						cases: [{ id: "one", input: "a private message", expected: "yes" }],
+						graders: [{ type: "exact_match" }],
+					})
+					const path = `/v1/eval_sets/${set.body.id}`
+					yield* call(apiFetch, "POST", path, { graders: [{ type: "contains" }] })
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					yield* settledRun(apiFetch, run.body.id)
+
+					expect(yield* call(apiFetch, "DELETE", path)).toEqual({
+						status: 200,
+						body: { id: set.body.id, type: "eval_set_deleted" },
+					})
+					for (const gone of [path, `${path}/runs`, `/v1/eval_runs/${run.body.id}`]) {
+						expect((yield* call(apiFetch, "GET", gone)).status, gone).toBe(404)
+					}
+					expect((yield* call(apiFetch, "DELETE", path)).status).toBe(404)
+					const suggested = yield* call<{ readonly set: unknown }>(
+						apiFetch,
+						"GET",
+						`/v1/agents/${agent.body.id}/eval_suggestions`,
+					)
+					expect(suggested.body.set).toBeNull()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
 			await closeAll()
 		}
 	})

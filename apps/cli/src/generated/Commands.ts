@@ -7276,6 +7276,38 @@ const evalSetsCreateCommand = CommandMake(
 	),
 )
 
+const evalSetsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets delete",
+	apiGroup: "sessions",
+	apiEndpoint: "deleteEvalSet",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const evalSetsDeleteCommand = CommandMake(
+	"delete",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Eval set ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
+	),
+)
+
 const evalSetsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "eval-sets list",
 	apiGroup: "sessions",
@@ -18047,6 +18079,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Sets of cases to test an agent version with"),
 			CommandWithSubcommands([
 				evalSetsCreateCommand,
+				evalSetsDeleteCommand,
 				evalSetsListCommand,
 				evalSetsRetrieveCommand,
 				evalSetsUpdateCommand,

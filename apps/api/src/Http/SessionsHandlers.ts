@@ -5036,6 +5036,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(409, "The eval set changed during the update. Try again.")
 				}).pipe(handled),
 			)
+			.handle("deleteEvalSet", ({ params: { eval_set_id: id } }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					if (!(yield* tenants.forTenant(workspaceId).deleteEvalSet(workspaceId, id))) {
+						return yield* reject(404, `Eval set ${id} not found.`, { resource_id: id })
+					}
+					return { id, type: "eval_set_deleted" as const }
+				}).pipe(handled),
+			)
 			.handle("createEvalRun", ({ payload }) =>
 				Effect.flatMap(CurrentWorkspace, (workspaceId) => startEvalRun(workspaceId, payload)).pipe(
 					handled,

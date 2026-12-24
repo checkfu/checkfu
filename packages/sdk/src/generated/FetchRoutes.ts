@@ -209,6 +209,8 @@ export const evalRunsRetrieve =
 	"evalRuns.retrieve GET /v1/eval_runs/{eval_run_id} 0" as SdkFetchRoute<"evalRuns.retrieve">
 export const evalSetsCreate =
 	"evalSets.create POST /v1/eval_sets 24" as SdkFetchRoute<"evalSets.create">
+export const evalSetsDelete =
+	"evalSets.delete DELETE /v1/eval_sets/{eval_set_id} 0" as SdkFetchRoute<"evalSets.delete">
 export const evalSetsList =
 	"evalSets.list GET /v1/eval_sets 0 page limit" as SdkFetchRoute<"evalSets.list">
 export const evalSetsRetrieve =

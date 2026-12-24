@@ -339,6 +339,57 @@
 					}
 				}
 			},
+			"DELETE /v1/eval_sets/{eval_set_id}": {
+				"operationId": "sessions.deleteEvalSet",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "eval_set_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id", "type"],
+						"requiredFields": ["id", "type"],
+						"schemaHash": "63bbed7e497e04c5e41787aa4fa0a87aebcf6604b9d9c5ad0633ed8306c941d8"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/files/{file_id}": {
 				"operationId": "files.delete",
 				"parameters": [
@@ -23638,6 +23689,7 @@
 					"EvalRunListItem",
 					"EvalRunResource",
 					"EvalRunSummary",
+					"EvalSetDeleted",
 					"EvalSetId",
 					"EvalSetResource",
 					"EvalSetSummary",
@@ -24168,6 +24220,7 @@
 					"EvalRunListItem",
 					"EvalRunResource",
 					"EvalRunSummary",
+					"EvalSetDeleted",
 					"EvalSetId",
 					"EvalSetResource",
 					"EvalSetSummary",
@@ -25927,6 +25980,7 @@
 					"evalRunsCreate",
 					"evalRunsRetrieve",
 					"evalSetsCreate",
+					"evalSetsDelete",
 					"evalSetsList",
 					"evalSetsRetrieve",
 					"evalSetsRunsList",
@@ -27683,6 +27737,11 @@
 			"evalSets.create": {
 				"httpMethod": "POST",
 				"path": "/v1/eval_sets",
+				"kind": "unary"
+			},
+			"evalSets.delete": {
+				"httpMethod": "DELETE",
+				"path": "/v1/eval_sets/{eval_set_id}",
 				"kind": "unary"
 			},
 			"evalSets.list": {
@@ -31949,6 +32008,18 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				}
+			]
+		},
+		"checkfu eval-sets delete": {
+			"command": "checkfu eval-sets delete",
+			"args": [],
+			"flags": [
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},
@@ -37491,6 +37562,13 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false
+			},
+			"evalSets_delete": {
+				"method": "DELETE",
+				"path": "/v1/eval_sets/{eval_set_id}",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": true
 			},
 			"evalSets_list": {
 				"method": "GET",

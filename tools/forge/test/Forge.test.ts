@@ -619,6 +619,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "eval-sets",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/eval_sets/{eval_set_id}",
+			},
+			{
+				group: "eval-sets",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/eval_sets",
