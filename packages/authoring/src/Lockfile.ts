@@ -22,7 +22,7 @@ const resourceKey = Schema.String.check(
 	}),
 )
 const resourceId = Schema.String.check(
-	Schema.isPattern(/^(?:agent|env|auto|memstore|vlt)_[A-Za-z0-9_-]+$/u),
+	Schema.isPattern(/^(?:agent|env|auto|memstore|vlt|whe|bdg)_[A-Za-z0-9_-]+$/u),
 )
 
 const ownerPrefix = {
@@ -31,6 +31,8 @@ const ownerPrefix = {
 	automation: "auto_",
 	memory_store: "memstore_",
 	vault: "vlt_",
+	webhook: "whe_",
+	budget: "bdg_",
 } as const
 
 const ResourceEntry = Schema.Struct({
@@ -100,6 +102,15 @@ const PendingCreate = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literals(["environment", "memory_store", "vault"]),
 		...pendingIdentity,
+	}),
+	Schema.Struct({
+		kind: Schema.Literals(["webhook", "budget"]),
+		...pendingIdentity,
+		dependencies: Schema.Struct({
+			attachments: Schema.optionalKey(
+				Schema.Record(Schema.String, ResourceId).check(validDependencyPaths),
+			),
+		}),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("agent"),

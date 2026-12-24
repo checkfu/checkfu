@@ -26,6 +26,7 @@ const BUDGET_COLUMNS =
 	"id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind, soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at, unpriced_period_key"
 const WEBHOOK_COLUMNS =
 	"id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision, secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at, failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at"
+/** The columns of an audit record, in the order they are written. */
 export const AUDIT_RECORD_COLUMNS =
 	"id, workspace_id, sequence, action, actor_id, resource_id, detail_json, previous_head_hash, content_hash, head_hash, redaction_target_record_id, redaction_original_hash, redaction_replacement_hash, occurred_at_ms"
 

@@ -34611,12 +34611,6 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
-				},
-				{
-					"name": "unrestricted-egress",
-					"aliases": [],
-					"required": false,
-					"type": "boolean"
 				}
 			]
 		},
@@ -37392,6 +37386,23 @@
 			],
 			"schemaHash": "df60ea265df97008a03b7d43b4431d1bea8b3d7de1ee5f4830c7c477f8e8bdf7"
 		},
+		"budget": {
+			"fields": [
+				"$schema",
+				"action",
+				"hard_limit",
+				"metric",
+				"name",
+				"scope_kind",
+				"scope_resource_id",
+				"soft_limit",
+				"type",
+				"window_kind"
+			],
+			"required": ["hard_limit", "name"],
+			"defs": [],
+			"schemaHash": "677f63e9a52c828af4eae565e03689b30c75cc23ffe71b8628e2c4c6a694a40e"
+		},
 		"channel": {
 			"fields": [
 				"$schema",
@@ -37433,6 +37444,12 @@
 			"required": ["display_name"],
 			"defs": [],
 			"schemaHash": "4dbc60a5f03c61ae7267cbe26e8d436c1c4337caf5f3cdd3f3ca4cc73380443b"
+		},
+		"webhook": {
+			"fields": ["$schema", "description", "event_types", "filters", "type", "url"],
+			"required": ["event_types", "url"],
+			"defs": [],
+			"schemaHash": "224292594315fd0f6c246d13b1a12b7821f7b510e04338c7af394a85f3febfe2"
 		}
 	},
 	"mcp": {

@@ -45,7 +45,8 @@ export const startToolPauseFixture = async (signal: AbortSignal, config?: string
 			return { kind: "reply", text: setupReply }
 		}
 		if (input === unavailable) {
-			return { kind: "http_error", status: 500, message: "Unavailable" }
+			// A wait this long ends the turn at once: a shorter one is waited out for minutes.
+			return { kind: "http_error", status: 500, message: "Unavailable", retryAfter: 3600 }
 		}
 		if (step === 1) {
 			return {
