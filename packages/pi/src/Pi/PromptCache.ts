@@ -1,13 +1,29 @@
 import type { Api, CacheRetention, Message, Model } from "@earendil-works/pi-ai"
+import { contentText } from "@earendil-works/pi-ai/utils/text"
 import { GenerationTask, defineExtension, hook } from "@earendil-works/pi-durable"
 import type { Extension, JsonObject } from "@earendil-works/pi-durable"
 import { SessionSystemContext } from "./PiDocRegistry.ts"
+
+const FNV1A_64_OFFSET = 0xcb_f2_9c_e4_84_22_23_25n
+const FNV1A_64_PRIME = 0x01_00_00_00_01_b3n
+const FNV1A_64_MASK = 0xff_ff_ff_ff_ff_ff_ff_ffn
+const encoder = new TextEncoder()
 
 /**
  * Request long prompt-cache retention (`1h` on Anthropic, `24h` on OpenAI) where
  * the provider supports it; `pi-ai` falls back automatically for providers that do not.
  */
 export const PROMPT_CACHE_RETENTION: CacheRetention = "long"
+
+/** Computes a 64-bit FNV-1a hexadecimal digest of a serialized prompt prefix for cache comparison. */
+export const hashPromptPrefix = (text: string): string => {
+	let hash = FNV1A_64_OFFSET
+	for (const byte of encoder.encode(text)) {
+		hash ^= BigInt(byte)
+		hash = (hash * FNV1A_64_PRIME) & FNV1A_64_MASK
+	}
+	return hash.toString(16).padStart(16, "0")
+}
 
 /**
  * Counts the contiguous leading `system` messages produced by Pi Durable for the
@@ -19,6 +35,34 @@ const leadingSystemMessageCount = (messages: ReadonlyArray<Message>): number => 
 		count += 1
 	}
 	return count
+}
+
+/**
+ * Canonically serializes the static leading system prefix (content, sorted sections,
+ * and tool declarations — excluding volatile timestamps) so two runs of the same
+ * agent version can be compared byte-for-byte.
+ */
+export const serializeStablePromptPrefix = (messages: ReadonlyArray<Message>): string => {
+	const headCount = leadingSystemMessageCount(messages)
+	const stableEntries = messages.slice(0, headCount).map((message) => {
+		if (message.role !== "system") {
+			return null
+		}
+		const sections =
+			message.sections === undefined
+				? undefined
+				: Object.fromEntries(
+						Object.entries(message.sections).toSorted(([a], [b]) => a.localeCompare(b)),
+					)
+		return {
+			role: message.role,
+			content: contentText(message.content),
+			...(sections === undefined ? {} : { sections }),
+			...(message.toolsAdded === undefined ? {} : { toolsAdded: message.toolsAdded }),
+			...(message.toolsRemoved === undefined ? {} : { toolsRemoved: message.toolsRemoved }),
+		}
+	})
+	return JSON.stringify(stableEntries)
 }
 
 /** Named system section key holding per-session dynamic context after the static prompt head. */
