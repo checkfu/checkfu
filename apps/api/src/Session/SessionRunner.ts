@@ -1951,11 +1951,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
 		Effect.gen(function* () {
 			const page = yield* stub
-				.listEvents({ types: ["user.message"], order: "desc", limit: 20 })
-				.pipe(Effect.catchDefect(() => Effect.succeed({ data: [], nextCursor: null })))
+				.readTurnEvents(turn, ["user.message"])
+				.pipe(Effect.catchDefect(() => Effect.succeed([])))
 			const messages: Array<QueuedTurnMessage> = []
-			for (const row of page.data.toReversed()) {
-				if (row.turn !== turn) {
+			for (const row of page) {
+				if (row.type !== "user.message") {
 					continue
 				}
 				const decoded = decodeStoredUserMessagePayload(row.payloadJson)

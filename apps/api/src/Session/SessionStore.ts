@@ -1239,7 +1239,7 @@ export const makeSessionStore = (
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
-			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY p.seq DESC LIMIT 1",
+			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1",
 		)
 		if (last === undefined) {
 			return currentTurn + 1
@@ -2276,7 +2276,7 @@ FROM session_meta WHERE id=1`,
 	const storeCutRuns = (lastTurn: number, firstCutTurn: number): void => {
 		for (let turn = firstCutTurn; turn <= lastTurn; turn += 1) {
 			const run = summarizeTurn(turn)
-			if (run.firstSeq !== null) {
+			if (!neverStarted(run, getState())) {
 				sql.exec(
 					"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 					turn,
@@ -2338,6 +2338,10 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
+	/** Every message given this turn was taken back before it started, so no run has it. */
+	const neverStarted = (run: SessionRunRecord, state: SessionCoreState): boolean =>
+		run.startedAt === null && queuedRun(run.turn, state) === null
+
 	const storedRuns = (from: number, to: number): Map<number, SessionRunRecord> =>
 		new Map(
 			sqlAll(
@@ -2365,8 +2369,7 @@ FROM session_meta WHERE id=1`,
 			return settled
 		}
 		const run = summarizeTurn(turn)
-		// Every message given this turn was taken back before it started, so no run has it.
-		if (!live && run.startedAt === null && queuedRun(turn, state) === null) {
+		if (!live && neverStarted(run, state)) {
 			return null
 		}
 		if (live) {
@@ -3561,16 +3564,15 @@ FROM session_meta WHERE id=1`,
 			const waiting = rows.map((row) =>
 				decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 			)
-			const turn = waiting[0]?.turn ?? before.turn + 1
+			// The lowest turn, and only its rows: v0.0.9 may have queued one for it behind a later turn.
+			const turn = Math.min(...waiting.map((next) => next.turn))
 			const inputs = waiting.filter((next) => next.turn === turn)
 			const transition = reduceSession(before, { type: "start_turn", runId: input.runId, turn })
 			if (!transition.turnStarted) {
 				return { claimed: false as const, inputs: [] }
 			}
-			const lastRow = rows[inputs.length - 1]
-			const maxSeq = lastRow === undefined ? 0 : rowNumber(lastRow, "seq")
 			const ts = atMs ?? now()
-			sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", maxSeq)
+			sql.exec("DELETE FROM pending_inputs WHERE json_extract(payload_json, '$.turn') = ?", turn)
 			sql.exec(
 				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
 				JSON.stringify(transition.state),

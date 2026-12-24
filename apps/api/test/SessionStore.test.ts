@@ -1374,7 +1374,11 @@ const waitingStore = () => {
 		harness: "pi",
 		model: "provider/model",
 	})
-	const send = (inputId: string, actor: string, more: { readonly steeredTurn?: number } = {}) =>
+	const send = (
+		inputId: string,
+		actor: string,
+		more: { readonly steeredTurn?: number; readonly maxPending?: number } = {},
+	) =>
 		store.submitUserInput({
 			runId: `run_${inputId}`,
 			inputId,
@@ -1387,7 +1391,35 @@ const waitingStore = () => {
 	const waiting = () =>
 		store.listPendingInputs().map(({ inputId, payload }) => [inputId, payload.turn])
 	const logged = () => store.listEvents().data.map(({ eventId, turn }) => [eventId, turn])
-	return { store, send, waiting, logged, close }
+	/** Queues a message as v0.0.9 does: always for the next turn, whatever already waits. */
+	const sendOnOldRelease = async (inputId: string, actor: string) => {
+		const turn = store.getState().turn + 1
+		await store.appendEvent({
+			eventId: inputId,
+			turn,
+			type: "user.message",
+			payload: { type: "user.message", content: [], actor },
+		})
+		sql.exec(
+			"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+			inputId,
+			JSON.stringify({ event_id: inputId, text: inputId, images: [], turn }),
+			1000,
+		)
+	}
+	/** Ends the running turn, then runs every waiting one: its number and its messages. */
+	const runWaiting = () => {
+		const ran: Array<readonly [number, ReadonlyArray<string>]> = []
+		for (;;) {
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			const drained = store.drainPendingInputs({ runId: `run_${ran.length}` })
+			if (!drained.claimed) {
+				return ran
+			}
+			ran.push([drained.turn, drained.inputs.map((input) => input.event_id)])
+		}
+	}
+	return { store, send, waiting, logged, sendOnOldRelease, runWaiting, close }
 }
 
 it("queues a late steer behind the messages already waiting, in a turn of its own sender", async () => {
@@ -1463,6 +1495,41 @@ it("takes another sender's message while a full queue is held, and lets the held
 			inputs: [{ event_id: "a1" }, { event_id: "a2" }],
 		})
 		expect(waiting()).toEqual([["b", 3]])
+	} finally {
+		close()
+	}
+})
+
+it("runs every waiting message once after an earlier release queued one behind a later turn", async () => {
+	const { send, sendOnOldRelease, runWaiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "alice")
+		await send("b", "bob")
+		await sendOnOldRelease("c", "carol")
+		expect(runWaiting()).toEqual([
+			[2, ["a", "c"]],
+			[3, ["b"]],
+		])
+	} finally {
+		close()
+	}
+})
+
+it("keeps turn numbers rising and senders apart after an earlier release queued a message", async () => {
+	const { store, send, sendOnOldRelease, runWaiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "alice")
+		await send("b", "bob")
+		await store.cancelPendingInput("a")
+		await sendOnOldRelease("c", "carol")
+		expect(await send("d", "dave", { maxPending: 9 })).toMatchObject({ turn: 4 })
+		expect(runWaiting()).toEqual([
+			[2, ["c"]],
+			[3, ["b"]],
+			[4, ["d"]],
+		])
 	} finally {
 		close()
 	}
