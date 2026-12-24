@@ -5,7 +5,7 @@ import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
-import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
+import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
@@ -762,7 +762,7 @@ it.each(["step", "branch"])(
 					expect(sent).toEqual(["/first"])
 					const automations = yield* AutomationClient
 					const object = automations.forRun(run)
-					const branches = yield* object.erase()
+					const branches = yield* object.eraseWithBranches()
 					expect(branches).toHaveLength(mode === "branch" ? 2 : 0)
 					for (const id of [run, ...branches]) {
 						const erased = automations.forRun(id)
@@ -992,6 +992,38 @@ it(
 				expect((yield* object.getDetails()).description).toBeNull()
 				expect(yield* object.listVersions()).toEqual([])
 				expect(yield* object.listMcpEventFirings("sub", 5)).toEqual([])
+			}),
+		)
+	},
+)
+
+it(
+	"keeps a run's branches when its object still runs the release before this one",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Lagging run")
+				const automations = yield* AutomationClient
+				const run = automations.forRun(gone.run)
+				yield* run.openForkBranch("wfbranch_1", "fork")
+				// The release before this one deleted the branches with the run and answered nothing.
+				const before = {
+					...run,
+					erase: () => Effect.asVoid(run.eraseWithBranches()),
+					eraseWithBranches: () => Effect.die(new ObjectUpdating({ method: "eraseWithBranches" })),
+				}
+				const executor = yield* makeAutomationRunExecutor.pipe(
+					Effect.provideService(AutomationClient, {
+						...automations,
+						forRun: (id) => (id === gone.run ? before : automations.forRun(id)),
+					}),
+				)
+				expect(Exit.isFailure(yield* Effect.exit(executor.eraseRun(gone.run)))).toBe(true)
+				expect(yield* run.getRun()).not.toBeNull()
+				expect(yield* run.listForkBranches("fork")).toHaveLength(1)
+				yield* (yield* AutomationRunExecutor).eraseRun(gone.run)
+				expect(yield* run.getRun()).toBeNull()
 			}),
 		)
 	},

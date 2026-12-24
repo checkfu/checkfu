@@ -231,7 +231,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 			})
 			await Effect.runPromise(begin)
 			await Effect.runPromise(run.openForkBranch("wfbranch_1", "run_1/parallel/1"))
-			expect(await Effect.runPromise(run.erase())).toEqual(["wfbranch_1"])
+			expect(await Effect.runPromise(run.eraseWithBranches())).toEqual(["wfbranch_1"])
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					expect(yield* run.claimDispatch("write")).toBe(false)
@@ -263,7 +263,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 			for (const start of [begin, run.openForkBranch("wfbranch_2", "run_1/parallel/1")]) {
 				expect(Exit.isFailure(await Effect.runPromiseExit(start))).toBe(true)
 			}
-			expect(await Effect.runPromise(run.erase())).toEqual(["wfbranch_1"])
+			expect(await Effect.runPromise(run.eraseWithBranches())).toEqual(["wfbranch_1"])
 		} finally {
 			close()
 		}
