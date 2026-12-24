@@ -13,6 +13,7 @@ const RELEASE_CAPABILITIES = [
 	"mcp_elicitation",
 	"self_hosted_runners",
 	"session_runtime",
+	"sparse_checkout",
 	"stateless_runs",
 	"workspace_write",
 ]
