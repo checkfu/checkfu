@@ -77,6 +77,7 @@ const workerdGroups = {
 	// Kills, crashes and retries, each waiting on real alarms: the slowest files that had no group.
 	"crash-recovery": workerd("acceptance", [
 		"LifecycleKills",
+		"MixedRunEnd",
 		"MixedVersions",
 		"OutboxCrash",
 		"ScriptedRecoverySpend",
