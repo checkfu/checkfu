@@ -6,6 +6,7 @@ import {
 	MAX_TOOL_CALLS_PER_TURN,
 	MAX_TOOL_INPUT_JSON_LENGTH,
 	MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH,
+	classifyToolKind,
 } from "../src/Protocol/SessionFields.ts"
 import {
 	boundToolEvents,
@@ -102,6 +103,38 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		}
 		const results = bounds.events().filter((event) => event.type === "tool_result")
 		expect(results.map((event) => event.machine)).toEqual([machine, undefined])
+	})
+
+	it("keeps the machine time of two calls in one reply that share a call id", () => {
+		const machine = (duration_ms: number) => ({
+			started_at: "2026-01-01T00:00:00.000Z",
+			duration_ms,
+		})
+		const bounds = boundToolEvents(1)
+		bounds.use({ id: "same", name: "bash", input: { command: "one" } })
+		bounds.use({ id: "same", name: "build", input: { command: "two" } })
+		const ran = { content: [{ type: "text" as const, text: "ok" }], is_error: false }
+		bounds.result({ ...ran, id: "same", name: "build", task_id: 8, machine: machine(600) })
+		bounds.result({ ...ran, id: "same", name: "bash", task_id: 7, machine: machine(500) })
+		// Which arguments belong to which result is unknown, so they are left out.
+		const expected = (task: number, name: string, duration_ms: number) => [
+			{
+				type: "tool_use",
+				tool_use_id: toolUseId(1, task),
+				name,
+				tool_kind: classifyToolKind(name, undefined),
+				input: {},
+				truncated: true,
+			},
+			{
+				type: "tool_result",
+				tool_use_id: toolUseId(1, task),
+				...ran,
+				machine: machine(duration_ms),
+			},
+		]
+		expect(bounds.events()).toEqual([...expected(8, "build", 600), ...expected(7, "bash", 500)])
+		expect(bounds.complete()).toBe(false)
 	})
 
 	it("lists a subagent's calls before the result of the subagent call that started it", () => {
