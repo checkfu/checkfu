@@ -1,5 +1,13 @@
 import { readFile } from "node:fs/promises"
 import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/pi/session-protocol"
+import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import {
+	MAX_EVAL_CASES,
+	MAX_EVAL_GRADERS,
+	MAX_IMPORTED_MESSAGES_PER_CALL,
+	MAX_SCHEDULED_USER_MESSAGES,
+} from "@checkfu/sdk/Limits"
+import { BUILTIN_TOOL_NAMES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
 import { DEFAULT_TURN_TIMEOUT_MS } from "../../packages/domain/src/Session/Harness.external.ts"
 
@@ -25,4 +33,26 @@ it("states a turn's tool call cap and deadline as the code enforces them, on the
 		`a turn is bounded by ${MAX_TOOL_CALLS_PER_TURN} tool calls and by a deadline of ${minutes} minutes`,
 	)
 	expect(budgets).not.toContain("no artificial turn ceiling")
+})
+
+it("names every reserved tool name, and describes every built-in tool", async () => {
+	const limits = await doc("reference/limits.mdx")
+	const listed = /reserved names \(([^)]*)\)/u.exec(limits)?.[1] ?? ""
+	expect(new Set(Array.from(listed.matchAll(/`([^`]+)`/gu), ([, name]) => name))).toEqual(
+		new Set(RESERVED_TOOL_NAMES),
+	)
+	const table = (await doc("concepts/tools.mdx")).split("## Built-in tools")[1]?.split("\n\n")[1]
+	for (const name of BUILTIN_TOOL_NAMES) {
+		expect(table).toContain(`\`${name}\``)
+	}
+})
+
+it("states the eval, schedule and import limits the API enforces", async () => {
+	const limits = await doc("reference/limits.mdx")
+	const value = (label: string) => row(limits, label).split("|")[2]?.trim()
+	expect(value("Eval set")).toContain(`${MAX_EVAL_CASES} cases, ${MAX_EVAL_GRADERS} graders`)
+	expect(value("Scheduled messages waiting")).toBe(String(MAX_SCHEDULED_USER_MESSAGES))
+	expect(value("Imported messages per call")).toBe(
+		MAX_IMPORTED_MESSAGES_PER_CALL.toLocaleString("en"),
+	)
 })

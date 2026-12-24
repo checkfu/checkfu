@@ -1,4 +1,3 @@
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -11,7 +10,7 @@ import { Schema } from "effect"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels } from "../effort-labels.ts"
 
 const styles = stylex.create({
 	frame: {
@@ -40,7 +39,6 @@ const styles = stylex.create({
 })
 
 type Agent = typeof Agent.Type
-const harness = ({ harness }: Agent) => (isAgentHarness(harness) ? harnessLabels[harness] : harness)
 type Setting = string | null | { readonly summary: string; readonly value: unknown }
 const versionLabel = (id: string, version: number | undefined) =>
 	`${id} · ${version === undefined ? "current version" : `v${version}`}`
@@ -51,12 +49,8 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 	["Name", ({ name }) => name],
 	["Description", ({ description }) => description],
 	["System prompt", ({ system }) => system],
-	["Harness", harness],
 	["Model", ({ model }) => model.id],
-	[
-		"Reasoning effort",
-		({ model }) => (model.effort ? agentEffortLabels[model.effort] : "Harness default"),
-	],
+	["Reasoning effort", ({ model }) => (model.effort ? agentEffortLabels[model.effort] : "Default")],
 	["Provider credential", ({ model }) => model.provider_credential_id ?? null],
 	["Replies only", ({ replies_only }) => (replies_only === true ? "Yes" : "No")],
 	[
