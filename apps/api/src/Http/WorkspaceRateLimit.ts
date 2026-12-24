@@ -27,9 +27,9 @@ export const WorkspaceRateLimiter = Context.Reference<WorkspaceRateLimiterServic
 	{ defaultValue: () => ({ admit: () => Effect.succeed(true) }) },
 )
 
-const namespaceId = (stage: string, requestsPerMinute: number): number => {
+export const rateLimitNamespace = (stage: string, name: string | number): number => {
 	let hash = 0x81_1c_9d_c5
-	for (const char of `checkfu:${stage}:${requestsPerMinute}`) {
+	for (const char of `checkfu:${stage}:${name}`) {
 		hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01_00_01_93) >>> 0
 	}
 	return (hash % 2_000_000_000) + 1
@@ -46,7 +46,7 @@ export const WorkspaceRateLimiterLive = Layer.effect(
 			bindings.set(
 				limit,
 				yield* Cloudflare.RateLimit(`WORKSPACE_RATE_${limit}`, {
-					namespaceId: namespaceId(stage, limit),
+					namespaceId: rateLimitNamespace(stage, limit),
 					simple: { limit, period: 60 },
 				}),
 			)
