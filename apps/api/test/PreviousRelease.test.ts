@@ -1,10 +1,16 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { AutomationId, automationRunId } from "@checkfu/domain/Automation"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { RpcCallError } from "alchemy/Rpc"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { describe, expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
-import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { AutomationClient, AutomationClientLive } from "../src/Workflow/AutomationClient.ts"
+import type { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import {
 	makeAutomationRunExecutor,
 	readAutomationStats,
@@ -26,32 +32,127 @@ const without = <A extends object>(value: A, ...keys: ReadonlyArray<string>): A 
 
 const CACHED = ["cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens"]
 
-const previousAutomations = (
-	client: AutomationClient["Service"],
-	runsUpdated: () => boolean,
-): AutomationClient["Service"] => ({
-	forAutomation: (id) => {
-		const object = client.forAutomation(id)
-		return {
-			...object,
-			admitRun: (input) =>
-				Effect.map(object.admitRun(input), (admission) => without(admission, "unchecked")),
-			releaseRun: (...args) => Effect.as(object.releaseRun(...args), answers<boolean>(undefined)),
-		}
-	},
-	forRun: (id) => {
-		const object = client.forRun(id)
-		return {
-			...object,
-			endRun: (finish) =>
-				Effect.suspend(() =>
-					runsUpdated()
-						? object.endRun(finish)
-						: Effect.die(new ObjectUpdating({ method: "endRun" })),
-				),
-		}
-	},
-})
+/** Which objects still run the release before. */
+interface Lagging {
+	readonly automations?: boolean
+	readonly runs?: (id: string) => boolean
+}
+
+/** What the run objects did, in order. */
+interface RunCalls {
+	/** the runs that ended */
+	readonly ended: Array<string>
+	/** the runs a wait of which was answered */
+	readonly answered: Array<string>
+	/** the methods a run object lacked */
+	readonly refused: Array<string>
+}
+
+// The words the platform refuses a call with when the object's class lacks the method.
+const lacking = (methods: ReadonlyArray<string>, refused: Array<string> = []) =>
+	Object.fromEntries(
+		methods.map((method) => [
+			method,
+			() =>
+				Effect.suspend(() => {
+					refused.push(method)
+					return Effect.fail(
+						new RpcCallError({
+							method,
+							cause: new TypeError(`The RPC receiver does not implement the method "${method}".`),
+						}),
+					)
+				}),
+		]),
+	)
+
+// The client a Worker has, over objects of either release.
+const liveAutomations = (
+	memory: ReturnType<typeof makeAutomationClientMemory>,
+	lagging: () => Lagging,
+	{ ended, answered, refused }: RunCalls,
+) => {
+	const automationObject = (id: string) => {
+		const object = memory.service.forAutomation(id)
+		return lagging().automations !== true
+			? { ...object, dispatchPlatform: () => Effect.void }
+			: {
+					...object,
+					admitRun: (input: Parameters<typeof object.admitRun>[0]) =>
+						Effect.map(object.admitRun(input), (admission) => without(admission, "unchecked")),
+					releaseRun: (...args: Parameters<typeof object.releaseRun>) =>
+						Effect.asVoid(object.releaseRun(...args)),
+					...lacking([
+						"archive",
+						"changeDraft",
+						"dispatchPlatform",
+						"getDefinition",
+						"pauseAfterRun",
+						"publishRevision",
+					]),
+				}
+	}
+	const runObject = (id: string) => {
+		const object = memory.service.forRun(id)
+		const resolveWait = (...args: Parameters<typeof object.resolveWait>) =>
+			Effect.tap(object.resolveWait(...args), (won) =>
+				Effect.sync(() => {
+					if (won) {
+						answered.push(id)
+					}
+				}),
+			)
+		return lagging().runs?.(id) !== true
+			? {
+					...object,
+					resolveWait,
+					endRun: (finish: Parameters<typeof object.endRun>[0]) =>
+						Effect.tap(object.endRun(finish), (won) =>
+							Effect.sync(() => {
+								if (won) {
+									ended.push(id)
+								}
+							}),
+						),
+					...lacking(["finishRun"], refused),
+				}
+			: {
+					...object,
+					resolveWait,
+					// v0.0.9 takes three values, and writes them over an end the run already had.
+					finishRun: (
+						status: "completed" | "failed" | "cancelled",
+						...rest: [string, string | null]
+					) =>
+						Effect.sync(() => {
+							const [outputsJson, error] = rest
+							if (typeof status !== "string") {
+								throw new TypeError("Unknown named parameter 'status'")
+							}
+							const store = memory.runStoreFor(id)
+							const positionJson = store.getDetails().position_json
+							store.finishRun({ status, outputsJson, error, positionJson })
+							ended.push(id)
+						}),
+					...lacking(["endRun", "settled", "eraseWithBranches"], refused),
+				}
+	}
+	const objects = Layer.mergeAll(
+		Layer.succeed(Context.Service<unknown, unknown>("AutomationDO"), {
+			getByName: automationObject,
+		}),
+		Layer.succeed(Context.Service<unknown, unknown>("AutomationRunDO"), { getByName: runObject }),
+		Layer.succeed(Cloudflare.Worker.Self, answers({})),
+	)
+	return Effect.map(
+		Layer.build(
+			AutomationClientLive.pipe(
+				Layer.provide(answers<Layer.Layer<Layer.Services<typeof AutomationClientLive>>>(objects)),
+			),
+		),
+		(context) => Context.get(context, AutomationClient),
+	)
+}
 
 const previousTenants = (client: TenantClient["Service"]): TenantClient["Service"] => ({
 	...client,
@@ -91,6 +192,7 @@ const previousSessions = (client: SessionClient["Service"]): SessionClient["Serv
 
 interface Answer {
 	readonly status: number
+	readonly retry: string | null
 	readonly body: {
 		readonly id: string
 		readonly version: number
@@ -112,13 +214,19 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			readonly send: (method: string, path: string, body?: Payload) => Effect.Effect<Answer>
 			/** the stored state, whatever release the API reads it through */
 			readonly stored: AutomationClient["Service"]
-			/** moves the run objects to this release */
-			readonly updateRuns: () => void
+			readonly calls: RunCalls
+			/** starts a run without the API, as a schedule does */
+			readonly startRun: (
+				automationId: string,
+			) => ReturnType<AutomationRunExecutor["Service"]["startRun"]>
+			/** puts these objects, and no others, on the previous release when that is the one tested */
+			readonly lag: (objects: Lagging) => void
 		}) => Effect.Effect<void, never, never>,
 	): Promise<void> => {
 		const previous = release === "the previous"
-		let runsUpdated = !previous
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+		let lagging: Lagging = {}
+		const calls: RunCalls = { ended: [], answered: [], refused: [] }
+		const { automationClient, layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "Done", 4, 2),
 		)
 		try {
@@ -127,10 +235,11 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 					const stored = yield* AutomationClient
 					const tenants = yield* TenantClient
 					const sessions = yield* SessionClient
-					const automations = previous ? previousAutomations(stored, () => runsUpdated) : stored
+					const automations = yield* liveAutomations(automationClient, () => lagging, calls)
 					const executor = yield* makeAutomationRunExecutor.pipe(
 						Effect.provideService(AutomationClient, automations),
 					)
+					automationClient.setDriver(executor)
 					const { fetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(AutomationClient, automations),
 						Effect.provideService(AutomationRunExecutor, executor),
@@ -147,6 +256,7 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 							})
 							return {
 								status: response.status,
+								retry: response.headers.get("x-should-retry"),
 								body: answers<Answer["body"]>(yield* Effect.promise(() => response.json())),
 							}
 						})
@@ -154,8 +264,15 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 						fetch,
 						send,
 						stored,
-						updateRuns: () => {
-							runsUpdated = true
+						calls,
+						startRun: (automationId) =>
+							executor.startRun({
+								automation_id: AutomationId.make(automationId),
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								trigger_type: "manual",
+							}),
+						lag: (objects) => {
+							lagging = previous ? objects : {}
 						},
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -184,8 +301,13 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			throw new Error("Timed out waiting for the run")
 		})
 
+	const ALL: Lagging = { automations: true, runs: () => true }
+
+	const statusOf = (stored: AutomationClient["Service"], run: string) =>
+		Effect.map(stored.forRun(run).getRun(), (meta) => meta?.status)
+
 	it("cancels a waiting run and gives its slot back", async () => {
-		await withApi(({ send, stored, updateRuns }) =>
+		await withApi(({ send, stored, calls, startRun, lag }) =>
 			Effect.gen(function* () {
 				const made = yield* send("POST", "/v1/automations", {
 					name: "Wait",
@@ -199,31 +321,152 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 					throw new Error("Expected the automation")
 				}
 				yield* automation.upsertConfig({ ...config, maxConcurrency: 1 })
-				const start = send("POST", `/v1/automations/${made.body.id}/run`)
-				const run = (yield* start).body.id
-				const status = Effect.map(stored.forRun(run).getRun(), (meta) => meta?.status)
+				const run = (yield* send("POST", `/v1/automations/${made.body.id}/run`)).body.id
+				const status = statusOf(stored, run)
 				yield* until(status, (now) => now === "waiting")
-				const refused = yield* start
-				expect(refused.status).toBeLessThan(500)
-				expect(refused.body.id).toBeUndefined()
+				lag(ALL)
+				expect((yield* startRun(made.body.id)).status).toBe("at_capacity")
 
-				const cancel = Effect.map(
-					send("POST", `/v1/automation_runs/${run}/cancel`),
-					(answer) => answer.status,
-				)
-				if (release === "the previous") {
-					expect(yield* cancel).toBe(503)
-				}
-				updateRuns()
-				expect(yield* cancel).toBe(200)
+				expect((yield* send("POST", `/v1/automation_runs/${run}/cancel`)).status).toBe(200)
 				expect(yield* status).toBe("cancelled")
-				expect((yield* start).body.id).not.toBe(run)
+				const position = (yield* stored.forRun(run).getDetails()).position_json
+				expect(JSON.parse(position)).toMatchObject({
+					public_status: "cancelled",
+					active_wait: null,
+				})
+				expect((yield* startRun(made.body.id)).status).toBe("started")
+				expect(calls.ended).toEqual([run])
+			}),
+		)
+	})
+
+	it("starts a run, or asks to try again", async () => {
+		await withApi(({ send, lag }) =>
+			Effect.gen(function* () {
+				const made = yield* send("POST", "/v1/automations", {
+					name: "Start",
+					start: "hold",
+					nodes: { hold: wait },
+				})
+				lag(ALL)
+				const start = send("POST", `/v1/automations/${made.body.id}/run`)
+				const first = yield* start
+				if (release === "the previous") {
+					expect([first.status, first.retry]).toEqual([503, "true"])
+					lag({})
+					expect((yield* start).status).toBe(201)
+				} else {
+					expect(first.status).toBe(201)
+				}
+			}),
+		)
+	})
+
+	it("ends a run whose object is updated between two calls", async () => {
+		await withApi(({ send, stored, calls, lag }) =>
+			Effect.gen(function* () {
+				const made = yield* send("POST", "/v1/automations", {
+					name: "Updated",
+					start: "hold",
+					nodes: { hold: wait },
+				})
+				const run = (yield* send("POST", `/v1/automations/${made.body.id}/run`)).body.id
+				yield* until(statusOf(stored, run), (now) => now === "waiting")
+				lag({ runs: () => !calls.refused.includes("endRun") })
+				const cancel = send("POST", `/v1/automation_runs/${run}/cancel`)
+				if (release === "the previous") {
+					const refused = yield* cancel
+					expect([refused.status, refused.retry]).toEqual([503, "true"])
+					expect(calls.refused).toEqual(["endRun", "finishRun"])
+					expect(calls.ended).toEqual([])
+				}
+				expect((yield* cancel).status).toBe(200)
+				expect(yield* statusOf(stored, run)).toBe("cancelled")
+				expect(calls.ended).toEqual([run])
+			}),
+		)
+	})
+
+	const approval = {
+		type: "approve",
+		message: "Go?",
+		timeout: 3600,
+		then: { approved: "done", declined: null, timed_out: null },
+	}
+
+	it("ends a run once when its approval is answered", async () => {
+		await withApi(({ send, stored, calls, lag }) =>
+			Effect.gen(function* () {
+				const made = yield* send("POST", "/v1/automations", {
+					name: "Approve",
+					start: "review",
+					nodes: { review: approval, done: { type: "end", result: "Approved" } },
+				})
+				expect(made.status).toBe(201)
+				const run = (yield* send("POST", `/v1/automations/${made.body.id}/run`)).body.id
+				yield* until(statusOf(stored, run), (now) => now === "waiting")
+				lag(ALL)
+				const answer = send("POST", `/v1/automation_runs/${run}/approval`, {
+					node: "review",
+					resolution: "approved",
+				})
+				expect((yield* answer).status).toBe(200)
+				yield* until(statusOf(stored, run), (now) => now === "completed")
+				// the same answer again changes nothing
+				expect((yield* answer).status).toBe(200)
+				const meta = yield* stored.forRun(run).getRun()
+				expect(JSON.parse(meta?.outputsJson ?? "{}")).toMatchObject({ result: "Approved" })
+				expect(calls.ended).toEqual([run])
+			}),
+		)
+	})
+
+	it.each(["parent", "child"] as const)("tells a parent once with a lagging %s", async (behind) => {
+		await withApi(({ send, stored, calls, lag }) =>
+			Effect.gen(function* () {
+				const child = yield* send("POST", "/v1/automations", {
+					name: "Child",
+					start: "review",
+					nodes: { review: approval, done: { type: "end", result: "Approved" } },
+				})
+				const parent = yield* send("POST", "/v1/automations", {
+					name: "Parent",
+					start: "sub",
+					nodes: {
+						sub: {
+							type: "run",
+							automation_id: child.body.id,
+							timeout: 3600,
+							then: { out: "after", error: null },
+						},
+						after: { type: "end", result: "Child ended" },
+					},
+				})
+				expect([child.status, parent.status]).toEqual([201, 201])
+				const parentRun = (yield* send("POST", `/v1/automations/${parent.body.id}/run`)).body.id
+				const childRun = automationRunId(AutomationId.make(child.body.id), 1)
+				yield* until(statusOf(stored, childRun), (now) => now === "waiting")
+				yield* until(statusOf(stored, parentRun), (now) => now === "waiting")
+
+				const lagged = behind === "parent" ? parentRun : childRun
+				lag({ automations: true, runs: (id) => id === lagged })
+				const answer = yield* send("POST", `/v1/automation_runs/${childRun}/approval`, {
+					node: "review",
+					resolution: "approved",
+				})
+				expect(answer.status).toBe(200)
+				yield* until(statusOf(stored, parentRun), (now) => now === "completed")
+				expect(yield* statusOf(stored, childRun)).toBe("completed")
+				const meta = yield* stored.forRun(parentRun).getRun()
+				expect(JSON.parse(meta?.outputsJson ?? "{}")).toMatchObject({ result: "Child ended" })
+				expect(calls.answered).toEqual([childRun, parentRun])
+				expect(calls.ended).toEqual([childRun, parentRun])
 			}),
 		)
 	})
 
 	it("cancels both waiting branches of a run", async () => {
-		await withApi(({ send, stored, updateRuns }) =>
+		await withApi(({ send, stored, calls, lag }) =>
 			Effect.gen(function* () {
 				const made = yield* send("POST", "/v1/automations", {
 					name: "Branches",
@@ -252,36 +495,28 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 					).map((branch) => branch.run_id),
 				)
 				const ids = yield* until(branches, (found) => found.length === 2)
-				const statuses = Effect.forEach(ids, (id) =>
-					Effect.map(stored.forRun(id).getRun(), (meta) => meta?.status),
-				)
+				const statuses = Effect.forEach(ids, (id) => statusOf(stored, id))
 				yield* until(statuses, (now) => now.every((status) => status === "waiting"))
 
-				const cancel = Effect.map(
-					send("POST", `/v1/automation_runs/${run}/cancel`),
-					(answer) => answer.status,
-				)
-				if (release === "the previous") {
-					expect(yield* cancel).toBe(503)
-				}
-				updateRuns()
-				expect(yield* cancel).toBe(200)
-				expect((yield* stored.forRun(run).getRun())?.status).toBe("cancelled")
+				lag(ALL)
+				expect((yield* send("POST", `/v1/automation_runs/${run}/cancel`)).status).toBe(200)
+				expect(yield* statusOf(stored, run)).toBe("cancelled")
 				expect(yield* statuses).toEqual(["cancelled", "cancelled"])
+				expect(calls.ended.toSorted()).toEqual([run, ...ids].toSorted())
 			}),
 		)
 	})
 
 	it("counts the steps of a run that ended", async () => {
-		await withApi(({ send, stored, updateRuns }) =>
+		await withApi(({ send, stored, startRun, lag }) =>
 			Effect.gen(function* () {
-				updateRuns()
 				const made = yield* send("POST", "/v1/automations", {
 					name: "Count",
 					start: "done",
 					nodes: { done: { type: "end", result: "Done" } },
 				})
-				yield* send("POST", `/v1/automations/${made.body.id}/run`)
+				lag(ALL)
+				expect((yield* startRun(made.body.id)).status).toBe("started")
 				const stats = yield* until(
 					readAutomationStats(stored.forAutomation(made.body.id)),
 					({ workflow_usage }) => workflow_usage !== undefined,

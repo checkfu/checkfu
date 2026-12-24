@@ -8,16 +8,31 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { placedStub, placement } from "../Placement.ts"
+import {
+	ObjectUpdating,
+	isObjectUpdating,
+	orDieObjectUpdating,
+	placedStub,
+	placement,
+} from "../Placement.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { AutomationDO } from "./Automation.do.ts"
 import type { AutomationObjectShape } from "./Automation.do.ts"
 import { AutomationRunDO } from "./AutomationRun.do.ts"
 import type { AutomationRunObjectShape } from "./AutomationRun.do.ts"
-import type { AutomationRunStore, AutomationStore } from "./AutomationStore.ts"
+import type { AutomationRunFinish, AutomationRunStore, AutomationStore } from "./AutomationStore.ts"
 
 export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform">
 export type AutomationRunStub = AutomationRunObjectShape
+
+/** How a run object still on v0.0.9 ends its run, whether or not the run had already ended. */
+interface AutomationRunObjectV009 {
+	readonly finishRun: (
+		status: AutomationRunFinish["status"],
+		outputsJson: string,
+		error: string | null,
+	) => Effect.Effect<void>
+}
 
 export interface AutomationClientService {
 	readonly dispatchPlatform?: AutomationObjectShape["dispatchPlatform"]
@@ -40,7 +55,7 @@ export const AutomationClientLive = Layer.effect(
 		const automationStubs = placedStub(automationNamespace, where)
 		const runStubs = placedStub(runNamespace, where)
 		const run = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A> =>
-			effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+			orDieObjectUpdating(Effect.provideService(effect, RuntimeContext, runtime))
 
 		const forAutomation = (automationId: string): AutomationStub => {
 			const call = <A, E>(
@@ -110,7 +125,7 @@ export const AutomationClientLive = Layer.effect(
 
 		const forRun = (runId: string): AutomationRunStub => {
 			const call = <A, E>(
-				method: keyof AutomationRunStub & string,
+				method: (keyof AutomationRunStub | keyof AutomationRunObjectV009) & string,
 				fn: (stub: ReturnType<typeof runStubs>) => Effect.Effect<A, E, RuntimeContext>,
 			): Effect.Effect<A> =>
 				traceRpcEffect(
@@ -120,6 +135,22 @@ export const AutomationClientLive = Layer.effect(
 					method,
 					Effect.suspend(() => run(fn(runStubs(runId)))),
 				)
+			// An object that has become new since it refused `endRun` refuses this one: ask again.
+			const endRunV009 = (finish: AutomationRunFinish) =>
+				Effect.gen(function* () {
+					const meta = yield* call("getRun", (s) => s.getRun())
+					if (meta === null || meta.finishedAt !== null) {
+						return false
+					}
+					yield* call("finishRun", (s) => {
+						const object: typeof s & Partial<AutomationRunObjectV009> = s
+						return object.finishRun === undefined
+							? Effect.die(new ObjectUpdating({ method: "finishRun" }))
+							: object.finishRun(finish.status, finish.outputsJson, finish.error)
+					})
+					yield* call("patchDetails", (s) => s.patchDetails({ position_json: finish.positionJson }))
+					return true
+				})
 			return {
 				initRun: (input) => call("initRun", (s) => s.initRun(input)),
 				getRun: () => call("getRun", (s) => s.getRun()),
@@ -149,7 +180,12 @@ export const AutomationClientLive = Layer.effect(
 				recordModelUsage: (usage, priced) =>
 					call("recordModelUsage", (s) => s.recordModelUsage(usage, priced)),
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
-				endRun: (finish) => call("endRun", (s) => s.endRun(finish)),
+				endRun: (finish) =>
+					call("endRun", (s) => s.endRun(finish)).pipe(
+						Effect.catchDefect((defect) =>
+							isObjectUpdating(defect) ? endRunV009(finish) : Effect.die(defect),
+						),
+					),
 				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
