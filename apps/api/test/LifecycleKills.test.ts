@@ -14,6 +14,7 @@ import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import type { SessionObjectController, SessionTeardownService } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
@@ -153,6 +154,7 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 						webhookEvents: objectFanout,
 						runEffect: run,
 					})
+					void controller.resume(now())
 					controllers.set(sessionId, controller)
 				}
 				return controller
@@ -549,6 +551,58 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			},
 		)
 	}
+	it("starts a subagent on the retry after its session was cut before it was published", async () => {
+		const world = makeWorld()
+		const parent = SessionId.make("sesn_kill_parent")
+		const start = (process: Process) =>
+			run(
+				sessionSubagent(
+					parent,
+					1,
+					0,
+					JSON.stringify({ op: "start", task: "List the files." }),
+				).pipe(
+					Effect.provide([
+						Layer.succeed(SessionClient, process.sessions),
+						Layer.succeed(SessionRunner, process.runner),
+						world.tenants.layer,
+					]),
+				),
+			)
+		const first = await world.boot()
+		await run(first.runner.openSession(openInput(parent)))
+		await run(
+			first.sessions.forSession(parent).applyAction({ type: "start_turn", runId: "run_parent" }),
+		)
+		killSwitch.reset()
+		const cut = Promise.withResolvers<SessionId>()
+		void start({
+			...first,
+			runner: {
+				...first.runner,
+				openSession: (input) =>
+					Effect.andThen(
+						Effect.promise(async () => {
+							void killSwitch
+								.hold([{ boundary: "create.publish", session_id: input.session_id, occurrence: 1 }])
+								.then(() => cut.resolve(input.session_id))
+						}),
+						first.runner.openSession(input),
+					),
+			},
+		}).catch(() => {})
+		const child = await cut.promise
+		killSwitch.reset()
+
+		const second = await world.boot()
+		expect(JSON.stringify(await start(second))).toContain(child)
+		world.advance(600_000)
+		await (second.sessions.forSession(child) as SessionObjectController).fireAlarm(world.now())
+		const events = await run(second.sessions.forSession(child).listEvents({ limit: 10 }))
+		expect(events.data.map(({ type }) => type)).toContain("user.message")
+		expect(listingStatus(world, child)).toBe(LISTED)
+	})
+
 	for (const operation of operations.filter(
 		({ name }) => name === "archive" || name === "delete",
 	)) {

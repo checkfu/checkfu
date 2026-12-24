@@ -495,6 +495,8 @@ export type SessionObjectShape = {
 	readonly finishPublish: () => Effect.Effect<void>
 	/** Undoes a fork whose events never all arrived; its alarm retries what fails. */
 	readonly abandonFork: () => Effect.Effect<boolean>
+	/** Erases a new session that has not reached `beginPublish`; false when there is none to erase. */
+	readonly abandonOpen: () => Effect.Effect<boolean>
 	readonly beginDeletion: (input?: {
 		readonly workspaceId?: string
 	}) => Effect.Effect<BeginDeletionResult>

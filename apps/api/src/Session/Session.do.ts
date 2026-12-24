@@ -747,6 +747,17 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	const abandonCreation = (mode: "open" | "fork") =>
+		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+			Effect.promise(async () => {
+				if (pendingCreation()?.mode !== mode) {
+					return false
+				}
+				inlineHolds.delete(CREATION_JOB_ID)
+				return executeCreation(nowMs)
+			}),
+		)
+
 	const scheduleOutboxFlush = async (
 		nowMs: number,
 		mode: "enqueue" | "immediate" | "retry" = "enqueue",
@@ -2207,16 +2218,8 @@ export const makeSessionObjectController = (
 					await alarms().cancel(CREATION_JOB_ID)
 				}
 			}),
-		abandonFork: () =>
-			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
-				Effect.promise(async () => {
-					if (pendingCreation()?.mode !== "fork") {
-						return false
-					}
-					inlineHolds.delete(CREATION_JOB_ID)
-					return executeCreation(nowMs)
-				}),
-			),
+		abandonFork: () => abandonCreation("fork"),
+		abandonOpen: () => abandonCreation("open"),
 		erase: () => Effect.promise(eraseObject),
 		runnerOpenSession: (input) =>
 			withInDoRunner((runner) =>
@@ -2341,6 +2344,11 @@ export const makeSessionObjectController = (
 		...shape,
 		resume: async (nowMs) => {
 			const next = store().nextOutboxAttemptAt()
+			// A session is opened inside its own object, so what opened this one ended with the last start.
+			if (pendingCreation()?.mode === "open") {
+				await eraseObject()
+				return
+			}
 			if (next !== null) {
 				const job = sqlOne(
 					options.sql,
@@ -2609,6 +2617,7 @@ export const SessionDOLive = SessionDO.make(
 					beginPublish: controller.beginPublish,
 					finishPublish: controller.finishPublish,
 					abandonFork: controller.abandonFork,
+					abandonOpen: controller.abandonOpen,
 					settleArchiveWebhook: controller.settleArchiveWebhook,
 					driveArchiveTeardown: controller.driveArchiveTeardown,
 					erase: controller.erase,

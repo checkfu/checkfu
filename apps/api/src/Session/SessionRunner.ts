@@ -2335,7 +2335,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 			}
 			return snapshot
-		})
+		}).pipe(
+			Effect.onError(() => Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen())),
+		)
 
 	const sendInitialMessages: SessionRunnerService["sendInitialMessages"] = (input) =>
 		Effect.gen(function* () {

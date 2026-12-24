@@ -197,6 +197,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				beginPublish: w1("beginPublish", c.beginPublish),
 				finishPublish: w0("finishPublish", c.finishPublish),
 				abandonFork: w0("abandonFork", c.abandonFork),
+				abandonOpen: w0("abandonOpen", c.abandonOpen),
 				erase: w0("erase", c.erase),
 				runnerOpenSession: w1("runnerOpenSession", c.runnerOpenSession),
 				runnerSendInitialMessages: w1("runnerSendInitialMessages", c.runnerSendInitialMessages),
