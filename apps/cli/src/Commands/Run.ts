@@ -83,6 +83,13 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 		case "requires_action":
 			return { _tag: "Paused" }
 		default: {
+			if (run.held_by) {
+				return {
+					_tag: "Failed",
+					message: `Session ${run.session_id} holds a message, because the turn before it stopped (${run.held_by.type}). Send another message to continue.`,
+					exitCode: FAILURE_EXIT_CODE,
+				}
+			}
 			const reason = run.stop_reason === null ? "" : ` (${run.stop_reason.type})`
 			return run.error === null
 				? {
@@ -97,6 +104,23 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 							run.error.type === "model_authentication_error" ? AUTH_EXIT_CODE : FAILURE_EXIT_CODE,
 					}
 		}
+	}
+}
+
+/** Ends the command as `run` ended: quietly after a reply, and otherwise with a message and an exit code. */
+export const endWithRun = (run: SessionRunResource): Effect.Effect<void, CliFailure> => {
+	const ending = runEnding(run)
+	switch (ending._tag) {
+		case "Replied":
+			return Effect.void
+		case "Paused":
+			return Effect.fail(
+				actionRequired(
+					`Session ${run.session_id} is waiting for a tool call to be answered. Send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}, and the turn continues.`,
+				),
+			)
+		case "Failed":
+			return Effect.fail(new CliFailure({ message: ending.message, exitCode: ending.exitCode }))
 	}
 }
 
@@ -343,16 +367,7 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 			// A transform picks a value out of the reply; a failed turn has none, so it prints nothing.
 			yield* renderOutput(settled)
 		}
-		switch (ending._tag) {
-			case "Replied":
-				return
-			case "Paused":
-				return yield* actionRequired(
-					`Session ${sessionId} is waiting for a tool call to be answered. Send the answer with ${COMMAND} sessions:events send --session-id ${sessionId}, and the turn continues.`,
-				)
-			case "Failed":
-				return yield* new CliFailure({ message: ending.message, exitCode: ending.exitCode })
-		}
+		yield* endWithRun(settled)
 	}),
 ).pipe(
 	Command.withDescription("Run a prompt in a new or existing session and print the reply"),

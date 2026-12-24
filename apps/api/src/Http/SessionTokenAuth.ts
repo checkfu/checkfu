@@ -50,21 +50,6 @@ export const makeSessionTokenSigningSecretResolver = Effect.gen(function* () {
 		})
 })
 
-export const resolveSessionTokenSigningSecret: Effect.Effect<string | null> = Effect.flatMap(
-	makeSessionTokenSigningSecretResolver,
-	(resolve) => resolve(),
-)
-
-export const verifyConfiguredSessionToken = (
-	token: string,
-	nowSec?: number,
-): Effect.Effect<SessionTokenClaims | null> =>
-	Effect.flatMap(resolveSessionTokenSigningSecret, (secret) =>
-		secret === null
-			? Effect.succeed(null)
-			: Effect.promise(() => verifySessionToken(token, secret, nowSec)),
-	)
-
 /**
  * Verifies a session token for one endpoint: the endpoint must accept session tokens, the token must
  * carry one of the scopes it accepts, and the session in the path must be the token's session.
