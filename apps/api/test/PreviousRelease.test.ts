@@ -4,11 +4,9 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
-import {
-	makeAutomationRunExecutor,
-	readAutomationStats,
-} from "../src/Workflow/AutomationRunExecutor.ts"
+import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { readAutomationStats } from "../src/Workflow/AutomationRunRecords.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
