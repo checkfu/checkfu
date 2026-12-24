@@ -1615,7 +1615,7 @@ export class BudgetsResource {
 		)
 	}
 
-	/** List budgets in the current workspace in creation order. */
+	/** List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true. */
 	list(
 		params?: PromiseOperationTypes["budgets.list"]["query"],
 		options?: PromiseRequestOptions<never>,
