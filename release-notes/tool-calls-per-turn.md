@@ -1,5 +1,7 @@
-# A turn can make 500 tool calls, and stops cleanly at the limit
+# A turn can run for an hour and make 500 tool calls, and stops cleanly at that limit
 
-A turn stopped with an error after 64 tool calls, and the next message started without any of its work. The limit is now 500. A turn that reaches it says so in an `agent.message` and ends idle with the new `stop_reason` type `tool_limit`; its work stays in the conversation, so the next `user.message` continues it. The turn's deadline, its spend limit and `max_identical_tool_calls` still apply.
+A turn stopped with an error after 64 tool calls, and the next message started without any of its work. The limit is now 500. A turn that reaches it says so in an `agent.message` and ends idle with the new `stop_reason` type `tool_limit`; its work stays in the conversation, so the next `user.message` continues it. Its spend limit and `max_identical_tool_calls` still apply.
 
-Config changes: none. Code that lists every `stop_reason` needs `tool_limit`.
+A turn also stopped after 10 minutes however much it was getting done. It now has an hour, or the Agent's `turn_timeout_seconds`, which goes up to 12 hours (from one). A model stream that sends nothing for 10 minutes now ends the turn by itself, so a hung request does not use the hour. `stream_idle_timeout_seconds` still sets another time.
+
+Config changes: none. Set `turn_timeout_seconds` to 600 to keep the old deadline. Code that lists every `stop_reason` needs `tool_limit`.

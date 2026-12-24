@@ -54,8 +54,8 @@ Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the
 
 - **`requires_action_timeout_seconds`** (`60` to `2,592,000`): How long a turn waits for a tool confirmation or app-handled custom tool result before failing that call and letting the turn continue. Omit to wait indefinitely at $0 compute.
 - **`default_model_spend_limit_micro_usd`**: The model spend limit, in millionths of a US dollar, that each new session of this agent starts with when it is created without its own `model_spend_limit_micro_usd`. Sessions from the API, channels and automations all take it. Pinned into each agent version; a session keeps the limit it started with. `null` on update removes it.
-- **`turn_timeout_seconds`** (`30` to `3,600`): How long each turn of the agent's sessions may run, in place of the deployment's turn limit. A turn past it ends the way a turn past the deployment's limit does.
-- **`stream_idle_timeout_seconds`** (`5` to `600`): A model stream that sends nothing for this long is ended; the turn ends with `retries_exhausted` and a `session.error` of type `model_stream_idle`. Off when omitted.
+- **`turn_timeout_seconds`** (`30` to `43,200`, default an hour): How long each turn of the agent's sessions may run, in place of the deployment's turn limit. A turn past it ends the way a turn past the deployment's limit does.
+- **`stream_idle_timeout_seconds`** (`5` to `600`): A model stream that sends nothing for this long is ended; the turn ends with `retries_exhausted` and a `session.error` of type `model_stream_idle`. `600` when omitted.
 - **`handoff_tools`** (up to 32 tool names, custom tools included): Tools that hand the work to a person. A run whose last successful tool call is one of them completes with `handed_off: true`, and `GET /v1/sessions/{id}/runs?handed_off=true` lists those runs.
 - **`max_identical_tool_calls`** (`2` to `100`): Once the model makes the same tool call, with the same arguments and the same result, this many times in a row in one turn, the turn ends with stop reason `refusal` and no further model request. Off when omitted.
 

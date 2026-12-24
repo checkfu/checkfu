@@ -870,7 +870,7 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 )
 
 export const MIN_AGENT_TURN_TIMEOUT_SECONDS = 30
-export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 3600
+export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 43_200
 
 export const AgentTurnTimeoutSeconds = Schema.Int.check(
 	Schema.isBetween({
@@ -878,7 +878,7 @@ export const AgentTurnTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_TURN_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit. Pinned into each agent version.`,
+	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS = 5
@@ -890,7 +890,7 @@ export const AgentStreamIdleTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.`,
+	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_IDENTICAL_TOOL_CALLS = 2

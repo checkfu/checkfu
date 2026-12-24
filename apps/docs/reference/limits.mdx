@@ -84,7 +84,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | Tool calls per turn                       | 500                                                                                              |
 | `bash` timeout                            | 120 seconds default, 600 max                                                                     |
 | Image returned to the model               | 1,048,576 bytes                                                                                  |
-| Turn deadline                             | 10 minutes from start or resume, or the Agent's `turn_timeout_seconds` (`model_request_timeout`) |
+| Turn deadline                             | 60 minutes from start or resume, or the Agent's `turn_timeout_seconds` (`model_request_timeout`) |
 | MCP response / tool list per server       | 4,194,304 / 262,144 bytes                                                                        |
 | MCP tool call / tool listing              | 5 minutes / 10 seconds                                                                           |
 | Tool result read by model                 | 51,200 bytes or 2,000 lines (full output saved under `/workspace/.checkfu/tool-results`)         |
