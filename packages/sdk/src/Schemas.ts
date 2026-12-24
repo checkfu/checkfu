@@ -1960,6 +1960,21 @@ export const SessionEventFields = {
 
 export type SessionEventType = keyof typeof SessionEventFields
 
+export const TurnCost = Schema.Struct({
+	micro_usd: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price.",
+	}),
+	unpriced_requests: NonNegativeInt.annotate({
+		description: "The turn's model requests with no known price.",
+	}),
+	settled: Schema.Boolean.annotate({
+		description:
+			"False when a request had not settled when this was written, so micro_usd is a lower bound.",
+	}),
+})
+export type TurnCost = typeof TurnCost.Type
+
 export const MAX_SESSION_REPOSITORIES = 8
 export const MAX_BRANCH_NAME_LENGTH = branchNameLimit
 export const REPOSITORY_MOUNT_ROOT = repositoryMountRoot

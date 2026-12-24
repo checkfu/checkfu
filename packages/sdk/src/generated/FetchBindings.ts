@@ -9119,6 +9119,11 @@ export type JsonRequiresActionStopReason = {
 	readonly type: "requires_action"
 	readonly event_ids: ReadonlyArray<string>
 }
+export type JsonTurnCost = {
+	readonly micro_usd: number | null
+	readonly unpriced_requests: number
+	readonly settled: boolean
+}
 export type JsonSessionRunToolCall = {
 	readonly id: string
 	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
@@ -9974,6 +9979,11 @@ export type JsonSessionStatusIdleEvent = {
 			readonly ephemeral_5m_input_tokens: number
 			readonly ephemeral_1h_input_tokens: number
 		}
+	}
+	readonly cost?: {
+		readonly micro_usd: number | null
+		readonly unpriced_requests: number
+		readonly settled: boolean
 	}
 }
 export type JsonSessionErrorSessionEvent = {
@@ -13725,6 +13735,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -14454,6 +14465,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -15862,6 +15874,11 @@ export interface PromiseOperationTypes {
 								readonly ephemeral_1h_input_tokens: number
 							}
 						}
+						readonly cost?: {
+							readonly micro_usd: number | null
+							readonly unpriced_requests: number
+							readonly settled: boolean
+						}
 				  }
 				| {
 						readonly id: string
@@ -16337,6 +16354,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -16385,6 +16403,7 @@ export interface PromiseOperationTypes {
 				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
+				readonly cost?: JsonTurnCost | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 				readonly tool_call_count: number
 				readonly handed_off: boolean
@@ -16423,6 +16442,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean

@@ -1729,12 +1729,32 @@ export const makeSessionStore = (
 		}
 	}
 
+	const turnCost = (turn: number) => {
+		const row = sqlOne(
+			sql,
+			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open FROM session_model_requests WHERE turn = ?",
+			turn,
+		)
+		const unpriced = row === undefined ? 0 : rowNumber(row, "unpriced")
+		return {
+			micro_usd: unpriced > 0 || row === undefined ? null : rowNumber(row, "cost"),
+			unpriced_requests: unpriced,
+			settled: row === undefined || rowNumber(row, "open") === 0,
+		}
+	}
+
 	const insertEvent = (
 		input: EventInput,
-		payloadJson: string,
-		bytes: number,
+		preparedJson: string,
+		preparedBytes: number,
 		spilloverR2Key: string | null,
 	): SessionEventRow => {
+		const payloadJson =
+			input.type === "session.status_idle"
+				? JSON.stringify({ ...JSON.parse(preparedJson), cost: turnCost(input.turn) })
+				: preparedJson
+		const bytes =
+			payloadJson === preparedJson ? preparedBytes : textEncoder.encode(payloadJson).byteLength
 		const ts = now()
 		const commitId = input.commitId ?? null
 		const inserted = sqlOne(

@@ -15,6 +15,7 @@ const RELEASE_CAPABILITIES = [
 	"session_runtime",
 	"stateless_runs",
 	"thinking_text",
+	"turn_cost",
 	"workspace_write",
 ]
 

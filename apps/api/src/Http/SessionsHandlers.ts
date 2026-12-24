@@ -68,6 +68,7 @@ import {
 	TextBlock as TextBlockSchema,
 	ToolRejection,
 	WorkspaceId,
+	TurnCost,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -995,6 +996,8 @@ export const serializeSessionEvent = (
 	}
 }
 
+const decodeTurnCost = Schema.decodeUnknownOption(TurnCost)
+
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
 const serializeStoredEventRow = (
@@ -1170,6 +1173,7 @@ const storedEventOf = (
 		case "session.status_idle": {
 			const stopType = extractStopReasonType(parsed.stop_reason)
 			const usage = extractModelUsage(parsed.usage)
+			const cost = Option.getOrUndefined(decodeTurnCost(parsed.cost))
 			const rawIds = Array.isArray(parsed.event_ids)
 				? parsed.event_ids.filter((item): item is string => typeof item === "string")
 				: typeof parsed.event_ids === "string"
@@ -1187,6 +1191,7 @@ const storedEventOf = (
 					turn,
 					stop_details: null,
 					usage,
+					...(cost === undefined ? {} : { cost }),
 				}
 			}
 			return {
@@ -1200,6 +1205,7 @@ const storedEventOf = (
 				...budgetStopField(parsed.budget_stop),
 				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
 				usage,
+				...(cost === undefined ? {} : { cost }),
 			}
 		}
 		case "session.status_terminated": {
@@ -1377,6 +1383,7 @@ const serializeSessionRun = (
 				? message.content.map((block) => block.text).join("")
 				: null,
 		usage: idle?.usage ?? null,
+		cost: idle?.cost ?? null,
 		tool_calls: run.toolCalls.map((call) => ({
 			id: call.toolUseId.startsWith("sevt_")
 				? call.toolUseId

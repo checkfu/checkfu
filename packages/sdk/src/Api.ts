@@ -246,6 +246,7 @@ import {
 	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
+	TurnCost,
 	SessionId,
 	SessionResourceId,
 	SessionSnapshot,
@@ -2002,6 +2003,12 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Tokens the run's model requests used. A requires_action run reports the turn so far. Null while it is queued or running.",
 	}),
+	cost: Schema.optionalKey(
+		Schema.NullOr(TurnCost).annotate({
+			description:
+				"What the run has cost, as on its session.status_idle event. Null while it is queued or running.",
+		}),
+	),
 	tool_calls: Schema.Array(SessionRunToolCall).annotate({
 		description: `The tool calls the run made, oldest first, up to ${MAX_SESSION_RUN_TOOL_CALLS}. tool_call_count counts them all.`,
 	}),
@@ -4803,6 +4810,12 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 		ModelUsage.annotate({
 			description:
 				"Tokens this turn's model requests used up to this event, summed over every span.model_request_end in the turn. A requires_action pause reports the turn so far; the idle event that ends the turn carries its total. Older servers may omit this field.",
+		}),
+	),
+	cost: Schema.optionalKey(
+		TurnCost.annotate({
+			description:
+				"What this turn has cost up to this event. The usage routes stay the source of truth.",
 		}),
 	),
 }).annotate({

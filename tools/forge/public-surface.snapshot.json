@@ -22064,6 +22064,7 @@
 					"cancelled_event_id",
 					"cancelled_event_ids",
 					"content",
+					"cost",
 					"created_at",
 					"custom_tool_use_id",
 					"deny_message",
@@ -22121,7 +22122,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "519c01e920a3eb6cabcaa4ee3139095b473200a5f6773064515f278838d41d48"
+				"schemaHash": "a475680618c8077595af785ce2a377c17b17a9f185faabad030c5369fe962557"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -22162,6 +22163,7 @@
 				"fields": [
 					"actor",
 					"completed_at",
+					"cost",
 					"error",
 					"first_event_seq",
 					"handed_off",
@@ -22200,7 +22202,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "acd62cefc32eebd469f8f3175b4702df7fd645a5095afc3cdf67a39e291dbcca"
+				"schemaHash": "0d9449db9b8e146483a26a450f42a95f3abbf320f28eaa7fd8a604b95bc2a448"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -22459,6 +22461,7 @@
 				"fields": [
 					"budget_stop",
 					"cancelled_event_ids",
+					"cost",
 					"created_at",
 					"id",
 					"processed_at",
@@ -22470,7 +22473,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "1d24495ab7325d1f2c7d6dc5a60519c5d795b7867082a4a5006e67e45fe83ef9"
+				"schemaHash": "d4d894f9cd7ea1e6a5997aa010e4663ce6ab1a55a2d7bf43d8115bfac19cf4f1"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],
@@ -24776,6 +24779,7 @@
 					"totalModelTokens",
 					"TraceParent",
 					"truncateText",
+					"TurnCost",
 					"UnexpectedStatusError",
 					"UnprocessableEntityError",
 					"UnsupportedMediaTypeError",
@@ -25228,6 +25232,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"TraceParent",
+					"TurnCost",
 					"UnknownSessionEvent",
 					"UnknownWebhookEvent",
 					"UsageAgent",
@@ -26344,6 +26349,7 @@
 					"totalModelTokens",
 					"TraceParent",
 					"truncateText",
+					"TurnCost",
 					"UsageAgent",
 					"UsageEntry",
 					"UsageGroup",
@@ -26569,6 +26575,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"TraceParent",
+					"TurnCost",
 					"UsageAgent",
 					"UsageEntry",
 					"UsageGroupBy",
