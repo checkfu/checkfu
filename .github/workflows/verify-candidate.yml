@@ -236,6 +236,9 @@ jobs:
     if: ${{ inputs.group == 'all' && inputs.deployment_tag != '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -244,6 +247,11 @@ jobs:
           # The release notes are the notes added since the previous release's commit.
           fetch-depth: 0
       - uses: ./.github/actions/setup
+      # The candidate groups leave out the tests that main's CI runs, so a release needs both.
+      - name: Require a successful main run on this commit
+        run: bun tools/release/MainRun.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
