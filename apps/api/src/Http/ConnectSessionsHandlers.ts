@@ -66,6 +66,10 @@ const noStore = { "referrer-policy": "no-referrer", "cache-control": "no-store" 
 const seeOther = (location: string) =>
 	HttpServerResponse.empty({ status: 303, headers: { location, ...noStore } })
 
+// Each sign-in has its own cookie, so several can be open at once. Only an https page can hold a Secure one.
+const browserCookie = ({ protocol }: URL, attempt: string) =>
+	`${protocol === "https:" ? "__Host-" : ""}checkfu_connect_${attempt}`
+
 type SavedConnection = {
 	readonly service: string
 	readonly vault_id: string
@@ -233,6 +237,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			const redirect_uri = yield* connectCallbackUrl(url.origin, signIn.api.authorization_endpoint)
 			const fresh = yield* Effect.promise(() => connect.newConnectSignIn())
 			const tokenHash = yield* Effect.promise(() => connect.connectTokenHash(token))
+			const browserHash = yield* Effect.promise(() => connect.connectBrowserHash(fresh.browser))
 			const connectExpiresAt = session.exp * 1000
 			const begun = yield* registry.beginConnectSignIn(session.vault_id, {
 				id: fresh.attempt,
@@ -259,6 +264,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						service,
 						nonce: fresh.nonce,
 						token: tokenHash,
+						browser: browserHash,
 						exp: session.exp,
 					},
 					secret,
@@ -272,6 +278,14 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					state,
 					challenge: fresh.challenge,
 				}).href,
+			).pipe(
+				HttpServerResponse.setCookieUnsafe(browserCookie(url, fresh.attempt), fresh.browser, {
+					path: "/",
+					httpOnly: true,
+					secure: url.protocol === "https:",
+					sameSite: "lax",
+					maxAge: connect.CONNECT_SIGN_IN_TTL_MS,
+				}),
 			)
 		})
 
@@ -297,6 +311,11 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			const now = yield* Clock.currentTimeMillis
 			if (state.exp * 1000 <= now) {
 				return page(410, unavailable)
+			}
+			const { cookies } = yield* HttpServerRequest.HttpServerRequest
+			const held = cookies[browserCookie(url, state.attempt)] ?? ""
+			if ((yield* Effect.promise(() => connect.connectBrowserHash(held))) !== state.browser) {
+				return page(400, signInRefused)
 			}
 			const attempt = yield* registry.takeConnectSignIn(state.vault_id, state.attempt, state.nonce)
 			if (

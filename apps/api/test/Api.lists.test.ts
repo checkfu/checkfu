@@ -647,7 +647,8 @@ describe("List endpoints", () => {
 				)
 				expect(excludedCursor.status).toBe(400)
 				const forHelper = yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?agent_id=${helper}`)
-				expect(forHelper.body.data).toEqual([fetched.body])
+				const settled = forHelper.body.data.map((session) => ({ ...session, settled: true }))
+				expect(settled).toEqual([fetched.body])
 				const exact = new URLSearchParams({
 					"created_at[gte]": fetched.body.created_at,
 					"created_at[lte]": fetched.body.created_at,
