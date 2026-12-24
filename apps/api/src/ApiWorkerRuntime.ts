@@ -214,7 +214,7 @@ const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 		Layer.mergeAll(
 			AutomationDOLive.pipe(Layer.provide(TenantClientLive)),
 			AutomationRunDOLive.pipe(Layer.provide([TenantClientLive, WebhookEventsRuntimeLive])),
-		).pipe(Layer.provide(PlacedObjectHost)),
+		).pipe(Layer.provide([PlacedObjectHost, MetricsLive])),
 	),
 )
 

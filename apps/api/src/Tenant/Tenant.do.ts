@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type {
 	TenantRunIndexFilter,
 	TenantRunIndexGroup,
@@ -1199,8 +1200,9 @@ export const TenantDOLive = TenantDO.make(
 			telemetry: readTurnTelemetryReporter,
 			writer: MetricWriter,
 			purge: TenantBytePurge,
+			alarmPlatform: makeObjectAlarms("TenantDO"),
 		}),
-		({ state, telemetry, writer, purge }) => {
+		({ state, telemetry, writer, purge, alarmPlatform }) => {
 			const { storage } = state.raw
 			const sql = wrapDurableObjectSql(
 				instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -1210,11 +1212,7 @@ export const TenantDOLive = TenantDO.make(
 			let retentionAlarmArmed = false
 
 			const store = () => (storeInstance ??= makeTenantStore(sql))
-			const alarms = () =>
-				(alarmsInstance ??= makeAlarmJobs(sql, {
-					setAlarm: (at) => storage.setAlarm(at),
-					deleteAlarm: () => storage.deleteAlarm(),
-				}))
+			const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
 
 			const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
 				if (retentionAlarmArmed) {

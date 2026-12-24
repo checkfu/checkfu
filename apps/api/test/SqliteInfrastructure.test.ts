@@ -93,12 +93,16 @@ describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 				sql.exec(statement)
 			}
 			const armedAt: Array<number | null> = []
+			const failures: Array<{ readonly id: string; readonly dead: boolean }> = []
 			const jobs = makeAlarmJobs(sql, {
 				setAlarm: (at) => {
 					armedAt.push(at)
 				},
 				deleteAlarm: () => {
 					armedAt.push(null)
+				},
+				onFailure: (job, _error, dropped) => {
+					failures.push({ id: job.jobId, dead: dropped })
 				},
 			})
 
@@ -119,21 +123,12 @@ describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 			})
 			expect(armedAt).toEqual([50_000, 10_000])
 
-			const failures: Array<{ readonly id: string; readonly dead: boolean }> = []
-			const first = await jobs.runDue(
-				10_000,
-				{
-					flaky: () => {
-						throw new Error("transient boom")
-					},
-					prune: () => undefined,
+			const first = await jobs.runDue(10_000, {
+				flaky: () => {
+					throw new Error("transient boom")
 				},
-				{
-					onFailure: (job, _error, deadLettered) => {
-						failures.push({ id: job.jobId, dead: deadLettered })
-					},
-				},
-			)
+				prune: () => undefined,
+			})
 			expect(first).toEqual({
 				executed: 1,
 				succeeded: 0,
@@ -144,20 +139,12 @@ describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 			expect(failures).toEqual([{ id: "sooner", dead: false }])
 
 			// Second attempt hits maxAttempts=2 -> dead-lettered, next alarm advances to 50_000.
-			const second = await jobs.runDue(
-				11_000,
-				{
-					flaky: () => {
-						throw new Error("still failing")
-					},
-					prune: () => undefined,
+			const second = await jobs.runDue(11_000, {
+				flaky: () => {
+					throw new Error("still failing")
 				},
-				{
-					onFailure: (job, _error, deadLettered) => {
-						failures.push({ id: job.jobId, dead: deadLettered })
-					},
-				},
-			)
+				prune: () => undefined,
+			})
 			expect(second).toEqual({
 				executed: 1,
 				succeeded: 0,
