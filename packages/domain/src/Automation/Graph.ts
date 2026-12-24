@@ -777,6 +777,13 @@ const decideProblems = (id: string, node: AutomationNode): ReadonlyArray<string>
 	return problems
 }
 
+const TYPES_WITHOUT_OUTPUT: ReadonlySet<AutomationNode["type"]> = new Set([
+	"if",
+	"decide",
+	"wait",
+	"approve",
+])
+
 const templateProblems = (
 	label: string,
 	template: string,
@@ -794,7 +801,15 @@ const templateProblems = (
 			return []
 		}
 		const id = part.path[1] ?? ""
-		return Object.hasOwn(graph.nodes, id) ? [] : [`${label}: "${id}" is not a node.`]
+		const node = Object.hasOwn(graph.nodes, id) ? graph.nodes[id] : undefined
+		if (node === undefined) {
+			return [`${label}: "${id}" is not a node.`]
+		}
+		return part.path[2] === "output" && TYPES_WITHOUT_OUTPUT.has(node.type)
+			? [
+					`${label}: "${id}" is a step of type ${node.type}, which has no output. {{nodes.${id}.answer}} is the exit it took.`,
+				]
+			: []
 	})
 }
 
