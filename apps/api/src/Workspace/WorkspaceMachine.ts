@@ -295,6 +295,8 @@ const SAVE_STATE = "machine-save"
 const COMMANDS = "machine-active-commands"
 const UNKNOWN_PROBE = "machine-unknown-probe"
 const PROBE_MS = 30_000
+/** The same, for a caller that waits to read the session. */
+const LOOK_MS = 2000
 /** How long a machine that does not say what runs in it is kept. It is asked again each minute. */
 const UNANSWERED_MS = 3 * 60_000
 interface ActiveCommand {
@@ -1219,6 +1221,28 @@ export const makeWorkspaceMachine = (options: {
 
 	return {
 		serviceStatus: () => readServices(attached, options.store),
+		/** Whether a background process runs, asked only of a machine this object already holds. */
+		processesRun: async (): Promise<boolean | "unanswered"> => {
+			const sandbox = attached
+			if (sandbox === undefined || sandbox.incarnation !== record().incarnation) {
+				return "unanswered"
+			}
+			const { PROCESS_TIMES_SCRIPT, readProcessTimes } = await import("./ProcessTools.ts")
+			return run(
+				sandbox
+					.exec(["bash", "-c", PROCESS_TIMES_SCRIPT], { timeout: LOOK_MS, user: AGENT_UNIX_USER })
+					.pipe(
+						Effect.timeout(LOOK_MS),
+						Effect.map(({ exitCode, stdout }) =>
+							exitCode === 0
+								? (readProcessTimes(stdout, clock())?.some(({ running }) => running) ??
+									("unanswered" as const))
+								: ("unanswered" as const),
+						),
+						Effect.catchCause(() => Effect.succeed("unanswered" as const)),
+					),
+			)
+		},
 		prewarm: (signal: AbortSignal): Promise<boolean> =>
 			inTurn(async () => {
 				const phase = record().phase

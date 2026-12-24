@@ -7,7 +7,7 @@ import type { GeneratedFile } from "./SurfaceCatalog.ts"
 const handWrittenCliCommands = {
 	artifacts: ["download"],
 	files: ["upload", "download"],
-	sessions: ["connect"],
+	sessions: ["connect", "wait"],
 	"sessions:workspace": ["download-file"],
 }
 

@@ -24,6 +24,7 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"automation_run.skipped",
 	"automation_run.waiting",
 	"automation_run.cancelled",
+	"eval_run.completed",
 	"artifact.created",
 	"artifact.version_added",
 	"artifact.deleted",

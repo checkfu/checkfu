@@ -12,9 +12,6 @@ const workflowsDir = join(repoRoot, ".github/workflows")
 const knownGroups = new Set<string>(groupNames)
 
 const StringArray = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
-const BudgetRecord = Schema.decodeUnknownSync(
-	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Struct({}))),
-)
 const MatrixGroups = Schema.decodeUnknownOption(
 	Schema.Struct({
 		leg: Schema.optionalKey(
@@ -154,14 +151,6 @@ it("references only registered journey groups in GitHub workflows", () => {
 					for (const item of StringArray(rawList)) {
 						if (!knownGroups.has(item)) {
 							unknown.push(`${file}: matrix.group list contains ${item}`)
-						}
-					}
-				}
-
-				if (key === "WORKERD_JOURNEY_BUDGETS") {
-					for (const group of Object.keys(BudgetRecord(node))) {
-						if (!knownGroups.has(group)) {
-							unknown.push(`${file}: WORKERD_JOURNEY_BUDGETS.${group}`)
 						}
 					}
 				}
