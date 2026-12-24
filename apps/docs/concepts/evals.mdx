@@ -7,7 +7,7 @@ An eval set is a list of cases and the graders every reply is checked by. An eva
 
 ## Create an eval set
 
-Each case has an `id` that is unique in its set, the `input` the agent is sent, and optionally the `expected` reply. A set holds 1 to 100 cases and 1 to 5 graders, at most 1 MiB of JSON. A case passes when every grader passes.
+Each case has an `id` that is unique in its set, the `input` the agent is sent, and the `expected` reply, which `exact_match` and `contains` need for every case. A set holds 1 to 100 cases and 1 to 5 graders, at most 1 MiB of JSON. A case passes when every grader passes.
 
 <CodeGroup>
 
@@ -57,7 +57,7 @@ checkfu eval-sets create --name "Refund questions" \
 
 ## Run an eval set
 
-`POST /v1/eval_runs` (`checkfu eval-runs create`) runs a set against `agent_id`. `eval_set_version` and `agent_version` default to the latest, and `environment_id` defaults as it does for a session. Each case runs in its own session pinned to that agent version, and waits in the workspace's admission queue for a running slot. The session is kept so its events can be read.
+`POST /v1/eval_runs` (`checkfu eval-runs create`) runs a set against `agent_id`. `eval_set_version` and `agent_version` default to the latest, and `environment_id` defaults as it does for a session. Each case runs in its own session pinned to that agent version, and waits in the workspace's admission queue for a running slot. The session is kept so its events can be read. When no case can start, for example because the environment is archived or the workspace is paused, the request answers that error and makes no run.
 
 ```ts
 const run = await client.evalRuns.create({ eval_set_id: set.id, agent_id: "agent_123" })
@@ -74,7 +74,7 @@ Give `POST /v1/eval_runs` a `system`, and each case runs with those instructions
 
 ## Compare two runs
 
-`GET /v1/eval_runs/{id}/compare?with={other_id}` (`checkfu eval-runs compare`) puts two runs of the same set side by side. You get both summaries, each case's verdict in both runs, and `better`: the run with more passing cases, `tie`, or `undecided` while either is still running. Run the same set against two agent versions to see whether a change helped.
+`GET /v1/eval_runs/{id}/compare?with={other_id}` (`checkfu eval-runs compare`) puts two runs of the same set side by side. You get both summaries, each case's verdict in both runs, and `better`: the run that passes more of the cases both ran, `tie`, or `undecided` while either is still running. Run the same set against two agent versions to see whether a change helped.
 
 ## Suggestions
 
