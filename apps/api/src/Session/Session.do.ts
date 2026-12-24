@@ -98,6 +98,7 @@ import type {
 	SessionEventRow,
 	SessionOutboxItem,
 	SessionRunSummaryOutboxPayload,
+	SessionSnapshot,
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
@@ -1034,6 +1035,26 @@ export const makeSessionObjectController = (
 		await cancelRecoveryAlarm()
 	}
 
+	/** Written with the archive itself, so a crash after it still stops the turn and frees the workspace. */
+	const scheduleArchiveTeardown = async (
+		{ state: { status, turn }, details }: SessionSnapshot,
+		nowMs: number,
+	) => {
+		holdForInline(ARCHIVE_TEARDOWN_JOB_ID, nowMs)
+		await alarms().schedule({
+			jobId: ARCHIVE_TEARDOWN_JOB_ID,
+			kind: ARCHIVE_TEARDOWN_JOB_KIND,
+			dueAt: nowMs,
+			payload: {
+				turn,
+				interrupt: status === "running" || status === "paused",
+				runtime_json: details.runtime_json,
+				webhook_pending: true,
+			},
+			policy: "retry",
+		})
+	}
+
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -1310,6 +1331,16 @@ export const makeSessionObjectController = (
 			})
 		})
 
+	const publishIdledWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
+		if (options.webhookEvents !== undefined) {
+			await runEffect(
+				options.webhookEvents.publish(
+					sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
+				),
+			)
+		}
+	}
+
 	const deliverOutboxItem = async (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
@@ -1320,14 +1351,7 @@ export const makeSessionObjectController = (
 			)
 		}
 		if (item.kind === "idle_webhook") {
-			if (options.webhookEvents !== undefined) {
-				const event = decodeIdleWebhook(item.payloadJson)
-				await runEffect(
-					options.webhookEvents.publish(
-						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
-					),
-				)
-			}
+			await publishIdledWebhook(decodeIdleWebhook(item.payloadJson))
 			return
 		}
 		if (item.kind === "trace_export") {
@@ -1366,6 +1390,9 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "run_summary") {
 			const run = decodeSessionRunSummaryOutboxPayload(item.payloadJson)
+			if (run.idleSeq !== undefined) {
+				await publishIdledWebhook({ ...run, seq: run.idleSeq, occurred_at: run.finishedAt })
+			}
 			const goals = await runEffect(
 				tenantClient
 					.forTenant(run.workspaceId)
@@ -1822,6 +1849,31 @@ export const makeSessionObjectController = (
 					return true
 				}),
 			),
+		endTurnSegment: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const archiving =
+						input.ending.type === "failed" && input.ending.terminal
+							? currentStore.getSnapshot()
+							: null
+					const result = currentStore.endTurnSegment(input, nowMs)
+					if (result === null || result.type === "needs_budget_stop") {
+						return result
+					}
+					if (archiving !== null) {
+						await scheduleArchiveTeardown(archiving, nowMs)
+					}
+					await syncRecoveryAlarm(nowMs, currentStore.getState())
+					expediteTurnEnd = false
+					await scheduleOutboxFlush(nowMs, "immediate")
+					const sessionId = localSessionId ?? currentStore.getMeta().sessionId
+					for (const row of result.events) {
+						await publishEventIfBus(sessionId, row)
+					}
+					return result
+				}),
+			),
 		applyAction: (action) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -1830,21 +1882,7 @@ export const makeSessionObjectController = (
 					const wasRunning = currentStore.getState().status === "running"
 					const result = currentStore.applyAction(action, nowMs)
 					if (archiving !== null) {
-						// Written with the archive itself, so a crash after it still stops the turn and frees the workspace.
-						const { status, turn } = archiving.state
-						holdForInline(ARCHIVE_TEARDOWN_JOB_ID, nowMs)
-						await alarms().schedule({
-							jobId: ARCHIVE_TEARDOWN_JOB_ID,
-							kind: ARCHIVE_TEARDOWN_JOB_KIND,
-							dueAt: nowMs,
-							payload: {
-								turn,
-								interrupt: status === "running" || status === "paused",
-								runtime_json: archiving.details.runtime_json,
-								webhook_pending: true,
-							},
-							policy: "retry",
-						})
+						await scheduleArchiveTeardown(archiving, nowMs)
 					}
 					if (
 						result.turnStarted ||
@@ -2556,6 +2594,7 @@ export const SessionDOLive = SessionDO.make(
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
+					endTurnSegment: controller.endTurnSegment,
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,

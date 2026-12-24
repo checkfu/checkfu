@@ -631,7 +631,7 @@ for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 				store.failRunningTurn(fence, cause, 200)
 			}
 			db.exec(
-				"CREATE TEMP TRIGGER crash BEFORE INSERT ON tenant_outbox WHEN NEW.kind = 'idle_webhook' BEGIN SELECT RAISE(ABORT, 'crash'); END",
+				"CREATE TEMP TRIGGER crash BEFORE INSERT ON tenant_outbox WHEN NEW.kind = 'run_summary' BEGIN SELECT RAISE(ABORT, 'crash'); END",
 			)
 			expect(() => store.failRunningTurn(fence, cause)).toThrow("crash")
 			db.exec("DROP TRIGGER crash")

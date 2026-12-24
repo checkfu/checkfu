@@ -13,7 +13,6 @@ import {
 	HARNESS_UNAVAILABLE_MESSAGE,
 	Harness,
 	OutputsSaver,
-	addModelUsage,
 	modelEventId,
 	segmentKey,
 	sessionEventId,
@@ -60,7 +59,7 @@ import {
 	MAX_AGENT_SYSTEM_LENGTH,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
+import type { BudgetStop, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -117,12 +116,11 @@ import {
 	decodeSessionExtendedContext,
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
-	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
-import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
+import type { EndTurnSegmentInput, SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 
 interface QueuedTurnMessage {
 	readonly text: string
@@ -1059,34 +1057,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const runtime = decodeSessionRuntimeJson(details.runtime_json)
 					const resources = decodeSessionResourcesJson(details.resources_json)
 					const spendAdmission = checkSpendAdmission(state.spend)
-					const preTurnSpendStop = !spendAdmission.ok ? spendAdmission.stopReason : null
-					if (preTurnSpendStop !== null && details.open_model_request_id === null) {
-						const stopReason: StopReason = { type: preTurnSpendStop }
-						yield* stub.patchDetails({
-							open_model_request_id: null,
-							interrupted: false,
-						})
-						yield* stub.applyAction({ type: "complete_turn", stopReason: preTurnSpendStop })
-						const idleRow = yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
+					if (!spendAdmission.ok && details.open_model_request_id === null) {
+						yield* endSegment(sessionId, meta.tenantId, {
 							turn,
-							type: "session.status_idle",
-							payload: {
-								type: "session.status_idle",
-								turn,
-								stop_reason: stopReason,
-								usage: ext.turn_usage,
-							},
+							segment,
+							openRequestId: null,
+							usage: EMPTY_MODEL_USAGE,
+							ending: { type: "refused" },
 						})
-						yield* updateExtendedContext(sessionId, (cur) => ({
-							...cur,
-							turn_completed_at: {
-								...(cur.turn_completed_at ?? {}),
-								[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-							},
-						}))
-						yield* publishSessionWebhook(meta.tenantId, sessionId, idleRow, "session.status_idled")
-						activeTurnInputs.delete(`${sessionId}:${turn}`)
 						return null
 					}
 					if (
@@ -1147,20 +1125,25 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return
 			}
 			const { meta, ext, runtime, resources, requestId, runId, isFreshDispatch } = setup
-			const harness = Option.getOrUndefined(harnessOpt)
-			if (harness === undefined) {
-				yield* settleTurnFailure(
-					sessionId,
-					meta.tenantId,
+			const settleUnavailable = Effect.gen(function* () {
+				const end = yield* settleSegment(sessionId, meta.tenantId, {
 					turn,
 					segment,
-					requestId,
-					HARNESS_UNAVAILABLE,
-					HARNESS_UNAVAILABLE_MESSAGE,
-					EMPTY_MODEL_USAGE,
-					false,
-					true,
-				)
+					openRequestId: requestId,
+					usage: EMPTY_MODEL_USAGE,
+					ending: {
+						type: "failed",
+						error: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE },
+						terminal: false,
+					},
+				})
+				if (end !== null) {
+					yield* retryHarnessInterrupt(sessionId, turn, runtime)
+				}
+			})
+			const harness = Option.getOrUndefined(harnessOpt)
+			if (harness === undefined) {
+				yield* settleUnavailable
 				return
 			}
 
@@ -1273,162 +1256,43 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const err = outcome.failure
 			if (err._tag === "TurnPaused") {
-				const pauseResult = yield* withSessionLock(
-					sessionId,
-					Effect.gen(function* () {
-						const stub = sessions.forSession(sessionId)
-						const snapshot = yield* stub.getSnapshot()
-						if (snapshot === null) {
-							return { kind: "aborted" as const }
-						}
-						if (!isUnsettledTurn(snapshot, turn, requestId)) {
-							return { kind: "aborted" as const }
-						}
-						const wasInterrupted = snapshot.details.interrupted
-						const pendingCallIds = wasInterrupted
-							? []
-							: (yield* stub.listPendingToolConfirmations(turn)).map((c) => c.tool_use_id)
-						// The session object decides between the pause and a spend stop: only one of them holds.
-						const { state } =
-							pendingCallIds.length === 0
-								? snapshot
-								: yield* stub.applyAction({ type: "pause_for_action", callIds: pendingCallIds })
-						if (isStoppedBySpend(state)) {
-							return { kind: "stopped_by_budget" as const }
-						}
-						yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `req-end:${turn}:${segment}`),
-							turn,
-							type: "span.model_request_end",
-							payload: {
-								type: "span.model_request_end",
-								turn,
-								request_seq: segment,
-								model_request_start_id: requestId,
-								model_usage: err.model_usage,
-								is_error: wasInterrupted,
-							},
-						})
-						const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({
-							...cur,
-							usage: addModelUsage(cur.usage, err.model_usage),
-							turn_usage: addModelUsage(cur.turn_usage, err.model_usage),
-							preview: { ...EMPTY_PREVIEW_STATE, stopped_request_id: requestId },
-						}))
-						if (wasInterrupted) {
-							const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
-							const stopReason: StopReason = { type: "interrupted" }
-							yield* stub.patchDetails({
-								open_model_request_id: null,
-								interrupted: false,
-							})
-							yield* stub.applyAction({ type: "complete_turn", stopReason: "interrupted" })
-							const idleRow = yield* appendAndPublish(sessionId, {
-								eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
-								turn,
-								type: "session.status_idle",
-								payload: {
-									type: "session.status_idle",
-									turn,
-									stop_reason: stopReason,
-									interrupted_by_user: true,
-									...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-									usage: nextExt.turn_usage,
-								},
-							})
-							yield* updateExtendedContext(sessionId, (cur) => ({
-								...cur,
-								turn_completed_at: {
-									...(cur.turn_completed_at ?? {}),
-									[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-								},
-							}))
-							yield* publishSessionWebhook(
-								meta.tenantId,
-								sessionId,
-								idleRow,
-								"session.status_idled",
-							)
-							activeTurnInputs.delete(`${sessionId}:${turn}`)
-							return { kind: "interrupted" as const, stopReason }
-						}
-						if (pendingCallIds.length === 0) {
-							// All parked calls were already answered before the pause settled; continue immediately.
-							yield* stub.patchDetails({ open_model_request_id: null })
-							return { kind: "continue" as const, nextSegment: segment + 1 }
-						}
-						yield* stub.patchDetails({ open_model_request_id: null })
-						const pauseRow = yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `pause:${turn}:${segment}`),
-							turn,
-							type: "session.status_idle",
-							payload: {
-								type: "session.status_idle",
-								turn,
-								stop_reason: { type: "requires_action" },
-								event_ids: pendingCallIds,
-								usage: nextExt.turn_usage,
-							},
-						})
-						yield* publishSessionWebhook(meta.tenantId, sessionId, pauseRow, "session.status_idled")
-						yield* syncTenantIndex(meta.tenantId, sessionId, "idle", turn, true, LISTED)
-						return { kind: "paused" as const }
-					}),
-				)
-				if (pauseResult.kind === "stopped_by_budget") {
-					yield* settleTurnInterrupted(
-						sessionId,
-						meta.tenantId,
-						turn,
-						segment,
-						requestId,
-						err.model_usage,
-					)
-				} else if (pauseResult.kind === "continue") {
-					yield* forkTurnExecution(sessionId, turn, pauseResult.nextSegment, batch)
-				} else if (pauseResult.kind === "interrupted") {
-					yield* maybeDrainPendingQueue(sessionId, meta.tenantId, pauseResult.stopReason)
+				const end = yield* settleSegment(sessionId, meta.tenantId, {
+					turn,
+					segment,
+					openRequestId: requestId,
+					usage: err.model_usage,
+					ending: { type: "parked" },
+				})
+				if (end?.type === "continues") {
+					yield* forkTurnExecution(sessionId, turn, segment + 1, batch)
 				}
 				return
 			}
 			if (err._tag === "TurnInterrupted") {
-				yield* settleTurnInterrupted(
-					sessionId,
-					meta.tenantId,
+				yield* settleSegment(sessionId, meta.tenantId, {
 					turn,
 					segment,
-					requestId,
-					err.model_usage ?? EMPTY_MODEL_USAGE,
-				)
+					openRequestId: requestId,
+					usage: err.model_usage ?? EMPTY_MODEL_USAGE,
+					ending: { type: "aborted" },
+				})
 				return
 			}
 			if (err._tag === "TurnFailed") {
-				yield* settleTurnFailure(
-					sessionId,
-					meta.tenantId,
+				yield* settleSegment(sessionId, meta.tenantId, {
 					turn,
 					segment,
-					requestId,
-					err.error_type,
-					err.message,
-					err.model_usage ?? EMPTY_MODEL_USAGE,
-					err.terminal,
-					false,
-				)
+					openRequestId: requestId,
+					usage: err.model_usage ?? EMPTY_MODEL_USAGE,
+					ending: {
+						type: "failed",
+						error: { type: err.error_type, message: err.message },
+						terminal: err.terminal,
+					},
+				})
 				return
 			}
-			yield* settleTurnFailure(
-				sessionId,
-				meta.tenantId,
-				turn,
-				segment,
-				requestId,
-				HARNESS_UNAVAILABLE,
-				HARNESS_UNAVAILABLE_MESSAGE,
-				EMPTY_MODEL_USAGE,
-				false,
-				true,
-			)
+			yield* settleUnavailable
 		}).pipe(
 			Effect.catchDefect((defect) =>
 				Effect.logError("SessionRunner turn execution defect", sessionId, defect),
@@ -1463,6 +1327,64 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return fiber
 		}).pipe(Effect.uninterruptible)
 
+	/** Ends or pauses the running turn. A turn that spend stopped names its budget, which only the workspace knows. */
+	const endSegment = (sessionId: SessionId, workspaceId: string, input: EndTurnSegmentInput) =>
+		Effect.gen(function* () {
+			const stub = sessions.forSession(sessionId)
+			const first = yield* stub.endTurnSegment(input)
+			const end =
+				first?.type === "needs_budget_stop"
+					? yield* stub.endTurnSegment({
+							...input,
+							budgetStop: yield* budgetStopOf(workspaceId, first.agentId, sessionId, first.reason),
+						})
+					: first
+			if (end === null || end.type === "needs_budget_stop") {
+				return null
+			}
+			for (const row of end.events) {
+				yield* bus.publish(sessionId, row)
+			}
+			if (end.type === "ended") {
+				activeTurnInputs.delete(`${sessionId}:${input.turn}`)
+			}
+			return end
+		})
+
+	/** Ends or pauses a turn that gave no reply, and starts what waited for its end. */
+	const settleSegment = (sessionId: SessionId, workspaceId: string, input: EndTurnSegmentInput) =>
+		Effect.gen(function* () {
+			const { turn, ending } = input
+			const terminal = ending.type === "failed" && ending.terminal
+			const { end, outputSave } = yield* withSessionLock(
+				sessionId,
+				Effect.gen(function* () {
+					const written = yield* endSegment(sessionId, workspaceId, input)
+					if (written?.type === "paused") {
+						yield* syncTenantIndex(workspaceId, sessionId, "idle", turn, true, LISTED)
+					}
+					const last = written?.events.at(-1)
+					if (terminal && last !== undefined) {
+						yield* publishSessionWebhook(workspaceId, sessionId, last, "session.status_terminated")
+					}
+					return {
+						end: written,
+						outputSave:
+							written?.type === "ended" && !terminal && savesOutputs(written.stopReason)
+								? yield* startOutputSave(sessionId, turn)
+								: undefined,
+					}
+				}),
+			)
+			if (outputSave !== undefined) {
+				yield* Fiber.await(outputSave)
+			}
+			if (end?.type === "ended" && !terminal) {
+				yield* maybeDrainPendingQueue(sessionId, workspaceId, end.stopReason)
+			}
+			return end
+		})
+
 	const settleTurnSuccess = (
 		sessionId: SessionId,
 		workspaceId: string,
@@ -1480,12 +1402,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (snapshot === null) {
 						return null
 					}
-					const { details } = snapshot
 					if (!isUnsettledTurn(snapshot, turn, requestId)) {
 						return null
 					}
-					const abortedForBudget = isStoppedBySpend(snapshot.state)
-					const modelUsage: ModelUsage = usageOf(reply)
 					if (reply.thinking !== null && reply.thinking !== "") {
 						const thinkingEventId =
 							reply.response_started_at !== undefined
@@ -1513,223 +1432,35 @@ export const makeSessionRunner = Effect.gen(function* () {
 							truncated: reply.truncated,
 						},
 					})
-					yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `req-end:${turn}:${segment}`),
-						turn,
-						type: "span.model_request_end",
-						payload: {
-							type: "span.model_request_end",
-							turn,
-							request_seq: segment,
-							model_request_start_id: requestId,
-							model_usage: modelUsage,
-							is_error: false,
-						},
-					})
-					// A person who interrupted the turn stopped it, even if the harness finished it after the aborted tool.
-					const interruptedByUser = !abortedForBudget && details.interrupted
-					const stopReason: StopReason = abortedForBudget
-						? { type: "budget_reached" }
-						: interruptedByUser
-							? { type: "interrupted" }
-							: reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
-								? { type: reply.stop_reason.type }
-								: { type: "end_turn" }
-					const turnBatch = activeTurnInputs.get(`${sessionId}:${turn}`) ?? []
-					const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						usage: addModelUsage(cur.usage, modelUsage),
-						turn_usage: addModelUsage(cur.turn_usage, modelUsage),
-						preview: { ...EMPTY_PREVIEW_STATE, stopped_request_id: requestId },
-						last_reply_turn: turn,
-						...(reply.stop_reason.type === "refusal"
-							? {}
-							: {
-									last_context_turn: turn,
-									published: retainPublishedTurn(
-										cur.published ?? [],
-										turn,
-										turnBatch.map((m) => m.text),
-										reply.text,
-									),
-								}),
-					}))
-					const budgetStop = abortedForBudget
-						? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, "budget_reached")
-						: null
-					yield* stub.patchDetails({
-						open_model_request_id: null,
-						interrupted: false,
-					})
 					const steerPrefix = `${turnOperationId(turn)}:steer:`
-					yield* stub.applyAction({
-						type: "complete_turn",
-						stopReason: abortedForBudget
-							? "budget_reached"
-							: interruptedByUser
-								? "interrupted"
-								: reply.stop_reason.type === "refusal"
-									? "refusal"
+					const end = yield* endSegment(sessionId, workspaceId, {
+						turn,
+						segment,
+						openRequestId: requestId,
+						usage: usageOf(reply),
+						ending: {
+							type: "replied",
+							stopReason:
+								reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
+									? reply.stop_reason.type
 									: "end_turn",
-						...(reply.late_steers === undefined
-							? {}
-							: {
-									lateInputs: reply.late_steers.map((steer) =>
-										steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
-									),
-								}),
-					})
-					const idleRow = yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
-						turn,
-						type: "session.status_idle",
-						payload: {
-							type: "session.status_idle",
-							turn,
-							stop_reason: stopReason,
-							...(interruptedByUser ? { interrupted_by_user: true as const } : {}),
-							...(budgetStop === null ? {} : { budget_stop: budgetStop }),
-							usage: nextExt.turn_usage,
-						},
-						...(reply.output === undefined ? {} : { runOutput: reply.output }),
-						...(reply.verification === undefined ? {} : { runVerification: reply.verification }),
-						...(reply.timing === undefined ? {} : { runTiming: reply.timing }),
-					})
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						...(cur.output_contracts?.[String(turn)] === undefined
-							? {}
-							: {
-									output_contracts: Object.fromEntries(
-										Object.entries(cur.output_contracts).filter(([key]) => key !== String(turn)),
-									),
-								}),
-						...(cur.replay_calls?.[String(turn)] === undefined
-							? {}
-							: {
-									replay_calls: Object.fromEntries(
-										Object.entries(cur.replay_calls).filter(([key]) => key !== String(turn)),
-									),
-								}),
-						...(cur.verify_steps?.[String(turn)] === undefined
-							? {}
-							: {
-									verify_steps: Object.fromEntries(
-										Object.entries(cur.verify_steps).filter(([key]) => key !== String(turn)),
-									),
-								}),
-						...(cur.run_spend_limits?.[String(turn)] === undefined
-							? {}
-							: {
-									run_spend_limits: Object.fromEntries(
-										Object.entries(cur.run_spend_limits).filter(([key]) => key !== String(turn)),
-									),
-								}),
-						turn_completed_at: {
-							...(cur.turn_completed_at ?? {}),
-							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-						},
-					}))
-					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
-					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return {
-						stopReason,
-						outputSave: yield* startOutputSave(sessionId, turn, reply.replies_only),
-					}
-				}),
-			)
-			if (settled === null) {
-				return
-			}
-			if (settled.outputSave !== undefined) {
-				yield* Fiber.await(settled.outputSave)
-			}
-			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
-		})
-
-	const settleTurnInterrupted = (
-		sessionId: SessionId,
-		workspaceId: string,
-		turn: number,
-		segment: number,
-		requestId: string,
-		modelUsage: ModelUsage,
-	) =>
-		Effect.gen(function* () {
-			const settled = yield* withSessionLock(
-				sessionId,
-				Effect.gen(function* () {
-					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* stub.getSnapshot()
-					if (snapshot === null) {
-						return null
-					}
-					const { details } = snapshot
-					if (!isUnsettledTurn(snapshot, turn, requestId)) {
-						return null
-					}
-					const abortedForBudget = isStoppedBySpend(snapshot.state)
-					const interruptedByUser = !abortedForBudget && details.interrupted
-					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
-					yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `req-end:${turn}:${segment}`),
-						turn,
-						type: "span.model_request_end",
-						payload: {
-							type: "span.model_request_end",
-							turn,
-							request_seq: segment,
-							model_request_start_id: requestId,
-							model_usage: modelUsage,
-							is_error: !abortedForBudget,
+							input: (activeTurnInputs.get(`${sessionId}:${turn}`) ?? []).map((m) => m.text),
+							text: reply.text,
+							...(reply.late_steers === undefined
+								? {}
+								: {
+										lateInputs: reply.late_steers.map((steer) =>
+											steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
+										),
+									}),
+							...(reply.output === undefined ? {} : { output: reply.output }),
+							...(reply.verification === undefined ? {} : { verification: reply.verification }),
+							...(reply.timing === undefined ? {} : { timing: reply.timing }),
 						},
 					})
-					const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						usage: addModelUsage(cur.usage, modelUsage),
-						turn_usage: addModelUsage(cur.turn_usage, modelUsage),
-						preview: { ...EMPTY_PREVIEW_STATE, stopped_request_id: requestId },
-					}))
-					const stopReason = {
-						type: abortedForBudget ? ("budget_reached" as const) : ("interrupted" as const),
-					}
-					const budgetStop = abortedForBudget
-						? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, "budget_reached")
+					return end?.type === "ended"
+						? { end, outputSave: yield* startOutputSave(sessionId, turn, reply.replies_only) }
 						: null
-					yield* stub.patchDetails({
-						open_model_request_id: null,
-						interrupted: false,
-					})
-					yield* stub.applyAction({ type: "complete_turn", stopReason: stopReason.type })
-					const idleRow = yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
-						turn,
-						type: "session.status_idle",
-						payload: {
-							type: "session.status_idle",
-							turn,
-							stop_reason: stopReason,
-							...(interruptedByUser ? { interrupted_by_user: true as const } : {}),
-							...(budgetStop === null ? {} : { budget_stop: budgetStop }),
-							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-							usage: nextExt.turn_usage,
-						},
-					})
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						turn_completed_at: {
-							...(cur.turn_completed_at ?? {}),
-							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-						},
-					}))
-					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
-					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return {
-						stopReason,
-						outputSave: savesOutputs(stopReason)
-							? yield* startOutputSave(sessionId, turn)
-							: undefined,
-					}
 				}),
 			)
 			if (settled === null) {
@@ -1738,152 +1469,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (settled.outputSave !== undefined) {
 				yield* Fiber.await(settled.outputSave)
 			}
-			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
-		})
-
-	const settleTurnFailure = (
-		sessionId: SessionId,
-		workspaceId: string,
-		turn: number,
-		segment: number,
-		requestId: string,
-		errorType: string,
-		message: string,
-		modelUsage: ModelUsage,
-		terminal: boolean,
-		abandoned: boolean,
-	) =>
-		Effect.gen(function* () {
-			const settled = yield* withSessionLock(
-				sessionId,
-				Effect.gen(function* () {
-					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* stub.getSnapshot()
-					if (snapshot === null) {
-						return null
-					}
-					const { state, details } = snapshot
-					if (!isUnsettledTurn(snapshot, turn, requestId)) {
-						return null
-					}
-					const abortedForBudget = isStoppedBySpend(snapshot.state)
-					const spendAdmission = checkSpendAdmission(state.spend)
-					const budgetStop = abortedForBudget
-						? ("budget_reached" as const)
-						: errorType === "billing_error" && !spendAdmission.ok
-							? spendAdmission.stopReason
-							: errorType === "billing_error"
-								? (state.spend.turnSpendStop ?? null)
-								: null
-					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
-					yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `req-end:${turn}:${segment}`),
-						turn,
-						type: "span.model_request_end",
-						payload: {
-							type: "span.model_request_end",
-							turn,
-							request_seq: segment,
-							model_request_start_id: requestId,
-							model_usage: modelUsage,
-							is_error: budgetStop === null,
-						},
-					})
-					if (budgetStop === null) {
-						yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `err:${turn}:${segment}`),
-							turn,
-							type: "session.error",
-							payload: {
-								type: "session.error",
-								turn,
-								error: {
-									type: errorType,
-									message,
-									retry_status: { type: terminal ? "terminal" : "exhausted" },
-								},
-							},
-						})
-					}
-					const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						usage: addModelUsage(cur.usage, modelUsage),
-						turn_usage: addModelUsage(cur.turn_usage, modelUsage),
-						preview: { ...EMPTY_PREVIEW_STATE, stopped_request_id: requestId },
-					}))
-					const stopReason: StopReason =
-						budgetStop !== null ? { type: budgetStop } : { type: "retries_exhausted" }
-					const stoppedBy =
-						budgetStop !== null && !terminal
-							? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, budgetStop)
-							: null
-					yield* stub.patchDetails({
-						open_model_request_id: null,
-						interrupted: false,
-					})
-					yield* stub.applyAction(
-						terminal
-							? { type: "archive" }
-							: { type: "complete_turn", stopReason: budgetStop ?? "error" },
-					)
-					const endRow = yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(
-							sessionId,
-							`${terminal ? "term" : "idle"}:${turn}:${segment}`,
-						),
-						turn,
-						type: terminal ? "session.status_terminated" : "session.status_idle",
-						payload: terminal
-							? {
-									type: "session.status_terminated",
-									turn,
-									...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-								}
-							: {
-									type: "session.status_idle",
-									turn,
-									stop_reason: stopReason,
-									...(stoppedBy === null ? {} : { budget_stop: stoppedBy }),
-									...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-									usage: nextExt.turn_usage,
-								},
-					})
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						turn_completed_at: {
-							...(cur.turn_completed_at ?? {}),
-							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? endRow.createdAt,
-						},
-					}))
-					yield* publishSessionWebhook(
-						workspaceId,
-						sessionId,
-						endRow,
-						terminal ? "session.status_terminated" : "session.status_idled",
-					)
-					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return {
-						stopReason,
-						outputSave:
-							!terminal && savesOutputs(stopReason)
-								? yield* startOutputSave(sessionId, turn)
-								: undefined,
-						runtime: decodeSessionRuntimeJson(details.runtime_json),
-					}
-				}),
-			)
-			if (settled === null) {
-				return
-			}
-			if (abandoned) {
-				yield* retryHarnessInterrupt(sessionId, turn, settled.runtime)
-			}
-			if (settled.outputSave !== undefined) {
-				yield* Fiber.await(settled.outputSave)
-			}
-			if (!terminal) {
-				yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
-			}
+			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.end.stopReason)
 		})
 
 	const forkTurnExecution = (
@@ -2939,45 +2525,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 						})
 					}
 					if (wasPaused) {
-						const cancelledIds = yield* cancelPendingConfirmations(stub, state.turn)
-						const preExt = decodeSessionExtendedContext(details.system_context_json)
-						const stopReason: StopReason = { type: "interrupted" }
-						yield* stub.patchDetails({
-							interrupted: false,
-							open_model_request_id: null,
-						})
-						yield* stub.applyAction({ type: "complete_turn", stopReason: "interrupted" })
-						const idleRow = yield* appendAndPublish(input.session_id, {
-							eventId: submittedSessionEventId(input.session_id, `idle-int:${state.turn}:${nowMs}`),
+						yield* endSegment(input.session_id, input.workspace_id, {
 							turn: state.turn,
-							type: "session.status_idle",
-							payload: {
-								type: "session.status_idle",
-								turn: state.turn,
-								stop_reason: stopReason,
-								interrupted_by_user: true,
-								...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-								usage: preExt.turn_usage,
-							},
+							segment: details.model_requests_started,
+							openRequestId: null,
+							usage: EMPTY_MODEL_USAGE,
+							ending: { type: "dismissed" },
 						})
-						yield* updateExtendedContext(input.session_id, (cur) => ({
-							...cur,
-							preview: {
-								...EMPTY_PREVIEW_STATE,
-								stopped_request_id: cur.preview.stopped_request_id,
-							},
-							turn_completed_at: {
-								...(cur.turn_completed_at ?? {}),
-								[String(state.turn)]:
-									cur.turn_completed_at?.[String(state.turn)] ?? idleRow.createdAt,
-							},
-						}))
-						yield* publishSessionWebhook(
-							input.workspace_id,
-							input.session_id,
-							idleRow,
-							"session.status_idled",
-						)
 						yield* syncTenantIndex(
 							input.workspace_id,
 							input.session_id,
@@ -2986,7 +2540,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							false,
 							LISTED,
 						)
-						activeTurnInputs.delete(`${input.session_id}:${state.turn}`)
 						return {
 							result: { status: "ok" as const, event },
 							after: {

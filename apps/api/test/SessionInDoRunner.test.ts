@@ -25,7 +25,9 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
 import type { SessionEventRow } from "../src/Session/SessionStore.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
+import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { killedAtWrite } from "./helpers/KilledWrites.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("wksp_in_do_runner")
 const NOOP_ALARM = { setAlarm: () => {}, deleteAlarm: () => {} }
@@ -113,6 +115,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
 				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
+				endTurnSegment: w1("endTurnSegment", c.endTurnSegment),
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
@@ -814,6 +817,268 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				db.close()
 				tenantMem.close()
 				repoMem.close()
+			}
+		},
+	)
+
+	it.each(["reply", "stop", "pause"] as const)(
+		"announces the end of a %s once wherever the object dies",
+		async (kind) => {
+			const runKilledAt = async (at: number) => {
+				const db = new DatabaseSync(":memory:")
+				let clockMs = 1_700_900_000_000
+				let armedAt: number | null = null
+				const now = () => clockMs
+				const tenantMem = makeTenantClientMemory(now)
+				const repoMem = makeRepoClientMemory(now)
+				const webhooks: Array<string> = []
+				const started = Latch.makeUnsafe(false)
+				const release = Latch.makeUnsafe(false)
+				const sessionId = SessionId.make(`sesn_killed_${kind}`)
+				const killed = killedAtWrite(db, at)
+				const runTurn = (args: HarnessTurnInput): ReturnType<Harness["Service"]["runTurn"]> =>
+					Effect.gen(function* () {
+						if (args.turn > 1) {
+							return makeReply("Second answer")
+						}
+						yield* started.open
+						yield* release.await
+						const id = toolConfirmationId(sessionId, "call_1")
+						const call = object.store.getToolConfirmation(id)
+						if (kind !== "pause" || (call !== null && call.status !== "pending")) {
+							return makeReply("First answer")
+						}
+						if (call === null) {
+							object.store.putToolConfirmation({
+								id,
+								turn: 1,
+								tool_use_id: "call_1",
+								tool_name: "deploy",
+								input_json: "{}",
+								kind: "confirmation",
+							})
+						}
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { ...emptyTokenCounts, input_tokens: 5, output_tokens: 3 },
+						})
+					})
+				const open = (sql: DoSql) =>
+					makeSessionObjectController({
+						sql,
+						alarmPlatform: {
+							getAlarm: () => armedAt,
+							setAlarm: (dueAt) => {
+								armedAt = dueAt
+							},
+							deleteAlarm: () => {
+								armedAt = null
+							},
+						},
+						now,
+						tenants: tenantMem.service,
+						repos: repoMem.service,
+						harness: { ...makeStubHarness(() => Effect.never), runTurn },
+						webhookEvents: {
+							publish: (event) =>
+								Effect.sync(() => {
+									if (event.event_type === "session.status_idled") {
+										webhooks.push(event.event_id)
+									}
+								}),
+							publishCustom: () => Effect.void,
+						},
+					})
+				let object = open(killed.sql)
+				const rpc = makeSimulatedDoRpcClient(() => object)
+				try {
+					return await Effect.runPromise(
+						Effect.gen(function* () {
+							const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+							const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+							yield* runner.openSession({
+								...makeOpenSessionInput(sessionId),
+								model_spend_limit_micro_usd: 100,
+							})
+							yield* runner.sendUserMessage({ ...ids, text: "one" })
+							yield* started.await
+							if (kind === "stop") {
+								const request = { ...ids, request_id: "req_costly", model: "gpt-4o-mini" }
+								yield* runner.beginModelUsage({ ...request, provider: "openai", turn: 1 })
+								yield* runner.settleModelUsage({
+									...request,
+									agent_id: "agnt_in_do",
+									status: "settled",
+									input_tokens: 12,
+									output_tokens: 8,
+									total_tokens: 20,
+									cost_micro_usd: 500,
+									priced: true,
+								})
+							}
+							const events = Effect.map(
+								Effect.suspend(() => object.listEvents({ limit: 100, order: "asc" })),
+								({ data }) =>
+									data.map((row) => ({
+										row,
+										payload: JSON.parse(row.payloadJson) as {
+											readonly stop_reason?: { readonly type: string }
+											readonly usage?: { readonly input_tokens: number }
+										},
+									})),
+							)
+							const tickUntil = (done: Effect.Effect<boolean>) =>
+								Effect.gen(function* () {
+									for (let tick = 0; tick < 8 && !(yield* done); tick += 1) {
+										clockMs += RECOVERY_TICK_INTERVAL_MS
+										if (armedAt !== null) {
+											armedAt = null
+											yield* Effect.promise(() => object.fireAlarm(clockMs))
+										}
+										yield* Effect.sleep("5 millis")
+									}
+								})
+							const settled = Effect.map(
+								Effect.suspend(() => object.getState()),
+								({ status }) => status === "idle" || status === "paused",
+							)
+							killed.arm()
+							yield* release.open
+							// The step is over when the object has died or writes nothing more.
+							for (let quiet = 0, seen = -1; quiet < 15; quiet += 1) {
+								if (seen !== killed.writes()) {
+									seen = killed.writes()
+									quiet = 0
+								}
+								yield* Effect.sleep("2 millis")
+							}
+							const died = killed.disarm()
+							if (died) {
+								object = open(makeNodeDoSql(db))
+								clockMs += RECOVERY_TICK_INTERVAL_MS
+								yield* Effect.promise(() => object.resume(clockMs))
+							}
+							yield* tickUntil(settled)
+							yield* tickUntil(Effect.sync(() => object.store.countPendingOutbox() === 0))
+							const first = (yield* events).filter(({ row }) => row.turn === 1)
+							const idles = first.filter(({ row }) => row.type === "session.status_idle")
+							const outcome = {
+								stops: idles.map(({ payload }) => payload.stop_reason?.type),
+								inputTokens: idles.at(-1)?.payload.usage?.input_tokens,
+								requestEnds: first.filter(({ row }) => row.type === "span.model_request_end")
+									.length,
+								replies: first.filter(({ row }) => row.type === "agent.message").length,
+								webhooks: new Set(webhooks).size,
+							}
+							if (kind === "pause") {
+								yield* runner.answerToolConfirmation({ ...ids, tool_use_id: "call_1", allow: true })
+								yield* tickUntil(settled)
+							}
+							yield* object.applyAction({ type: "set_spend_limit", limitMicroUsd: 90_000 })
+							yield* runner.sendUserMessage({ ...ids, text: "two" })
+							yield* tickUntil(
+								Effect.map(
+									object.getState(),
+									(state) => state.turn === 2 && state.status === "idle",
+								),
+							)
+							return { died, outcome, last: (yield* object.getState()).turn }
+						}).pipe(Effect.scoped),
+					)
+				} finally {
+					db.close()
+					tenantMem.close()
+					repoMem.close()
+				}
+			}
+			const expected = {
+				reply: { stops: ["end_turn"], inputTokens: 12, requestEnds: 1, replies: 1, webhooks: 1 },
+				stop: {
+					stops: ["budget_reached"],
+					inputTokens: 12,
+					requestEnds: 1,
+					replies: 1,
+					webhooks: 1,
+				},
+				pause: {
+					stops: ["requires_action"],
+					inputTokens: 5,
+					requestEnds: 1,
+					replies: 0,
+					webhooks: 1,
+				},
+			}[kind]
+			const wrong: Array<unknown> = []
+			let at = 1
+			for (let died = true; died; at += 1) {
+				const run = await runKilledAt(at)
+				died = run.died
+				if (JSON.stringify(run.outcome) !== JSON.stringify(expected) || run.last !== 2) {
+					wrong.push({ at, ...run })
+				}
+			}
+			expect(at).toBeGreaterThan(2)
+			expect(wrong).toEqual([])
+		},
+		60_000,
+	)
+
+	it.each(["replied", "parked", "aborted"] as const)(
+		"answers a repeated %s ending with the rows it wrote, and counts it once",
+		async (type) => {
+			const db = new DatabaseSync(":memory:")
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				now: () => 1_700_950_000_000,
+				alarmPlatform: NOOP_ALARM,
+			})
+			const { store } = controller
+			try {
+				store.initSession({
+					sessionId: "sesn_repeated_ending",
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_in_do",
+					agentVersion: 1,
+					environmentId: "env_in_do",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+				})
+				store.applyAction({ type: "start_turn", runId: "run_1" })
+				store.patchDetails({ open_model_request_id: "req_1", model_requests_started: 1 })
+				store.putToolConfirmation({
+					id: "confirmation",
+					turn: 1,
+					tool_use_id: "call_1",
+					tool_name: "deploy",
+					input_json: "{}",
+					kind: "confirmation",
+				})
+				const input = {
+					turn: 1,
+					segment: 1,
+					openRequestId: "req_1",
+					usage: { input_tokens: 5, output_tokens: 3 },
+					ending:
+						type === "replied"
+							? { type, stopReason: "end_turn" as const, input: ["one"], text: "Answer" }
+							: { type },
+				}
+				const stale = { ...input, openRequestId: "req_0" }
+				expect(await Effect.runPromise(controller.endTurnSegment(stale))).toBeNull()
+				const first = await Effect.runPromise(controller.endTurnSegment(input))
+				expect(first).toMatchObject({ type: type === "parked" ? "paused" : "ended" })
+				const queued = store.countPendingOutbox()
+				expect(await Effect.runPromise(controller.endTurnSegment(input))).toEqual(first)
+				expect(store.listEvents({ limit: 10 }).data.map((row) => row.type)).toEqual([
+					"span.model_request_end",
+					"session.status_idle",
+				])
+				expect(store.countPendingOutbox()).toBe(queued)
+				expect(JSON.parse(store.getDetails().system_context_json)).toMatchObject({
+					usage: { input_tokens: 5, output_tokens: 3 },
+				})
+			} finally {
+				db.close()
 			}
 		},
 	)
