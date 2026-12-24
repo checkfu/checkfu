@@ -120,12 +120,7 @@ import type { SessionArtifacts } from "../../src/Workspace/SessionArtifacts.ts"
 import type { PassthroughMount } from "@cloudflare/computer"
 import { makeMemoryMount } from "../../src/Workspace/MemoryMount.ts"
 import { makeSessionMemory } from "../../src/Workspace/SessionMemory.ts"
-import type {
-	PendingReceiptStore,
-	PendingReceipts,
-	SessionMemory,
-	SessionMemoryCalls,
-} from "../../src/Workspace/SessionMemory.ts"
+import type { SessionMemory, SessionMemoryCalls } from "../../src/Workspace/SessionMemory.ts"
 import { repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
 import { restoreWorkspace } from "../../src/Workspace/WorkspaceRestore.ts"
 import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
@@ -865,16 +860,9 @@ export const makePiDurableTestLayer = (
 	}
 	const uploadedFiles = (sessionId: string) =>
 		filesIn(makeFilesMount(FILE_MOUNT_ROOT, sessionArtifacts(sessionId), 100_000), FILE_MOUNT_ROOT)
-	const heldReceipts = new Map<string, PendingReceipts>()
-	const receiptsOf = (sessionId: string): PendingReceiptStore => ({
-		get: () => heldReceipts.get(sessionId),
-		put: (pending) => {
-			heldReceipts.set(sessionId, pending)
-		},
-	})
 	const sessionMemoryCalls = (sessionId: string): SessionMemoryCalls => ({
 		mounts: () => run((access) => access.memoryMounts(sessionId)),
-		list: (name, after) => run((access) => access.memoryList(sessionId, name, after)),
+		list: (name) => run((access) => access.memoryList(sessionId, name)),
 		stat: (name, path) => run((access) => access.memoryStat(sessionId, name, path)),
 		read: (name, path) => run((access) => access.memoryRead(sessionId, name, path)),
 		readRange: (name, path, range) =>
@@ -887,7 +875,7 @@ export const makePiDurableTestLayer = (
 			run((access) => access.memoryRemove(sessionId, name, path, expected)),
 	})
 	const sessionMemoryOf = (sessionId: string): SessionMemory =>
-		makeSessionMemory(sessionMemoryCalls(sessionId), receiptsOf(sessionId))
+		makeSessionMemory(sessionMemoryCalls(sessionId))
 	const memoryMounts = new Map<string, ReturnType<typeof makeMemoryMount>>()
 	const memoryFiles = (sessionId: string) => {
 		let mount = memoryMounts.get(sessionId)

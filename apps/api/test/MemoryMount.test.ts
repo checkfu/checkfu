@@ -9,9 +9,6 @@ import type { FencedTurn } from "../src/Workspace/WorkspaceFence.ts"
 import type {
 	MemoryMountInfo,
 	MemoryOutcome,
-	MemoryReceipt,
-	PendingReceiptStore,
-	PendingReceipts,
 	SessionMemory,
 } from "../src/Workspace/SessionMemory.ts"
 
@@ -26,7 +23,6 @@ const fakeMemory = (
 	const ok = (content: string): MemoryOutcome => ({
 		ok: true,
 		content_sha256: sha(content),
-		receipt: null,
 	})
 	const changed: MemoryOutcome = { ok: false, code: "EEXIST", message: "changed" }
 	const memory: SessionMemory = {
@@ -244,27 +240,23 @@ describe("memory mount", () => {
 	})
 
 	it("stats an overwritten file by its committed metadata while the listing is behind", async () => {
-		const receipt = { stream: "note", version: 1 }
 		const inner = fakeMemory(new Map())
 		let updated = false
 		const mount = makeMemoryMount(
-			makeSessionMemory(
-				{
-					...inner,
-					read: async () => {
-						throw new Error("stat must not read the content")
-					},
-					stat: async () => (updated ? { size: 7, updated_at: 42 } : { size: 3, updated_at: 1 }),
-					list: async () => {
-						throw new Error("the listing is behind")
-					},
-					write: async () => {
-						updated = true
-						return { ok: true, content_sha256: "digest", receipt }
-					},
+			makeSessionMemory({
+				...inner,
+				read: async () => {
+					throw new Error("stat must not read the content")
 				},
-				heldIn(),
-			),
+				stat: async () => (updated ? { size: 7, updated_at: 42 } : { size: 3, updated_at: 1 }),
+				list: async () => {
+					throw new Error("the listing is behind")
+				},
+				write: async () => {
+					updated = true
+					return { ok: true, content_sha256: "digest" }
+				},
+			}),
 		)
 		expect(await mount.stat("notes/note.md")).toMatchObject({ type: "file", size: 3, mtime: 1 })
 		await mount.writeFile?.("notes/note.md", body("雪🌱"), {})
@@ -275,11 +267,7 @@ describe("memory mount", () => {
 		let access: MemoryMountInfo["access"] = "read_write"
 		const inner = fakeMemory(new Map([["/note.md", "note"]]))
 		const mount = makeMemoryMount(
-			makeSessionMemory(
-				{ ...inner, mounts: async () => [{ name: "notes", access }] },
-				heldIn(),
-				() => 0,
-			),
+			makeSessionMemory({ ...inner, mounts: async () => [{ name: "notes", access }] }, () => 0),
 		)
 		expect(await mount.stat("notes")).toMatchObject({ mode: 0o755 })
 		access = "read_only"
@@ -310,18 +298,15 @@ describe("memory mount", () => {
 		const removed: Array<string> = []
 		const inner = fakeMemory(files)
 		const mount = makeMemoryMount(
-			makeSessionMemory(
-				{
-					...inner,
-					list: (name) => inner.list(name),
-					remove: async (name, path, expected) => {
-						removed.push(path)
-						stopping.abort()
-						return inner.remove(name, path, expected)
-					},
+			makeSessionMemory({
+				...inner,
+				list: (name) => inner.list(name),
+				remove: async (name, path, expected) => {
+					removed.push(path)
+					stopping.abort()
+					return inner.remove(name, path, expected)
 				},
-				heldIn(),
-			),
+			}),
 		)
 		expect(
 			await code(
@@ -334,17 +319,14 @@ describe("memory mount", () => {
 		moving.abort()
 		const writes: Array<string> = []
 		const watched = makeMemoryMount(
-			makeSessionMemory(
-				{
-					...inner,
-					list: (name) => inner.list(name),
-					write: (name, path, content, exclusive) => {
-						writes.push(path)
-						return inner.write(name, path, content, exclusive)
-					},
+			makeSessionMemory({
+				...inner,
+				list: (name) => inner.list(name),
+				write: (name, path, content, exclusive) => {
+					writes.push(path)
+					return inner.write(name, path, content, exclusive)
 				},
-				heldIn(),
-			),
+			}),
 		)
 		expect(
 			await code(
@@ -785,7 +767,6 @@ describe("session memory", () => {
 						return inner.mounts()
 					},
 				},
-				heldIn(),
 				() => now,
 			),
 		)
@@ -802,16 +783,13 @@ describe("session memory", () => {
 		const pending = Promise.withResolvers<ReadonlyArray<MemoryMountInfo>>()
 		const inner = fakeMemory(new Map())
 		let reads = 0
-		const memory = makeSessionMemory(
-			{
-				...inner,
-				mounts: () => {
-					reads += 1
-					return reads === 1 ? pending.promise : inner.mounts()
-				},
+		const memory = makeSessionMemory({
+			...inner,
+			mounts: () => {
+				reads += 1
+				return reads === 1 ? pending.promise : inner.mounts()
 			},
-			heldIn(),
-		)
+		})
 		const results = Promise.allSettled([memory.mounts(), memory.mounts()])
 		await Promise.resolve()
 		expect(reads).toBe(1)
@@ -825,15 +803,12 @@ describe("session memory", () => {
 		const failure = new Error("transport disconnected")
 		const answer = (path: string) =>
 			path === "/offline" ? Promise.reject(failure) : Promise.resolve(null)
-		const memory = makeSessionMemory(
-			{
-				...fakeMemory(new Map()),
-				read: (_, path) => answer(path),
-				readRange: (_, path) => answer(path),
-				stat: (_, path) => answer(path),
-			},
-			heldIn(),
-		)
+		const memory = makeSessionMemory({
+			...fakeMemory(new Map()),
+			read: (_, path) => answer(path),
+			readRange: (_, path) => answer(path),
+			stat: (_, path) => answer(path),
+		})
 		const mount = makeMemoryMount(memory)
 		const range = { offset: MAX_MEMORY_CONTENT_BYTES + 1, length: 1 }
 		await expect(mount.readFile("notes/offline", { range })).rejects.toBe(failure)
@@ -842,144 +817,4 @@ describe("session memory", () => {
 		expect(await memory.read("notes", "/m")).toBeNull()
 		expect(await memory.stat("notes", "/m")).toBeNull()
 	})
-
-	it("asks each listing for the writes it was acknowledged for, until a listing has shown them", async () => {
-		const asked: Array<ReadonlyArray<MemoryReceipt>> = []
-		let failing = false
-		let version = 0
-		const memory = makeSessionMemory(
-			{
-				mounts: () => Promise.resolve([]),
-				read: () => Promise.resolve(null),
-				readRange: () => Promise.resolve(null),
-				stat: () => Promise.resolve(null),
-				remove: () => Promise.resolve({ ok: true, content_sha256: "", receipt: null }),
-				list: (_, after) => {
-					asked.push(after)
-					return failing ? Promise.reject(new Error("offline")) : Promise.resolve([])
-				},
-				write: (_, path) => {
-					version += 1
-					return Promise.resolve({
-						ok: true,
-						content_sha256: "",
-						receipt: { stream: `Memory${path}`, version },
-					})
-				},
-			},
-			heldIn(),
-		)
-		await memory.list("notes")
-		await memory.write("notes", "/a.md", "one", false)
-		await memory.write("notes", "/a.md", "two", false)
-		await memory.write("notes", "/b.md", "one", false)
-		await memory.write("other", "/c.md", "one", false)
-		failing = true
-		await expect(memory.list("notes")).rejects.toThrow("offline")
-		failing = false
-		await memory.list("notes")
-		await memory.remove("notes", "/b.md", null)
-		await memory.list("notes")
-		await memory.list("other")
-		const latest = [
-			{ stream: "Memory/a.md", version: 2 },
-			{ stream: "Memory/b.md", version: 3 },
-		]
-		expect(asked).toEqual([[], latest, latest, [], [{ stream: "Memory/c.md", version: 4 }]])
-	})
-
-	it("keeps the newest unconfirmed write of each memory when the workspace is evicted, and when writes finish out of order", async () => {
-		const asked: Array<ReadonlyArray<MemoryReceipt>> = []
-		const finishing: Array<number> = []
-		const calls = {
-			mounts: () => Promise.resolve([]),
-			read: () => Promise.resolve(null),
-			readRange: () => Promise.resolve(null),
-			stat: () => Promise.resolve(null),
-			remove: () => Promise.resolve({ ok: true as const, content_sha256: "", receipt: null }),
-			list: (_: string, after: ReadonlyArray<MemoryReceipt>) => {
-				asked.push(after)
-				return Promise.resolve([])
-			},
-			write: () =>
-				Promise.resolve({
-					ok: true as const,
-					content_sha256: "",
-					receipt: { stream: "Memory/a.md", version: finishing.shift() ?? 0 },
-				}),
-		}
-		const held = heldIn()
-		finishing.push(3, 2)
-		const before = makeSessionMemory(calls, held)
-		await before.write("notes", "/a.md", "three", false)
-		await before.write("notes", "/a.md", "two", false)
-		const after = makeSessionMemory(calls, held)
-		await after.list("notes")
-		await after.list("notes")
-		expect(asked).toEqual([[{ stream: "Memory/a.md", version: 3 }], []])
-		await after.list("constructor")
-		await after.list("constructor")
-		expect(asked.slice(2)).toEqual([[], []])
-	})
-
-	it("clears covered memory receipts with a linear number of stream reads", async () => {
-		let reads = 0
-		const count = 100
-		const held = heldIn()
-		const receipts: Array<MemoryReceipt> = Array.from({ length: count }, (_, index) => ({
-			get stream() {
-				reads += 1
-				return `Memory/${index}.md`
-			},
-			version: 2,
-		}))
-		const other = [{ stream: "Memory/untouched.md", version: 8 }]
-		held.put({ notes: [{ stream: "Memory/0.md", version: 1 }, ...receipts], other })
-		const memory = makeSessionMemory(fakeMemory(new Map()), held)
-		await memory.list("notes")
-		expect(held.get()).toEqual({ other })
-		expect(reads).toBeLessThanOrEqual(count * 4)
-	})
-
-	it("keeps writes made while the owner is acknowledging an earlier list", async () => {
-		const held = heldIn()
-		const covered = { stream: "Memory/a.md", version: 1 }
-		const newer = { stream: covered.stream, version: 2 }
-		const fresh = { stream: "Memory/b.md", version: 3 }
-		const other = { stream: "Memory/c.md", version: 4 }
-		held.put({ notes: [covered, { stream: "Memory/stale.md", version: 9 }] })
-		const owner = Promise.withResolvers<[]>()
-		const recorded: Array<ReadonlyArray<MemoryReceipt>> = []
-		const writes = [newer, fresh, other]
-		const memory = makeSessionMemory(
-			{
-				...fakeMemory(new Map()),
-				list: (_, requested) => {
-					recorded.push(requested)
-					return owner.promise
-				},
-				write: () =>
-					Promise.resolve({ ok: true, content_sha256: "", receipt: writes.shift() ?? null }),
-			},
-			held,
-		)
-		const listing = memory.list("notes")
-		await memory.write("notes", "/a.md", "new", false)
-		await memory.write("notes", "/b.md", "first", false)
-		await memory.write("other", "/c.md", "another store", false)
-		owner.resolve([])
-		await listing
-		expect(recorded[0]).toContainEqual(covered)
-		expect(held.get()).toEqual({ notes: [newer, fresh], other: [other] })
-	})
 })
-
-const heldIn = (): PendingReceiptStore => {
-	let held: PendingReceipts | undefined
-	return {
-		get: () => held,
-		put: (pending) => {
-			held = pending
-		},
-	}
-}

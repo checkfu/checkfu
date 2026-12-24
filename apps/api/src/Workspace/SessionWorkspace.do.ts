@@ -71,7 +71,6 @@ import { lstatInSandbox, makeSandboxMount, makeSandboxOutputFiles } from "./Sand
 import { withMachineGrep } from "./SandboxGrep.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import { makeSessionMemory } from "./SessionMemory.ts"
-import type { PendingReceipts } from "./SessionMemory.ts"
 import {
 	makeSessionOutputs,
 	makeStoredOutputFiles,
@@ -202,7 +201,6 @@ const SLEEP = "sleep"
 const FINISH_SAVE = "finish-save"
 const WORKSPACE_SAVE = "workspace-save"
 const MEMORY_ROOT = "/mnt/memory"
-const MEMORY_RECEIPTS = "memory-receipts"
 const TOKEN_PREFIX = "token:"
 const tokenKey = (resourceId: string) => `${TOKEN_PREFIX}${resourceId}`
 const repoTokenAad = (sessionId: string, resourceId: string) =>
@@ -608,26 +606,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 				}
 				const call = Effect.runPromiseWith(services)
-				const memory = makeSessionMemory(
-					{
-						mounts: () => call(api.memoryMounts(sessionId)),
-						list: (name, after) => call(api.memoryList(sessionId, name, after)),
-						stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
-						read: (name, path) => call(api.memoryRead(sessionId, name, path)),
-						readRange: (name, path, range) =>
-							call(api.memoryReadRange(sessionId, name, path, range)),
-						write: (name, path, content, exclusive) =>
-							call(api.memoryWrite(sessionId, name, path, content, exclusive)),
-						replace: (name, path, content, expected) =>
-							call(api.memoryReplace(sessionId, name, path, content, expected)),
-						remove: (name, path, expected) =>
-							call(api.memoryRemove(sessionId, name, path, expected)),
-					},
-					{
-						get: () => storage.kv.get<PendingReceipts>(MEMORY_RECEIPTS),
-						put: (pending) => storage.kv.put(MEMORY_RECEIPTS, pending),
-					},
-				)
+				const memory = makeSessionMemory({
+					mounts: () => call(api.memoryMounts(sessionId)),
+					list: (name) => call(api.memoryList(sessionId, name)),
+					stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
+					read: (name, path) => call(api.memoryRead(sessionId, name, path)),
+					readRange: (name, path, range) => call(api.memoryReadRange(sessionId, name, path, range)),
+					write: (name, path, content, exclusive) =>
+						call(api.memoryWrite(sessionId, name, path, content, exclusive)),
+					replace: (name, path, content, expected) =>
+						call(api.memoryReplace(sessionId, name, path, content, expected)),
+					remove: (name, path, expected) => call(api.memoryRemove(sessionId, name, path, expected)),
+				})
 				const artifacts: SessionArtifacts = {
 					mounts: () => call(api.artifactMounts(sessionId), { signal: callSignal() }),
 					files: (mountPath, path) =>
