@@ -122,7 +122,7 @@ interface PlannedFile {
 }
 
 interface Exported {
-	/** The file's path as an automation file names it. */
+	/** The file's path as another resource's file names it. */
 	readonly reference: string
 	readonly version?: number
 }
@@ -170,6 +170,40 @@ const stepWithReferences = (
 	}
 }
 
+const listedSubagent = (entry: Schema.Json, files: ReadonlyMap<string, Exported>): Schema.Json => {
+	const file =
+		isJsonObject(entry) && typeof entry["agent_id"] === "string"
+			? files.get(entry["agent_id"])
+			: undefined
+	if (!isJsonObject(entry) || file === undefined) {
+		return entry
+	}
+	const { version } = entry
+	return Object.fromEntries([
+		...Object.entries(entry).filter(([key]) => key !== "version" || version !== file.version),
+		["agent_id", file.reference],
+	])
+}
+
+/** An agent that names its exported subagents by their files. */
+const withSubagentFiles = (
+	body: Schema.JsonObject,
+	files: ReadonlyMap<string, Exported>,
+): Schema.JsonObject => {
+	const { subagents } = body
+	return isJsonObject(subagents) && isJsonArray(subagents["agents"])
+		? withField(
+				body,
+				"subagents",
+				withField(
+					subagents,
+					"agents",
+					subagents["agents"].map((entry) => listedSubagent(entry, files)),
+				),
+			)
+		: body
+}
+
 /** A definition that names the exported resources by their files, so the project applies as one. */
 const withFileReferences = (
 	kind: ResourceKind,
@@ -193,6 +227,9 @@ const withFileReferences = (
 					),
 				)
 			: body
+	}
+	if (kind === "agent") {
+		return withSubagentFiles(body, files)
 	}
 	if (kind !== "automation") {
 		return body

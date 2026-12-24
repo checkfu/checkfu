@@ -15,6 +15,7 @@ import { AnswerKind } from "../effect-ui/SessionActions.ts"
 import { quoteServerText, showArguments, showScript } from "../approval-text.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { asksForInput, fieldHint, serverForms, serverReply } from "../mcp-elicitation.ts"
+import { sessionPath } from "../session-navigation.ts"
 import { askUserQuestion, takesText, TOOL_REJECTIONS } from "../tool-calls.ts"
 import type { AskUserQuestion, ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import type { AnswerView } from "./SessionTranscript.ts"
@@ -482,6 +483,14 @@ function toolCard<M>(
 										: "Result",
 								outcome.text || "(empty)",
 								outcome.truncated,
+							),
+					outcome?.subagentSessionId === undefined
+						? null
+						: h.p.children(
+								h.a
+									.attr("href", sessionPath(outcome.subagentSessionId, {}))
+									.attrs(sx(ui.link))
+									.children("Open the subagent's session"),
 							),
 					copyLink,
 				),

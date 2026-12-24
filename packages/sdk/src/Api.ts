@@ -1,3 +1,4 @@
+import { formatIssue } from "./RequestFields.ts"
 import { RELEASE_VERSION } from "./ServerVersion.ts"
 import { MemberRole } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
@@ -85,6 +86,7 @@ import {
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
+	MAX_CHANNEL_MESSAGE_FILES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
 	MAX_OUTPUT_SCHEMA_RETRIES,
 	MAX_EVAL_CASES,
@@ -107,6 +109,7 @@ import {
 	AgentHarness,
 	AgentModel,
 	AgentModelWithCredential,
+	AgentModelWithFallbacks,
 	AgentName,
 	AgentSnapshot,
 	AgentSystem,
@@ -196,6 +199,7 @@ import {
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
 	MachineCredentialRequests,
+	MAX_MCP_TOOL_NAME_LENGTH,
 	McpServerUrl,
 	MessageText,
 	ModelUsage,
@@ -212,6 +216,7 @@ import {
 	MAX_SESSION_RESOURCES,
 	AgentSkills,
 	AgentSubagents,
+	RequestedAgentSubagents,
 	RequiresActionTimeoutSeconds,
 	AgentGitIdentity,
 	AgentDefaultModelSpendLimit,
@@ -848,8 +853,6 @@ const routingKey = (issue: SchemaIssue.Issue): readonly [PropertyKey, string] | 
 	}
 }
 
-const formatIssue = SchemaIssue.makeFormatterDefault()
-
 // Of an openapi_toolset that failed each of its forms, the one form its keys pick, or one refusal.
 const OPENAPI_TOOLSET_FORM_KEYS = ["operations", "document", "document_url"] as const
 
@@ -1102,7 +1105,7 @@ export const CreateAgentBody = Schema.Struct({
 		}),
 	),
 	subagents: Schema.optionalKey(
-		Schema.NullOr(AgentSubagents).annotate({
+		Schema.NullOr(RequestedAgentSubagents).annotate({
 			description:
 				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off).",
 		}),
@@ -1126,6 +1129,8 @@ export const CreateAgentBody = Schema.Struct({
 })
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
+
+const REPLACEMENT_SUBAGENTS_DESCRIPTION = "Replacement subagent settings. null turns subagents off."
 
 /** Request body schema for updating an agent and creating a new version. */
 export const UpdateAgentBody = Schema.Struct({
@@ -1177,8 +1182,8 @@ export const UpdateAgentBody = Schema.Struct({
 		AgentSkills.annotate({ description: "Replacement list of the agent's skills" }),
 	),
 	subagents: Schema.optionalKey(
-		Schema.NullOr(AgentSubagents).annotate({
-			description: "Replacement subagent settings. null turns subagents off.",
+		Schema.NullOr(RequestedAgentSubagents).annotate({
+			description: REPLACEMENT_SUBAGENTS_DESCRIPTION,
 		}),
 	),
 	requires_action_timeout_seconds: Schema.optionalKey(
@@ -1228,9 +1233,12 @@ export const UpdateAgentBody = Schema.Struct({
 export type UpdateAgentBody = typeof UpdateAgentBody.Type
 
 /** The fields a draft changes: what an update sends, less its version check and its target. */
-export const AgentDraftChanges = Schema.Struct(
-	Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
-)
+export const AgentDraftChanges = Schema.Struct({
+	...Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(AgentSubagents).annotate({ description: REPLACEMENT_SUBAGENTS_DESCRIPTION }),
+	),
+})
 /** Decoded type of the fields a draft changes. */
 export type AgentDraftChanges = typeof AgentDraftChanges.Type
 
@@ -1551,9 +1559,9 @@ const automationSessionFields = {
 
 const SessionAgentOverridesInput = Schema.Struct({
 	model: Schema.optionalKey(
-		Schema.Union([NonEmptyString, AgentModel]).annotate({
+		Schema.Union([NonEmptyString, AgentModelWithFallbacks]).annotate({
 			description:
-				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own.",
 		}),
 	),
 	effort: Schema.optionalKey(
@@ -1698,7 +1706,12 @@ export const CreateSessionBody = Schema.Struct({
 export type CreateSessionBody = typeof CreateSessionBody.Type
 
 /** Schema for capability scopes granted to a browser-safe session token. */
-export const SessionTokenScope = Schema.Literals(["events:read", "events:write", "actions:respond"])
+export const SessionTokenScope = Schema.Literals([
+	"events:read",
+	"events:write",
+	"actions:respond",
+	"processes:write",
+])
 /** Union of capability scopes granted to a session token. */
 export type SessionTokenScope = typeof SessionTokenScope.Type
 
@@ -2509,6 +2522,12 @@ export const EvalSetResource = Schema.Struct({
 /** One version of an eval set. */
 export type EvalSetResource = typeof EvalSetResource.Type
 
+/** Response schema confirming deletion of an eval set and its runs. */
+export const EvalSetDeleted = Schema.Struct({
+	id: EvalSetId,
+	type: Schema.Literal("eval_set_deleted"),
+})
+
 /** Response schema for an eval set in a list. */
 export const EvalSetSummary = Schema.Struct({
 	type: Schema.Literal("eval_set_summary"),
@@ -2894,6 +2913,91 @@ export const MoveWorkspaceFileBody = Schema.Struct({
 })
 /** Decoded request body type for moving one file of a session's workspace. */
 export type MoveWorkspaceFileBody = typeof MoveWorkspaceFileBody.Type
+
+const ProcessId = Schema.String.check(
+	Schema.isPattern(/^p[0-9a-f]{12}$/u, { expected: "a process ID" }),
+)
+const processState = {
+	status: Schema.Literals(["running", "exited", "ended"]).annotate({
+		description:
+			"exited is a process that finished with exit_code; ended is one that was killed or lost before it could report a code.",
+	}),
+	exit_code: Schema.NullOr(Schema.Int).annotate({
+		description: "The exit code of an exited process. 124 is one stopped at its max_seconds.",
+	}),
+}
+
+/** Schema for a background process of a session's machine. */
+export const SessionProcess = Schema.Struct({
+	type: Schema.Literal("session_process"),
+	id: ProcessId,
+	command: Schema.String.annotate({ description: "The command's first 200 characters" }),
+	started_by: Schema.Literals(["agent", "api"]),
+	...processState,
+})
+/** Decoded background process of a session's machine. */
+export type SessionProcess = typeof SessionProcess.Type
+
+/** Response schema for listing a session's background processes. */
+export const SessionProcessList = Schema.Struct({ data: Schema.Array(SessionProcess) })
+/** Decoded response type for listing a session's background processes. */
+export type SessionProcessList = typeof SessionProcessList.Type
+
+/** The most seconds a process started through the API may ask to run. */
+export const MAX_PROCESS_SECONDS = 86_400
+/** How long a process started through the API runs when the request names no limit. */
+export const DEFAULT_PROCESS_SECONDS = 3600
+
+/** Request body schema for starting a background process in a session's machine. */
+export const StartSessionProcessBody = Schema.Struct({
+	command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
+		description: "The command, run with bash as the agent's own commands are.",
+	}),
+	cwd: Schema.optionalKey(
+		Schema.String.check(Schema.isPattern(/^\/[^\0]*$/u, { expected: "an absolute path" })).annotate(
+			{
+				description: "The directory to run in, /workspace when omitted.",
+			},
+		),
+	),
+	max_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PROCESS_SECONDS })).annotate({
+			description: `Seconds after which the process is stopped, ${DEFAULT_PROCESS_SECONDS} when omitted.`,
+		}),
+	),
+})
+/** Decoded request body type for starting a background process. */
+export type StartSessionProcessBody = typeof StartSessionProcessBody.Type
+
+/** Response schema for a background process that was started. */
+export const SessionProcessStarted = Schema.Struct({
+	type: Schema.Literal("session_process_started"),
+	id: ProcessId,
+})
+/** Decoded response type for a background process that was started. */
+export type SessionProcessStarted = typeof SessionProcessStarted.Type
+
+/** Response schema for a part of a background process's output. */
+export const SessionProcessOutput = Schema.Struct({
+	type: Schema.Literal("session_process_output"),
+	id: ProcessId,
+	...processState,
+	text: Schema.String.annotate({
+		description: "Standard output and error from `after` on, at most 48 KiB in one answer",
+	}),
+	next: Schema.Int.annotate({ description: "Pass as `after` to read on from here" }),
+	size: Schema.Int.annotate({ description: "Bytes of output so far" }),
+})
+/** Decoded response type for a part of a background process's output. */
+export type SessionProcessOutput = typeof SessionProcessOutput.Type
+
+/** Response schema for a background process that was stopped. */
+export const SessionProcessStopped = Schema.Struct({
+	type: Schema.Literal("session_process_stopped"),
+	id: ProcessId,
+})
+/** Decoded response type for a background process that was stopped. */
+export type SessionProcessStopped = typeof SessionProcessStopped.Type
 
 /** Response schema for a file written into a session's workspace. */
 export const SessionWorkspaceFileWritten = Schema.Struct({
@@ -3764,6 +3868,58 @@ export const VaultConnectSession = Schema.Struct({
 }).annotate({ identifier: "VaultConnectSession" })
 /** Decoded response type for a vault connect session. */
 export type VaultConnectSession = typeof VaultConnectSession.Type
+
+/** Request body schema for calling one tool of a connected MCP server. */
+export const CallVaultToolBody = Schema.Struct({
+	mcp_server_url: McpServerUrlInput.pipe(
+		Schema.annotateEncoded({
+			description: "HTTPS address of the MCP server, on a host the credential is saved for.",
+		}),
+	),
+	credential_id: CredentialId.annotate({
+		description: "The credential in this vault the call is made with.",
+	}),
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MCP_TOOL_NAME_LENGTH),
+	).annotate({
+		description: "The tool, as the server names it.",
+	}),
+	arguments: Schema.optionalKey(
+		Schema.JsonObject.annotate({
+			description: "The tool's arguments, up to 64 KiB. Defaults to none.",
+		}),
+	),
+	allow_writes: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+		}),
+	),
+})
+
+/** Response schema for a direct tool call: what the server answered. */
+export const VaultToolCallResult = Schema.Struct({
+	type: Schema.Literal("vault_tool_call"),
+	content: Schema.Array(
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+			Schema.Struct({
+				type: Schema.Literal("image"),
+				data: Schema.String.annotate({ description: "The image's bytes in base64." }),
+				mime_type: Schema.String,
+			}),
+		]),
+	),
+	structured_content: Schema.optionalKey(
+		Schema.Json.annotate({
+			description: "The server's structured result, when it sent one.",
+		}),
+	),
+	is_error: Schema.Boolean.annotate({
+		description: "The tool failed, or its answer did not arrive; content says which.",
+	}),
+}).annotate({ identifier: "VaultToolCallResult" })
 
 /** Request body schema for rotating secrets or updating metadata on a vault credential. */
 export const UpdateCredentialBody = Schema.Struct({
@@ -4919,7 +5075,7 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	),
 }).annotate({
 	description:
-		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action.",
+		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action.",
 })
 /** Wire schema for a `session.error` session event. */
 export const SessionErrorSessionEvent = wireSessionEvent(
@@ -4929,6 +5085,15 @@ export const SessionErrorSessionEvent = wireSessionEvent(
 	description:
 		"An error occurred while processing a turn. Includes the error and its retry status.",
 })
+/** Wire schema for a `session.model_fallback` session event. */
+export const SessionModelFallbackEvent = wireSessionEvent(
+	"session.model_fallback",
+	SessionEventFields["session.model_fallback"],
+).annotate({
+	description:
+		"The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks.",
+})
+
 /** Wire schema for a `session.status_terminated` session event. */
 export const SessionStatusTerminatedEvent = wireSessionEvent("session.status_terminated", {
 	...SessionEventFields["session.status_terminated"],
@@ -4947,6 +5112,15 @@ export const SessionSubagentIdleEvent = wireSessionEvent(
 ).annotate({
 	description:
 		"A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session.",
+})
+
+/** Wire schema for a `session.machine_used` session event. */
+export const SessionMachineUsedEvent = wireSessionEvent(
+	"session.machine_used",
+	SessionEventFields["session.machine_used"],
+).annotate({
+	description:
+		"The session's machine worked outside a tool call. It counts as machine time, as a tool result's machine field does. Time close together is reported once, up to a minute later, so the event can arrive while the session is idle.",
 })
 
 /** Union schema of all persisted wire events emitted on a session event log. */
@@ -4969,9 +5143,11 @@ export const SessionEvent = Schema.Union([
 	SpanModelRequestEndEvent,
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
+	SessionModelFallbackEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
 	SessionSubagentIdleEvent,
+	SessionMachineUsedEvent,
 ]).annotate({ identifier: "SessionEvent" })
 
 /** Decoded union type of all persisted session wire events. */
@@ -6613,8 +6789,16 @@ export const SendChannelMessage = Schema.Struct({
 		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
 	).annotate({
 		description:
-			"The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+			"The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut.",
 	}),
+	files: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ file_id: FileId }))
+			.check(Schema.isMaxLength(MAX_CHANNEL_MESSAGE_FILES))
+			.annotate({
+				description:
+					"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours.",
+			}),
+	),
 })
 /** Decoded request body type for sending a message to a stored channel conversation. */
 export type SendChannelMessage = typeof SendChannelMessage.Type
@@ -8766,7 +8950,9 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("selectRuntime", "/v1/sessions/:session_id/runtime", {
 			params: sessionParams,
 			payload: Schema.Struct({
-				harness: AgentHarness.annotate({ description: "Agent harness for future turns." }),
+				harness: Schema.optionalKey(
+					AgentHarness.annotate({ description: "Only pi, which it is when left out." }),
+				),
 				model: Schema.Union([NonEmptyString, AgentModel]).annotate({
 					description: "Model for future turns: a model ID string or an object with an ID.",
 				}),
@@ -8777,7 +8963,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Select a session runtime")
 			.annotate(
 				OpenApi.Description,
-				"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
+				"Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9081,6 +9267,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "evalSets_update", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteEvalSet", "/v1/eval_sets/:eval_set_id", {
+			params: { eval_set_id: EvalSetId },
+			success: EvalSetDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "deleteEvalSet" },
+				"x-checkfu-mcp": { name: "evalSets_delete" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
@@ -9484,7 +9688,8 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "listWorkspaceFiles" },
 				"x-checkfu-mcp": { name: "sessions_listWorkspaceFiles" },
 				"x-checkfu-cli": {
-					groupDescription: "Read and restore the files a session saved in its workspace",
+					groupDescription:
+						"Read, search, write, move, delete and restore the files a session saved in its workspace",
 					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
 				},
 			}),
@@ -9573,6 +9778,97 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "moveFile",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "moveWorkspaceFile" },
 				"x-checkfu-mcp": { name: "sessions_moveWorkspaceFile", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listProcesses", "/v1/sessions/:session_id/processes", {
+			params: sessionParams,
+			success: SessionProcessList,
+			error: HandlerErrors,
+		})
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "List a session's background processes")
+			.annotate(
+				OpenApi.Description,
+				"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listProcesses" },
+				"x-checkfu-mcp": { name: "sessions_listProcesses" },
+				"x-checkfu-cli": {
+					groupDescription: "Start, read and stop the background processes of a session's machine",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("startProcess", "/v1/sessions/:session_id/processes", {
+			params: sessionParams,
+			payload: StartSessionProcessBody,
+			success: SessionProcessStarted.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "Start a background process in a session's machine")
+			.annotate(
+				OpenApi.Description,
+				"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "start",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "startProcess" },
+				"x-checkfu-mcp": { name: "sessions_startProcess", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"readProcessOutput",
+			"/v1/sessions/:session_id/processes/:process_id/output",
+			{
+				params: { ...sessionParams, process_id: ProcessId },
+				query: {
+					after: Schema.optionalKey(
+						Schema.String.check(
+							Schema.isPattern(/^\d{1,15}$/u, { expected: "a byte offset" }),
+						).annotate({ description: "Read output from this byte on, 0 when omitted" }),
+					),
+				},
+				success: SessionProcessOutput,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "Read a background process's output")
+			.annotate(
+				OpenApi.Description,
+				"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "output",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "readProcessOutput" },
+				"x-checkfu-mcp": { name: "sessions_readProcessOutput" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("stopProcess", "/v1/sessions/:session_id/processes/:process_id/stop", {
+			params: { ...sessionParams, process_id: ProcessId },
+			success: SessionProcessStopped,
+			error: HandlerErrors,
+		})
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "Stop a background process")
+			.annotate(
+				OpenApi.Description,
+				"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "stop",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "stopProcess" },
+				"x-checkfu-mcp": { name: "sessions_stopProcess", destructive: true },
 			}),
 	)
 	.add(
@@ -11870,6 +12166,26 @@ const Vaults = HttpApiGroup.make("vaults")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("callTool", "/v1/vaults/:vault_id/tool_calls", {
+			params: vaultParams,
+			payload: CallVaultToolBody,
+			success: VaultToolCallResult,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Call a connected server's tool")
+			.annotate(
+				OpenApi.Description,
+				"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "vaults.toolCalls",
+				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Call a tool of a connected MCP server" },
+				"x-checkfu-endpoint": { group: "vaults", endpoint: "callTool" },
+				"x-checkfu-mcp": { name: "vaults_callTool" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listCredentials", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
 			query: resourceListQuery,
@@ -12911,7 +13227,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 			),
 		}).annotate({
 			description:
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared.",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set, except that a process left running ends when its machine is next checked for idleness. An omitted reason is cleared.",
 		}),
 	),
 	limits: Schema.optionalKey(
@@ -13542,7 +13858,7 @@ export const CreateBudgetBody = Schema.Struct({
 	metric: Schema.optionalKey(
 		BudgetMetric.annotate({
 			description:
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 		}),
 	),
 	window_kind: Schema.optionalKey(
@@ -13552,7 +13868,8 @@ export const CreateBudgetBody = Schema.Struct({
 	),
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({
-			description: "Warning threshold in metric units (defaults to 80% of hard_limit).",
+			description:
+				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
 		}),
 	),
 	hard_limit: PositiveInt.annotate({

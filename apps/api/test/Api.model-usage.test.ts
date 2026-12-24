@@ -519,6 +519,9 @@ it("stops every session a blocking budget covers after one of them makes a reque
 				})
 				const a = yield* running
 				yield* Effect.promise(() => entered.promise)
+				const smallest = yield* call("POST", "/v1/budgets", { name: "Smallest", hard_limit: 1 })
+				expect(smallest.body).toMatchObject({ soft_limit: 1, soft_threshold_reached: false })
+				expect((yield* call("POST", `/v1/budgets/${smallest.body.id}/archive`)).status).toBe(200)
 				const budget = yield* call("POST", "/v1/budgets", {
 					name: "Agent cap",
 					scope_kind: "agent",

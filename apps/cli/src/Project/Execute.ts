@@ -73,6 +73,22 @@ const pendingCreate = Effect.fnUntraced(function* (
 			dependencies: Object.keys(attachments).length === 0 ? {} : { attachments },
 		}
 	}
+	if (definition.kind === "agent") {
+		const subagents: Record<string, { readonly id: string; readonly version: number }> = {}
+		for (const { target } of source.references) {
+			const match = lookup(target)
+			if (match?.version === undefined) {
+				return yield* usageError(`A subagent has no applied Agent version for ${target}.`)
+			}
+			subagents[target] = { id: match.id, version: match.version }
+		}
+		return {
+			kind: "agent",
+			key,
+			hash,
+			...(source.references.length === 0 ? {} : { dependencies: { subagents } }),
+		}
+	}
 	if (definition.kind !== "automation") {
 		return { kind: definition.kind, key, hash }
 	}

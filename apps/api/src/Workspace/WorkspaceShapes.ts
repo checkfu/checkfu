@@ -4,6 +4,7 @@ import {
 	EnvironmentConfig,
 	RepositoryAccess,
 	RepositoryCloneDepth,
+	RepositorySparsePaths,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
@@ -20,6 +21,7 @@ export const RepositoryMount = Schema.Struct({
 	access: RepositoryAccess,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
+	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
 })
 export type RepositoryMount = typeof RepositoryMount.Type
 
@@ -69,3 +71,48 @@ export const WorkspaceRestore = Schema.Union([
 	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit"]) }),
 ])
 export type WorkspaceRestore = typeof WorkspaceRestore.Type
+
+/** What a caller of the API asks of the background processes in a session's machine. */
+export const ProcessCall = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("list") }),
+	Schema.Struct({
+		type: Schema.Literal("start"),
+		command: Schema.String,
+		cwd: Schema.optionalKey(Schema.String),
+		maxSeconds: Schema.Int,
+	}),
+	Schema.Struct({ type: Schema.Literal("read"), id: Schema.String, offset: Schema.Int }),
+	Schema.Struct({ type: Schema.Literal("stop"), id: Schema.String }),
+])
+export type ProcessCall = typeof ProcessCall.Type
+
+const ProcessState = {
+	status: Schema.Literals(["running", "exited", "ended"]),
+	exitCode: Schema.NullOr(Schema.Int),
+}
+
+export const ProcessAnswer = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("list"),
+		processes: Schema.Array(
+			Schema.Struct({
+				id: Schema.String,
+				command: Schema.String,
+				startedBy: Schema.Literals(["agent", "api"]),
+				...ProcessState,
+			}),
+		),
+	}),
+	Schema.Struct({ type: Schema.Literal("started"), id: Schema.String }),
+	Schema.Struct({
+		type: Schema.Literal("output"),
+		text: Schema.String,
+		next: Schema.Int,
+		size: Schema.Int,
+		...ProcessState,
+	}),
+	Schema.Struct({ type: Schema.Literal("stopped") }),
+	Schema.Struct({ type: Schema.Literal("missing") }),
+	Schema.Struct({ type: Schema.Literal("refused"), message: Schema.String }),
+])
+export type ProcessAnswer = typeof ProcessAnswer.Type

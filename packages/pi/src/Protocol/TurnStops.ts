@@ -2,7 +2,7 @@ import { ErrorType, ErrorMessage, ModelUsage } from "./ProtocolSchemas.ts"
 import * as Schema from "effect/Schema"
 
 export const ModelStopReason = Schema.Struct({
-	type: Schema.Literals(["end_turn", "budget_reached", "refusal"]),
+	type: Schema.Literals(["end_turn", "budget_reached", "refusal", "tool_limit"]),
 })
 export type ModelStopReason = typeof ModelStopReason.Type
 

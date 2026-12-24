@@ -75,7 +75,10 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 					: undefined
 			return id === undefined ? undefined : { id }
 		}
-		if (pending.kind !== "automation") {
+		if (pending.kind === "agent") {
+			return pending.dependencies?.subagents[target]
+		}
+		if (pending.kind !== "automation" || field === "subagent") {
 			return undefined
 		}
 		if (field === "node_agent") {
@@ -556,7 +559,8 @@ export const detailedPlan = (plan: ProjectPlan) => [
 							to:
 								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
 								(field === "nodes" && deferred.has("node_agent")) ||
-								(field === "filters" && deferred.has("filters"))
+								(field === "filters" && deferred.has("filters")) ||
+								(field === "subagents" && deferred.has("subagent"))
 									? source.document[field]
 									: after.get(field),
 						},

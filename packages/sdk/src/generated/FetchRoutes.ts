@@ -209,6 +209,8 @@ export const evalRunsRetrieve =
 	"evalRuns.retrieve GET /v1/eval_runs/{eval_run_id} 0" as SdkFetchRoute<"evalRuns.retrieve">
 export const evalSetsCreate =
 	"evalSets.create POST /v1/eval_sets 24" as SdkFetchRoute<"evalSets.create">
+export const evalSetsDelete =
+	"evalSets.delete DELETE /v1/eval_sets/{eval_set_id} 0" as SdkFetchRoute<"evalSets.delete">
 export const evalSetsList =
 	"evalSets.list GET /v1/eval_sets 0 page limit" as SdkFetchRoute<"evalSets.list">
 export const evalSetsRetrieve =
@@ -419,6 +421,14 @@ export const sessionsOutputsHistory =
 	"sessions.outputs.history GET /v1/sessions/{session_id}/outputs/history 0 page limit order" as SdkFetchRoute<"sessions.outputs.history">
 export const sessionsOutputsRetrieve =
 	"sessions.outputs.retrieve GET /v1/sessions/{session_id}/outputs 0" as SdkFetchRoute<"sessions.outputs.retrieve">
+export const sessionsProcessesList =
+	"sessions.processes.list GET /v1/sessions/{session_id}/processes 0" as SdkFetchRoute<"sessions.processes.list">
+export const sessionsProcessesOutput =
+	"sessions.processes.output GET /v1/sessions/{session_id}/processes/{process_id}/output 0 after" as SdkFetchRoute<"sessions.processes.output">
+export const sessionsProcessesStart =
+	"sessions.processes.start POST /v1/sessions/{session_id}/processes 24" as SdkFetchRoute<"sessions.processes.start">
+export const sessionsProcessesStop =
+	"sessions.processes.stop POST /v1/sessions/{session_id}/processes/{process_id}/stop 0" as SdkFetchRoute<"sessions.processes.stop">
 export const sessionsResourcesAdd =
 	"sessions.resources.add POST /v1/sessions/{session_id}/resources 24" as SdkFetchRoute<"sessions.resources.add">
 export const sessionsResourcesDelete =
@@ -490,6 +500,8 @@ export const vaultsCredentialsRetrieve =
 	"vaults.credentials.retrieve GET /v1/vaults/{vault_id}/credentials/{credential_id} 0" as SdkFetchRoute<"vaults.credentials.retrieve">
 export const vaultsCredentialsUpdate =
 	"vaults.credentials.update POST /v1/vaults/{vault_id}/credentials/{credential_id} 24" as SdkFetchRoute<"vaults.credentials.update">
+export const vaultsToolCallsCreate =
+	"vaults.toolCalls.create POST /v1/vaults/{vault_id}/tool_calls 24" as SdkFetchRoute<"vaults.toolCalls.create">
 export const webhooksCreate =
 	"webhooks.create POST /v1/webhooks 26" as SdkFetchRoute<"webhooks.create">
 export const webhooksDelete =

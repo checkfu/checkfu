@@ -100,6 +100,7 @@ export {
 } from "./SessionsHandlers.ts"
 
 import { ToolCallbacksLive } from "./ToolCallbacksHandlers.ts"
+import { traceField } from "../ObjectLogs.ts"
 
 /** How long a caller waits for an object to take the new release's code before it asks again. */
 const OBJECT_UPDATING_RETRY_AFTER_SECONDS = 10
@@ -253,6 +254,7 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 			...buildLogAnnotations,
 			...callerLogAnnotations,
 			request_id: requestId,
+			...(yield* traceField),
 		}
 		yield* Effect.annotateCurrentSpan({ "request.id": requestId })
 		const tokenMethods = request.headers.origin === undefined ? [] : sessionTokenMethods(path)

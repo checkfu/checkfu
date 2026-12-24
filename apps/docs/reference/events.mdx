@@ -183,7 +183,7 @@ curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/strea
 ```
 
 - `Last-Event-ID` takes precedence over `?after=`.
-- `: keepalive` comments arrive every 15 seconds; connections close after ~4 minutes so clients reconnect cleanly ([Resume a stream](/guides/resume-a-stream)).
+- A `: keepalive` comment arrives when the stream opens and every 15 seconds after; connections close after ~4 minutes so clients reconnect cleanly ([Resume a stream](/guides/resume-a-stream)).
 - Archived Sessions with no events after your cursor return `204`.
 
 ### New event types and values

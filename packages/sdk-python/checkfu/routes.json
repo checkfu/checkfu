@@ -262,6 +262,7 @@
 	"eval_sets.list": ["GET", "/v1/eval_sets", "query", false],
 	"eval_sets.retrieve": ["GET", "/v1/eval_sets/{eval_set_id}", "query", false],
 	"eval_sets.update": ["POST", "/v1/eval_sets/{eval_set_id}", "body", false],
+	"eval_sets.delete": ["DELETE", "/v1/eval_sets/{eval_set_id}", "query", false],
 	"eval_runs.create": ["POST", "/v1/eval_runs", "body", false],
 	"eval_sets.runs.list": ["GET", "/v1/eval_sets/{eval_set_id}/runs", "query", false],
 	"eval_runs.retrieve": ["GET", "/v1/eval_runs/{eval_run_id}", "query", false],
@@ -307,6 +308,20 @@
 		"POST",
 		"/v1/sessions/{session_id}/workspace/files/move",
 		"body",
+		false
+	],
+	"sessions.processes.list": ["GET", "/v1/sessions/{session_id}/processes", "query", false],
+	"sessions.processes.start": ["POST", "/v1/sessions/{session_id}/processes", "body", false],
+	"sessions.processes.output": [
+		"GET",
+		"/v1/sessions/{session_id}/processes/{process_id}/output",
+		"query",
+		false
+	],
+	"sessions.processes.stop": [
+		"POST",
+		"/v1/sessions/{session_id}/processes/{process_id}/stop",
+		"query",
 		false
 	],
 	"sessions.workspace.search": [
@@ -540,6 +555,7 @@
 		"body",
 		false
 	],
+	"vaults.tool_calls.create": ["POST", "/v1/vaults/{vault_id}/tool_calls", "body", false],
 	"vaults.credentials.retrieve": [
 		"GET",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}",

@@ -100,7 +100,7 @@ const validDependencyPaths = Schema.makeFilter(
 )
 const PendingCreate = Schema.Union([
 	Schema.Struct({
-		kind: Schema.Literals(["agent", "environment", "memory_store", "vault"]),
+		kind: Schema.Literals(["environment", "memory_store", "vault"]),
 		...pendingIdentity,
 	}),
 	Schema.Struct({
@@ -111,6 +111,15 @@ const PendingCreate = Schema.Union([
 				Schema.Record(Schema.String, ResourceId).check(validDependencyPaths),
 			),
 		}),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("agent"),
+		...pendingIdentity,
+		dependencies: Schema.optionalKey(
+			Schema.Struct({
+				subagents: Schema.Record(Schema.String, PinnedAgentDependency).check(validDependencyPaths),
+			}),
+		),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("automation"),

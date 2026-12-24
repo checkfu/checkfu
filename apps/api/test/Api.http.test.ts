@@ -767,7 +767,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							"/v1/agents",
 							{ ...agent, model: { id: "gpt-4o-mini", speed: "fast" } },
-							'Unknown field "speed". Expected one of "id", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
+							'Unknown field "speed". Expected one of "id", "fallbacks", "effort", "provider_credential_id".\n  at model.speed',
 						],
 						[
 							"/v1/environments",
@@ -782,7 +782,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							`/v1/sessions/${session.id}/events`,
 							{ events: [{ type: "user.interrupt", reason: "stop" }] },
-							'Unknown field "reason". Expected one of "id", "type".\n  at ["events"][0]["reason"]',
+							'Unknown field "reason". Expected one of "id", "type".\n  at events[0].reason',
 						],
 					]
 					for (const [path, body, diagnostic] of cases) {
@@ -1034,6 +1034,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/inputs/{input_id}",
 						"/v1/sessions/{session_id}/outputs",
 						"/v1/sessions/{session_id}/outputs/history",
+						"/v1/sessions/{session_id}/processes",
+						"/v1/sessions/{session_id}/processes/{process_id}/output",
+						"/v1/sessions/{session_id}/processes/{process_id}/stop",
 						"/v1/sessions/{session_id}/replay",
 						"/v1/sessions/{session_id}/reset-context",
 						"/v1/sessions/{session_id}/resources",
@@ -1065,6 +1068,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/vaults/{vault_id}/credentials",
 						"/v1/vaults/{vault_id}/credentials/{credential_id}",
 						"/v1/vaults/{vault_id}/credentials/{credential_id}/archive",
+						"/v1/vaults/{vault_id}/tool_calls",
 						"/v1/webhooks",
 						"/v1/webhooks/{webhook_id}",
 						"/v1/webhooks/{webhook_id}/deliveries",
@@ -1278,8 +1282,10 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"subagent_turn",
 				"subagent_usage",
 			],
+			"session.machine_used": ["machine", "reason"],
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
+			"session.model_fallback": ["error_type", "from", "to"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),

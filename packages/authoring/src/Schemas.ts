@@ -10,12 +10,14 @@ import {
 } from "@checkfu/sdk/Api"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import {
+	AgentSubagents,
 	AutomationAgentNode,
 	AutomationNode,
 	AutomationNodeId,
 	AutomationSessionResourceInput,
 	MAX_SESSION_RESOURCES,
 	MAX_WEBHOOK_FILTER_IDS,
+	MAX_SUBAGENT_AGENTS,
 	MemoryStoreParams,
 	PositiveInt,
 	WebhookFilters,
@@ -104,8 +106,34 @@ const webhookFilterReferences = Schema.optionalKey(
 	Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_WEBHOOK_FILTER_IDS)),
 )
 
+const agentProject = Schema.Struct({
+	...CreateAgentBody.fields,
+	...metadata("agent"),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(
+			Schema.Struct({
+				...AgentSubagents.fields,
+				agents: Schema.optionalKey(
+					Schema.Array(
+						Schema.Struct({
+							agent_id: RelativeResourcePath,
+							version: Schema.optionalKey(
+								PositiveInt.annotate({
+									description: "Version to use (default: the current version)",
+								}),
+							),
+						}),
+					).check(Schema.isMaxLength(MAX_SUBAGENT_AGENTS)),
+				),
+			}),
+		).annotate({
+			description: Schema.resolveAnnotations(CreateAgentBody.fields.subagents.schema)?.description,
+		}),
+	),
+})
+
 export const projectSchemas = {
-	agent: Schema.Struct({ ...CreateAgentBody.fields, ...metadata("agent") }),
+	agent: agentProject,
 	environment: Schema.Struct({ ...CreateEnvironmentBody.fields, ...metadata("environment") }),
 	memory_store: Schema.Struct({ ...CreateMemoryStoreBody.fields, ...metadata("memory_store") }),
 	vault: Schema.Struct({ ...CreateVaultBody.fields, ...metadata("vault") }),

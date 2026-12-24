@@ -325,23 +325,63 @@ interface BudgetScopeReference {
 	readonly target: string
 }
 
+interface SubagentReference {
+	readonly field: "subagent"
+	readonly kind: "agent"
+	readonly target: string
+	readonly index: number
+}
+
 type Reference =
 	| RootReference
 	| NodeAgentReference
 	| NodeResourceReference
 	| WebhookFilterReference
 	| BudgetScopeReference
+	| SubagentReference
 
 const webhookFilters = [
 	{ key: "agent_ids", kind: "agent" },
 	{ key: "automation_ids", kind: "automation" },
 ] as const
 
+const listedSubagents = (body: Schema.JsonObject): Schema.JsonArray => {
+	const { subagents } = body
+	return isJsonObject(subagents) && isJsonArray(subagents.agents) ? subagents.agents : []
+}
+
+const subagentReferences = (body: Schema.JsonObject): ReadonlyArray<SubagentReference> =>
+	listedSubagents(body).flatMap((entry, index) =>
+		isJsonObject(entry) && typeof entry.agent_id === "string" && looksLikePath(entry.agent_id)
+			? [{ field: "subagent", kind: "agent", target: entry.agent_id, index }]
+			: [],
+	)
+
+const withField = (object: Schema.JsonObject, field: string, value: Schema.Json) =>
+	Object.fromEntries([...Object.entries(object), [field, value]])
+
+/** The body with an ID in place of each subagent named by its file, so it decodes before those exist. */
+export const withPendingSubagents = (body: Schema.JsonObject): Schema.JsonObject => {
+	const pending = new Set(subagentReferences(body).map(({ index }) => index))
+	if (pending.size === 0 || !isJsonObject(body.subagents)) {
+		return body
+	}
+	const agents = listedSubagents(body).map((entry, index) =>
+		isJsonObject(entry) && pending.has(index)
+			? withField(entry, "agent_id", `agent_pending_${index}`)
+			: entry,
+	)
+	return withField(body, "subagents", withField(body.subagents, "agents", agents))
+}
+
 const resourceFile = (value: Schema.Json | undefined): value is string =>
 	typeof value === "string" && !value.includes("{{") && looksLikePath(value)
 
 const referencesFor = (source: Source) =>
 	Effect.gen(function* () {
+		if (source.kind === "agent") {
+			return subagentReferences(source.body)
+		}
 		const references: Array<Reference> = []
 		if (source.kind === "webhook" && isJsonObject(source.body.filters)) {
 			for (const { key, kind } of webhookFilters) {
@@ -527,6 +567,40 @@ export const withReferenceIds = (
 			? definition
 			: { kind: "budget", body: { ...definition.body, scope_resource_id: id } }
 	}
+	if (definition.kind === "agent") {
+		const { subagents } = definition.body
+		const agents = subagents?.agents
+		if (subagents === undefined || subagents === null || agents === undefined) {
+			return definition
+		}
+		const matches = new Map(
+			references.flatMap((reference) => {
+				const matched = reference.field === "subagent" ? lookup(reference) : undefined
+				return reference.field === "subagent" && matched !== undefined
+					? [[reference.index, matched] as const]
+					: []
+			}),
+		)
+		return {
+			kind: "agent",
+			body: {
+				...definition.body,
+				subagents: {
+					...subagents,
+					agents: agents.map((listed, index) => {
+						const matched = matches.get(index)
+						return matched === undefined
+							? listed
+							: {
+									...(matched.version === undefined ? {} : { version: matched.version }),
+									...listed,
+									agent_id: matched.id,
+								}
+					}),
+				},
+			},
+		}
+	}
 	if (definition.kind !== "automation") {
 		return definition
 	}
@@ -562,6 +636,8 @@ export const withReferenceIds = (
 					[reference.node]: { ...node, do: { ...node.do, agent_id: matched.id } },
 				}
 			}
+		} else if (reference.field === "subagent") {
+			continue
 		} else if (reference.field === "environment_id") {
 			body.environment_id = matched.id
 		} else if (reference.field === "vault_ids") {
@@ -726,6 +802,7 @@ export const loadProject = (
 			}
 		})
 
+		const loading = new Set<string>()
 		const load = Effect.fnUntraced(function* (
 			file: string,
 			selection: SourceSelection,
@@ -764,6 +841,9 @@ export const loadProject = (
 				}
 				return
 			}
+			if (loading.has(key)) {
+				return yield* usageError(`${key}: an agent cannot be its own subagent, directly or not.`)
+			}
 			yield* checkBoundary(file, false)
 			const source = yield* readSource(file, key, selection, expected)
 			if (source === undefined) {
@@ -790,8 +870,9 @@ export const loadProject = (
 				channels.set(key, { key, definition, document: source.body, references })
 				return
 			}
-			const body = Object.fromEntries(Object.entries(source.body))
+			const body = Object.fromEntries(Object.entries(withPendingSubagents(source.body)))
 			const references: Array<Reference> = []
+			loading.add(key)
 			for (const reference of yield* referencesFor(source)) {
 				const target = yield* checkPath(path.resolve(path.dirname(file), reference.target))
 				const targetKey = keyOf(target)
@@ -803,13 +884,18 @@ export const loadProject = (
 								? `nodes.${reference.node}${reference.in_each ? ".do" : ""}.${reference.key}`
 								: reference.field === "filters"
 									? `filters.${reference.key}`
-									: reference.field
+									: reference.field === "subagent"
+										? `subagents.agents[${reference.index}].agent_id`
+										: reference.field
 					return yield* usageError(
 						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
 					)
 				}
 				yield* load(target, "explicit", reference.kind)
 				references.push({ ...reference, target: targetKey })
+				if (reference.field === "subagent") {
+					continue
+				}
 				if (reference.field === "node_agent" || reference.field === "node_resource") {
 					const nodes = body.nodes
 					if (!isJsonObject(nodes)) {
@@ -874,6 +960,7 @@ export const loadProject = (
 				}
 			}
 			const definition = yield* decodeDefinition(source.kind, body, key)
+			loading.delete(key)
 			resources.set(key, { key, definition, document: source.body, references })
 		})
 

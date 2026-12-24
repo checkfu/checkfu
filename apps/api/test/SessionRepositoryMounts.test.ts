@@ -106,3 +106,62 @@ it("checks out a pull request whose branch the repository does not have", async 
 		expect(await readFile(join(dir, "proposed.txt"), "utf8")).toBe("from a fork\n")
 	}
 })
+
+it("checks out only the folders a sparse mount names, on every kind of checkout", async () => {
+	const root = await mkdtemp(join(tmpdir(), "sparse-"))
+	roots.push(root)
+	const git = async (dir: string, ...args: Array<string>) => {
+		const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
+		const { stdout } = await run("git", ["-C", dir, ...identity, ...args])
+		return stdout.trim()
+	}
+	const source = join(root, "source")
+	await git(root, "init", "-q", "-b", "main", source)
+	for (const folder of ["packages/api/src", "packages/web", "docs"]) {
+		await mkdir(join(source, folder), { recursive: true })
+		await writeFile(join(source, folder, "file.txt"), folder)
+	}
+	await writeFile(join(source, "README.md"), "root")
+	await git(source, "add", ".")
+	await git(source, "commit", "-m", "base")
+	const sha = await git(source, "rev-parse", "HEAD")
+	await git(source, "update-ref", "refs/pull/3/head", sha)
+	const checkouts = [
+		null,
+		{ type: "branch", name: "main" },
+		{ type: "commit", sha },
+		{ type: "pull_request", number: 3 },
+	] as const
+	for (const [index, checkout] of checkouts.entries()) {
+		const dir = join(root, String(index))
+		const branch = "checkfu/sesn_sparse"
+		const [shell, ...args] = cloneCommand({
+			id: SessionResourceId.make("sesrsc_api"),
+			url: source,
+			mount_path: dir,
+			access: "read_write",
+			checkout,
+			sparse_paths: ["packages/api"],
+			...(checkout === null ? { coding_task: { mode: "patch" as const, branch } } : {}),
+		})
+		await run(shell ?? "sh", args)
+		expect((await readdir(dir)).toSorted()).toEqual([".git", "README.md", "packages"])
+		expect(await readdir(join(dir, "packages"))).toEqual(["api"])
+		expect(await readFile(join(dir, "packages/api/src/file.txt"), "utf8")).toBe("packages/api/src")
+		await writeFile(join(dir, "packages/api/new.txt"), "new")
+		await git(dir, "add", "-A")
+		expect(await git(dir, "status", "--porcelain")).toBe("A  packages/api/new.txt")
+		if (checkout === null) {
+			expect(await git(dir, "branch", "--show-current")).toBe(branch)
+		}
+	}
+})
+
+it("still clones a repository that has no commit yet", async () => {
+	const root = await mkdtemp(join(tmpdir(), "empty-"))
+	roots.push(root)
+	await run("git", ["init", "-q", join(root, "source")])
+	const dir = join(root, "work")
+	await run("sh", ["-c", CLONE, "sh", join(root, "source"), dir, "default", "", "1"])
+	expect(await readdir(dir)).toEqual([".git"])
+})

@@ -85,7 +85,7 @@ import {
 	settleTurnUsage,
 } from "./PiTurnUsage.ts"
 import { failedHarnessTurn, unavailableModelCredential } from "../Harness/HarnessTurn.ts"
-import { REPEATED_CALLS_MESSAGE, toolLimitFailure } from "../Harness/ToolLimit.ts"
+import { REPEATED_CALLS_MESSAGE, TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
 import {
 	HarnessAnswerRefused,
 	mcpServerErrorKey,
@@ -97,6 +97,7 @@ import type {
 	ContextChangeResult,
 	ConversationCut,
 	McpServerError,
+	ModelFallback,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 } from "../Harness/TurnContract.ts"
@@ -157,6 +158,8 @@ export interface PiDurableBackend {
 	) => Promise<A>
 	readonly mcpToolOf?: McpToolOf
 	readonly mcpErrors?: (turn: number) => ReadonlyArray<McpServerError>
+	/** The moves to a backup model the operation made in its current segment. */
+	readonly modelFallbacks?: (operationId: string) => ReadonlyArray<ModelFallback>
 }
 
 type InputSubmission = Extract<SubmissionRecord, { readonly type: "input" }>
@@ -166,13 +169,7 @@ interface AssistantTurn {
 	readonly thinkingMessages: ReadonlyArray<AssistantMessage>
 }
 
-type TurnSnapshotMode =
-	| "paused"
-	| "done"
-	| "model-error"
-	| "unanswered"
-	| "tool-limited"
-	| "repeated-calls"
+type TurnSnapshotMode = "paused" | "done" | "model-error" | "unanswered" | "limited"
 
 /** A limit of the harness's own that ended the turn: too many tool calls, or one call repeated too often. */
 type TurnLimit = "tool_calls" | "repeated_calls"
@@ -392,9 +389,7 @@ const readTurnSnapshot = async (
 	const collectAssistant = options.mode === "done" && record.status === "done"
 	const collectFailed = options.mode === "model-error"
 	const collectOmit =
-		(options.mode === "model-error" ||
-			options.mode === "unanswered" ||
-			options.mode === "tool-limited") &&
+		(options.mode === "model-error" || options.mode === "unanswered") &&
 		record.status === "unanswered"
 
 	const base: McpToolOf = options.mcpToolOf ?? (() => undefined)
@@ -507,10 +502,10 @@ const readTurnSnapshot = async (
 	if (record.entry !== undefined) {
 		let upTo: EntryId | undefined
 		let skipRootScan = false
-		// A run ended for repeating a call answers with its last tool round, whose results follow the answer entry.
-		if (record.status === "done" && options.mode !== "repeated-calls") {
+		// A run ended at a limit answers with its last tool round, whose results follow the answer entry.
+		if (record.status === "done" && options.mode !== "limited") {
 			upTo = record.answer
-		} else if (record.status === "placed" || options.mode === "repeated-calls") {
+		} else if (record.status === "placed" || options.mode === "limited") {
 			const head = (await conversation.entries({}, 1, undefined, BACKGROUND_CONTEXT)).items[0]?.id
 			if (head === undefined) {
 				skipRootScan = true
@@ -1579,15 +1574,13 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 			const mode: TurnSnapshotMode =
 				settled.status === "paused"
 					? "paused"
-					: limit === "repeated_calls" && settled.status === "done"
-						? "repeated-calls"
-						: limit === "tool_calls" && (settled.status === "done" || settled.reason !== "aborted")
-							? "tool-limited"
-							: settled.status === "done"
-								? "done"
-								: settled.reason === "model_error"
-									? "model-error"
-									: "unanswered"
+					: limit !== undefined && settled.status === "done"
+						? "limited"
+						: settled.status === "done"
+							? "done"
+							: settled.reason === "model_error"
+								? "model-error"
+								: "unanswered"
 			const { snapshot, tool_events, mcp_errors } = yield* Effect.promise(async () => {
 				const reported = await lastReported(pi, operationId, segment)
 				const reportedTools = new Set(reported.tools)
@@ -1606,7 +1599,11 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				}
 			})
 			const timing = backend.turnTiming?.report(operationId)
+			const model_fallbacks = (backend.modelFallbacks?.(operationId) ?? []).map(
+				({ from, to, error_type }) => ({ from, to, error_type }),
+			)
 			const reports = {
+				...(model_fallbacks.length === 0 ? {} : { model_fallbacks }),
 				...(tool_events.length === 0 ? {} : { tool_events }),
 				...(mcp_errors.length === 0 ? {} : { mcp_errors }),
 				...(timing === undefined ? {} : { timing }),
@@ -1669,20 +1666,15 @@ const settledOutcome = (
 			conversation: snapshot.conversation,
 			entries: snapshot.omitEntries,
 		}
-		if (limit === "tool_calls" && (settled.status === "done" || settled.reason !== "aborted")) {
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
-			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
-			return toolLimitFailure(usage)
-		}
-		if (limit === "repeated_calls" && settled.status === "done") {
+		if (limit !== undefined && settled.status === "done") {
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 			return {
 				ok: true,
 				reply: {
 					thinking: null,
-					text: REPEATED_CALLS_MESSAGE,
+					text: limit === "tool_calls" ? TOOL_LIMIT_MESSAGE : REPEATED_CALLS_MESSAGE,
 					...usage,
-					stop_reason: { type: "refusal" },
+					stop_reason: { type: limit === "tool_calls" ? "tool_limit" : "refusal" },
 				},
 			}
 		}

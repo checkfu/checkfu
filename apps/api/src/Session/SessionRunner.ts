@@ -190,6 +190,7 @@ const savesOutputs = (stopReason: StopReason): boolean =>
 
 const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "end_turn" ||
+	stopReason.type === "tool_limit" ||
 	stopReason.type === "retries_exhausted" ||
 	stopReason.type === "interrupted"
 
@@ -1483,8 +1484,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const interruptedByUser = details.interrupted
 					const stopReason: StopReason = interruptedByUser
 						? { type: "interrupted" }
-						: reply.stop_reason.type === "refusal"
-							? { type: "refusal" }
+						: reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
+							? { type: reply.stop_reason.type }
 							: { type: "end_turn" }
 					const turnBatch = activeTurnInputs.get(`${sessionId}:${turn}`) ?? []
 					const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({

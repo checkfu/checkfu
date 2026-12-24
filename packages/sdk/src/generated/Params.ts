@@ -309,6 +309,11 @@ export type SessionEventsSendParams = PromiseOperationTypes["sessions.events.sen
 export type SessionEventsStreamParams = StreamSessionEventsParams
 /** Parameters for `sessions.outputs.history`. */
 export type SessionOutputsHistoryParams = PromiseOperationTypes["sessions.outputs.history"]["query"]
+/** Parameters for `sessions.processes.output`. */
+export type SessionProcessesOutputParams =
+	PromiseOperationTypes["sessions.processes.output"]["query"]
+/** Parameters for `sessions.processes.start`. */
+export type SessionProcessesStartParams = PromiseOperationTypes["sessions.processes.start"]["body"]
 /** Parameters for `sessions.resources.add`. */
 export type SessionResourcesAddParams = PromiseOperationTypes["sessions.resources.add"]["body"]
 /** Parameters for `sessions.resources.delete`. */
@@ -395,6 +400,8 @@ export type VaultCredentialsRetrieveParams = {
 export type VaultCredentialsUpdateParams = {
 	readonly vault_id: PromiseOperationTypes["vaults.credentials.update"]["path"]["vault_id"]
 } & PromiseOperationTypes["vaults.credentials.update"]["body"]
+/** Parameters for `vaults.toolCalls.create`. */
+export type VaultToolCallsCreateParams = PromiseOperationTypes["vaults.toolCalls.create"]["body"]
 /** Parameters for `webhooks.create`. */
 export type WebhookCreateParams = PromiseOperationTypes["webhooks.create"]["body"]
 /** Parameters for `webhooks.list`. */
@@ -558,6 +565,8 @@ export interface ParamsByOperation {
 	readonly "sessions.events.send": SessionEventsSendParams
 	readonly "sessions.events.stream": SessionEventsStreamParams
 	readonly "sessions.outputs.history": SessionOutputsHistoryParams
+	readonly "sessions.processes.output": SessionProcessesOutputParams
+	readonly "sessions.processes.start": SessionProcessesStartParams
 	readonly "sessions.resources.add": SessionResourcesAddParams
 	readonly "sessions.resources.list": SessionResourcesListParams
 	readonly "sessions.resources.update": SessionResourcesUpdateParams
@@ -583,6 +592,7 @@ export interface ParamsByOperation {
 	readonly "vaults.credentials.create": VaultCredentialsCreateParams
 	readonly "vaults.credentials.list": VaultCredentialsListParams
 	readonly "vaults.credentials.update": VaultCredentialsUpdateParams
+	readonly "vaults.toolCalls.create": VaultToolCallsCreateParams
 	readonly "webhooks.create": WebhookCreateParams
 	readonly "webhooks.list": WebhookListParams
 	readonly "webhooks.update": WebhookUpdateParams

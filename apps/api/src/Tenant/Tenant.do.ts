@@ -132,6 +132,7 @@ import type {
 	TenantWorkspaceRecord,
 	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -538,6 +539,9 @@ export type TenantObjectShape = {
 	readonly updateEvalSet: (
 		...args: Parameters<TenantEvalStore["updateEvalSet"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["updateEvalSet"]>>
+	readonly deleteEvalSet: (
+		...args: Parameters<TenantEvalStore["deleteEvalSet"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["deleteEvalSet"]>>
 	readonly listEvalSets: (
 		...args: Parameters<TenantEvalStore["listEvalSets"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalSets"]>>
@@ -945,6 +949,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -976,6 +981,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1519,6 +1525,7 @@ export const TenantDOLive = TenantDO.make(
 				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),
 				getEvalSet: (...args) => Effect.sync(() => store().getEvalSet(...args)),
 				updateEvalSet: (...args) => Effect.sync(() => store().updateEvalSet(...args)),
+				deleteEvalSet: (...args) => Effect.sync(() => store().deleteEvalSet(...args)),
 				listEvalSets: (...args) => Effect.sync(() => store().listEvalSets(...args)),
 				listEvalRuns: (...args) => Effect.sync(() => store().listEvalRuns(...args)),
 				createEvalRun: (...args) => Effect.sync(() => store().createEvalRun(...args)),
@@ -1878,7 +1885,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
 					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
-			})
+			}).pipe(withObjectLogs(() => ({ workspace_id: state.raw.id.name })))
 		},
 	),
 )

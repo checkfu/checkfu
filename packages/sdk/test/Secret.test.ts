@@ -92,9 +92,7 @@ describe("secret()", () => {
 				auth: { ...scoped, token: Redacted.make("ghp_redacted_value") as never },
 			}),
 		)
-		expect(error).toContain(
-			'Expected a string or secret(value) from @checkfu/sdk\n  at ["auth"]["token"]',
-		)
+		expect(error).toContain("Expected a string or secret(value) from @checkfu/sdk\n  at auth.token")
 		expect(error).not.toContain("ghp_redacted_value")
 		expect(bodies).toEqual([])
 	})
@@ -104,7 +102,7 @@ describe("secret()", () => {
 			resources: [{ type: "github_repository", authorization_token: Redacted.make("ghp_x") }],
 		}
 		expect(() => encodeJsonBody(body)).toThrow(
-			'Expected a string or secret(value) from @checkfu/sdk\n  at ["resources"][0]["authorization_token"]',
+			"Expected a string or secret(value) from @checkfu/sdk\n  at resources[0].authorization_token",
 		)
 	})
 
@@ -164,7 +162,7 @@ describe("secret()", () => {
 		const foreign = Object.assign(Object.create(null), { "~effect/Redacted": {} })
 		const error = await create(foreign)
 		expect(String(error)).toContain("Expected a string or secret(value) from @checkfu/sdk")
-		expect(String(error)).toContain('["auth"]["token"]')
+		expect(String(error)).toContain("auth.token")
 		expect(bodies).toEqual([])
 	})
 })

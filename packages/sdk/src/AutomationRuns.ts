@@ -97,8 +97,12 @@ export const AutomationRunStep = Schema.Struct({
 		"batch",
 	]),
 	exit: Schema.NullOr(Schema.String),
-	started_at: Schema.optionalKey(NonNegativeInt),
-	finished_at: Schema.optionalKey(NonNegativeInt),
+	started_at: Schema.optionalKey(NonNegativeInt).annotate({
+		description: "When the step started, in milliseconds since the Unix epoch.",
+	}),
+	finished_at: Schema.optionalKey(NonNegativeInt).annotate({
+		description: "When the step finished, in milliseconds since the Unix epoch.",
+	}),
 	visit: Schema.optionalKey(PositiveInt),
 	repeat: Schema.optionalKey(Schema.Struct({ attempt: PositiveInt, exhausted: Schema.Boolean })),
 	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
