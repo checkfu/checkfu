@@ -111970,7 +111970,7 @@
 																	"expected": {
 																		"type": "string",
 																		"maxLength": 16384,
-																		"description": "The reply the exact_match and contains graders compare with."
+																		"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 																	}
 																},
 																"required": ["id", "input"],
@@ -114281,7 +114281,7 @@
 													"expected": {
 														"type": "string",
 														"maxLength": 16384,
-														"description": "The reply the exact_match and contains graders compare with."
+														"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 													}
 												},
 												"required": ["id", "input"],
@@ -114938,7 +114938,7 @@
 												"expected": {
 													"type": "string",
 													"maxLength": 16384,
-													"description": "The reply the exact_match and contains graders compare with."
+													"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 												}
 											},
 											"required": ["id", "input"],
@@ -115683,7 +115683,7 @@
 													"expected": {
 														"type": "string",
 														"maxLength": 16384,
-														"description": "The reply the exact_match and contains graders compare with."
+														"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 													}
 												},
 												"required": ["id", "input"],
@@ -116293,7 +116293,7 @@
 													"expected": {
 														"type": "string",
 														"maxLength": 16384,
-														"description": "The reply the exact_match and contains graders compare with."
+														"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 													}
 												},
 												"required": ["id", "input"],
@@ -116950,7 +116950,7 @@
 												"expected": {
 													"type": "string",
 													"maxLength": 16384,
-													"description": "The reply the exact_match and contains graders compare with."
+													"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 												}
 											},
 											"required": ["id", "input"],
@@ -120266,7 +120266,7 @@
 										"better": {
 											"type": "string",
 											"enum": ["base", "other", "tie", "undecided"],
-											"description": "The run with more passing cases, tie when both pass as many, undecided while either is running."
+											"description": "The run that passes more of the cases both ran, tie when both pass as many, undecided while either is running."
 										},
 										"cases": {
 											"type": "array",

@@ -129,7 +129,7 @@ export const gradeRun = (
 export type EvalCaseStart =
 	| {
 			readonly _tag: "Started"
-			readonly run: SessionRunResource | null
+			readonly run: SessionRunResource
 			readonly grades: ReadonlyArray<EvalGrade> | null
 	  }
 	| { readonly _tag: "Refused"; readonly reason: string }
@@ -157,11 +157,11 @@ export const caseResult = (input: {
 		}
 	}
 	const { run, grades } = start
-	if (run === null || !settled(run) || grades === null) {
+	if (!settled(run) || grades === null) {
 		return {
 			case_id: evalCase.id,
 			session_id: sessionId,
-			run_status: run?.status ?? "queued",
+			run_status: run.status,
 			passed: null,
 			grades: [],
 			text: null,
@@ -238,10 +238,7 @@ export const summarize = (results: ReadonlyArray<EvalCaseResult>): EvalRunSummar
 const verdict = (results: ReadonlyArray<EvalCaseResult>, id: string) =>
 	results.find((result) => result.case_id === id)?.passed ?? null
 
-const passedIn = (results: ReadonlyArray<EvalCaseResult>) =>
-	results.filter((result) => result.passed === true).length
-
-/** Which of two runs of a set passed more cases, and each case's verdict in both. */
+/** Each case's verdict in two runs of a set, and which run passed more of the cases both ran. */
 export const compareResults = (
 	base: {
 		readonly status: "running" | "completed"
@@ -253,20 +250,23 @@ export const compareResults = (
 	},
 ): Pick<EvalRunComparison, "better" | "cases"> => {
 	const ids = [...new Set([...base.results, ...other.results].map((result) => result.case_id))]
-	const better =
-		base.status === "running" || other.status === "running"
-			? ("undecided" as const)
-			: passedIn(base.results) > passedIn(other.results)
-				? ("base" as const)
-				: passedIn(base.results) < passedIn(other.results)
-					? ("other" as const)
-					: ("tie" as const)
+	const cases = ids.map((id) => ({
+		case_id: id,
+		base_passed: verdict(base.results, id),
+		other_passed: verdict(other.results, id),
+	}))
+	const shared = cases.filter((one) => one.base_passed !== null && one.other_passed !== null)
+	const lead =
+		shared.filter((one) => one.base_passed).length - shared.filter((one) => one.other_passed).length
 	return {
-		better,
-		cases: ids.map((id) => ({
-			case_id: id,
-			base_passed: verdict(base.results, id),
-			other_passed: verdict(other.results, id),
-		})),
+		better:
+			base.status === "running" || other.status === "running"
+				? "undecided"
+				: lead > 0
+					? "base"
+					: lead < 0
+						? "other"
+						: "tie",
+		cases,
 	}
 }
