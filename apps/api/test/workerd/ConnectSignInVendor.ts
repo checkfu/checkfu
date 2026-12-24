@@ -73,18 +73,20 @@ export const startConnectSignIn = async (
 	})
 	const baseUrl = worker.baseUrl
 	const transcript: Array<string> = []
-	const page = async (path: string, form?: Record<string, string>) => {
+	const cookies: Array<string> = []
+	/** Opens a page in the person's browser, or in one that holds no cookies. */
+	const page = async (path: string, form?: Record<string, string>, elsewhere = false) => {
 		const response = await fetch(baseUrl + path, {
 			method: form === undefined ? "GET" : "POST",
 			redirect: "manual",
 			signal,
-			...(form === undefined
-				? {}
-				: {
-						headers: { "content-type": "application/x-www-form-urlencoded" },
-						body: new URLSearchParams(form).toString(),
-					}),
+			headers: {
+				cookie: elsewhere ? "" : cookies.join("; "),
+				...(form === undefined ? {} : { "content-type": "application/x-www-form-urlencoded" }),
+			},
+			...(form === undefined ? {} : { body: new URLSearchParams(form).toString() }),
 		})
+		cookies.push(...response.headers.getSetCookie().map((set) => set.split(";")[0] ?? ""))
 		const body = await response.text()
 		transcript.push(body, JSON.stringify([...response.headers]))
 		expect(response.headers.get("cache-control")).toBe("no-store")
@@ -92,6 +94,7 @@ export const startConnectSignIn = async (
 			status: response.status,
 			body,
 			location: response.headers.get("location"),
+			cookie: response.headers.get("set-cookie"),
 			csp: response.headers.get("content-security-policy") ?? "",
 		}
 	}
