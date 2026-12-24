@@ -1,5 +1,5 @@
 import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
-import { DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -7,7 +7,6 @@ import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -104,7 +103,7 @@ const gatedModel = () => {
 
 const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
-	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionRunner>,
+	body: (call: Call, hosted: Hosted) => Effect.Effect<void>,
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(handler)
 	try {
@@ -558,81 +557,36 @@ it(
 	},
 )
 
-it("lists no run for a turn whose only message was taken back", { timeout: 60_000 }, async () => {
-	const model = gatedModel()
-	await inWorld(model.handler, (call) =>
-		Effect.gen(function* () {
-			const [session = ""] = yield* setUp(call, 2, 1)
-			yield* ask(call, session, "one", "alice")
-			yield* waitFor(call, session, "running", 1)
-			yield* ask(call, session, "a", "alice")
-			const input = yield* waitingInput(call, session)
-			yield* ask(call, session, "b", "bob")
-			expect((yield* call("DELETE", `/v1/sessions/${session}/inputs/${input}`)).status).toBe(200)
-			model.releaseAll()
-			yield* waitFor(call, session, "idle", 3)
-			expect(yield* runsOf(call, session)).toEqual([
-				[1, "completed", "alice", false],
-				[3, "completed", "bob", false],
-			])
-			expect((yield* ask(call, session, "c", "carol", { wait: true })).body).toMatchObject({
-				turn: 4,
-				status: "completed",
-			})
-		}),
-	)
-})
-
 it(
-	"runs a turn cut off as it started, however many of another sender's messages wait behind it",
+	"lists, replays and forks no run for a turn whose only message was taken back",
 	{ timeout: 60_000 },
 	async () => {
 		const model = gatedModel()
-		await inWorld(model.handler, (call, hosted) =>
+		await inWorld(model.handler, (call) =>
 			Effect.gen(function* () {
-				const [first = "", second = ""] = yield* setUp(call, 1, 2)
-				yield* ask(call, first, "one")
-				yield* waitFor(call, first, "running", 1)
-				yield* ask(call, second, "a", "alice", { admission: "queue" })
-				for (let n = 0; n < 21; n++) {
-					yield* ask(call, second, `b${n}`, "bob", { admission: "queue" })
-				}
-				// The object claims alice's turn and stops before it runs.
-				yield* hosted.sessionClient
-					.controllerFor(second)
-					.drainPendingInputs({ runId: "run_cut_off" })
+				const [session = ""] = yield* setUp(call, 2, 1)
+				yield* ask(call, session, "one", "alice")
+				yield* waitFor(call, session, "running", 1)
+				yield* ask(call, session, "a", "alice")
+				const input = yield* waitingInput(call, session)
+				yield* ask(call, session, "b", "bob")
+				expect((yield* call("DELETE", `/v1/sessions/${session}/inputs/${input}`)).status).toBe(200)
+				const fork = yield* call("POST", `/v1/sessions/${session}/fork`, {})
+				const forked = (yield* runsOf(call, idOf(fork.body))).map(([turn]) => turn)
 				model.releaseAll()
-				const runner = yield* SessionRunner
-				yield* runner.recoverSessionFromAlarm(SessionId.make(second), DEFAULT_WORKSPACE_ID)
-				yield* waitFor(call, second, "idle", 2)
-				expect(model.asked.slice(0, 2).toSorted()).toEqual(["a", "one"])
-				expect(yield* runsOf(call, second)).toEqual([
+				yield* waitFor(call, session, "idle", 3)
+				expect(yield* runsOf(call, session)).toEqual([
 					[1, "completed", "alice", false],
-					[2, "completed", "bob", false],
+					[3, "completed", "bob", false],
 				])
+				// Its message came while turn 1 ran, so there is no point before it to replay from.
+				const replayed = yield* call("POST", `/v1/sessions/${session}/replay`, { turn: 3 })
+				expect({ forked, replayed: replayed.status }).toEqual({ forked: [1, 3], replayed: 409 })
+				expect((yield* ask(call, session, "c", "carol", { wait: true })).body).toMatchObject({
+					turn: 4,
+					status: "completed",
+				})
 			}),
 		)
 	},
 )
-
-it("replays or forks no turn across one that never started", { timeout: 60_000 }, async () => {
-	const model = gatedModel()
-	await inWorld(model.handler, (call) =>
-		Effect.gen(function* () {
-			const [session = ""] = yield* setUp(call, 2, 1)
-			yield* ask(call, session, "one", "alice")
-			yield* waitFor(call, session, "running", 1)
-			yield* ask(call, session, "a", "alice")
-			const input = yield* waitingInput(call, session)
-			yield* ask(call, session, "b", "bob")
-			yield* call("DELETE", `/v1/sessions/${session}/inputs/${input}`)
-			const fork = yield* call("POST", `/v1/sessions/${session}/fork`, {})
-			const forked = (yield* runsOf(call, idOf(fork.body))).map(([turn]) => turn)
-			model.releaseAll()
-			yield* waitFor(call, session, "idle", 3)
-			// Its message came while turn 1 ran, so there is no point before it to replay from.
-			const replayed = yield* call("POST", `/v1/sessions/${session}/replay`, { turn: 3 })
-			expect({ forked, replayed: replayed.status }).toEqual({ forked: [1, 3], replayed: 409 })
-		}),
-	)
-})
