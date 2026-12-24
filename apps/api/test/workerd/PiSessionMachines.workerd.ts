@@ -22,6 +22,7 @@ import {
 	sha256,
 	sleep,
 	parseResponseJson,
+	loggedAbout,
 	stripAnsi,
 	startAlchemyDev,
 	limitedTo,
@@ -2374,10 +2375,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect([failed?.is_error, typeof failed?.machine?.duration_ms]).toEqual([true, "number"])
 		expect(ended("[Stopped after 1 seconds.]")?.machine?.duration_ms).toBeGreaterThanOrEqual(1000)
 		expect(ended("scripted")?.machine?.duration_ms).toBeGreaterThanOrEqual(1000)
-		const logged = (line: string) =>
-			stripAnsi(workerLogs.join(""))
-				.split("\n")
-				.some((entry) => entry.includes(line) && entry.includes(session.id))
+		const logged = (line: string) => loggedAbout(workerLogs, line, session.id)
 		const within = async (ms: number, line: string) => {
 			const deadline = Date.now() + ms
 			while (!logged(line) && Date.now() < deadline) {
@@ -2450,17 +2448,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			await send(userMessage("Start a command."))
 			await streaming.promise
 			await expect
-				.poll(
-					() => {
-						const lines = stripAnsi(workerLogs.join("")).split("\n")
-						return lines.some(
-							(line, index) =>
-								line.includes("workspace.machine.started") &&
-								(line.includes(id) || lines[index + 1]?.includes(id) === true),
-						)
-					},
-					{ timeout: 45_000 },
-				)
+				.poll(() => loggedAbout(workerLogs, "workspace.machine.started", id), { timeout: 45_000 })
 				.toBe(true)
 			await send({ type: "user.interrupt" })
 			await waitForSession(id, (s) => s.status === "idle", 45_000)
@@ -2543,10 +2531,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const built = await firstCommand((await sessionOn()).id, 1)
 		const restored = await sessionOn()
 		const cold = await firstCommand(restored.id, 1)
-		const asleep = () =>
-			stripAnsi(workerLogs.join(""))
-				.split("\n")
-				.some((entry) => entry.includes("Machine asleep") && entry.includes(restored.id))
+		const asleep = () => loggedAbout(workerLogs, "Machine asleep", restored.id)
 		const deadline = Date.now() + 180_000
 		while (!asleep() && Date.now() < deadline) {
 			await sleep(250)
@@ -3015,10 +3000,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		})
 		expect(afterArchive.status).toBe(409)
 
-		const recorded = (message: string) =>
-			stripAnsi(workerLogs.join(""))
-				.split("\n")
-				.some((line) => line.includes(message) && line.includes(session.id))
+		const recorded = (message: string) => loggedAbout(workerLogs, message, session.id)
 		const discardDeadline = Date.now() + 10_000
 		while (!recorded("Workspace discarded") && Date.now() < discardDeadline) {
 			await sleep(100)
