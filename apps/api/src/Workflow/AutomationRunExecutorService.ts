@@ -103,6 +103,10 @@ export interface AutomationRunExecutorService {
 		readonly recovering: boolean
 	}) => Effect.Effect<void>
 	readonly requestCancel: (runId: string) => Effect.Effect<{ readonly cancelled: boolean }>
+	/** Erases an automation's record and every step output its runs stored, and refuses a later output. */
+	readonly eraseAutomation: (automationId: string, workspaceId: WorkspaceId) => Effect.Effect<void>
+	/** Erases a run's record, and that of every branch it opened. */
+	readonly eraseRun: (runId: string) => Effect.Effect<void>
 	readonly recoverRun: (input: {
 		readonly automation_id: AutomationId
 		readonly workspace_id: WorkspaceId

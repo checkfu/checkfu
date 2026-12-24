@@ -88,8 +88,8 @@ export interface AwakeMachine {
 	readonly workedAt: number
 	/** Up to when the time of its background processes is reported. */
 	readonly reportedTo: number
-	/** Whether a process may have run since then. */
-	readonly processes: boolean
+	/** Whether a process may have run since then: one was started, or was still running then. */
+	readonly processes: "none" | "started" | "running"
 	/** Longer work since then, which its own event or tool result reports. */
 	readonly work: ReadonlyArray<Stretch>
 }
