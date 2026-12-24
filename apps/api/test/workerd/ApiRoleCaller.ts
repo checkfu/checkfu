@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Struct from "effect/Struct"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -6,6 +7,9 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
+import { placedStub, placement } from "../../src/Placement.ts"
+import { TenantDO } from "../../src/Tenant/Tenant.do.ts"
+import { TenantWorker } from "../../src/Tenant/TenantWorkerDef.ts"
 
 export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
 	"ApiRoleCaller",
@@ -174,6 +178,8 @@ export default ApiRoleCaller.make(
 		})
 		const plain = client("PlainApi")
 		const app = client("AppApi")
+		const where = yield* Effect.orDie(placement)
+		const tenants = placedStub(yield* TenantDO.from(Cloudflare.Worker.ref(TenantWorker)), where)
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
@@ -188,6 +194,13 @@ export default ApiRoleCaller.make(
 					const forwarded = yield* HttpServerRequest.toWeb(request)
 					const response = yield* Effect.promise(() => binding.fetch(forwarded))
 					return HttpServerResponse.fromWeb(response)
+				}
+				if (pathname === "/tenant-delete") {
+					// The API purges the bytes right after this. Without it, only the tenant's alarm does.
+					const tenant = tenants(DEFAULT_WORKSPACE_ID)
+					const file = yield* tenant.deleteFile(url.searchParams.get("file") ?? "")
+					const artifact = yield* tenant.deleteArtifactV2(url.searchParams.get("artifact") ?? "")
+					return HttpServerResponse.jsonUnsafe({ file: file?.status, artifact: artifact?.status })
 				}
 				const session = url.searchParams.get("session_id") ?? ""
 				if (pathname === "/memory-file") {
