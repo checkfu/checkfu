@@ -161,20 +161,24 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			} as const
 		})
 
-	// The set's runs keep only their session ids, which `without_eval_cases` reads to tell their traffic from users'.
+	// The runs of a deleted set keep only their session ids, which `without_eval_cases` reads to tell their traffic from users'.
+	const stripEvalRuns = (workspaceId: string, evalSetId: string): void => {
+		sql.exec(
+			`UPDATE eval_runs SET results_json = NULL, system_override = NULL, completed_at = COALESCE(completed_at, ?),
+			cases_json = (SELECT json_group_array(json_object('session_id', json_extract(value, '$.session_id'))) FROM json_each(cases_json))
+			WHERE workspace_id = ? AND eval_set_id = ?`,
+			now(),
+			workspaceId,
+			evalSetId,
+		)
+	}
+
 	const deleteEvalSet = (workspaceId: string, id: string): boolean =>
 		sql.transaction(() => {
 			if (readEvalSet(workspaceId, id) === null) {
 				return false
 			}
-			sql.exec(
-				`UPDATE eval_runs SET results_json = NULL, system_override = NULL, completed_at = COALESCE(completed_at, ?),
-				cases_json = (SELECT json_group_array(json_object('session_id', json_extract(value, '$.session_id'))) FROM json_each(cases_json))
-				WHERE workspace_id = ? AND eval_set_id = ?`,
-				now(),
-				workspaceId,
-				id,
-			)
+			stripEvalRuns(workspaceId, id)
 			sql.exec("DELETE FROM eval_set_versions WHERE eval_set_id = ?", id)
 			sql.exec("DELETE FROM eval_sets WHERE workspace_id = ? AND id = ?", workspaceId, id)
 			return true
@@ -226,6 +230,10 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			input.cases_json,
 			at,
 		)
+		// The set can be deleted while the run's cases are being launched.
+		if (readEvalSet(input.workspace_id, input.eval_set_id) === null) {
+			stripEvalRuns(input.workspace_id, input.eval_set_id)
+		}
 		return { ...input, results_json: null, created_at: at, completed_at: null }
 	}
 
