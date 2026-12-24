@@ -100,7 +100,7 @@ interface PlannedFile {
 }
 
 interface Exported {
-	/** The file's path as an automation file names it. */
+	/** The file's path as another resource's file names it. */
 	readonly reference: string
 	readonly version?: number
 }
@@ -146,6 +146,40 @@ const stepWithReferences = (
 		default:
 			return step
 	}
+}
+
+const listedSubagent = (entry: Schema.Json, files: ReadonlyMap<string, Exported>): Schema.Json => {
+	const file =
+		isJsonObject(entry) && typeof entry["agent_id"] === "string"
+			? files.get(entry["agent_id"])
+			: undefined
+	if (!isJsonObject(entry) || file === undefined) {
+		return entry
+	}
+	const { version } = entry
+	return Object.fromEntries([
+		...Object.entries(entry).filter(([key]) => key !== "version" || version !== file.version),
+		["agent_id", file.reference],
+	])
+}
+
+/** An agent that names its exported subagents by their files. */
+const withSubagentFiles = (
+	body: Schema.JsonObject,
+	files: ReadonlyMap<string, Exported>,
+): Schema.JsonObject => {
+	const { subagents } = body
+	return isJsonObject(subagents) && isJsonArray(subagents["agents"])
+		? withField(
+				body,
+				"subagents",
+				withField(
+					subagents,
+					"agents",
+					subagents["agents"].map((entry) => listedSubagent(entry, files)),
+				),
+			)
+		: body
 }
 
 /** An automation that names the exported resources by their files, so the project applies as one. */
@@ -264,7 +298,11 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				...Object.entries(toJsonObject(body)),
 			])
 			const contents = stringify(
-				kind === "automation" ? withFileReferences(document, files) : document,
+				kind === "automation"
+					? withFileReferences(document, files)
+					: kind === "agent"
+						? withSubagentFiles(document, files)
+						: document,
 			)
 			return { file, contents, entry: { kind, id: resource.id, hash: hashOf(resource) } }
 		})
