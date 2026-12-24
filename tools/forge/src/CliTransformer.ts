@@ -13,6 +13,7 @@ import {
 	isJsonRecord,
 	isAnyJson,
 	isObjectOrComplexUnion,
+	requiredFieldNames,
 } from "./SurfaceCatalog.ts"
 import type { GeneratedFile } from "./SurfaceCatalog.ts"
 
@@ -334,6 +335,8 @@ const collectMethodFlags = (
 		}
 	}
 
+	// A body field can come from stdin instead of its flag, so only the help says that it is required.
+	const requiredBodyFields = requiredFieldNames(method.body?.json?.type)
 	const pushFlag = (spec: FlagSpec) => {
 		const names = spec.kind === "boolean" ? [spec.flagName, `no-${spec.flagName}`] : [spec.flagName]
 		for (const name of names) {
@@ -351,7 +354,9 @@ const collectMethodFlags = (
 			)
 		}
 		seenFieldNames.add(spec.propName)
-		flags.push(spec)
+		const mustHave =
+			spec.required || (spec.location === "body" && requiredBodyFields.has(spec.wireName))
+		flags.push(mustHave ? { ...spec, description: `Required. ${spec.description}` } : spec)
 	}
 
 	for (const field of pathFields) {
@@ -469,83 +474,31 @@ const collectMethodFlags = (
 				: choices === null
 					? undefined
 					: Array.from(choices)
-		const flagName = resolveCliFlagName(field, "body", cliExt.versionFlag)
-		if (fileFields.has(field.wireName)) {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "file-text",
-				required: false,
-				description: formatCliFlagDescription(field.description ?? "", "file-text"),
-			})
-		} else if (textOrObjectFields.has(field.wireName)) {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "text-or-object",
-				required: false,
-				description: formatCliFlagDescription(field.description ?? "", "text-or-object"),
-			})
-		} else if (isIntegerScalar(field.type)) {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "int",
-				required: false,
-				description: field.description ?? "",
-			})
-		} else if (isBooleanScalar(field.type)) {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "boolean",
-				required: false,
-				description: field.description ?? "",
-			})
-		} else if (literals !== undefined) {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "literals",
-				required: false,
-				description: field.description ?? "",
-				literals,
-			})
-		} else if (
-			isObjectOrComplexUnion(field.type) ||
-			isAnyJson(field.type) ||
-			isNumberScalar(field.type)
-		) {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "structured",
-				required: false,
-				description: formatCliFlagDescription(field.description ?? "", "structured"),
-			})
-		} else {
-			pushFlag({
-				propName: field.name.camel(),
-				flagName,
-				wireName: field.wireName,
-				location: "body",
-				kind: "string",
-				required: false,
-				description: field.description ?? "",
-			})
-		}
+		const structured =
+			isObjectOrComplexUnion(field.type) || isAnyJson(field.type) || isNumberScalar(field.type)
+		const kind = fileFields.has(field.wireName)
+			? "file-text"
+			: textOrObjectFields.has(field.wireName)
+				? "text-or-object"
+				: isIntegerScalar(field.type)
+					? "int"
+					: isBooleanScalar(field.type)
+						? "boolean"
+						: literals !== undefined
+							? "literals"
+							: structured
+								? "structured"
+								: "string"
+		pushFlag({
+			propName: field.name.camel(),
+			flagName: resolveCliFlagName(field, "body", cliExt.versionFlag),
+			wireName: field.wireName,
+			location: "body",
+			kind,
+			required: false,
+			description: formatCliFlagDescription(field.description ?? "", kind),
+			...(kind === "literals" && literals !== undefined ? { literals } : {}),
+		})
 	}
 
 	if (method.headers !== undefined) {

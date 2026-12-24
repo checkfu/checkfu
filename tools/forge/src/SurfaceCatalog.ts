@@ -162,6 +162,24 @@ export const collectFieldsFromType = (
 	}
 }
 
+/** The fields a value must have in every shape the type allows. */
+export const requiredFieldNames = (ty: Type | undefined): ReadonlySet<string> => {
+	switch (ty?.kind) {
+		case "object":
+			return new Set(ty.fields.filter((field) => field.required).map((field) => field.wireName))
+		case "intersection":
+			return new Set(ty.members.flatMap((member) => [...requiredFieldNames(member)]))
+		case "union": {
+			const [first = new Set<string>(), ...others] = ty.members.map(requiredFieldNames)
+			return new Set([...first].filter((name) => others.every((names) => names.has(name))))
+		}
+		case "model":
+			return requiredFieldNames(ty.model.type)
+		default:
+			return new Set()
+	}
+}
+
 export const isIntegerScalar = (ty: Type): boolean => {
 	const unwrapped = unwrapNullableType(ty)
 	if (unwrapped.kind === "scalar" && unwrapped.scalar === "number") {
