@@ -23,6 +23,7 @@ import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
 import { answerKindOf, askUserQuestion, pickedSelection, sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import {
 	blockDraftNavigation,
 	hrefWith,
@@ -1014,29 +1015,15 @@ export const SessionDetail = Html.component({
 				href: "/sessions",
 				label: "Sessions",
 			}
-			const historyLink = () =>
-				routeLink(h, origin.href, to(origin.href)).attrs(sx(ui.underlined)).children(origin.label)
 			if (session === undefined) {
 				return problem === undefined
 					? h.p.attr("role", "status").children("Loading session…")
-					: h.div.attrs(sx(styles.stack)).children(
-							PageHeader(h, {
-								title: problem.unavailable ? "Session not found" : "Could not open session",
-								breadcrumb: [historyLink()],
-								focus: true,
-							}),
-							problem.unavailable
-								? h.p
-										.attrs(sx(ui.hint))
-										.children("Check the Session ID and try again from the history.")
-								: Callout(h, "error", [
-										problem.message,
-										" ",
-										Button(h, { variant: "outline", size: "sm" })
-											.on("click", Message.RetrySession())
-											.children("Try again"),
-									]),
-						)
+					: loadFailure(h, {
+							resource: "Session",
+							error: problem,
+							list: { ...origin, open: to(origin.href) },
+							retry: Message.RetrySession(),
+						})
 			}
 			const history = valueOf(h.queries.history)
 			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
@@ -1192,7 +1179,11 @@ export const SessionDetail = Html.component({
 						title: title || "Untitled session",
 						titleStyle: styles.sessionTitle,
 						id: session.id,
-						breadcrumb: [historyLink()],
+						breadcrumb: [
+							routeLink(h, origin.href, to(origin.href))
+								.attrs(sx(ui.underlined))
+								.children(origin.label),
+						],
 						accessory: [
 							Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
 						],
