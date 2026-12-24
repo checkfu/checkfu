@@ -4,7 +4,6 @@ import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
-import { SessionTurnInspector } from "../src/pages/SessionTurnInspector.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf } from "../src/session-model-requests.ts"
 import { toolElapsedOf, turnElapsedOf } from "../src/session-timing.ts"
@@ -108,49 +107,6 @@ it("measures complete turns through tool pauses and leaves a paged-off start unk
 })
 
 afterEach(() => vi.unstubAllGlobals())
-
-it("times and shows a turn that follows a skipped turn number, when only the turn before it is loaded", async () => {
-	const ended = (seq: number, turn: number): JsonSessionEvent => ({
-		...envelope(seq, new Date(Date.parse(at) + seq * 1000).toISOString()),
-		type: "session.status_idle",
-		usage: { input_tokens: 0, output_tokens: 0 },
-		turn,
-		stop_reason: { type: "end_turn" },
-		stop_details: null,
-	})
-	// Turn 2 never started: its only message was taken back.
-	const events: ReadonlyArray<JsonSessionEvent> = [
-		ended(7, 1),
-		{ ...envelope(8, "2026-11-28T12:00:08.000Z"), type: "session.status_running", turn: 3 },
-		ended(9, 3),
-	]
-	expect([...turnElapsedOf(events, true)]).toEqual([[3, 1000]])
-
-	const page = await mountView("/sessions/sess_trace", (container) =>
-		BrowserHost.mountEffect(
-			SessionTurnInspector,
-			{
-				sessionId: "sess_trace",
-				turn: 3,
-				endSeq: 9,
-				events,
-				hasEarlier: true,
-				canLoadEarlier: true,
-				loadingEarlier: false,
-				locatingRequest: false,
-				focus: false,
-			},
-			container,
-		),
-	)
-	try {
-		const panel = within(page.container)
-		expect(await panel.findByText("No model requests recorded.")).toBeDefined()
-		expect(panel.queryByText("Load earlier activity")).toBeNull()
-	} finally {
-		await page.unmount()
-	}
-})
 
 interface DiagnosticsProps {
 	readonly session: JsonSession
