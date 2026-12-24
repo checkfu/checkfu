@@ -214,7 +214,7 @@ export type TenantObjectShape = {
 	readonly recordListingRows: (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
-	) => Effect.Effect<void>
+	) => Effect.Effect<boolean>
 	readonly pageListingRows: (
 		filter: TenantListingFilter,
 		after: TenantListingEntry | undefined,
@@ -871,6 +871,7 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantFileCreateResult>
 	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
+	readonly beginRecordErasure: (workspaceId: string) => Effect.Effect<boolean>
 	readonly eraseWorkspaceBytePage: (
 		workspaceId: string,
 	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>
@@ -1111,6 +1112,11 @@ export type TenantObjectShape = {
 		readonly expected_configuration_version?: number
 	}) => Effect.Effect<TenantMemoryStoreMutationResult>
 	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
+	readonly deleteMemoryStorePage: (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+	) => Effect.Effect<ReadonlyArray<TenantMemoryStoreRecord>>
 	readonly listMemoryStoresV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
@@ -1770,6 +1776,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().pendingSessionCleanup(workspace)),
 				confirmSessionCleanup: (workspace, id) =>
 					Effect.sync(() => store().confirmSessionCleanup(workspace, id)),
+				beginRecordErasure: (workspaceId) =>
+					Effect.sync(() => store().beginRecordErasure(workspaceId)),
 				eraseWorkspaceBytePage: (workspaceId) =>
 					withPurgeAlarm((now) => store().eraseWorkspaceBytePage(workspaceId, now)),
 				confirmBytePurge: (kind, id) => Effect.sync(() => store().confirmBytePurge(kind, id)),
@@ -1855,6 +1863,10 @@ export const TenantDOLive = TenantDO.make(
 				archiveMemoryStoreV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
+					),
+				deleteMemoryStorePage: (workspaceId, after, limit) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().deleteMemoryStorePage(workspaceId, after, limit, nowMs),
 					),
 				deleteMemoryStoreV2: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteMemoryStoreV2(id, nowMs)),

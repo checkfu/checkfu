@@ -373,6 +373,7 @@ export type TenantMemoryStoreCreateResult =
 	| { readonly status: "reused"; readonly store: TenantMemoryStoreRecord }
 	| { readonly status: "conflict" }
 	| { readonly status: "already_exists" }
+	| { readonly status: "erasing" }
 
 /** Outcome of updating, archiving, or deleting a tenant memory store. */
 export type TenantMemoryStoreMutationResult =
@@ -755,6 +756,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 
 	// ─── Files ───────────────────────────────────────────────────────────────
 
+	const isErasing = (workspaceId: string): boolean =>
+		sqlOne(sql, "SELECT 1 FROM workspace_byte_erasure WHERE workspace_id = ?", workspaceId) !==
+		undefined
+
 	const getFile = (id: string): TenantFileRecord | null => {
 		const row = sqlOne(sql, "SELECT * FROM files_v2 WHERE id = ?", id)
 		return row === undefined ? null : decodeFileRow(row)
@@ -766,13 +771,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantFileReserveResult =>
 		sql.transaction(() => {
-			if (
-				sqlOne(
-					sql,
-					"SELECT 1 AS erasing FROM workspace_byte_erasure WHERE workspace_id = ?",
-					input.workspace_id,
-				) !== undefined
-			) {
+			if (isErasing(input.workspace_id)) {
 				return { status: "erasing" as const }
 			}
 			const ts = input.now_ms ?? now()
@@ -1687,13 +1686,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantArtifactReserveResult =>
 		sql.transaction(() => {
-			if (
-				sqlOne(
-					sql,
-					"SELECT 1 AS erasing FROM workspace_byte_erasure WHERE workspace_id = ?",
-					input.workspace_id,
-				) !== undefined
-			) {
+			if (isErasing(input.workspace_id)) {
 				return { status: "erasing" as const }
 			}
 			const ts = input.now_ms ?? now()
@@ -1973,8 +1966,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return { kind, id, deletedAt: row.updated_at }
 	}
 
+	/**
+	 * From here the workspace takes no new session, file, artifact or memory store. True for the call
+	 * that began it.
+	 */
+	const beginRecordErasure = (workspaceId: string): boolean =>
+		sqlOne(
+			sql,
+			"INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?) RETURNING 1",
+			workspaceId,
+		) !== undefined
+
 	const eraseWorkspaceBytePage = (workspaceId: string, at: number) => {
-		sql.exec("INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?)", workspaceId)
 		const pending = () =>
 			sqlAll(
 				sql,
@@ -2100,6 +2103,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantMemoryStoreCreateResult =>
 		sql.transaction(() => {
+			if (isErasing(input.workspace_id)) {
+				return { status: "erasing" as const }
+			}
 			const ts = input.now_ms ?? now()
 			const scope = `memory_store:create:${input.workspace_id}`
 			const idem = checkIdempotency(
@@ -2237,6 +2243,30 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			sql.exec("DELETE FROM memory_consolidation_marks WHERE memory_store_id = ?", id)
 			return getMemoryStoreV2(id)
 		})
+
+	/**
+	 * Deletes a page of a workspace's memory stores and returns them, those deleted before included:
+	 * their saved versions may still have to be erased.
+	 */
+	const deleteMemoryStorePage = (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+		nowMs?: number,
+	): ReadonlyArray<TenantMemoryStoreRecord> => {
+		const page = sqlAll(
+			sql,
+			"SELECT * FROM memory_stores_v2 WHERE workspace_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?",
+			workspaceId,
+			after?.created_at ?? -1,
+			after?.id ?? "",
+			limit,
+		).map(decodeMemoryStoreRow)
+		for (const store of page) {
+			deleteMemoryStoreV2(store.id, nowMs)
+		}
+		return page
+	}
 
 	const listMemoryStoresV2 = (options: {
 		readonly workspace_id: string
@@ -2662,6 +2692,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		deleteFile,
 		confirmBytePurge,
 		ownedBytePurge,
+		beginRecordErasure,
 		eraseWorkspaceBytePage,
 		listFiles,
 		listExpiredFiles,
@@ -2700,6 +2731,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		updateMemoryStoreV2,
 		archiveMemoryStoreV2,
 		deleteMemoryStoreV2,
+		deleteMemoryStorePage,
 		listMemoryStoresV2,
 		getMemoryV2,
 		getMemoryByPathV2,

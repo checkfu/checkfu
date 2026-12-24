@@ -889,15 +889,20 @@ ORDER BY 1 LIMIT ?`,
 		sql.exec("DELETE FROM retired_sessions WHERE workspace_id=? AND id=?", workspace, id)
 	}
 
+	/**
+	 * Lists the rows; false when the workspace is being deleted and refused one. From the start of a
+	 * deletion no new session is listed, and once the records are erased nothing is.
+	 */
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
-	): void => {
+	): boolean => {
 		if (rows.length === 0 && links.length === 0) {
-			return
+			return true
 		}
 		const ts = now()
-		sql.transaction(() => {
+		return sql.transaction(() => {
+			let listed = true
 			for (const link of links) {
 				if ("memory_store_id" in link) {
 					sql.exec(
@@ -917,24 +922,30 @@ ORDER BY 1 LIMIT ?`,
 				if (
 					row.kind === "session" &&
 					row.status === 2 &&
-					(usageErased(row.workspace_id) ||
-						sqlOne(
-							sql,
-							"SELECT 1 FROM retired_sessions WHERE workspace_id=? AND id=?",
-							row.workspace_id,
-							row.id,
-						))
+					sqlOne(
+						sql,
+						"SELECT 1 FROM retired_sessions WHERE workspace_id=? AND id=?",
+						row.workspace_id,
+						row.id,
+					)
 				) {
 					continue
 				}
-				sql.exec(
+				const written = sqlOne(
+					sql,
 					`INSERT INTO listing (
 						kind, id, workspace_id, created_at, agent_id, status,
 						resource_created_at, resource_name_search, resource_name_version,
 						session_agent_version, session_title_search, file_name_search,
 						file_session_id, deployment_id, run_trigger, run_has_error,
 						run_status, session_status, session_status_seq, session_requires_action, updated_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+					WHERE NOT EXISTS (
+						SELECT 1 FROM workspace_byte_erasure e WHERE e.workspace_id = ? AND (
+							e.usage_erased = 1
+							OR (? AND NOT EXISTS (SELECT 1 FROM listing l WHERE l.kind = 'session' AND l.id = ?))
+						)
+					)
 					ON CONFLICT (kind, id) DO UPDATE SET
 						workspace_id = CASE
 							WHEN excluded.workspace_id <> 'ws_default' THEN excluded.workspace_id
@@ -989,7 +1000,8 @@ ORDER BY 1 LIMIT ?`,
 							WHEN excluded.status = 2 AND listing.status < 2 THEN excluded.updated_at
 							WHEN listing.status = 2 THEN listing.updated_at
 							ELSE excluded.updated_at
-						END`,
+						END
+					RETURNING 1`,
 					row.kind,
 					row.id,
 					row.workspace_id,
@@ -1011,8 +1023,13 @@ ORDER BY 1 LIMIT ?`,
 					row.session_status_seq,
 					row.session_requires_action,
 					ts,
+					row.workspace_id,
+					row.kind === "session" && row.status !== 2 ? 1 : 0,
+					row.id,
 				)
+				listed &&= written !== undefined
 			}
+			return listed
 		})
 	}
 

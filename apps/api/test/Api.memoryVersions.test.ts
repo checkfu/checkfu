@@ -1,7 +1,9 @@
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { DEFAULT_WORKSPACE_ID, MemoryStoreId } from "@checkfu/sdk/Schemas"
+import * as Exit from "effect/Exit"
+import { DEFAULT_WORKSPACE_ID, MemoryId, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
@@ -178,3 +180,86 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 		await world.closeAll()
 	}
 })
+
+it.each(["before the store is marked", "after the store is gone"])(
+	"leaves no version of a write that lands %s",
+	async (when) => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const created = yield* call("POST", "/v1/memory_stores", { name: "Raced" })
+					const { id } = (yield* Effect.promise(() => created.json())) as { readonly id: string }
+					const storeId = MemoryStoreId.make(id)
+					const drop = Effect.map(call("DELETE", `/v1/memory_stores/${id}`), (response) =>
+						expect(response.status).toBe(200),
+					)
+					const repos = yield* RepoClient
+					const write = Effect.flatMap(MemoryAccess, (memories) =>
+						memories.write({
+							storeId,
+							memoryId: MemoryId.make("mem_raced"),
+							path: "/late.md",
+							content: "private note",
+							content_sha256: "0".repeat(64),
+							content_size_bytes: 12,
+							precondition: { type: "none" },
+							sessionId: null,
+						}),
+					)
+					if (when === "after the store is gone") {
+						const written = yield* Effect.exit(
+							write.pipe(
+								Effect.provideService(RepoClient, {
+									forLineage: (lineage) => {
+										const versions = repos.forLineage(lineage)
+										return {
+											...versions,
+											applyFileChanges: (input) =>
+												Effect.andThen(drop, versions.applyFileChanges(input)),
+										}
+									},
+								}),
+							),
+						)
+						expect(Exit.isFailure(written)).toBe(true)
+					} else {
+						const tenants = yield* TenantClient
+						const raced = yield* makeApiHandler.pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspace) => {
+									const tenant = tenants.forTenant(workspace)
+									return {
+										...tenant,
+										deleteMemoryStoreV2: (store) =>
+											Effect.andThen(Effect.orDie(write), tenant.deleteMemoryStoreV2(store)),
+									}
+								},
+							}),
+						)
+						const response = yield* sendRequest(raced.fetch, {
+							method: "DELETE",
+							path: `/v1/memory_stores/${id}`,
+							headers: AUTH_HEADERS,
+						})
+						expect(response.status).toBe(200)
+					}
+					expect(yield* repos.forLineage(`mem:${id}`).listRefs()).toEqual([])
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)

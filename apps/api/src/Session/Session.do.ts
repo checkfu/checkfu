@@ -687,15 +687,17 @@ export const makeSessionObjectController = (
 		if (payload === undefined || snapshot === null || store().getDeletionMarker() !== null) {
 			return false
 		}
-		if (payload.mode === "publish") {
-			if (options.tenants !== undefined) {
-				await runTeardown(publishSessionTo(options.tenants, snapshot))
-			}
+		if (
+			payload.mode === "publish" &&
+			(options.tenants === undefined ||
+				(await runTeardown(publishSessionTo(options.tenants, snapshot))))
+		) {
 			inlineHolds.delete(CREATION_JOB_ID)
 			await alarms().cancel(CREATION_JOB_ID)
 			return true
 		}
-		// A fork whose events never all arrived is undone the way a deleted session is.
+		// A fork whose events never all arrived, and a session its workspace no longer takes, are
+		// undone the way a deleted session is.
 		if (
 			(await startDeletion({ workspaceId: snapshot.meta.tenantId }, nowMs)).status === "not_found"
 		) {

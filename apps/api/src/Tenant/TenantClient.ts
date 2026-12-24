@@ -545,6 +545,8 @@ const makeTenantClientLayer = <E, R>(
 						call("pendingSessionCleanup", (s) => s.pendingSessionCleanup(workspace)),
 					confirmSessionCleanup: (workspace, id) =>
 						call("confirmSessionCleanup", (s) => s.confirmSessionCleanup(workspace, id)),
+					beginRecordErasure: (workspaceId) =>
+						call("beginRecordErasure", (s) => s.beginRecordErasure(workspaceId)),
 					eraseWorkspaceBytePage: (workspaceId) =>
 						call("eraseWorkspaceBytePage", (s) => s.eraseWorkspaceBytePage(workspaceId)),
 					confirmBytePurge: (kind, id) =>
@@ -606,6 +608,10 @@ const makeTenantClientLayer = <E, R>(
 						call("updateMemoryStoreV2", (s) => s.updateMemoryStoreV2(input)),
 					archiveMemoryStoreV2: (input) =>
 						call("archiveMemoryStoreV2", (s) => s.archiveMemoryStoreV2(input)),
+					deleteMemoryStorePage: (workspaceId, after, limit) =>
+						call("deleteMemoryStorePage", (s) =>
+							s.deleteMemoryStorePage(workspaceId, after, limit),
+						),
 					deleteMemoryStoreV2: (id) =>
 						call("deleteMemoryStoreV2", (s) => s.deleteMemoryStoreV2(id)),
 					listMemoryStoresV2: (options) =>
@@ -1034,6 +1040,7 @@ export const makeTenantClientFromStores = (
 			pendingSessionCleanup: (workspace) => Effect.sync(() => s().pendingSessionCleanup(workspace)),
 			confirmSessionCleanup: (workspace, id) =>
 				Effect.sync(() => s().confirmSessionCleanup(workspace, id)),
+			beginRecordErasure: (workspaceId) => Effect.sync(() => s().beginRecordErasure(workspaceId)),
 			eraseWorkspaceBytePage: (workspaceId) =>
 				Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 			confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
@@ -1120,6 +1127,10 @@ export const makeTenantClientFromStores = (
 			archiveMemoryStoreV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			deleteMemoryStorePage: (workspaceId, after, limit) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().deleteMemoryStorePage(workspaceId, after, limit, nowMs),
 				),
 			deleteMemoryStoreV2: (id) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryStoreV2(id, nowMs)),

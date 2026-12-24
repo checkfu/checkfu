@@ -220,6 +220,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (created.status === "conflict" || created.status === "already_exists") {
 						return yield* reusedKey
 					}
+					if (created.status === "erasing") {
+						return yield* reject(409, `Workspace ${workspaceId} is being erased.`)
+					}
 					yield* tenants.directory.registerMemoryStoreDirectory(created.store.id, workspaceId)
 					if (created.status === "reused") {
 						return {
@@ -347,11 +350,16 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const id = params.memory_store_id
 					const store = yield* requireStore(id, workspaceId)
 					const tenant = tenants.forTenant(workspaceId)
+					const eraseVersions = eraseMemoryVersions(store).pipe(
+						Effect.provideService(RepoClient, repos),
+					)
 					// The versions go first: a failure here leaves a store that a repeated request finds.
-					yield* eraseMemoryVersions(store).pipe(Effect.provideService(RepoClient, repos))
+					yield* eraseVersions
 					const deleted = yield* tenant.deleteMemoryStoreV2(id)
 					if (deleted !== null) {
 						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
+						// A write that began before the store was marked may have saved one more.
+						yield* eraseVersions
 						yield* publishMemoryStoreEvent({
 							event_id: `evt_memory_store_${deleted.id}_deleted`,
 							event_type: "memory_store.deleted",

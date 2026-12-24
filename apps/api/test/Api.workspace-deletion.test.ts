@@ -1,11 +1,13 @@
 import * as Clock from "effect/Clock"
 import { vi } from "vitest"
+import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
 import * as Exit from "effect/Exit"
 import { MemoryStoreId, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -13,6 +15,7 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { memoryStoreListingRow } from "../src/Memory/MemoryStoreRecords.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
@@ -46,9 +49,17 @@ const inWorld = async (
 	body: (
 		call: Call,
 		world: ReturnType<typeof makePiDurableTestLayer>,
-	) => Effect.Effect<void, never, WorkspaceDeletionServices | AutomationClient>,
+	) => Effect.Effect<
+		void,
+		never,
+		Effect.Services<typeof makeAutomationRunExecutor> | WorkspaceDeletionServices
+	>,
+	options?: Parameters<typeof makePiDurableTestLayer>[1],
 ): Promise<void> => {
-	const base = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	const base = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		options,
+	)
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -325,8 +336,8 @@ it(
 				}
 				expect(new Set(phases)).toEqual(
 					new Set([
-						"sessions",
 						"runs",
+						"sessions",
 						"automations",
 						"run_records",
 						"memories",
@@ -579,6 +590,7 @@ it.each(["refused", "committed", "unlisted"])(
 				expect((yield* tenants.directory.beginWorkspaceErasure(workspace, false)).ok).toBe(true)
 				let page: WorkspaceDeletionStep = firstWorkspaceDeletionStep(workspace)
 				if (mode === "unlisted") {
+					owner.beginRecordErasure(workspace)
 					page = { ...page, phase: "records" }
 				}
 				for (let n = 0; n < 10 && page.phase !== "records"; n++) {
@@ -649,6 +661,224 @@ it.each(["refused", "committed", "unlisted"])(
 				owner.recordListingRows([deletion], [])
 				expect(owner.pendingSessionCleanup(workspace)).toEqual([])
 				expect(requests()).toBe(0)
+			}),
+		)
+	},
+)
+
+const eraseWorkspace = (workspace: WorkspaceId) =>
+	Effect.gen(function* () {
+		yield* (yield* TenantClient).directory.beginWorkspaceErasure(workspace, false)
+		let page: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(workspace)
+		while (page !== null) {
+			page = yield* runWorkspaceDeletionStep(page)
+		}
+	})
+
+const httpStep = (path: string, out: string) => ({
+	type: "http",
+	method: "POST",
+	url: `https://93.184.216.34/${path}`,
+	then: { out, error: null },
+})
+
+it.each(["step", "branch"])(
+	"stops a run whose %s is still at work elsewhere, and keeps nothing it writes",
+	{ timeout: 60_000 },
+	async (mode) => {
+		const sent: Array<string> = []
+		const answers = Promise.withResolvers<void>()
+		const reply = async (input: Request | URL | string) => {
+			const { pathname } = new URL(typeof input === "object" && "url" in input ? input.url : input)
+			sent.push(pathname)
+			await answers.promise
+			return Response.json({ secret: "private reply" })
+		}
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const workspace = WorkspaceId.make(
+						idOf((yield* call("POST", "/v1/workspaces", { name: "Gone" })).body),
+					)
+					const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+					const steps = {
+						first: httpStep("first", "second"),
+						second: httpStep("second", "end"),
+						end: { type: "end", result: "Done" },
+					}
+					const automation = yield* call(
+						"POST",
+						"/v1/automations",
+						mode === "step"
+							? { name: "W", start: "first", nodes: steps }
+							: {
+									name: "W",
+									start: "fan",
+									nodes: {
+										fan: {
+											type: "parallel",
+											branches: {
+												one: { type: "inline", start: "first" },
+												two: { type: "inline", start: "noted" },
+											},
+											then: { out: "done", error: null },
+										},
+										...steps,
+										noted: { type: "end", result: "Noted" },
+										done: { type: "end", result: "Done" },
+									},
+								},
+						headers,
+					)
+					expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+					const run = idOf(
+						(yield* call(
+							"POST",
+							`/v1/automations/${idOf(automation.body)}/run`,
+							undefined,
+							headers,
+						)).body,
+					)
+					yield* Effect.promise(() => vi.waitFor(() => expect(sent).toEqual(["/first"]), 10_000))
+					// The deletion runs in another object than the run, so it holds none of the run's fibers.
+					const elsewhere = yield* makeAutomationRunExecutor
+					yield* eraseWorkspace(workspace).pipe(
+						Effect.provideService(AutomationRunExecutor, elsewhere),
+					)
+					answers.resolve()
+					yield* Effect.promise(
+						() =>
+							new Promise<void>((resolve) => {
+								setTimeout(resolve, 1000)
+							}),
+					)
+					expect(sent).toEqual(["/first"])
+					const automations = yield* AutomationClient
+					const object = automations.forRun(run)
+					const branches = yield* object.erase()
+					expect(branches).toHaveLength(mode === "branch" ? 2 : 0)
+					for (const id of [run, ...branches]) {
+						const erased = automations.forRun(id)
+						expect(yield* erased.getRun()).toBeNull()
+						expect(yield* erased.listSteps()).toEqual([])
+						expect(yield* erased.getDetails()).toMatchObject({
+							cancel_requested: true,
+							position_json: "{}",
+							progress_json: "{}",
+						})
+					}
+				}),
+			{ automationHttpNetwork: reply },
+		)
+	},
+)
+
+it(
+	"deletes a session opened behind the walk, before or after the records are erased",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call, world) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Late")
+				const { workspace } = gone
+				const runner = yield* SessionRunner
+				const tenants = yield* TenantClient
+				const open = (id: string) =>
+					Effect.gen(function* () {
+						const session_id = SessionId.make(id)
+						const opened = yield* Effect.exit(
+							runner.openSession({
+								session_id,
+								workspace_id: workspace,
+								agent_id: gone.agent,
+								agent_version: 1,
+								environment_id: gone.environment_id,
+								harness: "pi",
+								model: "gpt-4o-mini",
+								agent_default_model_spend_limit_micro_usd: null,
+								title: "private title",
+								metadata_json: "{}",
+								resources: [],
+								mcp_server_credentials: [],
+								machine_credentials: [],
+								vault_ids: [],
+							}),
+						)
+						expect(Exit.isFailure(opened)).toBe(true)
+						expect(world.sessionClient.storeFor(session_id).getSnapshot()).toBeNull()
+						expect(yield* tenants.directory.lookupSessionDirectory(id)).toBeNull()
+					})
+				yield* tenants.directory.beginWorkspaceErasure(workspace, false)
+				let page: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(workspace)
+				while (page !== null && page.phase !== "automations") {
+					page = yield* runWorkspaceDeletionStep(page)
+				}
+				yield* open("sess_during")
+				while (page !== null) {
+					page = yield* runWorkspaceDeletionStep(page)
+				}
+				yield* open("sess_after")
+				expect(yield* remaining(workspace)).toEqual(PURGED)
+				expect(
+					yield* tenants.forTenant(workspace).createMemoryStoreV2({
+						id: "memstore_late",
+						workspace_id: workspace,
+						name: "Late",
+						description: "",
+						metadata_json: "{}",
+					}),
+				).toEqual({ status: "erasing" })
+			}),
+		)
+	},
+)
+
+it.each(["sessions", "vaults"] as const)(
+	"starts over a deletion the release before this one left at its %s",
+	{ timeout: 60_000 },
+	async (phase) => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Upgraded")
+				yield* (yield* TenantClient).directory.beginWorkspaceErasure(gone.workspace, false)
+				let page: WorkspaceDeletionStep | null = {
+					workspace_id: gone.workspace,
+					phase,
+					after: null,
+					step: 3,
+				}
+				while (page !== null) {
+					page = yield* runWorkspaceDeletionStep(page)
+				}
+				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
+				expect(yield* records(gone)).toMatchObject({
+					refs: 0,
+					automation: undefined,
+					run: undefined,
+				})
+			}),
+		)
+	},
+)
+
+it(
+	"erases the history of a memory store deleted before its workspace",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Old")
+				// As the release before this one left it: the store marked and unlisted, its versions kept.
+				const tenant = (yield* TenantClient).forTenant(gone.workspace)
+				const old = yield* tenant.deleteMemoryStoreV2(MemoryStoreId.make(gone.store))
+				if (old === null) {
+					throw new Error("missing memory store")
+				}
+				yield* tenant.recordListingRows([memoryStoreListingRow(old, DELETED)], [])
+				const versions = (yield* RepoClient).forLineage(gone.lineage)
+				expect(yield* versions.listRefs()).toHaveLength(1)
+				yield* eraseWorkspace(gone.workspace)
+				expect(yield* versions.listRefs()).toEqual([])
 			}),
 		)
 	},

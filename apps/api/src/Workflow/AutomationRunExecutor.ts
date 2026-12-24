@@ -5211,7 +5211,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
-			if (trigger === null || config === null) {
+			if (config === null) {
+				// The run was admitted just before its automation was erased, after the runs were walked.
+				yield* eraseRun(runId)
+				return undefined
+			}
+			if (trigger === null) {
 				return undefined
 			}
 			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
@@ -5320,10 +5325,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	)
 
 	const eraseRun: AutomationRunExecutorService["eraseRun"] = Effect.fnUntraced(function* (runId) {
-		const run = automations.forRun(runId)
-		const { branch_ids = [] } = parseRunPosition((yield* run.getDetails()).position_json)
-		yield* Effect.forEach(branch_ids, eraseRun, { discard: true })
-		yield* run.erase()
+		yield* Effect.forEach(yield* automations.forRun(runId).erase(), eraseRun, { discard: true })
 	})
 
 	const requestCancel: AutomationRunExecutorService["requestCancel"] = (runId) =>

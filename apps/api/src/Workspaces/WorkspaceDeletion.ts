@@ -1,31 +1,29 @@
 import { FileStore } from "../Files/FileStore.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
-import { MemoryStoreId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { eraseMemoryVersions } from "../MemoryAccess.ts"
-import { RepoClient } from "../Repo/RepoClient.ts"
+import type { RepoClient } from "../Repo/RepoClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 
 const DELETION_PAGE_SIZE = 25
 const PHASE_KIND = {
-	sessions: "session",
 	runs: "deployment_run",
+	sessions: "session",
 	automations: "automation",
 	run_records: "deployment_run",
-	memories: "memory_store",
 } as const
 const AFTER = {
-	sessions: "runs",
-	runs: "automations",
+	runs: "sessions",
+	sessions: "automations",
 	automations: "run_records",
 	run_records: "memories",
-	memories: "vaults",
 } as const
 const UNSETTLED_RUNS = ["queued", "running", "waiting"]
 
@@ -33,8 +31,8 @@ const UNSETTLED_RUNS = ["queued", "running", "waiting"]
 export const WorkspaceDeletionStep = Schema.Struct({
 	workspace_id: WorkspaceId,
 	phase: Schema.Literals([
-		"sessions",
 		"runs",
+		"sessions",
 		"automations",
 		"run_records",
 		"memories",
@@ -48,7 +46,7 @@ export type WorkspaceDeletionStep = typeof WorkspaceDeletionStep.Type
 
 export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceDeletionStep => ({
 	workspace_id: workspaceId,
-	phase: "sessions",
+	phase: "runs",
 	after: null,
 	step: 0,
 })
@@ -64,8 +62,10 @@ export type WorkspaceDeletionServices =
 
 /**
  * One workspace callback owns progress. A page handles up to 25 sessions, runs or vaults.
- * Session and run work has four concurrent calls. Every run is cancelled before any is erased, and an
- * automation's stored step outputs are sealed as they are erased, so no late step writes one back.
+ * Session and run work has four concurrent calls. The workspace first takes no new session, file,
+ * artifact or memory store, so none appears behind the walk. Every run is cancelled before the
+ * sessions it could open are walked, and an automation's stored step outputs are sealed as they are
+ * erased, so no late step writes one back.
  * Seals must settle before record erasure.
  * The records phase waits for all File and Artifact owners, including pending purges, before
  * deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
@@ -86,6 +86,25 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 		step: step.step + 1,
 	})
 	yield* lifecycleBoundary(`workspace_delete.${step.phase}`, workspaceId)
+	const first = firstWorkspaceDeletionStep(workspaceId)
+	if ((yield* tenant.beginRecordErasure(workspaceId)) && step.phase !== first.phase) {
+		// The release before this one saved this page after fewer phases, in another order.
+		return first
+	}
+	const nextPage = (
+		rows: ReadonlyArray<{ readonly id: string; readonly created_at: number }>,
+		after: WorkspaceDeletionStep["phase"],
+	): WorkspaceDeletionStep => {
+		const last = rows.at(-1)
+		return rows.length === DELETION_PAGE_SIZE && last !== undefined
+			? { ...step, after: { id: last.id, created_at: last.created_at }, step: step.step + 1 }
+			: next(after)
+	}
+	if (step.phase === "memories") {
+		const stores = yield* tenant.deleteMemoryStorePage(workspaceId, step.after, DELETION_PAGE_SIZE)
+		yield* Effect.forEach(stores, eraseMemoryVersions, { concurrency: 4, discard: true })
+		return nextPage(stores, "vaults")
+	}
 	if (step.phase !== "vaults" && step.phase !== "records") {
 		const rows = yield* tenant.pageListingRows(
 			{
@@ -108,25 +127,14 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 			)
 		} else {
 			const executor = yield* AutomationRunExecutor
-			const repos = yield* RepoClient
 			const visit = {
 				runs: executor.requestCancel,
 				automations: (id: string) => executor.eraseAutomation(id, workspaceId),
 				run_records: executor.eraseRun,
-				memories: (id: string) =>
-					Effect.flatMap(tenant.getMemoryStoreV2(MemoryStoreId.make(id)), (store) =>
-						store === null
-							? Effect.void
-							: Effect.provideService(eraseMemoryVersions(store), RepoClient, repos),
-					),
 			}[step.phase]
 			yield* Effect.forEach(rows, (row) => visit(row.id), { concurrency: 4, discard: true })
 		}
-		const last = rows.at(-1)
-		if (rows.length === DELETION_PAGE_SIZE && last !== undefined) {
-			return { ...step, after: { id: last.id, created_at: last.created_at }, step: step.step + 1 }
-		}
-		return next(AFTER[step.phase])
+		return nextPage(rows, AFTER[step.phase])
 	}
 	if (step.phase === "vaults") {
 		const settler = yield* VaultCustodySettler
