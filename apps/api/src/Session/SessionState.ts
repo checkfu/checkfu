@@ -57,7 +57,10 @@ export interface SessionSpendState {
 	readonly requestsStarted: number
 	readonly requestsSettled: number
 	readonly unpricedRequests: number
-	/** Set when a workspace budget aborted the running turn at twice its limit; cleared by the next turn. */
+	/**
+	 * Set when spend reached twice the session's limit or a workspace budget's. A turn that runs then is stopped:
+	 * nothing more is admitted into it, and it stays `running` until its ending is written. Cleared by the next turn.
+	 */
 	readonly tenantBudgetBlocked: boolean
 	/** Why a spend guard refused a model request in the current turn; cleared by the next turn. */
 	readonly turnSpendStop?: "budget_reached" | "budget_unavailable"
@@ -140,6 +143,10 @@ export const checkSpendAdmission = (
 	}
 	return { ok: true }
 }
+
+/** Whether spend stopped the running turn and its ending is not written yet. */
+export const isStoppedBySpend = (state: SessionCoreState): boolean =>
+	state.status === "running" && state.spend.tenantBudgetBlocked
 
 /** Outcome of admitting one model request into the running turn. */
 export type ModelAdmission =
@@ -247,6 +254,11 @@ export const reduceSession = (
 		failedByRecoveryExhaustion: false,
 	})
 
+	const stopForSpend = (next: SessionCoreState): SessionTransitionResult => ({
+		...unchanged({ ...next, spend: { ...next.spend, tenantBudgetBlocked: true } }),
+		abortedForRunawaySpend: state.status === "running" && !isStoppedBySpend(state),
+	})
+
 	if (state.status === "terminated" && action.type !== "set_spend_limit") {
 		return unchanged(state)
 	}
@@ -332,7 +344,7 @@ export const reduceSession = (
 		}
 
 		case "pause_for_action":
-			if (state.status !== "running" || action.callIds.length === 0) {
+			if (state.status !== "running" || isStoppedBySpend(state) || action.callIds.length === 0) {
 				return unchanged(state)
 			}
 			return unchanged({
@@ -378,23 +390,10 @@ export const reduceSession = (
 				settledMicroUsd: state.spend.settledMicroUsd + Math.max(0, action.costMicroUsd ?? 0),
 				unpricedRequests: state.spend.unpricedRequests + (action.costMicroUsd === null ? 1 : 0),
 			}
-			const runaway = state.status === "running" && shouldAbortSessionSpend(nextSpend)
-			return {
-				state: runaway
-					? {
-							...state,
-							status: "idle",
-							activeRunId: null,
-							openToolCalls: [],
-							spend: nextSpend,
-							lastStopReason: "budget_reached",
-						}
-					: { ...state, spend: nextSpend },
-				turnStarted: false,
-				abortedForRunawaySpend: runaway,
-				interruptedToolCallIds: runaway ? state.openToolCalls.map((c) => c.callId) : [],
-				failedByRecoveryExhaustion: false,
-			}
+			const settled = { ...state, spend: nextSpend }
+			return state.status === "running" && shouldAbortSessionSpend(nextSpend)
+				? stopForSpend(settled)
+				: unchanged(settled)
 		}
 
 		case "set_spend_limit":
@@ -419,26 +418,8 @@ export const reduceSession = (
 					: state,
 			)
 
-		case "tenant_budget_stop": {
-			const nextSpend: SessionSpendState = { ...state.spend, tenantBudgetBlocked: true }
-			const wasRunning = state.status === "running"
-			return {
-				state: wasRunning
-					? {
-							...state,
-							status: "idle",
-							activeRunId: null,
-							openToolCalls: [],
-							spend: nextSpend,
-							lastStopReason: "budget_reached",
-						}
-					: { ...state, spend: nextSpend },
-				turnStarted: false,
-				abortedForRunawaySpend: wasRunning,
-				interruptedToolCallIds: wasRunning ? state.openToolCalls.map((c) => c.callId) : [],
-				failedByRecoveryExhaustion: false,
-			}
-		}
+		case "tenant_budget_stop":
+			return stopForSpend(state)
 
 		case "recovery_strike": {
 			if (state.status !== "running") {
@@ -455,7 +436,7 @@ export const reduceSession = (
 							activeRunId: null,
 							openToolCalls: [],
 							recoveryStrikes: outcome.strikes,
-							lastStopReason: "recovery_exhausted",
+							lastStopReason: isStoppedBySpend(state) ? "budget_reached" : "recovery_exhausted",
 						}
 					: {
 							...state,

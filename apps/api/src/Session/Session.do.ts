@@ -1555,8 +1555,7 @@ export const makeSessionObjectController = (
 			details.deleted ||
 			details.archived ||
 			state.status === "terminated" ||
-			state.status === "paused" ||
-			details.paused
+			state.status === "paused"
 		) {
 			return
 		}
@@ -1678,10 +1677,7 @@ export const makeSessionObjectController = (
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
 				// A message that comes due while the turn waits for answers ends that turn, as a sent one does.
-				if (
-					(snapshot.state.status === "paused" || snapshot.details.paused) &&
-					canBuildInDoRunner()
-				) {
+				if (snapshot.state.status === "paused" && canBuildInDoRunner()) {
 					localSessionId = snapshot.meta.sessionId
 					await runEffect(
 						withInDoRunner((runner) =>
@@ -1860,7 +1856,6 @@ export const makeSessionObjectController = (
 						action.type === "interrupt_turn" ||
 						action.type === "pause_for_action" ||
 						action.type === "archive" ||
-						result.abortedForRunawaySpend ||
 						result.failedByRecoveryExhaustion
 					) {
 						await syncRecoveryAlarm(nowMs, result.state)
@@ -2071,7 +2066,7 @@ export const makeSessionObjectController = (
 				Effect.promise(async () => {
 					const currentStore = store()
 					const result = currentStore.applyAction({ type: "tenant_budget_stop" }, nowMs)
-					if (result.abortedForRunawaySpend || recoveryAlarmArmed) {
+					if (recoveryAlarmArmed) {
 						await syncRecoveryAlarm(nowMs, result.state)
 					}
 					await scheduleOutboxFlush(nowMs)

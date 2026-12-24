@@ -10,7 +10,7 @@ import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
 import { SessionRunner } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
-import { sameAgentAs } from "./SessionState.ts"
+import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
@@ -122,7 +122,11 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		if (parentSnapshot === null || parentSnapshot.details.deleted) {
 			return failed("The session has ended.")
 		}
-		if (parentSnapshot.state.status !== "running" || parentSnapshot.state.turn !== turn) {
+		if (
+			parentSnapshot.state.status !== "running" ||
+			parentSnapshot.state.turn !== turn ||
+			isStoppedBySpend(parentSnapshot.state)
+		) {
 			return failed(TURN_ENDED)
 		}
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
