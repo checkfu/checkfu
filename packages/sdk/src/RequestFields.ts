@@ -127,10 +127,15 @@ const fieldMessage = (
 			return issue.annotations?.messageMissingKey === undefined
 				? atField(path, (key) => `Missing field ${JSON.stringify(key)}.`)
 				: undefined
-		case "UnexpectedKey":
+		case "UnexpectedKey": {
+			const extra = path.at(-1)
+			if (typeof extra === "number") {
+				return at(`Expected at most ${extra} item${extra === 1 ? "" : "s"}.`, path.slice(0, -1))
+			}
 			return issue.ast.annotations?.messageUnexpectedKey === undefined
 				? atField(path, (key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`)
 				: undefined
+		}
 		default:
 			return undefined
 	}
