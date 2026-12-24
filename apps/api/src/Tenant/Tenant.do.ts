@@ -534,6 +534,9 @@ export type TenantObjectShape = {
 	readonly updateEvalSet: (
 		...args: Parameters<TenantEvalStore["updateEvalSet"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["updateEvalSet"]>>
+	readonly deleteEvalSet: (
+		...args: Parameters<TenantEvalStore["deleteEvalSet"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["deleteEvalSet"]>>
 	readonly listEvalSets: (
 		...args: Parameters<TenantEvalStore["listEvalSets"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalSets"]>>
@@ -1514,6 +1517,7 @@ export const TenantDOLive = TenantDO.make(
 				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),
 				getEvalSet: (...args) => Effect.sync(() => store().getEvalSet(...args)),
 				updateEvalSet: (...args) => Effect.sync(() => store().updateEvalSet(...args)),
+				deleteEvalSet: (...args) => Effect.sync(() => store().deleteEvalSet(...args)),
 				listEvalSets: (...args) => Effect.sync(() => store().listEvalSets(...args)),
 				listEvalRuns: (...args) => Effect.sync(() => store().listEvalRuns(...args)),
 				createEvalRun: (...args) => Effect.sync(() => store().createEvalRun(...args)),

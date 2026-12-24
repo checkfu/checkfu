@@ -2193,6 +2193,24 @@ export class EvalSetsResource {
 		)
 	}
 
+	/** Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them. */
+	delete(
+		evalSetId: PromiseOperationTypes["evalSets.delete"]["path"]["eval_set_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalSets.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalSets.delete",
+				method: "DELETE",
+				path: "/v1/eval_sets/{eval_set_id}",
+				safety: "idempotent",
+			},
+			{ path: { eval_set_id: evalSetId } },
+			options,
+		)
+	}
+
 	/** List the workspace's eval sets, newest first. Continue with next_page until it is null. */
 	list(
 		params?: PromiseOperationTypes["evalSets.list"]["query"],
@@ -8960,6 +8978,7 @@ export type JsonCreateEvalSetBodyInput = {
 	readonly cases: ReadonlyArray<JsonEvalCaseInput>
 	readonly graders: ReadonlyArray<JsonEvalGraderInput>
 }
+export type JsonEvalSetDeleted = { readonly id: string; readonly type: "eval_set_deleted" }
 export type JsonUpdateEvalSetBodyInput = {
 	readonly name?: string | undefined
 	readonly cases?: ReadonlyArray<JsonEvalCaseInput> | undefined
@@ -12908,6 +12927,12 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 		}
+	}
+	"evalSets.delete": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonEvalSetDeleted
 	}
 	"evalSets.list": {
 		readonly path: never

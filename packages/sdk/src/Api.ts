@@ -2470,6 +2470,12 @@ export const EvalSetResource = Schema.Struct({
 /** One version of an eval set. */
 export type EvalSetResource = typeof EvalSetResource.Type
 
+/** Response schema confirming deletion of an eval set and its runs. */
+export const EvalSetDeleted = Schema.Struct({
+	id: EvalSetId,
+	type: Schema.Literal("eval_set_deleted"),
+})
+
 /** Response schema for an eval set in a list. */
 export const EvalSetSummary = Schema.Struct({
 	type: Schema.Literal("eval_set_summary"),
@@ -8917,6 +8923,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "evalSets_update", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteEvalSet", "/v1/eval_sets/:eval_set_id", {
+			params: { eval_set_id: EvalSetId },
+			success: EvalSetDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "deleteEvalSet" },
+				"x-checkfu-mcp": { name: "evalSets_delete" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {

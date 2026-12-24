@@ -260,6 +260,7 @@
 	"eval_sets.list": ["GET", "/v1/eval_sets", "query", false],
 	"eval_sets.retrieve": ["GET", "/v1/eval_sets/{eval_set_id}", "query", false],
 	"eval_sets.update": ["POST", "/v1/eval_sets/{eval_set_id}", "body", false],
+	"eval_sets.delete": ["DELETE", "/v1/eval_sets/{eval_set_id}", "query", false],
 	"eval_runs.create": ["POST", "/v1/eval_runs", "body", false],
 	"eval_sets.runs.list": ["GET", "/v1/eval_sets/{eval_set_id}/runs", "query", false],
 	"eval_runs.retrieve": ["GET", "/v1/eval_runs/{eval_run_id}", "query", false],
