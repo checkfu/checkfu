@@ -869,6 +869,25 @@ const decodeEventRow = (row: SqlRow): SessionEventRow => ({
 	createdAt: rowNumber(row, "created_at"),
 })
 
+// Stops reading at the byte budget, so a page of large events is never held whole.
+const takeEventPage = (
+	rows: Iterable<SqlRow>,
+	limit: number,
+	maxBytes: number,
+): Pick<SessionEventPage, "data" | "hasMore"> => {
+	const data: Array<SessionEventRow> = []
+	let totalBytes = 0
+	for (const raw of rows) {
+		const row = decodeEventRow(raw)
+		totalBytes += pageBytesOf(row)
+		if (data.length === limit || (data.length > 0 && totalBytes > maxBytes)) {
+			return { data, hasMore: true }
+		}
+		data.push(row)
+	}
+	return { data, hasMore: false }
+}
+
 const decodeStepSummary = (row: SqlRow): JournalStepSummary => ({
 	stepSeq: rowNumber(row, "step_seq"),
 	turn: rowNumber(row, "turn"),
@@ -1885,26 +1904,15 @@ FROM session_meta WHERE id=1`,
 		}
 		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
-			`SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events ${where} ORDER BY seq ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
-		).map(decodeEventRow)
-
-		const page: Array<SessionEventRow> = []
-		let totalBytes = 0
-		let truncatedByBytes = false
-		for (const row of rows.slice(0, limit)) {
-			const rowBytesLen = pageBytesOf(row)
-			if (page.length > 0 && totalBytes + rowBytesLen > maxBytes) {
-				truncatedByBytes = true
-				break
-			}
-			page.push(row)
-			totalBytes += rowBytesLen
-		}
-		const hasMore = rows.length > limit || truncatedByBytes
+		const { data: page, hasMore } = takeEventPage(
+			sql.exec(
+				`SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events ${where} ORDER BY seq ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
+			maxBytes,
+		)
 		const last = page.at(-1)
 		return {
 			data: page,
@@ -2557,32 +2565,21 @@ FROM session_meta WHERE id=1`,
 			Math.min(MAX_EVENT_PAGE_LIMIT, Math.floor(exportOptions?.limit ?? MAX_EVENT_PAGE_LIMIT)),
 		)
 		const maxBytes = exportOptions?.maxBytes ?? MAX_EVENT_PAGE_BYTES
-		const rows = sqlAll(
-			sql,
-			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq > ? AND seq <= ? ORDER BY seq ASC LIMIT ?",
-			afterSeq,
-			cutoffSeq,
-			limit + 1,
-		).map(decodeEventRow)
-
-		const page: Array<SessionEventRow> = []
-		let totalBytes = 0
-		let truncatedByBytes = false
-		for (const row of rows.slice(0, limit)) {
-			const rowBytesLen = pageBytesOf(row)
-			if (page.length > 0 && totalBytes + rowBytesLen > maxBytes) {
-				truncatedByBytes = true
-				break
-			}
-			page.push(row)
-			totalBytes += rowBytesLen
-		}
-		const hasMore = rows.length > limit || truncatedByBytes
+		const { data: page, hasMore } = takeEventPage(
+			sql.exec(
+				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq > ? AND seq <= ? ORDER BY seq ASC LIMIT ?",
+				afterSeq,
+				cutoffSeq,
+				limit + 1,
+			),
+			limit,
+			maxBytes,
+		)
 		const last = page.at(-1)
 
 		const turnRow = sqlOne(
 			sql,
-			"SELECT COALESCE(MAX(turn), 0) AS max_turn FROM events WHERE seq <= ?",
+			"WITH RECURSIVE later(turn) AS (SELECT MAX(turn) FROM events UNION ALL SELECT (SELECT MAX(turn) FROM events WHERE turn < later.turn) FROM later WHERE (SELECT MIN(seq) FROM events WHERE turn = later.turn) > ?) SELECT COALESCE(turn, 0) AS max_turn FROM later ORDER BY turn ASC LIMIT 1",
 			cutoffSeq,
 		)
 		const turnAtSeq = turnRow === undefined ? 0 : rowNumber(turnRow, "max_turn")

@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
 	sessionModelSpendLimitOf,
@@ -74,6 +75,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
+	AgentModelWithFallbacks,
 	SessionAgentOverrides,
 	ContentBlock,
 	SessionEventType,
@@ -752,6 +754,9 @@ export type DomainSessionEvent = {
 	readonly subagent_turn?: unknown
 	readonly subagent_stop_reason?: unknown
 	readonly subagent_usage?: unknown
+	readonly from?: unknown
+	readonly to?: unknown
+	readonly error_type?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
@@ -1247,6 +1252,14 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.model_fallback":
+			return {
+				...base,
+				type,
+				from: typeof parsed.from === "string" ? parsed.from : "",
+				to: typeof parsed.to === "string" ? parsed.to : "",
+				error_type: typeof parsed.error_type === "string" ? parsed.error_type : "unknown_error",
+			}
 		case "session.subagent_idle":
 			return {
 				...base,
@@ -2123,6 +2136,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
+		const checkOverrideModel = (
+			selectedHarness: AgentHarness,
+			model: typeof AgentModelWithFallbacks.Type,
+			agent: AgentVersionSnapshot,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.forEach(
+				[model, ...(model.fallbacks ?? [])],
+				({ id }) => checkRuntime(selectedHarness, id, agent, workspaceId),
+				{ discard: true },
+			)
+
 		/** A session's overrides with what is asked put over them, key by key, and checked. */
 		const mergeOverrides = (
 			session: SessionViewSnapshot,
@@ -2150,7 +2175,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const withChoices = {
 					...rest,
 					...(effort === undefined || effort === null ? {} : { effort }),
-					...(model === undefined ? {} : { model: { id: model.id } }),
+					...(model === undefined ? {} : { model }),
 					...(asked.system === undefined ? {} : { system: asked.system }),
 				}
 				if (!toolsAsked && model === undefined) {
@@ -2166,7 +2191,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
 				}
 				if (model !== undefined) {
-					yield* checkRuntime(selectedHarness, model.id, agent, session.workspace_id)
+					yield* checkOverrideModel(selectedHarness, model, agent, session.workspace_id)
 				}
 				if (!toolsAsked) {
 					return { overrides: encodeSessionOverrides(withChoices) ?? null, model }
@@ -2513,7 +2538,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? undefined
 						: normalizeAgentModel(askedOverrides.model)
 				const chosen = {
-					...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
+					...(overrideModel === undefined ? {} : { model: overrideModel }),
 					...(askedOverrides?.effort === undefined ? {} : { effort: askedOverrides.effort }),
 					...(askedOverrides?.system === undefined ? {} : { system: askedOverrides.system }),
 				}
@@ -2792,7 +2817,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (!isAgentHarness(pinnedReady.harness)) {
 						return yield* reject(400, `Agent ${agentId} has no available harness.`)
 					}
-					yield* checkRuntime(pinnedReady.harness, overrideModel.id, pinnedReady, workspaceId)
+					yield* checkOverrideModel(pinnedReady.harness, overrideModel, pinnedReady, workspaceId)
 				}
 				let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 				if (imageCount > 0) {
@@ -2834,7 +2859,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 							),
 					),
-				).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+				).pipe(Effect.catchTag("SchemaError", (error) => reject(400, requestSchemaMessage(error))))
 
 				const spendLimit = sessionModelSpendLimitOf(payload)
 				const firstMessage = messages[0]

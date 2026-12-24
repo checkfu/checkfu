@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { refuseInput } from "../ResourceInputError.ts"
 import {
 	decodeMachineCredentials,
@@ -625,7 +626,9 @@ export const makeSessionInputs = Effect.gen(function* () {
 				})),
 			)
 			return yield* decodeResources(placed).pipe(
-				Effect.catchTag("SchemaError", (error) => refuseInput("invalid", error.message)),
+				Effect.catchTag("SchemaError", (error) =>
+					refuseInput("invalid", requestSchemaMessage(error)),
+				),
 			)
 		})
 

@@ -3,6 +3,9 @@ import type { HarnessWorkspace } from "../Workspace/Host.ts"
 import { storedProviderSpec } from "../Providers/CatalogProviders.ts"
 import type { ProviderCredentials, StoredProviderAddress } from "../Providers/Credentials.ts"
 import { loadModelTables } from "../Providers/ModelTables.ts"
+import { providerFailureOf } from "../Providers/ProviderFailures.ts"
+import { logWarning } from "../Log.ts"
+import type { Api, Model } from "@earendil-works/pi-ai"
 import { ownProperty } from "../Providers/Types.ts"
 import type { WorkerObjectState } from "../Protocol/Cloudflare.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
@@ -82,7 +85,8 @@ import { previewModelRequests } from "./PiEventPreviews.ts"
 import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
 import type { McpResultWorkspace } from "./PiMcp.ts"
 import { dropRejectedImages } from "./PiImageQuarantine.ts"
-import { retryTransientModelFailures } from "./PiModelRetry.ts"
+import { MODEL_RETRY_POLICY, retryTransientModelFailures } from "./PiModelRetry.ts"
+import type { BackupModels } from "./PiModelRetry.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
@@ -748,6 +752,49 @@ export const makePiSession = (
 				}
 			},
 		}
+		const turnModelIndex = (model: Model<Api>) =>
+			admittedExecution()?.turnModels?.models.findIndex(
+				({ provider, modelId }) => provider === model.provider && modelId === model.id,
+			) ?? -1
+		const turnModelAt = (index: number) => {
+			const at = admittedExecution()?.turnModels?.models[index]
+			return at === undefined ? undefined : harnessModels?.getModel(at.provider, at.modelId)
+		}
+		const turnModelMoves = () => admittedExecution()?.turnModels?.moves.length ?? 0
+		const backupModels: BackupModels = {
+			current: (model) => {
+				const index = turnModelIndex(model)
+				return index < 0 ? model : (turnModelAt(Math.max(index, turnModelMoves())) ?? model)
+			},
+			after: (model) => {
+				const index = turnModelIndex(model)
+				return index < 0 ? undefined : turnModelAt(Math.max(index + 1, turnModelMoves()))
+			},
+			moved: (from, to, failed) => {
+				const execution = admittedExecution()
+				// Two requests of one turn can fail on the same model; the turn moves on it once.
+				if (
+					execution?.turnModels === undefined ||
+					turnModelIndex(to) !== execution.turnModels.moves.length + 1
+				) {
+					return
+				}
+				const move = {
+					from: `${from.provider}/${from.id}`,
+					to: `${to.provider}/${to.id}`,
+					error_type: providerFailureOf(failed).error_type,
+					segment: execution.segment,
+				}
+				writeAdmittedExecution({
+					...execution,
+					turnModels: {
+						...execution.turnModels,
+						moves: [...execution.turnModels.moves, move],
+					},
+				})
+				logWarning("pi model fallback", { session_id: sessionId, turn: execution.turn, ...move })
+			},
+		}
 		let harnessOpened = false
 		// PiHarness calls this factory again when it reopens after a storage error.
 		const harness = new PiHarnessClass({
@@ -787,6 +834,8 @@ export const makePiSession = (
 										meteredUsage,
 									),
 								),
+								MODEL_RETRY_POLICY,
+								backupModels,
 							),
 							sessionId,
 							admittedExecution,
@@ -872,6 +921,7 @@ export const makePiSession = (
 						request.builtins !== undefined ||
 						request.subagents !== undefined ||
 						request.streamIdleTimeoutSeconds !== undefined ||
+						request.fallbacks !== undefined ||
 						request.maxIdenticalToolCalls !== undefined ||
 						request.scriptsEndAtMs !== undefined ||
 						(request.networking !== undefined && request.networking !== null))
@@ -888,6 +938,17 @@ export const makePiSession = (
 						...(request.streamIdleTimeoutSeconds === undefined
 							? {}
 							: { streamIdleTimeoutSeconds: request.streamIdleTimeoutSeconds }),
+						...(request.fallbacks === undefined
+							? {}
+							: {
+									turnModels: {
+										models: [
+											{ provider: request.provider, modelId: request.modelId },
+											...request.fallbacks,
+										],
+										moves: execution.turnModels?.moves ?? [],
+									},
+								}),
 						...(request.maxIdenticalToolCalls === undefined
 							? {}
 							: { maxIdenticalToolCalls: request.maxIdenticalToolCalls }),
@@ -944,6 +1005,14 @@ export const makePiSession = (
 			},
 			mcpToolOf: gatedToolOf,
 			mcpErrors: (turn) => mcp?.mcpErrors(turn) ?? [],
+			modelFallbacks: (operationId) => {
+				const execution = admittedExecution()
+				return execution?.operationId === operationId
+					? (execution.turnModels?.moves ?? []).filter(
+							({ segment }) => segment === execution.segment,
+						)
+					: []
+			},
 		}
 
 		return {

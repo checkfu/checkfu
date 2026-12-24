@@ -30,6 +30,22 @@
 							"type": "string",
 							"minLength": 1
 						},
+						"fallbacks": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": ["id"],
+								"additionalProperties": false
+							},
+							"maxItems": 3,
+							"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+						},
 						"effort": {
 							"anyOf": [
 								{

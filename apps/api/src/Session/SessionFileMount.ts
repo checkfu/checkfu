@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { refuseInput } from "../ResourceInputError.ts"
 import { FileMount, SessionResources } from "@checkfu/domain/Session"
 import type { SessionViewSnapshot } from "@checkfu/domain/Session"
@@ -31,7 +32,9 @@ export const makeMountSessionFile = Effect.gen(function* () {
 			...(yield* requestedResource(file, session.workspace_id)),
 		}).pipe(Effect.orDie)
 		const nextResources = yield* decodeResources([...session.resources, resource]).pipe(
-			Effect.catchTag("SchemaError", (error) => refuseInput("invalid", error.message)),
+			Effect.catchTag("SchemaError", (error) =>
+				refuseInput("invalid", requestSchemaMessage(error)),
+			),
 		)
 		const stub = sessions.forSession(session.id)
 		const details = yield* stub.getDetails()

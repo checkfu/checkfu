@@ -5738,7 +5738,9 @@ const budgetsCreateCommand = CommandMake(
 		),
 		softLimit: FlagInt("soft-limit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Warning threshold in metric units (defaults to 80% of hard_limit)."),
+			FlagWithDescription(
+				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
+			),
 			FlagOptional,
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
@@ -18696,7 +18698,9 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:workspace").pipe(
-			CommandWithDescription("Read and restore the files a session saved in its workspace"),
+			CommandWithDescription(
+				"Read, search, write, move, delete and restore the files a session saved in its workspace",
+			),
 			CommandWithSubcommands([
 				sessionsWorkspaceDeleteFileCommand,
 				sessionsWorkspaceListCommitsCommand,

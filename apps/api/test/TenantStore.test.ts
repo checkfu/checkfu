@@ -627,9 +627,10 @@ describe("TenantDO SQLite store", () => {
 			store.recordUsageSettlement(row("a", "ws_1", "sesn_1"))
 			store.recordUsageSettlement(row("b", "ws_1", "sesn_2"))
 			store.recordUsageSettlement(row("c", "ws_2", "sesn_3"))
-			expect(store.deleteUsageLedgerRowsByWorkspace("ws_1")).toBe(2)
-			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(0)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(2)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).totals.requests).toBe(1)
+			store.eraseWorkspaceRecords("ws_1")
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(0)
 		} finally {
 			close()
 		}
@@ -695,9 +696,9 @@ describe("TenantDO SQLite store", () => {
 				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).machine_ms,
 			).toBe(1004)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_1", to_ms: at - 1 }).machine_ms).toBe(0)
-			store.deleteUsageLedgerRowsByWorkspace("ws_1")
-			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(0)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).machine_ms).toBe(7)
+			store.eraseWorkspaceRecords("ws_1")
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(0)
 		} finally {
 			close()
 		}
@@ -914,7 +915,7 @@ describe("TenantDO SQLite store", () => {
 			expect(
 				store.listUsageLedgerRows({ workspace_id: "ws_1", to_ms: midnight + 2 * day - 1 }).storage,
 			).toEqual(counted)
-			store.deleteUsageLedgerRowsByWorkspace("ws_1")
+			store.eraseWorkspaceRecords("ws_1")
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toBeNull()
 		} finally {
 			close()

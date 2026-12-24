@@ -38,16 +38,38 @@ export const MODEL_RETRY_POLICY: ModelRetryPolicy = {
 	random: Math.random,
 }
 
+/** Retries before a backup model takes over: waiting minutes for the first model would defeat having a second. */
+const RETRIES_BEFORE_BACKUP = 2
+
+/** The backup models of the running turn. A turn that moved to one stays on it. */
+export interface BackupModels {
+	/** The model a request for `model` goes to now. */
+	readonly current: (model: Model<Api>) => Model<Api>
+	/** The backup after `model`, if one is left. */
+	readonly after: (model: Model<Api>) => Model<Api> | undefined
+	/** Moves the turn from one model to the next. */
+	readonly moved: (from: Model<Api>, to: Model<Api>, failed: AssistantMessage) => void
+}
+
+/** A failure of the provider rather than of the request, which another model may not share. */
+const isProviderOutage = (message: AssistantMessage): boolean =>
+	message.stopReason === "error" &&
+	!isContextOverflow(message) &&
+	!isRefusalAssistantMessage(message) &&
+	providerFailureOf(message).retryable &&
+	(providerFailureStatus(message) !== undefined || isRetryableAssistantError(message))
+
+const isModelMissing = (message: AssistantMessage): boolean =>
+	message.stopReason === "error" &&
+	providerFailureStatus(message) === 404 &&
+	providerFailureOf(message).error_type === "model_request_failed_error"
+
 /** A provider's 404 is retried once, and only for a session its model already answered: then it is not a wrong model. */
 const isRetryableNotFound = (
 	message: AssistantMessage,
 	attempt: number,
 	answeredBefore: boolean,
-): boolean =>
-	answeredBefore &&
-	attempt === 1 &&
-	providerFailureStatus(message) === 404 &&
-	providerFailureOf(message).error_type === "model_request_failed_error"
+): boolean => answeredBefore && attempt === 1 && isModelMissing(message)
 
 /**
  * The wait before retrying `message`, the failed attempt numbered `attempt`, or undefined when it is not retried:
@@ -62,13 +84,7 @@ export const modelRetryDelayMs = (
 ): number | undefined => {
 	if (
 		attempt > policy.maxRetries ||
-		message.stopReason !== "error" ||
-		isContextOverflow(message) ||
-		isRefusalAssistantMessage(message) ||
-		!(
-			providerFailureOf(message).retryable || isRetryableNotFound(message, attempt, answeredBefore)
-		) ||
-		(providerFailureStatus(message) === undefined && !isRetryableAssistantError(message))
+		!(isProviderOutage(message) || isRetryableNotFound(message, attempt, answeredBefore))
 	) {
 		return undefined
 	}
@@ -138,29 +154,37 @@ const streamErrorEvent = (model: Model<Api>, error: unknown): AssistantMessageEv
 
 /**
  * Decorates a `MutableModels` registry to retry a request that failed transiently before streaming anything, with
- * jittered exponential backoff that honours `Retry-After`. A request that streamed output is never sent again. Each
- * attempt goes through the decorated registry, so each is admitted and recorded on its own.
+ * jittered exponential backoff that honours `Retry-After`, and then to send it to the turn's next backup model. A
+ * request that streamed output is never sent again. Each attempt goes through the decorated registry, so each is
+ * admitted and recorded on its own.
  */
 export const retryTransientModelFailures = (
 	models: MutableModels,
 	policy: ModelRetryPolicy = MODEL_RETRY_POLICY,
+	backups?: BackupModels,
 ): MutableModels => {
 	// Set once a call answered through this registry, which the session builds again each time it opens: only then is a 404 retried.
 	let answered = false
-	const retrying = <TApi extends Api>(
-		model: Model<TApi>,
+	const retrying = <M extends Model<Api>>(
+		first: M,
 		signal: AbortSignal | undefined,
-		start: () => AssistantMessageEventStream,
+		start: (model: M) => AssistantMessageEventStream,
+		backup?: {
+			readonly after: (model: M) => M | undefined
+			readonly moved: (from: M, to: M, failed: AssistantMessage) => void
+		},
 	) => {
 		const output = createAssistantMessageEventStream()
 		void (async () => {
 			let started = false
 			let terminal = false
+			let model = first
 			try {
 				for (let attempt = 1; ; attempt++) {
 					let streamed = false
+					let next: M | undefined
 					let retry: { readonly failed: AssistantMessage; readonly delay: number } | undefined
-					for await (const event of start()) {
+					for await (const event of start(model)) {
 						if (event.type === "start") {
 							if (!started) {
 								started = true
@@ -169,11 +193,30 @@ export const retryTransientModelFailures = (
 							continue
 						}
 						if (event.type === "error") {
+							const available = streamed ? undefined : backup?.after(model)
 							const delay = streamed
 								? undefined
-								: modelRetryDelayMs(event.error, attempt, policy, answered)
+								: modelRetryDelayMs(
+										event.error,
+										attempt,
+										available === undefined
+											? policy
+											: {
+													...policy,
+													maxRetries: Math.min(policy.maxRetries, RETRIES_BEFORE_BACKUP),
+												},
+										answered,
+									)
 							if (delay !== undefined) {
 								retry = { failed: event.error, delay }
+								continue
+							}
+							if (
+								available !== undefined &&
+								(isProviderOutage(event.error) || isModelMissing(event.error))
+							) {
+								backup?.moved(model, available, event.error)
+								next = available
 								continue
 							}
 							if (attempt > 1 && event.reason === "error") {
@@ -187,6 +230,11 @@ export const retryTransientModelFailures = (
 							streamed = true
 						}
 						output.push(event)
+					}
+					if (next !== undefined) {
+						model = next
+						attempt = 0
+						continue
 					}
 					if (retry === undefined) {
 						if (!terminal) {
@@ -234,9 +282,14 @@ export const retryTransientModelFailures = (
 	const retried: MutableModels = {
 		...models,
 		streamSimple: (model, context, options) =>
-			retrying(model, options?.signal, () => models.streamSimple(model, context, options)),
+			retrying<Model<Api>>(
+				backups?.current(model) ?? model,
+				options?.signal,
+				(target) => models.streamSimple(target, context, options),
+				backups,
+			),
 		stream: (model, context, options) =>
-			retrying(model, options?.signal, () => models.stream(model, context, options)),
+			retrying(model, options?.signal, (target) => models.stream(target, context, options)),
 		completeSimple: (model, context, options) =>
 			retried.streamSimple(model, context, options).result(),
 		complete: (model, context, options) => retried.stream(model, context, options).result(),

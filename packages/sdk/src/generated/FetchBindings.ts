@@ -6135,8 +6135,10 @@ export type JsonValue =
 	| null
 	| ReadonlyArray<JsonValue>
 	| { readonly [key: string]: JsonValue }
+export type JsonAgentModel = { readonly id: string }
 export type JsonAgentModelWithCredential = {
 	readonly id: string
+	readonly fallbacks?: ReadonlyArray<JsonAgentModel>
 	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null
 	readonly provider_credential_id?: string | null
 }
@@ -6513,6 +6515,7 @@ export type JsonAgentDraft = {
 			| string
 			| {
 					readonly id: string
+					readonly fallbacks?: ReadonlyArray<JsonAgentModel>
 					readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null
 					readonly provider_credential_id?: string | null
 			  }
@@ -6538,6 +6541,7 @@ export type JsonAgentDraft = {
 		readonly handoff_tools?: ReadonlyArray<string>
 	}
 }
+export type JsonAgentModelInput = { readonly id: string }
 export type JsonConnectorPermissionPolicyInput = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonOpenApiMethodInput =
 	| "get"
@@ -6831,7 +6835,7 @@ export type JsonSkillMountParamsInput = {
 	readonly artifact_id: string
 	readonly version?: number | undefined
 }
-export type JsonAgentSubagentsInput = {
+export type JsonRequestedAgentSubagentsInput = {
 	readonly max_concurrent: number
 	readonly agents?:
 		| ReadonlyArray<{ readonly agent_id: string; readonly version?: number | undefined }>
@@ -6853,6 +6857,7 @@ export type JsonCreateAgentBodyInput = {
 		| string
 		| {
 				readonly id: string
+				readonly fallbacks?: ReadonlyArray<JsonAgentModelInput> | undefined
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 				readonly provider_credential_id?: string | null | undefined
 		  }
@@ -6869,7 +6874,7 @@ export type JsonCreateAgentBodyInput = {
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
-	readonly subagents?: JsonAgentSubagentsInput | null | undefined
+	readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | undefined
 	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
 	readonly default_model_spend_limit_micro_usd?: number | undefined
@@ -7001,6 +7006,7 @@ export type JsonUpdateAgentBodyInput = {
 		| string
 		| {
 				readonly id: string
+				readonly fallbacks?: ReadonlyArray<JsonAgentModelInput> | undefined
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 				readonly provider_credential_id?: string | null | undefined
 		  }
@@ -7018,7 +7024,7 @@ export type JsonUpdateAgentBodyInput = {
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
-	readonly subagents?: JsonAgentSubagentsInput | null | undefined
+	readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | null | undefined
 	readonly git_identity?: JsonAgentGitIdentityInput | null | undefined
 	readonly default_model_spend_limit_micro_usd?: number | null | undefined
@@ -9497,7 +9503,10 @@ export type JsonListProviderCredentialsResponse = {
 	readonly data: ReadonlyArray<JsonProviderCredential>
 	readonly next_page: string | null
 }
-export type JsonAgentModelInput = { readonly id: string }
+export type JsonAgentModelWithFallbacksInput = {
+	readonly id: string
+	readonly fallbacks?: ReadonlyArray<JsonAgentModelInput> | undefined
+}
 export type JsonCreateStatelessRunBodyInput = {
 	readonly agent:
 		| string
@@ -9508,7 +9517,7 @@ export type JsonCreateStatelessRunBodyInput = {
 				readonly version?: number | undefined
 				readonly overrides?:
 					| {
-							readonly model?: string | JsonAgentModelInput | undefined
+							readonly model?: string | JsonAgentModelWithFallbacksInput | undefined
 							readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined
 							readonly system?: string | null | undefined
 							readonly mcp_servers?:
@@ -9548,7 +9557,6 @@ export type JsonEnvironmentServiceStatus = {
 	readonly log_tail: string
 }
 export type JsonSessionStatus = "idle" | "running" | "terminated"
-export type JsonAgentModel = { readonly id: string }
 export type JsonMcpServerCredential = {
 	readonly mcp_server_name: string
 	readonly credential_id: string
@@ -9613,7 +9621,7 @@ export type JsonCreateSessionBodyInput = {
 				readonly version?: number | undefined
 				readonly overrides?:
 					| {
-							readonly model?: string | JsonAgentModelInput | undefined
+							readonly model?: string | JsonAgentModelWithFallbacksInput | undefined
 							readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined
 							readonly system?: string | null | undefined
 							readonly mcp_servers?:
@@ -9673,7 +9681,7 @@ export type JsonForkSessionBodyInput = {
 	readonly title?: string | null | undefined
 	readonly overrides?:
 		| {
-				readonly model?: string | JsonAgentModelInput | undefined
+				readonly model?: string | JsonAgentModelWithFallbacksInput | undefined
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined
 				readonly system?: string | null | undefined
 				readonly mcp_servers?:
@@ -10377,6 +10385,16 @@ export type JsonSessionErrorSessionEvent = {
 	readonly processed_at: string | null
 	readonly error: JsonSessionErrorBody
 }
+export type JsonSessionModelFallbackEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.model_fallback"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly from: string
+	readonly to: string
+	readonly error_type: string
+}
 export type JsonSessionStatusTerminatedEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10436,6 +10454,7 @@ export type JsonSessionEvent =
 	| JsonSpanModelRequestEndEvent
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
+	| JsonSessionModelFallbackEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -10473,6 +10492,7 @@ export type JsonSessionStreamEvent =
 	| JsonSpanModelRequestEndEvent
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
+	| JsonSessionModelFallbackEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -15082,7 +15102,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -15213,7 +15233,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -15356,7 +15376,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -15516,7 +15536,10 @@ export interface PromiseOperationTypes {
 					readonly generation: number
 				}
 				readonly overrides?: {
-					readonly model?: { readonly id: string }
+					readonly model?: {
+						readonly id: string
+						readonly fallbacks?: ReadonlyArray<JsonAgentModel>
+					}
 					readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 					readonly system?: string | null
 					readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -15644,7 +15667,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -15775,7 +15798,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -15909,7 +15932,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -16034,7 +16057,7 @@ export interface PromiseOperationTypes {
 				readonly generation: number
 			}
 			readonly overrides?: {
-				readonly model?: { readonly id: string }
+				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
 				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
@@ -16173,6 +16196,7 @@ export interface PromiseOperationTypes {
 						| "span.model_request_end"
 						| "session.status_idle"
 						| "session.error"
+						| "session.model_fallback"
 						| "session.status_terminated"
 						| "session.archived"
 						| "session.subagent_idle"
@@ -16428,6 +16452,16 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly error: JsonSessionErrorBody
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.model_fallback"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly from: string
+						readonly to: string
+						readonly error_type: string
 				  }
 				| {
 						readonly id: string

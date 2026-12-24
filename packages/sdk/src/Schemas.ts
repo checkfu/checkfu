@@ -216,8 +216,22 @@ export const cloudflareDecisionModel = (model: string) =>
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
 
-export const AgentModelWithCredential = Schema.Struct({
+export const MAX_MODEL_FALLBACKS = 3
+
+export const ModelFallbacks = Schema.Array(AgentModel).check(
+	Schema.isMaxLength(MAX_MODEL_FALLBACKS),
+)
+
+export const AgentModelWithFallbacks = Schema.Struct({
 	...AgentModel.fields,
+	fallbacks: Schema.optionalKey(ModelFallbacks).annotate({
+		description:
+			"Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none.",
+	}),
+})
+
+export const AgentModelWithCredential = Schema.Struct({
+	...AgentModelWithFallbacks.fields,
 	effort: Schema.optionalKey(Schema.NullOr(AgentEffort)).annotate({
 		description:
 			"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
@@ -835,10 +849,14 @@ export type AgentMemoryStores = typeof AgentMemoryStores.Type
 export const MAX_CONCURRENT_SUBAGENTS = 8
 export const MAX_SUBAGENT_AGENTS = 8
 
+const ConcurrentSubagents = Schema.Int.check(
+	Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
+)
+
 export const AgentSubagents = Schema.Struct({
-	max_concurrent: Schema.Int.check(
-		Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
-	).annotate({ description: "How many subagents may run at once" }),
+	max_concurrent: ConcurrentSubagents.annotate({
+		description: "How many subagents may run at once",
+	}),
 	agents: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
@@ -858,6 +876,16 @@ export const AgentSubagents = Schema.Struct({
 	),
 })
 export type AgentSubagents = typeof AgentSubagents.Type
+
+const DEFAULT_CONCURRENT_SUBAGENTS = 4
+
+/** An agent's subagents as a request sends them: a limit left out is the default. */
+export const RequestedAgentSubagents = Schema.Struct({
+	...AgentSubagents.fields,
+	max_concurrent: ConcurrentSubagents.annotate({
+		description: `How many subagents may run at once (default: ${DEFAULT_CONCURRENT_SUBAGENTS})`,
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_CONCURRENT_SUBAGENTS))),
+})
 
 export const MIN_REQUIRES_ACTION_TIMEOUT_SECONDS = 60
 export const MAX_REQUIRES_ACTION_TIMEOUT_SECONDS = 2_592_000
@@ -1987,6 +2015,17 @@ export const SessionEventFields = {
 	"session.error": {
 		error: SessionErrorBody,
 	},
+	"session.model_fallback": {
+		from: Schema.String.annotate({
+			description: "The model whose provider failed, as provider/model.",
+		}),
+		to: Schema.String.annotate({
+			description: "The model the rest of the turn runs on, as provider/model.",
+		}),
+		error_type: Schema.String.annotate({
+			description: "What the provider answered, such as model_overloaded_error.",
+		}),
+	},
 	"session.status_terminated": {},
 	"session.archived": {},
 	"session.subagent_idle": {
@@ -2391,7 +2430,7 @@ export const SessionRuntime = Schema.Struct({
 export type SessionRuntime = typeof SessionRuntime.Type
 
 export const SessionAgentOverrides = Schema.Struct({
-	model: Schema.optionalKey(AgentModel),
+	model: Schema.optionalKey(AgentModelWithFallbacks),
 	effort: Schema.optionalKey(AgentEffort),
 	system: Schema.optionalKey(Schema.NullOr(AgentSystem)),
 	mcp_servers: Schema.optionalKey(McpServers),
