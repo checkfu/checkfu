@@ -35,24 +35,32 @@ export const makeMachineUses = (options: {
 		const uses = stored()
 		const next = (options.kv.get<number>(REPORTED_AT) ?? 0) + MACHINE_USE_REPORT_MS
 		options.reportAfter(use.reason === "request" ? Math.max(0, next - options.now()) : 0)
-		// Each stretch a process ran is an event of its own: when it ran is part of what it says.
+		// Only requests are joined, since a client may poll. Any other use says when it ran.
 		const open =
-			use.reason === "background_process"
-				? undefined
-				: uses.find(
+			use.reason === "request"
+				? uses.find(
 						({ reason, turn, sending }) =>
-							reason === use.reason && turn === use.turn && sending === undefined,
+							reason === "request" && turn === use.turn && sending === undefined,
 					)
+				: undefined
 		if (open === undefined) {
 			options.kv.put(MACHINE_USES, [...uses, { id: options.newId(), ...use }])
 			return
 		}
+		const startedAt = Math.min(
+			Date.parse(open.machine.started_at),
+			Date.parse(use.machine.started_at),
+		)
 		const setup = (open.machine.setup_ms ?? 0) + (use.machine.setup_ms ?? 0)
 		const merged: StoredUse = {
 			...open,
 			machine: {
-				started_at: open.machine.started_at,
-				duration_ms: open.machine.duration_ms + use.machine.duration_ms,
+				started_at: new Date(startedAt).toISOString(),
+				// Requests may run side by side: together they use no more time than has passed.
+				duration_ms: Math.min(
+					open.machine.duration_ms + use.machine.duration_ms,
+					options.now() - startedAt,
+				),
 				...(setup > 0 ? { setup_ms: setup } : {}),
 			},
 		}
