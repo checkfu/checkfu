@@ -4,7 +4,6 @@ import { FileId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { harnessLabel } from "../src/harness-labels.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -105,33 +104,28 @@ it.skipIf(!required && !chrome)(
 											term.nextElementSibling?.textContent === ${JSON.stringify(model)})`),
 										"the current model in the Session summary",
 									)
-								const currentRuntime = ({ harness, model }: { harness: string; model: string }) =>
+								const currentRuntime = ({ model }: { model: string }) =>
 									until(
 										() =>
 											evaluate<boolean>(`(() => {
 						const terms = [...document.querySelectorAll(${JSON.stringify(detail + " dt")})]
 						const value = (label) => terms.find(term => term.textContent.trim() === label)
 							?.nextElementSibling?.textContent.trim()
-						return value("Harness") === ${JSON.stringify(harnessLabel(harness))} &&
-							value("Model") === ${JSON.stringify(model)}
+						return value("Model") === ${JSON.stringify(model)}
 					})()`),
-										`the saved ${harnessLabel(harness)} runtime with model ${model}`,
+										`the saved runtime with model ${model}`,
 									)
-								const select = async ({ harness, model }: { harness: string; model: string }) => {
+								const select = async ({ model }: { model: string }) => {
 									await until(
 										() =>
 											evaluate<boolean>(`(() => {
 								const section = document.querySelector(${JSON.stringify(detail)})
-								const form = section?.querySelector("details:has(select)")
+								const form = section?.querySelector("details:has(form input[required])")
 								if (!form) return false
 								if (!form.open) form.querySelector("summary").click()
-								const control = form.querySelector("select")
-								if (!form.open || !control || control.matches(":disabled")) return false
-								control.value = ${JSON.stringify(harness)}
-								control.dispatchEvent(new Event("change", { bubbles: true }))
-								return true
+								return form.open && !form.querySelector("fieldset").disabled
 							})()`),
-										"the enabled harness selector",
+										"the open model form",
 									)
 									await until(
 										() =>
@@ -176,9 +170,9 @@ it.skipIf(!required && !chrome)(
 								await summaryModel(alternateRuntime.model)
 								await persisted(alternateRuntime, 1)
 								await click("Schedule this session", "a")
-								await contains(`${review} Pi with ${alternateRuntime.model}.`)
+								await contains(`${review} ${alternateRuntime.model}.`)
 								await contains(
-									`Scheduled runs use agent v${pinnedAgent.version} with Pi and ${originalRuntime.model}.`,
+									`Scheduled runs use agent v${pinnedAgent.version} with ${originalRuntime.model}.`,
 								)
 								await click("Create automation")
 								const scheduled = await until(

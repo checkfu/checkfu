@@ -1,6 +1,6 @@
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -39,7 +39,7 @@ import {
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
 import { blockDraftNavigation, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels } from "../effort-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { providerKeySetup } from "./ProviderKeySetup.ts"
@@ -87,7 +87,6 @@ export type AgentCreateSubmission = typeof Submission.Type
 const SaveAction = Schema.Literals(["save", "test", "draft", "publish"])
 export type AgentSaveAction = typeof SaveAction.Type
 const Editable = Schema.Literals(["name", "model", "description", "system"])
-const Harness = Schema.Literals(AGENT_HARNESSES)
 const EditState = { dirty: Schema.Boolean, pending: Schema.Boolean, signedOut: Schema.Boolean }
 const Message = UiSchema.TaggedEnum({
 	OpenedCreateDraft: {
@@ -101,7 +100,6 @@ const Message = UiSchema.TaggedEnum({
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedGitIdentity: { name: Schema.String, email: Schema.String },
-	ChangedHarness: { harness: Harness },
 	ChangedEffort: { effort: Schema.NullOr(ReasoningEffort) },
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ToggledOpenApi: {},
@@ -533,11 +531,6 @@ export const AgentForm = Html.component({
 					},
 					source: null,
 				}),
-			ChangedHarness: ($, { harness }) =>
-				$.evolve({
-					draft: { ...$.model.draft, harness },
-					source: null,
-				}),
 			ChangedEffort: ($, { effort }) =>
 				$.evolve({
 					draft: {
@@ -895,82 +888,55 @@ export const AgentForm = Html.component({
 										),
 										section(
 											"Runtime",
-											h.div.attrs(sx(styles.fieldPair)).children(
-												Field(h, { id: "agent-harness", label: "Harness" }, (attrs) => [
-													Select(h)
-														.attrs(attrs)
-														.value(draft.harness)
-														.on("change", ({ value }) =>
-															isAgentHarness(value)
-																? Message.ChangedHarness({ harness: value })
-																: undefined,
-														)
-														.children(
-															unavailable
-																? h.option
-																		.attrs({ value: "", disabled: "" })
-																		.children("Choose an available harness")
-																: null,
-															AGENT_HARNESSES.map((harness) =>
-																h.option
-																	.key(harness)
-																	.attr("value", harness)
-																	.children(harnessLabels[harness]),
+											h.div.attrs(sx(styles.modelField)).children(
+												Field(
+													h,
+													{
+														id: "agent-model",
+														label: "Model",
+														description: "Choose a suggestion or enter a configured model ID.",
+													},
+													(attrs) => [
+														Input(h, { style: ui.code })
+															.attrs({
+																...attrs,
+																required: "",
+																autocomplete: "off",
+																list: "agent-model-suggestions",
+															})
+															.value(draft.model)
+															.on("focus", Message.FindModels())
+															.on("input", ({ value }) =>
+																Message.ChangedText({ field: "model", value }),
 															),
-														),
-												]),
-												h.div.attrs(sx(styles.modelField)).children(
-													Field(
-														h,
-														{
-															id: "agent-model",
-															label: "Model",
-															description: "Choose a suggestion or enter a configured model ID.",
-														},
-														(attrs) => [
-															Input(h, { style: ui.code })
-																.attrs({
-																	...attrs,
-																	required: "",
-																	autocomplete: "off",
-																	list: "agent-model-suggestions",
-																})
-																.value(draft.model)
-																.on("focus", Message.FindModels())
-																.on("input", ({ value }) =>
-																	Message.ChangedText({ field: "model", value }),
-																),
-														],
-													),
-													h.datalist
-														.attr("id", "agent-model-suggestions")
-														.children(
-															suggestions?.items.map(({ id }) =>
-																h.option.key(id).attr("value", id).children(id),
-															),
-														),
-													emptyModelCatalog
-														? h.p
-																.attrs({ role: "status", ...sx(ui.controlHint) })
-																.children(
-																	"No models found. Add a provider key, enter a model ID or change harness.",
-																)
-														: null,
-													errorOf(h.queries.models) !== undefined ||
-														suggestions?.more._tag === "Failed"
-														? Callout(h, "error", [
-																"Could not load model suggestions. ",
-																Button(h, { variant: "outline", size: "sm" })
-																	.on("click", Message.RetryModels())
-																	.children("Try again"),
-															])
-														: suggestions === undefined || suggestions.more._tag === "End"
-															? null
-															: Button(h, { size: "sm", variant: "ghost" })
-																	.disabled(suggestions.more._tag === "Loading")
-																	.on("click", Message.LoadModels())
-																	.children("Load more models"),
+													],
 												),
+												h.datalist
+													.attr("id", "agent-model-suggestions")
+													.children(
+														suggestions?.items.map(({ id }) =>
+															h.option.key(id).attr("value", id).children(id),
+														),
+													),
+												emptyModelCatalog
+													? h.p
+															.attrs({ role: "status", ...sx(ui.controlHint) })
+															.children("No models found. Add a provider key, or enter a model ID.")
+													: null,
+												errorOf(h.queries.models) !== undefined ||
+													suggestions?.more._tag === "Failed"
+													? Callout(h, "error", [
+															"Could not load model suggestions. ",
+															Button(h, { variant: "outline", size: "sm" })
+																.on("click", Message.RetryModels())
+																.children("Try again"),
+														])
+													: suggestions === undefined || suggestions.more._tag === "End"
+														? null
+														: Button(h, { size: "sm", variant: "ghost" })
+																.disabled(suggestions.more._tag === "Loading")
+																.on("click", Message.LoadModels())
+																.children("Load more models"),
 											),
 											isAgentHarness(draft.harness) || draft.modelEffort
 												? Field(
@@ -995,7 +961,7 @@ export const AgentForm = Html.component({
 																		: Message.ChangedEffort({ effort: effort ?? null })
 																})
 																.children(
-																	h.option.attr("value", "").children("Harness default"),
+																	h.option.attr("value", "").children("Default"),
 																	ReasoningEffort.literals.map((effort) =>
 																		h.option
 																			.key(effort)

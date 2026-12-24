@@ -105,17 +105,6 @@ it.skipIf(!required && !chrome)(
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("Sign in")
 							await fill("#agent-name", name)
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
-							const harness = document.querySelector('#agent-harness');
-							if (!harness || ![...harness.options].some(option => option.value === 'pi')) return false;
-							harness.value = 'pi';
-							harness.dispatchEvent(new Event('change', { bubbles: true }));
-							return true;
-						})()`),
-								"the Pi harness option",
-							)
 							await fill("#agent-model", "openrouter/")
 							await until(
 								() =>
