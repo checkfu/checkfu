@@ -151,12 +151,6 @@ export const runnerCommand = Command.make(
 				"Mount each container's image read-only, with /tmp and /run in memory (package setup cannot install then)",
 			),
 		),
-		unrestrictedEgress: Flag.Boolean("unrestricted-egress").pipe(
-			Flag.withDefault(false),
-			Flag.withDescription(
-				"Public egress is the default now; the flag is kept so older commands still run",
-			),
-		),
 	},
 	(flags) =>
 		Effect.scoped(

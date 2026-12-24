@@ -55,6 +55,7 @@ import {
 	workflowForkId,
 	workflowRecoveryPoint,
 	workflowToolOutcomeUnconfirmed,
+	automationRunPosition,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationBatchResult,
@@ -129,7 +130,7 @@ import type {
 	StartAutomationRunResult,
 } from "./AutomationRunExecutorService.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
-import { deterministicScheduleSlotId } from "./AutomationStore.ts"
+import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
@@ -4208,7 +4209,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
 			const { session_cursors: _settled, ...settledPos } = pos
-			yield* runStub.finishRun({
+			const ended = yield* runStub.finishRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
 				error,
@@ -4222,7 +4223,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				} satisfies StoredRunPosition),
 				settlement,
 			})
-			yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
+			if (ended) {
+				yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
+			}
+			return ended
 		})
 
 	interface EndedRun {
@@ -4265,8 +4269,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							: { workflow_usage: addRunUsage(cur.workflow_usage, usage) }),
 					}))
 				}
-				if (pauseReason !== undefined) {
-					yield* pauseAfterRun(run, pauseReason)
+				if (pauseReason !== undefined && (yield* autoStub.pauseAfterRun(run.runId, pauseReason))) {
+					yield* publishWebhook({
+						event_id: `evt_automation_${run.automationId}_paused_${run.runId}`,
+						event_type: "automation.paused",
+						resource_type: "automation",
+						resource_id: run.automationId,
+						workspace_id: run.workspaceId,
+						automation_id: run.automationId,
+					})
 				}
 				yield* recordRunListing(
 					run.workspaceId,
@@ -4313,38 +4324,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? { error_type: outcome.error.type }
 					: {}),
 				...(run.isInlineBranch && pauseReason !== undefined ? { unrecoverable: true } : {}),
-			})
-		})
-
-	const pauseAfterRun = (run: EndedRun, reason: string) =>
-		Effect.gen(function* () {
-			const autoStub = automations.forAutomation(run.automationId)
-			const config = yield* autoStub.getConfig()
-			if (config === null) {
-				return
-			}
-			if (config.status === "active") {
-				yield* autoStub.patchDetails({ pause_reason: reason })
-				yield* autoStub.upsertConfig({
-					automationId: config.automationId,
-					tenantId: config.tenantId,
-					name: config.name,
-					status: "paused",
-					graphJson: config.graphJson,
-					maxConcurrency: config.maxConcurrency,
-					reuseKey: config.reuseKey,
-					scheduleCron: config.scheduleCron,
-				})
-			} else if ((yield* autoStub.getDetails()).pause_reason !== reason) {
-				return
-			}
-			yield* publishWebhook({
-				event_id: `evt_automation_${config.automationId}_paused_${run.runId}`,
-				event_type: "automation.paused",
-				resource_type: "automation",
-				resource_id: config.automationId,
-				workspace_id: run.workspaceId,
-				automation_id: config.automationId,
 			})
 		})
 
@@ -4460,7 +4439,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				input.trigger_type === "platform" && input.slot_id !== null && input.slot_id !== undefined
 					? (input.platformAttempt ?? (yield* nextUuid()))
 					: undefined
-			const admit = autoStub.admitRun({
+			const request = {
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
 				slotId:
@@ -4468,7 +4447,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? (input.slot_id ?? null)
 						: deterministicScheduleSlotId(input.automation_id, scheduledAt),
 				...(allowPaused ? { allowPaused: true } : {}),
-			})
+			}
+			const admit = autoStub.admitRun(request)
 			// A lost response can only reclaim this attempt’s own admission.
 			const admitOnce = attempt === undefined ? admit : admit.pipe(Effect.catchDefect(() => admit))
 			let admission = yield* admitOnce
@@ -4478,6 +4458,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				(yield* releaseEndedRuns(autoStub, admission.unchecked))
 			) {
 				admission = yield* admitOnce
+			}
+			// The run that holds the slot may not exist: its start is still making it, or was cut.
+			if (
+				!admission.admitted &&
+				admission.reason === "duplicate" &&
+				admission.admittedAt !== undefined &&
+				(yield* automations.forRun(admission.runId).getRun()) === null
+			) {
+				if (nowMs - admission.admittedAt >= ADMISSION_CHECK_INTERVAL_MS) {
+					admission = yield* autoStub.admitRun({ ...request, cutAdmittedAt: admission.admittedAt })
+				}
+				if (!admission.admitted && admission.reason === "duplicate") {
+					return { status: "starting" as const, retry_at_ms: nowMs + 5000 }
+				}
 			}
 			if (!admission.admitted) {
 				if (admission.reason === "paused") {
@@ -4718,7 +4712,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (started.status === "paused" || started.status === "workspace_paused") {
 				return { status: "conflict" as const }
 			}
-			if (started.status === "at_capacity") {
+			if (started.status === "at_capacity" || started.status === "starting") {
 				return { status: "rate_limited" as const, retry_at_ms: started.retry_at_ms }
 			}
 			yield* autoStub.recordMcpEventFiring({
@@ -5407,7 +5401,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return { cancelled: false }
 			}
-			yield* settleRunOutcome(
+			const cancelled = yield* settleRunOutcome(
 				{
 					runId,
 					automationId: AutomationId.make(meta.automationId),
@@ -5421,6 +5415,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				{ public_status: "cancelled" },
 				null,
 			)
+			if (!cancelled) {
+				return { cancelled: false }
+			}
 			for (const childId of childIds) {
 				yield* requestCancel(childId).pipe(Effect.ignore)
 			}
@@ -5560,6 +5557,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					automation_id: input.automation_id,
 					workspace_id: input.workspace_id,
 					trigger_type: "replay",
+					slot_id: `recover:${input.run_id}`,
 					resume_from_run_id: input.run_id,
 					start_node: recoveryNode,
 					...(sourceTrigger.delivery === undefined ? {} : { delivery: sourceTrigger.delivery }),
@@ -5577,12 +5575,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					overrideRevision: sourceDetails.automation_version,
 				},
 			)
-			if (started.status === "started") {
+			// A resume cut before it was recorded answers here as a duplicate of the run it started.
+			if (started.status === "started" || started.status === "duplicate") {
+				const recovery = automationRunPosition(started.run_id)
 				yield* sourceStub.patchDetails({
 					recovery_json: JSON.stringify({
 						...existingRecovery,
 						recovery_run_id: started.run_id,
-						recovery_run: started.run_number,
+						...(recovery === undefined ? {} : { recovery_run: recovery.run }),
 					} satisfies StoredRunRecoveryMeta),
 				})
 			}
@@ -5725,7 +5725,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						delivery,
 						platform_origin: nextOrigin,
 					})
-					return started.status === "at_capacity"
+					return started.status === "at_capacity" || started.status === "starting"
 				}).pipe(Effect.catchDefect(() => Effect.succeed(true)))
 				if (retry) {
 					work.push({ event, attempt: page.attempt, after: page.after, retry: row.id })

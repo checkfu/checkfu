@@ -15,7 +15,6 @@ import {
 
 type StartingEvents = NonNullable<CreateAutomationBody["initial_events"]>
 type ScheduleRuntime = {
-	readonly harness: string
 	readonly model: string
 	readonly customizedAgent?: boolean
 }
@@ -37,7 +36,6 @@ const scheduleSeed = async (
 ): Promise<SessionScheduleSeed> => {
 	const title = sessionLabel(session)
 	const { agent, machine_credentials, resources } = session
-	const runtime = session.runtime ?? agent
 	const draft = emptyDraft(localTimezone())
 	const customizedTools = hasSessionToolOverrides(session.overrides)
 	const bindings =
@@ -49,7 +47,6 @@ const scheduleSeed = async (
 		title,
 		startingEvents,
 		runtime: {
-			harness: runtime.harness,
 			model: sessionModelId(session),
 			customizedAgent:
 				session.overrides?.effort !== undefined || session.overrides?.system !== undefined,

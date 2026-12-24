@@ -57,6 +57,22 @@ const pendingCreate = Effect.fnUntraced(function* (
 	hash: string,
 	lookup: (path: string) => AppliedReference | undefined,
 ): Effect.fn.Return<PendingCreate, ReturnType<typeof usageError>> {
+	if (definition.kind === "webhook" || definition.kind === "budget") {
+		const attachments: Record<string, string> = {}
+		for (const { target } of source.references) {
+			const match = lookup(target)
+			if (match === undefined) {
+				return yield* usageError(`${source.key}: no applied ID for ${target}.`)
+			}
+			attachments[target] = match.id
+		}
+		return {
+			kind: definition.kind,
+			key,
+			hash,
+			dependencies: Object.keys(attachments).length === 0 ? {} : { attachments },
+		}
+	}
 	if (definition.kind === "agent") {
 		const subagents: Record<string, { readonly id: string; readonly version: number }> = {}
 		for (const { target } of source.references) {

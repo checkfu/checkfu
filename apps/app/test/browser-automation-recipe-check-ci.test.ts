@@ -56,7 +56,7 @@ it.skipIf(!required && !chrome)(
 				})
 				try {
 					const [agent, environment, vault] = await Promise.all([
-						sdk.agents.create({ name: "CI investigator", harness: "pi", model: "gpt-4o-mini" }),
+						sdk.agents.create({ name: "CI investigator", model: "gpt-4o-mini" }),
 						sdk.environments.create({ name: "Release workspace" }),
 						sdk.vaults.create({ display_name: "CI connections" }),
 					])

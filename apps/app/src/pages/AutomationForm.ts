@@ -894,9 +894,7 @@ export const AutomationForm = Html.component({
 				reviewedAgent !== undefined &&
 				(retryPin === undefined ||
 					(retryPin.id === reviewedAgent.id && retryPin.version === reviewedAgent.version)) &&
-				(sourceRuntime.harness !== reviewedAgent.harness ||
-					sourceRuntime.model !== reviewedAgent.model.id ||
-					sourceRuntime.customizedAgent === true)
+				(sourceRuntime.model !== reviewedAgent.model.id || sourceRuntime.customizedAgent === true)
 			const blocked = model.pending || model.recovery !== null
 			const creating = model.base === null
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
@@ -1213,7 +1211,6 @@ export const AutomationForm = Html.component({
 												props: {
 													source: sourceRuntime,
 													scheduled: {
-														harness: reviewedAgent.harness,
 														model: reviewedAgent.model.id,
 														version: reviewedAgent.version,
 													},

@@ -23,6 +23,8 @@ const prefixes = {
 	automation: "auto_",
 	memory_store: "memstore_",
 	vault: "vlt_",
+	webhook: "whe_",
+	budget: "bdg_",
 } as const
 const word = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,8}$/u)))
 const hash = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)))
@@ -74,11 +76,10 @@ const validAgent = Arbitrary.schema(CreateAgentBody).pipe(
 	}),
 )
 
-// What the printer leaves out on purpose: the pi harness, empty lists and metadata, null prose,
+// What the printer leaves out on purpose: empty lists and metadata, null prose,
 // and a model object that carries only an id.
 const printed = (agent: CreateAgentBody) => ({
 	...agent,
-	harness: agent.harness === "pi" ? undefined : agent.harness,
 	description: agent.description ?? undefined,
 	system: agent.system ?? undefined,
 	metadata: agent.metadata && Object.keys(agent.metadata).length > 0 ? agent.metadata : undefined,

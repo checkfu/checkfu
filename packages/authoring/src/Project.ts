@@ -12,6 +12,8 @@ export const resourceKinds = [
 	"automation",
 	"memory_store",
 	"vault",
+	"webhook",
+	"budget",
 ] as const
 export type ResourceKind = (typeof resourceKinds)[number]
 
@@ -22,6 +24,14 @@ export type ProjectKind = (typeof projectKinds)[number]
 export const maxProjectSourceBytes = 2 * 1024 * 1024
 
 export const canonicalProjectJson = canonicalJson
+
+/** The text a lock file hashes. Lock files already saved hash every agent with this harness. */
+export const lockedProjectJson = (definition: { readonly kind: string; readonly body: object }) =>
+	canonicalJson(
+		definition.kind === "agent"
+			? { ...definition, body: { ...definition.body, harness: "pi" } }
+			: definition,
+	)
 
 export const agentProjectDefinition = (body: CreateAgentBody) => ({
 	kind: "agent" as const,

@@ -64,7 +64,6 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		const { createResource } = helpers()
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Scripted recovery spend agent",
-			harness: "pi",
 			model: "gpt-4o-mini",
 			system: "You follow scripted test instructions concisely.",
 			subagents: { max_concurrent: 3 },
@@ -361,7 +360,6 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Stream idle agent",
-			harness: "pi",
 			model: "gpt-4o-mini",
 			stream_idle_timeout_seconds: 5,
 		})
@@ -402,7 +400,6 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Repeating agent",
-			harness: "pi",
 			model: "gpt-4o-mini",
 			max_identical_tool_calls: 3,
 		})

@@ -144,7 +144,6 @@ export const Agent = Schema.Struct({
 	type: Schema.Literal("agent"),
 	version: Schema.Finite,
 	name: Schema.String,
-	harness: Schema.String,
 	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: Schema.Struct({
 		id: Schema.String,

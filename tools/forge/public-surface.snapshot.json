@@ -1755,7 +1755,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "f4cdc295862846d6d16e93deb9017a7259aa4ead2a57d0d6876f6ea1980fe685"
+						"schemaHash": "3a028783e9c3ca01c68df01970d7fcfd1114100b6148298bc379f959aa1f79e7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1818,7 +1818,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -1843,7 +1842,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -1855,7 +1853,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -2198,7 +2196,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "794a4e645693051cf29ce4669f1a69e860174f49ccc37447a510af8797402686"
+						"schemaHash": "d2a6cb73c0b1426c3cb3f06c9f03536470432cfd3b63d2c21e88ac72e421327d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -2255,7 +2253,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -2280,7 +2277,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -2292,7 +2288,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7298,12 +7294,6 @@
 				"parameters": [
 					{
 						"in": "query",
-						"name": "harness",
-						"required": false,
-						"schemaHash": "871e6708ce594466212c531e7d6687d7710fff4a9d1f066041197ba53e6649e7"
-					},
-					{
-						"in": "query",
 						"name": "include_unusable",
 						"required": false,
 						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
@@ -8063,7 +8053,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "878bdeac40619605a5f532fa36dfebbaafc5c8aab57d0f6a666338bb755963c3"
+						"schemaHash": "80aece007c963d41842f8d70f85d18defe39c7db82cc3495dfdb89589689af3c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8154,7 +8144,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10709,7 +10699,6 @@
 						"description",
 						"git_identity",
 						"handoff_tools",
-						"harness",
 						"max_identical_tool_calls",
 						"mcp_servers",
 						"memory_stores",
@@ -10726,7 +10715,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "9aa6094a0dfe8d384b00f17eb3a9c3d79d27db07ed1210c41d2060abfb13bf3a"
+					"schemaHash": "57f895b486474006b2226d0975db3bef033be775d529b4bdd5ad0c2fa55f348a"
 				},
 				"responses": {
 					"201": {
@@ -10739,7 +10728,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -10764,7 +10752,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -10776,7 +10763,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10838,7 +10825,6 @@
 						"description",
 						"git_identity",
 						"handoff_tools",
-						"harness",
 						"max_identical_tool_calls",
 						"mcp_servers",
 						"memory_stores",
@@ -10857,7 +10843,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "6cb4b74b6b754b69f0dfe95cf3745a2b7dff1bbf3ec7db9418af6aef63d189ef"
+					"schemaHash": "b21093fcaf3783f9fd4a406837203eb03edd89bccd19b64a5707761ed0884a26"
 				},
 				"responses": {
 					"200": {
@@ -10870,7 +10856,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -10895,7 +10880,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -10907,7 +10891,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10978,7 +10962,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -11003,7 +10986,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -11015,7 +10997,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11422,7 +11404,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -11447,7 +11428,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -11459,7 +11439,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11531,7 +11511,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -11556,7 +11535,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -11568,7 +11546,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17873,7 +17851,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17987,7 +17965,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18086,7 +18064,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18379,7 +18357,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18674,7 +18652,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19103,9 +19081,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["harness", "model"],
+					"fields": ["model"],
 					"requiredFields": ["model"],
-					"schemaHash": "fa271b7be34727ab0f87c2e3f94703dcd4fc3d247c582469987828bcbaf364be"
+					"schemaHash": "f02ceb40c41523cb3869b0a5d779b41620074b320889470d0e8b2b141153bd25"
 				},
 				"responses": {
 					"200": {
@@ -19152,7 +19130,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21382,7 +21360,6 @@
 						"description",
 						"git_identity",
 						"handoff_tools",
-						"harness",
 						"max_identical_tool_calls",
 						"mcp_servers",
 						"memory_stores",
@@ -21399,7 +21376,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "9aa6094a0dfe8d384b00f17eb3a9c3d79d27db07ed1210c41d2060abfb13bf3a"
+					"schemaHash": "57f895b486474006b2226d0975db3bef033be775d529b4bdd5ad0c2fa55f348a"
 				},
 				"responses": {
 					"200": {
@@ -21412,7 +21389,6 @@
 							"draft",
 							"git_identity",
 							"handoff_tools",
-							"harness",
 							"id",
 							"max_identical_tool_calls",
 							"mcp_servers",
@@ -21437,7 +21413,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -21449,7 +21424,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "8d5f5fc215b77c932f00d99c603fc5bc7bc9b323d6fd6e8f07335b8cfe8d4805"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21934,7 +21909,7 @@
 			"AgentDraft": {
 				"fields": ["base_version", "changes", "updated_at"],
 				"required": ["base_version", "changes", "updated_at"],
-				"schemaHash": "abc75af824e67a1c9ba1ef3e2b1161875786b8b4c149fd63861f05e31976f282"
+				"schemaHash": "7c1f83551da0ea027d54d845d624294c58b4900c3c5df7d612f06e6a90e7c893"
 			},
 			"AgentGitIdentity": {
 				"fields": ["email", "name"],
@@ -25073,7 +25048,6 @@
 					"Actor",
 					"addModelUsage",
 					"AGENT_EFFORTS",
-					"AGENT_HARNESSES",
 					"AgentDefaultModelSpendLimit",
 					"AgentDescription",
 					"AgentEffort",
@@ -25642,7 +25616,6 @@
 					"SessionResource",
 					"SessionResourceId",
 					"SessionRuntime",
-					"SessionRuntimeSelection",
 					"SessionSnapshot",
 					"SessionStatus",
 					"SessionStreamEvent",
@@ -26107,7 +26080,6 @@
 					"SessionRunsCreateParams",
 					"SessionRunsListParams",
 					"SessionRuntime",
-					"SessionRuntimeSelection",
 					"SessionSelectRuntimeParams",
 					"SessionSnapshot",
 					"SessionStatus",
@@ -26741,7 +26713,6 @@
 					"Actor",
 					"addModelUsage",
 					"AGENT_EFFORTS",
-					"AGENT_HARNESSES",
 					"AgentDefaultModelSpendLimit",
 					"AgentDescription",
 					"AgentEffort",
@@ -27246,7 +27217,6 @@
 					"SessionMounts",
 					"SessionResourceId",
 					"SessionRuntime",
-					"SessionRuntimeSelection",
 					"SessionSnapshot",
 					"SessionStatus",
 					"SessionTitle",
@@ -27490,7 +27460,6 @@
 					"SessionMounts",
 					"SessionResourceId",
 					"SessionRuntime",
-					"SessionRuntimeSelection",
 					"SessionSnapshot",
 					"SessionStatus",
 					"SkillMount",
@@ -29154,12 +29123,6 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
-				},
-				{
 					"name": "idempotency-key",
 					"aliases": [],
 					"required": false,
@@ -29496,12 +29459,6 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
-				},
-				{
 					"name": "key",
 					"aliases": [],
 					"required": true,
@@ -29728,12 +29685,6 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
-				},
-				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
 				},
 				{
 					"name": "max-identical-tool-calls",
@@ -34145,12 +34096,6 @@
 			"args": [],
 			"flags": [
 				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
-				},
-				{
 					"name": "include-unusable",
 					"aliases": [],
 					"required": false,
@@ -34666,12 +34611,6 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
-				},
-				{
-					"name": "unrestricted-egress",
-					"aliases": [],
-					"required": false,
-					"type": "boolean"
 				}
 			]
 		},
@@ -35247,12 +35186,6 @@
 			"command": "checkfu sessions select-runtime",
 			"args": [],
 			"flags": [
-				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
-				},
 				{
 					"name": "model",
 					"aliases": [],
@@ -37390,7 +37323,6 @@
 				"description",
 				"git_identity",
 				"handoff_tools",
-				"harness",
 				"max_identical_tool_calls",
 				"mcp_servers",
 				"memory_stores",
@@ -37409,7 +37341,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "ca8f6b4a096c2b303de1c9cd7e02b7f88b7efff398a08f6106a1fe3a76ee11f3"
+			"schemaHash": "d80e57a562ca22efdd574d8043ff29d4295a745f2906159c43e5192443911146"
 		},
 		"automation": {
 			"fields": [
@@ -37454,6 +37386,23 @@
 			],
 			"schemaHash": "df60ea265df97008a03b7d43b4431d1bea8b3d7de1ee5f4830c7c477f8e8bdf7"
 		},
+		"budget": {
+			"fields": [
+				"$schema",
+				"action",
+				"hard_limit",
+				"metric",
+				"name",
+				"scope_kind",
+				"scope_resource_id",
+				"soft_limit",
+				"type",
+				"window_kind"
+			],
+			"required": ["hard_limit", "name"],
+			"defs": [],
+			"schemaHash": "677f63e9a52c828af4eae565e03689b30c75cc23ffe71b8628e2c4c6a694a40e"
+		},
 		"channel": {
 			"fields": [
 				"$schema",
@@ -37495,6 +37444,12 @@
 			"required": ["display_name"],
 			"defs": [],
 			"schemaHash": "4dbc60a5f03c61ae7267cbe26e8d436c1c4337caf5f3cdd3f3ca4cc73380443b"
+		},
+		"webhook": {
+			"fields": ["$schema", "description", "event_types", "filters", "type", "url"],
+			"required": ["event_types", "url"],
+			"defs": [],
+			"schemaHash": "224292594315fd0f6c246d13b1a12b7821f7b510e04338c7af394a85f3febfe2"
 		}
 	},
 	"mcp": {

@@ -82,7 +82,7 @@ globalThis.fetch = async (input, init) => {
 	return Response.json({
 		...common, ...resources, id: path.split("/").at(-1), type: "session", status: "idle", vault_ids: [], metadata: {},
 		title: null, turn: 0, usage: { input_tokens: 0, output_tokens: 0 },
-		agent: { type: "agent", ...agent, name: "Report writer", harness: "pi", model: { id: "fixture" }, system: null,
+		agent: { type: "agent", ...agent, name: "Report writer", model: { id: "fixture" }, system: null,
 			description: null, mcp_servers: [], tools: [], metadata: {} },
 	})
 }

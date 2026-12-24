@@ -18,11 +18,12 @@ import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
 import { withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
-import { remoteBody } from "../Project/Resources.ts"
+import { liveWebhook, remoteBody } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, fileType } from "../Project/Source.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { writeStderrLine } from "../TerminalOutput.ts"
+import { isJsonArray, isJsonObject } from "../Project/Json.ts"
 
 const exportable = [...resourceKinds.map((kind) => directories[kind]), "channels"]
 
@@ -66,11 +67,33 @@ const listResources = (api: CheckfuClient["api"], kind: ResourceKind) => {
 			return listAll<Resource>((page) =>
 				api.vaults.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
 			)
+		case "webhook":
+			return listAll<Resource>((page) =>
+				api.webhooks.list(pageQuery(page)).pipe(
+					Effect.mapBoth({
+						onSuccess: ({ data, ...rest }) => ({ ...rest, data: data.map(liveWebhook) }),
+						onFailure: formatClientError,
+					}),
+				),
+			)
+		case "budget":
+			// A session's budget ends with its session, so no project declares it.
+			return listAll<Resource>((page) =>
+				api.budgets.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			).pipe(
+				Effect.map((budgets) =>
+					budgets.filter((budget) => budget.type !== "budget" || budget.scope_kind !== "session"),
+				),
+			)
 	}
 }
 
 const nameOf = (resource: Resource) =>
-	resource.type === "vault" ? resource.display_name : resource.name
+	resource.type === "vault"
+		? resource.display_name
+		: resource.type === "webhook"
+			? resource.description || new URL(resource.url).hostname
+			: resource.name
 
 const slug = (text: string) =>
 	text
@@ -79,12 +102,6 @@ const slug = (text: string) =>
 		.replaceAll(/[^a-z0-9]+/gu, "-")
 		.replaceAll(/^-+|-+$/gu, "")
 		.slice(0, 60)
-
-const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-
-const isJsonArray = (value: Schema.Json | undefined): value is Schema.JsonArray =>
-	Array.isArray(value)
 
 const withField = (
 	object: Schema.JsonObject,
@@ -182,11 +199,36 @@ const withSubagentFiles = (
 		: body
 }
 
-/** An automation that names the exported resources by their files, so the project applies as one. */
+/** A definition that names the exported resources by their files, so the project applies as one. */
 const withFileReferences = (
+	kind: ResourceKind,
 	body: Schema.JsonObject,
 	files: ReadonlyMap<string, Exported>,
 ): Schema.JsonObject => {
+	if (kind === "budget") {
+		return withField(body, "scope_resource_id", idReference(body["scope_resource_id"], files))
+	}
+	if (kind === "webhook") {
+		const { filters } = body
+		return isJsonObject(filters)
+			? withField(
+					body,
+					"filters",
+					Object.fromEntries(
+						Object.entries(filters).map(([key, ids]) => [
+							key,
+							isJsonArray(ids) ? ids.map((id) => idReference(id, files) ?? id) : ids,
+						]),
+					),
+				)
+			: body
+	}
+	if (kind === "agent") {
+		return withSubagentFiles(body, files)
+	}
+	if (kind !== "automation") {
+		return body
+	}
 	const { agent, environment_id, vault_ids, resources, nodes } = body
 	const linked = [
 		["agent", agentReference(agent, files)],
@@ -297,13 +339,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				["type", kind],
 				...Object.entries(toJsonObject(body)),
 			])
-			const contents = stringify(
-				kind === "automation"
-					? withFileReferences(document, files)
-					: kind === "agent"
-						? withSubagentFiles(document, files)
-						: document,
-			)
+			const contents = stringify(withFileReferences(kind, document, files))
 			return { file, contents, entry: { kind, id: resource.id, hash: hashOf(resource) } }
 		})
 		if (named.includes("channels")) {
@@ -423,6 +459,6 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 
 export const exportCommand = Command.make("export", flags, runExport).pipe(
 	Command.withDescription(
-		"Write the workspace's Agents, Environments, Automations, Memory Stores, Vaults and Channels as the files checkfu apply reads, with a lockfile that matches them. Secrets are never written. Then checkfu apply --dry-run reports each one unchanged.",
+		"Write the workspace's Agents, Environments, Automations, Memory Stores, Vaults, Webhooks, Budgets and Channels as the files checkfu apply reads, with a lockfile that matches them. Secrets are never written. Then checkfu apply --dry-run reports each one unchanged.",
 	),
 )

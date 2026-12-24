@@ -82,7 +82,6 @@ const journey = async (flow: "existing" | "pending") => {
 					return Response.json({
 						type: "agent",
 						metadata: {},
-						harness: "pi",
 						id: agent,
 						version: 1,
 						name: "Inbox",

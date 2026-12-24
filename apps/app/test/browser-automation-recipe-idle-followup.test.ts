@@ -47,7 +47,7 @@ it.skipIf(!required && !chrome)(
 			})
 			try {
 				const [agent, environment] = await Promise.all([
-					sdk.agents.create({ name: "Export observer", harness: "pi", model: "gpt-4o-mini" }),
+					sdk.agents.create({ name: "Export observer", model: "gpt-4o-mini" }),
 					sdk.environments.create({ name: "Export workspace" }),
 				])
 				const idleAt = (id: string, turn: number) =>

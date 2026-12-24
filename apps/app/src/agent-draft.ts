@@ -1,15 +1,10 @@
 import type {
 	AgentEffort,
 	AgentGitIdentity,
-	AgentHarness,
 	ProviderCredentialId,
 	ResourceMetadata,
 } from "@checkfu/sdk/Schemas"
-import {
-	DEFAULT_AGENT_HARNESS,
-	isAgentHarness,
-	normalizeAgentCreateBody,
-} from "@checkfu/sdk/AgentInput"
+import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { AgentToolInput, CreateAgentBody } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAgent } from "@checkfu/sdk/client"
@@ -82,7 +77,6 @@ export const settingsOfAgent = (agent: Settings): Settings => pick(agent, settin
 
 export interface AgentDraft extends Settings {
 	readonly name: string
-	readonly harness: AgentHarness | ""
 	readonly repliesOnly: boolean
 	readonly model: string
 	readonly modelEffort?: AgentEffort | null | undefined
@@ -104,14 +98,10 @@ export interface AgentDraft extends Settings {
 export const modelArgs = (
 	{ draft }: { readonly draft: AgentDraft },
 	search = draft.model.trim(),
-) => ({
-	search,
-	...(draft.harness === "" ? {} : { harness: draft.harness }),
-})
+) => ({ search })
 
 export const emptyDraft: AgentDraft = {
 	name: "",
-	harness: DEFAULT_AGENT_HARNESS,
 	repliesOnly: false,
 	model: "",
 	system: null,
@@ -179,10 +169,7 @@ export const withoutServer = (draft: AgentDraft, row: string): AgentDraft => ({
 	servers: draft.servers.filter((server) => server.row !== row),
 })
 
-export const draftOf = ({
-	harness = DEFAULT_AGENT_HARNESS,
-	...input
-}: Omit<CreateAgentBody, "harness"> & { readonly harness?: string | undefined }): AgentDraft => {
+export const draftOf = (input: Omit<CreateAgentBody, "harness">): AgentDraft => {
 	const agent = normalizeAgentCreateBody(input)
 	const builtins = (agent.tools ?? []).find(
 		(tool): tool is BuiltinToolset => tool.type === "agent_toolset",
@@ -190,7 +177,6 @@ export const draftOf = ({
 	const otherTools = (agent.tools ?? []).filter(isOtherTool)
 	return {
 		name: agent.name,
-		harness: isAgentHarness(harness) ? harness : "",
 		repliesOnly: agent.replies_only === true,
 		model: agent.model.id,
 		...(agent.model.effort === undefined ? {} : { modelEffort: agent.model.effort }),
