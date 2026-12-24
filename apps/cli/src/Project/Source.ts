@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema"
 import * as YAML from "yaml"
 import { usageError } from "../Errors.ts"
 import { resolveTextOrFile } from "../Input.ts"
+import { isJsonArray, isJsonObject } from "./Json.ts"
 
 export const directories = {
 	agent: "agents",
@@ -277,10 +278,6 @@ function* discover(
 	}
 	return files
 }
-
-const isJsonArray = Schema.is(Schema.Array(Schema.Json))
-const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
 
 type ReferenceField = "agent" | "environment_id" | "vault_ids" | "resources"
 
