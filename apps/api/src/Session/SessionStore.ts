@@ -199,6 +199,8 @@ export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
 export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	runId: Schema.String,
 	evalRunId: Schema.optionalKey(Schema.String),
+	/** The session whose turn started this one as its subagent. */
+	parentSessionId: Schema.optionalKey(Schema.String),
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	agentId: Schema.String,
@@ -1737,12 +1739,49 @@ export const makeSessionStore = (
 		}
 	}
 
+	const turnSpend = (turn: number) => {
+		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
+		const row = sqlOne(
+			sql,
+			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ?",
+			turn,
+		)
+		if (row === undefined) {
+			return { cost: { micro_usd: null, unpriced_requests: 0, settled: true } }
+		}
+		const unpriced = rowNumber(row, "unpriced")
+		return {
+			cost: {
+				micro_usd: unpriced > 0 ? null : rowNumber(row, "cost"),
+				unpriced_requests: unpriced,
+				settled: rowNumber(row, "open") === 0,
+			},
+			...(rowNullableNumber(row, "last") === null
+				? {}
+				: {
+						context: {
+							used_tokens: rowNumber(row, "used"),
+							compacted: rowNumber(row, "compactions") > 0,
+						},
+					}),
+		}
+	}
+
 	const insertEvent = (
 		input: EventInput,
-		payloadJson: string,
-		bytes: number,
+		preparedJson: string,
+		preparedBytes: number,
 		spilloverR2Key: string | null,
 	): SessionEventRow => {
+		const payloadJson =
+			input.type === "session.status_idle"
+				? JSON.stringify({
+						...JSON.parse(preparedJson),
+						...turnSpend(input.turn),
+					})
+				: preparedJson
+		const bytes =
+			payloadJson === preparedJson ? preparedBytes : textEncoder.encode(payloadJson).byteLength
 		const ts = now()
 		const commitId = input.commitId ?? null
 		const inserted = sqlOne(
@@ -2064,7 +2103,7 @@ FROM session_meta WHERE id=1`,
 	): void => {
 		const meta = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id, (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS subagent_parent FROM session_meta WHERE id = 1",
 		)
 		const settledBy = run.settledBy
 		if (meta === undefined || settledBy === null) {
@@ -2083,11 +2122,13 @@ FROM session_meta WHERE id=1`,
 		const sessionId = rowString(meta, "session_id")
 		const candidate = runHandoffCandidate(run)
 		const evalRunId = meta["eval_run_id"]
+		const parentSessionId = meta["subagent_parent"]
 		enqueueOutbox(
 			"run_summary",
 			{
 				runId: sessionRunId(sessionId, run.turn),
 				...(typeof evalRunId === "string" ? { evalRunId } : {}),
+				...(typeof parentSessionId === "string" ? { parentSessionId } : {}),
 				workspaceId: rowString(meta, "tenant_id"),
 				sessionId,
 				agentId: rowString(meta, "agent_id"),

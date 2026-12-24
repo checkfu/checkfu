@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type {
+	CachedTokens,
 	SessionModelRequestPageItem,
 	SessionUsageSummaryRecord,
 } from "../Session/SessionRuntimeStore.ts"
@@ -24,17 +25,16 @@ const parsePricing = (raw: string): ModelPricingSnapshot => {
 	}
 }
 
-const tokens = (state: {
-	readonly input_tokens: number
-	readonly output_tokens: number
-}): ModelUsage => ({
+const tokens = (
+	state: CachedTokens & { readonly input_tokens: number; readonly output_tokens: number },
+): ModelUsage => ({
 	input_tokens: state.input_tokens,
 	output_tokens: state.output_tokens,
-	cache_read_input_tokens: 0,
-	cache_creation_input_tokens: 0,
+	cache_read_input_tokens: state.cache_read_tokens,
+	cache_creation_input_tokens: state.cache_write_5m_tokens + state.cache_write_1h_tokens,
 	cache_creation: {
-		ephemeral_5m_input_tokens: 0,
-		ephemeral_1h_input_tokens: 0,
+		ephemeral_5m_input_tokens: state.cache_write_5m_tokens,
+		ephemeral_1h_input_tokens: state.cache_write_1h_tokens,
 	},
 })
 

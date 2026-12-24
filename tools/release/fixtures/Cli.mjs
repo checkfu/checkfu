@@ -332,6 +332,19 @@ assert.deepEqual(
 	[2, 1],
 )
 await listed(["agents", "list", "--limit", "100"], agent.id)
+const supportAgent = [
+	"agents",
+	"put-by-key",
+	"--key",
+	"cli-support",
+	"--name",
+	"Keyed",
+	"--model",
+	"gpt-4o-mini",
+]
+const keyedAgent = await run(supportAgent)
+assert.deepEqual(await run(supportAgent), keyedAgent)
+assert.deepEqual(await run(["agents", "get-by-key", "--key", "cli-support"]), keyedAgent)
 const drafting = await run(["agents", "create", "--name", "CLI draft", "--model", "gpt-4o-mini"])
 const draftingId = ["--agent-id", drafting.id]
 await fails(["agents", "publish", ...draftingId], 5, /409/)
@@ -1010,6 +1023,12 @@ await assert.rejects(
 		"aGVsbG8=",
 	]),
 )
+for (const args of [
+	["delete-file", "--path", "/workspace/note.txt"],
+	["move-file", "--from", "/workspace/note.txt", "--to", "/workspace/moved.txt"],
+]) {
+	await assert.rejects(run(["sessions:workspace", ...args, ...sessionId]))
+}
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data

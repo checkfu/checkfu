@@ -61,6 +61,7 @@
 							"concepts/environments",
 							"concepts/sessions",
 							"concepts/tools",
+							"concepts/failure-handling",
 							"concepts/models-and-providers",
 							"concepts/vaults",
 							"concepts/memory-stores",

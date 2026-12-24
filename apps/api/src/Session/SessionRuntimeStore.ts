@@ -55,8 +55,27 @@ export interface SessionOutputRecord {
 	readonly saved_at: number
 }
 
+/** The part of a request's input tokens its provider read from or wrote to a cache. */
+export interface CachedTokens {
+	readonly cache_read_tokens: number
+	readonly cache_write_5m_tokens: number
+	readonly cache_write_1h_tokens: number
+}
+
+const NO_CACHED_TOKENS: CachedTokens = {
+	cache_read_tokens: 0,
+	cache_write_5m_tokens: 0,
+	cache_write_1h_tokens: 0,
+}
+
+const cachedTokens = (row: SqlRow): CachedTokens => ({
+	cache_read_tokens: rowNumber(row, "cache_read_tokens"),
+	cache_write_5m_tokens: rowNumber(row, "cache_write_5m_tokens"),
+	cache_write_1h_tokens: rowNumber(row, "cache_write_1h_tokens"),
+})
+
 /** Individual model request accounting row persisted in `session_model_requests`. */
-export interface SessionModelRequestRecord {
+export interface SessionModelRequestRecord extends CachedTokens {
 	readonly request_id: string
 	readonly turn: number
 	readonly provider: string
@@ -79,7 +98,7 @@ export interface SessionModelRequestPageItem extends SessionModelRequestRecord {
 }
 
 /** Aggregated model request counts, token totals, and settled cost for a session. */
-export interface SessionUsageSummaryRecord {
+export interface SessionUsageSummaryRecord extends CachedTokens {
 	readonly requests_started: number
 	readonly requests_settled: number
 	readonly unpriced_requests: number
@@ -189,6 +208,7 @@ const decodeModelRequest = (row: SqlRow): SessionModelRequestRecord => {
 		input_tokens: rowNumber(row, "input_tokens"),
 		output_tokens: rowNumber(row, "output_tokens"),
 		total_tokens: rowNumber(row, "total_tokens"),
+		...cachedTokens(row),
 		cost_micro_usd: rowNumber(row, "cost_micro_usd"),
 		priced: rowNumber(row, "priced") !== 0,
 		cost_reported: rowNumber(row, "cost_reported") !== 0,
@@ -462,6 +482,7 @@ export const makeSessionRuntimeStore = (
 				input_tokens: 0,
 				output_tokens: 0,
 				total_tokens: 0,
+				...NO_CACHED_TOKENS,
 				cost_micro_usd: 0,
 				priced: true,
 				cost_reported: false,
@@ -490,13 +511,15 @@ export const makeSessionRuntimeStore = (
 		readonly cost_micro_usd: number
 		readonly priced: boolean
 		readonly cost_reported?: boolean
+		readonly cached?: CachedTokens
 	}): SessionModelRequestRecord | null => {
 		const ts = now()
+		const cached = input.cached ?? NO_CACHED_TOKENS
 		// Only a started request settles, so a late or repeated settlement changes nothing.
 		const settle = (): SessionModelRequestRecord | null => {
 			const row = sqlOne(
 				sql,
-				"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, cost_reported = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
+				"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, cost_reported = ?, cache_read_tokens = ?, cache_write_5m_tokens = ?, cache_write_1h_tokens = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
 				input.status,
 				input.input_tokens,
 				input.output_tokens,
@@ -504,6 +527,9 @@ export const makeSessionRuntimeStore = (
 				input.cost_micro_usd,
 				input.priced ? 1 : 0,
 				input.priced && input.cost_reported === true ? 1 : 0,
+				cached.cache_read_tokens,
+				cached.cache_write_5m_tokens,
+				cached.cache_write_1h_tokens,
 				ts,
 				input.request_id,
 			)
@@ -573,7 +599,7 @@ export const makeSessionRuntimeStore = (
 	const getUsageSummary = (): SessionUsageSummaryRecord => {
 		const row = sqlOne(
 			sql,
-			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status IN ('settled', 'failed') THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
+			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status IN ('settled', 'failed') THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_write_5m_tokens), 0) AS cache_write_5m_tokens, COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
 		)
 		if (row === undefined) {
 			return {
@@ -584,6 +610,7 @@ export const makeSessionRuntimeStore = (
 				known_cost_micro_usd: 0,
 				input_tokens: 0,
 				output_tokens: 0,
+				...NO_CACHED_TOKENS,
 				recorded_since: 0,
 			}
 		}
@@ -595,6 +622,7 @@ export const makeSessionRuntimeStore = (
 			known_cost_micro_usd: rowNumber(row, "known_cost_micro_usd"),
 			input_tokens: rowNumber(row, "input_tokens"),
 			output_tokens: rowNumber(row, "output_tokens"),
+			...cachedTokens(row),
 			recorded_since: rowNumber(row, "recorded_since"),
 		}
 	}

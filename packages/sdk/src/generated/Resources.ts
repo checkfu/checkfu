@@ -102,6 +102,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "experiment">,
 		EndpointJsonBody<"agents", "experiment">
 	>
+	readonly "agents.getByKey": OperationShape<
+		EndpointParams<"agents", "getByKey">,
+		EndpointQuery<"agents", "getByKey">,
+		RequestBody<"agents", "getByKey">,
+		EndpointSuccess<"agents", "getByKey">,
+		EndpointJsonSuccess<"agents", "getByKey">,
+		EndpointJsonBody<"agents", "getByKey">
+	>
 	readonly "agents.getProfile": OperationShape<
 		EndpointParams<"agents", "getProfile">,
 		EndpointQuery<"agents", "getProfile">,
@@ -149,6 +157,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"agents", "publish">,
 		EndpointJsonSuccess<"agents", "publish">,
 		EndpointJsonBody<"agents", "publish">
+	>
+	readonly "agents.putByKey": OperationShape<
+		EndpointParams<"agents", "putByKey">,
+		EndpointQuery<"agents", "putByKey">,
+		RequestBody<"agents", "putByKey">,
+		EndpointSuccess<"agents", "putByKey">,
+		EndpointJsonSuccess<"agents", "putByKey">,
+		EndpointJsonBody<"agents", "putByKey">
 	>
 	readonly "agents.retrieve": OperationShape<
 		EndpointParams<"agents", "get">,
@@ -1836,6 +1852,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonBody<"sessions", "listUsageRequests">
 	>
+	readonly "sessions.workspace.deleteFile": OperationShape<
+		EndpointParams<"sessions", "deleteWorkspaceFile">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		RequestBody<"sessions", "deleteWorkspaceFile">,
+		EndpointSuccess<"sessions", "deleteWorkspaceFile">,
+		EndpointJsonSuccess<"sessions", "deleteWorkspaceFile">,
+		EndpointJsonBody<"sessions", "deleteWorkspaceFile">
+	>
 	readonly "sessions.workspace.listCommits": OperationShape<
 		EndpointParams<"sessions", "listWorkspaceCommits">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
@@ -1851,6 +1875,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "listWorkspaceFiles">,
 		EndpointJsonSuccess<"sessions", "listWorkspaceFiles">,
 		EndpointJsonBody<"sessions", "listWorkspaceFiles">
+	>
+	readonly "sessions.workspace.moveFile": OperationShape<
+		EndpointParams<"sessions", "moveWorkspaceFile">,
+		EndpointQuery<"sessions", "moveWorkspaceFile">,
+		RequestBody<"sessions", "moveWorkspaceFile">,
+		EndpointSuccess<"sessions", "moveWorkspaceFile">,
+		EndpointJsonSuccess<"sessions", "moveWorkspaceFile">,
+		EndpointJsonBody<"sessions", "moveWorkspaceFile">
 	>
 	readonly "sessions.workspace.readFile": OperationShape<
 		EndpointParams<"sessions", "getWorkspaceFile">,
@@ -2541,6 +2573,38 @@ export class EffectAgentsResource {
 		)
 	}
 
+	/** Get the active agent made with this key. */
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "getByKey">>, CheckfuSdkError>
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "getByKey">, CheckfuSdkError>
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "getByKey"> | WithResponse<EndpointSuccess<"agents", "getByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("agents", "getByKey", { key: keyParam }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("agents.getByKey", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.agents.getByKey", "idempotent", options, () =>
+						this.#runtime.raw.agents.getByKey({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
 	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
 	getProfile(
 		agentId: PathParam<"agents", "getProfile", "agent_id">,
@@ -2823,6 +2887,48 @@ export class EffectAgentsResource {
 							decodeResponse(CheckfuApi, { group: "agents", endpoint: "publish" }),
 						),
 					),
+			),
+			options,
+		)
+	}
+
+	/** Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID. */
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "putByKey">>, CheckfuSdkError>
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "putByKey">, CheckfuSdkError>
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "putByKey"> | WithResponse<EndpointSuccess<"agents", "putByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("agents", "putByKey", { key: keyParam }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("agents.putByKey", options), () =>
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.agents.putByKey",
+						"idempotent",
+						options,
+						() =>
+							this.#runtime.raw.agents.putByKey({
+								params: pathParams,
+								payload: requestPayload("agents", "putByKey", params),
+								responseMode: "decoded-and-response",
+							}),
+						decodeResponse(CheckfuApi, { group: "agents", endpoint: "putByKey" }),
+					),
+				),
 			),
 			options,
 		)
@@ -3820,7 +3926,15 @@ export class EffectAuditResource {
 			EffectFlatMap(forbidIdempotencyKey("audit.export", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.audit.export", "idempotent", options, () =>
 					this.#runtime.raw.audit.export({
-						query: params?.["action"] === undefined ? {} : { action: params?.["action"] },
+						query: {
+							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["actor_id"] === undefined ? {} : { actor_id: params["actor_id"] }),
+							...(params?.["resource_id"] === undefined
+								? {}
+								: { resource_id: params["resource_id"] }),
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+						},
 						responseMode: "decoded-and-response",
 					}),
 				),
@@ -3852,6 +3966,12 @@ export class EffectAuditResource {
 					this.#runtime.raw.audit.list({
 						query: {
 							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["actor_id"] === undefined ? {} : { actor_id: params["actor_id"] }),
+							...(params?.["resource_id"] === undefined
+								? {}
+								: { resource_id: params["resource_id"] }),
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 						},
@@ -12646,6 +12766,58 @@ export class EffectSessionsWorkspaceResource {
 		this.#runtime = runtime
 	}
 
+	/** Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	deleteFile(
+		sessionId: PathParam<"sessions", "deleteWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "deleteWorkspaceFile">>, CheckfuSdkError>
+	deleteFile(
+		sessionId: PathParam<"sessions", "deleteWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "deleteWorkspaceFile">, CheckfuSdkError>
+	deleteFile(
+		sessionId: PathParam<"sessions", "deleteWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "deleteWorkspaceFile">
+		| WithResponse<EndpointSuccess<"sessions", "deleteWorkspaceFile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "deleteWorkspaceFile", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.deleteFile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.deleteFile",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.deleteWorkspaceFile({
+									params: pathParams,
+									query: {
+										path: params["path"],
+										...(params?.["expected_commit"] === undefined
+											? {}
+											: { expected_commit: params["expected_commit"] }),
+										...(params?.["expected_sha256"] === undefined
+											? {}
+											: { expected_sha256: params["expected_sha256"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
 	listCommits(
 		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
@@ -12823,6 +12995,51 @@ export class EffectSessionsWorkspaceResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	moveFile(
+		sessionId: PathParam<"sessions", "moveWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "moveWorkspaceFile">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "moveWorkspaceFile">>, CheckfuSdkError>
+	moveFile(
+		sessionId: PathParam<"sessions", "moveWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "moveWorkspaceFile">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "moveWorkspaceFile">, CheckfuSdkError>
+	moveFile(
+		sessionId: PathParam<"sessions", "moveWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "moveWorkspaceFile">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "moveWorkspaceFile">
+		| WithResponse<EndpointSuccess<"sessions", "moveWorkspaceFile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "moveWorkspaceFile", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.moveFile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.moveFile",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.moveWorkspaceFile({
+									params: pathParams,
+									payload: requestPayload("sessions", "moveWorkspaceFile", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "moveWorkspaceFile" }),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400, and downloads whole or by range from /v1/sessions/{session_id}/workspace/files/raw. Pass at_commit to read the file as it was at an earlier commit. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */

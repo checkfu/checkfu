@@ -71,6 +71,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_getAgentByKey",
+		title: "Get an agent by your own key",
+		description: "Get the active agent made with this key.",
+		method: "GET",
+		path: "/v1/agents/by-key/{key}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "agents_getProfile",
 		title: "Read the current agent version and profile generation",
 		description:
@@ -145,6 +155,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
+	},
+	{
+		name: "agents_putAgentByKey",
+		title: "Create or update an agent by your own key",
+		description:
+			"Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID.",
+		method: "PUT",
+		path: "/v1/agents/by-key/{key}",
+		readOnly: false,
+		idempotent: true,
+		destructive: false,
 	},
 	{
 		name: "agents_rollbackAgent",
@@ -1588,6 +1609,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_deleteWorkspaceFile",
+		title: "Delete a file from a session's workspace",
+		description:
+			"Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+		method: "DELETE",
+		path: "/v1/sessions/{session_id}/workspace/files",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+	},
+	{
 		name: "sessions_forkSession",
 		title: "Fork a session",
 		description:
@@ -1794,6 +1826,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
+	},
+	{
+		name: "sessions_moveWorkspaceFile",
+		title: "Move a file in a session's workspace",
+		description:
+			"Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/workspace/files/move",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
 	},
 	{
 		name: "sessions_replayTurn",

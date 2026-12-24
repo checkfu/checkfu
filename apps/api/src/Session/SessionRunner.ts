@@ -21,6 +21,7 @@ import {
 	toolConfirmationId,
 	usageOf,
 } from "@checkfu/domain/Session"
+import type { CachedTokens } from "./SessionRuntimeStore.ts"
 import type {
 	HarnessTurnTiming,
 	HarnessReply,
@@ -203,6 +204,15 @@ export interface ForkSessionInput {
 	readonly at_seq?: number
 	readonly title?: string | null
 	readonly metadata_json?: string
+	/** What the fork runs, whole. Without it the fork runs what its source does. */
+	readonly configuration?: {
+		readonly overrides_json: string
+		readonly mcp_server_credentials?: OpenSessionInput["mcp_server_credentials"]
+		/** The model, when it differs from the source's: a runtime chosen for the source gives way. */
+		readonly model?: SessionRuntime["model"]
+	}
+	/** Null for none. Without it the fork has its source's. */
+	readonly model_spend_limit_micro_usd?: number | null
 	readonly idempotency?: {
 		readonly key_hash: string
 		readonly fingerprint: string
@@ -411,6 +421,7 @@ export interface SessionRunnerService {
 		readonly cost_micro_usd: number
 		readonly priced: boolean
 		readonly cost_reported?: boolean
+		readonly cached?: CachedTokens
 		readonly record_workspace_budgets?: boolean
 		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
@@ -2270,6 +2281,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? {}
 					: { channel_conversation: input.channel_conversation }),
 				...(input.connect_vault === undefined ? {} : { connect_vault: input.connect_vault }),
+				...(input.connect_link === undefined ? {} : { connect_link: input.connect_link }),
 				...(unattended === undefined ? {} : { unattended }),
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}
@@ -3600,6 +3612,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				cost_micro_usd: input.cost_micro_usd,
 				priced: input.priced,
 				...(input.cost_reported === true ? { cost_reported: true } : {}),
+				...(input.cached === undefined ? {} : { cached: input.cached }),
 			})
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
@@ -3801,7 +3814,15 @@ const executeForkSession = (
 		}
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
-		const runtime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
+		const sourceRuntime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
+		const runtime =
+			sourceRuntime === undefined || input.configuration?.model === undefined
+				? sourceRuntime
+				: { ...sourceRuntime, model: input.configuration.model }
+		const spendLimit =
+			input.model_spend_limit_micro_usd === undefined
+				? sourceExt.model_spend_limit_micro_usd
+				: (input.model_spend_limit_micro_usd ?? undefined)
 		const keptTurn = firstPage.endedTurnAtSeq
 		const published = (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
 		let initializedByThisCall = false
@@ -3828,9 +3849,7 @@ const executeForkSession = (
 					lineageId: firstPage.lineageId,
 					refName: forkRefName,
 					parentSessionId: input.source_session_id,
-					...(sourceExt.model_spend_limit_micro_usd === undefined
-						? {}
-						: { limitMicroUsd: sourceExt.model_spend_limit_micro_usd }),
+					...(spendLimit === undefined ? {} : { limitMicroUsd: spendLimit }),
 					pendingFork: true,
 					...(input.idempotency === undefined ? {} : { forkIdentity: input.idempotency }),
 				})
@@ -3909,18 +3928,20 @@ const executeForkSession = (
 				environment_id: sourceMeta.environmentId,
 				harness: sourceMeta.harness,
 				model: sourceMeta.model,
-				// A fork keeps the source's own limit, given below, and takes no default.
+				// A fork has its source's limit or the one it was given, below, and takes no default.
 				agent_default_model_spend_limit_micro_usd: null,
 				title: input.title === undefined ? sourceDetails.title : input.title,
 				metadata_json: input.metadata_json ?? sourceDetails.metadata_json,
-				overrides_json: sourceDetails.overrides_json,
+				overrides_json:
+					input.configuration === undefined
+						? sourceDetails.overrides_json
+						: input.configuration.overrides_json,
 				resources: decodeSessionResourcesJson(sourceDetails.resources_json),
-				mcp_server_credentials: sourceExt.mcp_server_credentials,
+				mcp_server_credentials:
+					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
-				...(sourceExt.model_spend_limit_micro_usd === undefined
-					? {}
-					: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),
+				...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 				lineage_id: firstPage.lineageId,
 				ref_name: forkRefName,
 				parent_session_id: input.source_session_id,

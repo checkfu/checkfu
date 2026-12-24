@@ -35,6 +35,7 @@ import {
 } from "./TenantStore.ts"
 import type { TenantEvalStore } from "./TenantEvalStore.ts"
 import type {
+	AuditFilter,
 	ApiKeyRecord,
 	TenantAgentCreateResult,
 	TenantAgentMutationResult,
@@ -227,7 +228,7 @@ export type TenantObjectShape = {
 	readonly insertAuditChainRow: (row: TenantAuditChainRow) => Effect.Effect<void>
 	readonly listAuditChainRows: (
 		workspaceId: string,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
+		options?: AuditFilter & { readonly limit?: number; readonly page?: number },
 	) => Effect.Effect<{
 		readonly records: ReadonlyArray<TenantAuditChainRow>
 		readonly next_page: string | null

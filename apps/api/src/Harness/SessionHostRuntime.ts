@@ -333,13 +333,13 @@ export const sessionHostRoutes = (
 					"verify",
 					Effect.orDie(workspace(sessionId).verify(token, step)),
 				),
-			writeWorkspaceFile: (sessionId, token, path, content) =>
+			editWorkspaceFile: (sessionId, token, edit) =>
 				traceRpcEffect(
 					telemetry,
 					"SessionHostWorker",
 					"SessionWorkspace",
-					"writeFile",
-					Effect.orDie(workspace(sessionId).writeFile(token, path, content)),
+					"editFile",
+					Effect.orDie(workspace(sessionId).editFile(token, edit)),
 				),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				traceRpcEffect(

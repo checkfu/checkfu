@@ -10,6 +10,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"agents.create": {
 		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
+	"agents.getByKey": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
 	"agents.list": {
 		object: {
 			data: {
@@ -26,6 +29,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"agents.publish": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
+	"agents.putByKey": {
 		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.retrieve": {
@@ -370,6 +376,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
+	"sessions.browser.createLiveView": { object: { tabs: { default: [] } } },
 	"sessions.create": {
 		object: {
 			vault_ids: { default: [] },

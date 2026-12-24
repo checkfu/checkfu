@@ -111,25 +111,6 @@ describe("reasoning effort parity across harnesses", () => {
 		},
 	)
 
-	it("keeps reasoning effort enabled across every AGENT_HARNESSES entry in AgentForm", async () => {
-		stubApi(() => ({ body: { data: [], next_page: null } }))
-		const page = await mountView("/agents/new", (container) =>
-			BrowserHost.mountEffect(AgentForm, Effect.succeed({ current: null }), container),
-		)
-		try {
-			const harnessSelect = await page.findByLabelText<HTMLSelectElement>("Harness")
-			for (const harness of AGENT_HARNESSES) {
-				await choose(harnessSelect, harness)
-				const effort = await page.findByLabelText<HTMLSelectElement>("Reasoning effort")
-				const options = [...effort.querySelectorAll("option")]
-				expect(options.length).toBeGreaterThan(1)
-				expect(options.every((option) => !option.disabled)).toBe(true)
-			}
-		} finally {
-			await page.unmount()
-		}
-	})
-
 	it.each(AGENT_HARNESSES)(
 		"renders and emits reasoning effort overrides in SessionAgentSettings for %s",
 		async (harness) => {

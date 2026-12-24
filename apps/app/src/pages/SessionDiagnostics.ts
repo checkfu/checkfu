@@ -26,7 +26,7 @@ import {
 	SessionKey,
 	SessionSnapshot,
 } from "../effect-ui/SessionData.ts"
-import { agentEffortLabels, harnessLabel, harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels } from "../effort-labels.ts"
 import { sessionModelId } from "../session-summary.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
 import { sessionRecordedEventsTriggerId } from "../session-navigation.ts"
@@ -151,7 +151,6 @@ const newSessionHref = "/sessions/new"
 
 const RuntimeMessage = UiSchema.TaggedEnum({
 	OpenNewSession: {},
-	Harness: { value: Harness },
 	Model: { value: Schema.String },
 	Focus: {},
 	Retry: {},
@@ -169,7 +168,7 @@ const RuntimeSettings = Html.component({
 		usesSavedCredential: Schema.Boolean,
 	}),
 	model: Schema.Struct({
-		...Runtime,
+		model: Schema.String,
 		active: Schema.Boolean,
 		pending: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
@@ -179,8 +178,8 @@ const RuntimeSettings = Html.component({
 	queries: {
 		models: {
 			query: FindModels,
-			args: ({ model }) =>
-				model.active ? { value: model.model.trim(), harness: model.harness } : undefined,
+			args: ({ model, props }) =>
+				model.active ? { value: model.model.trim(), harness: props.harness } : undefined,
 			dropPrevious: true,
 			restore: false,
 		},
@@ -188,7 +187,6 @@ const RuntimeSettings = Html.component({
 })
 	.make({
 		init: ({ props }) => ({
-			harness: props.harness,
 			model: props.model,
 			active: false,
 			pending: false,
@@ -196,8 +194,6 @@ const RuntimeSettings = Html.component({
 		}),
 		update: {
 			OpenNewSession: ($) => $.run(Navigate.make({ href: newSessionHref })),
-			Harness: ($, { value }) =>
-				$.evolve({ harness: value, model: value === $.props.harness ? $.props.model : "" }),
 			Model: ($, { value }) => $.evolve({ model: value }),
 			Focus: ($) => ($.model.active ? $.model : $.evolve({ active: true })),
 			Retry: ($) =>
@@ -208,17 +204,12 @@ const RuntimeSettings = Html.component({
 			Change: ($) => {
 				const { props, model } = $
 				const id = model.model.trim()
-				if (
-					!props.available ||
-					model.pending ||
-					id === "" ||
-					(model.harness === props.harness && id === props.model)
-				) {
+				if (!props.available || model.pending || id === "" || id === props.model) {
 					return model
 				}
 				return $.evolve({ pending: true, error: null }).run(
 					Command.map(
-						ChangeRuntime.make({ sessionId: props.sessionId, harness: model.harness, model: id }),
+						ChangeRuntime.make({ sessionId: props.sessionId, harness: props.harness, model: id }),
 						(error) => RuntimeMessage.Changed({ error }),
 					),
 				)
@@ -226,9 +217,8 @@ const RuntimeSettings = Html.component({
 			Changed: ($, { error }) => $.evolve({ pending: false, error }),
 		},
 		view: (h, model) => {
-			const { available, harness, model: original, usesSavedCredential } = h.props
-			const canChange =
-				model.model.trim() !== "" && (model.harness !== harness || model.model.trim() !== original)
+			const { available, model: original, usesSavedCredential } = h.props
+			const canChange = model.model.trim() !== "" && model.model.trim() !== original
 			const options = valueOf(h.queries.models)
 			const problem =
 				errorOf(h.queries.models) ??
@@ -236,7 +226,7 @@ const RuntimeSettings = Html.component({
 			const list = h.id("model-suggestions")
 			const providerHint = h.id("saved-model-provider")
 			return h.details.attrs(sx(styles.stack)).children(
-				h.summary.attrs(sx(styles.summary)).children("Change harness or model"),
+				h.summary.attrs(sx(styles.summary)).children("Change model"),
 				h.form
 					.attrs(sx(styles.stack))
 					.on("submit", RuntimeMessage.Change())
@@ -256,19 +246,6 @@ const RuntimeSettings = Html.component({
 							.attrs(sx(styles.stack))
 							.disabled(model.pending || !available)
 							.children(
-								Field(h, { id: h.id("harness"), label: "Harness" }, (attrs) => [
-									Select(h)
-										.attrs(attrs)
-										.value(model.harness)
-										.on("change", ({ value }) =>
-											isAgentHarness(value) ? RuntimeMessage.Harness({ value }) : undefined,
-										)
-										.children(
-											AGENT_HARNESSES.map((value) =>
-												h.option.key(value).attr("value", value).children(harnessLabels[value]),
-											),
-										),
-								]),
 								Field(
 									h,
 									{
@@ -760,7 +737,6 @@ export const SessionDiagnostics = Html.component({
 			return h.section.attrs({ "aria-label": "Session details", ...sx(styles.section) }).children(
 				toolbar,
 				DescriptionList(h, [
-					...Description(h, "Harness", [harnessLabel(harness)]),
 					...Description(h, "Model", [model]),
 					...(effort === undefined
 						? []

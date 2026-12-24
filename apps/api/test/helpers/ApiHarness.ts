@@ -1082,9 +1082,19 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
-			writeWorkspaceFile: (sessionId, token, path, content) =>
+			editWorkspaceFile: (sessionId, token, edit) =>
 				Effect.sync(() => {
-					workspaceCalls.push(`write ${sessionId} ${token.turn} ${path} ${content.byteLength}`)
+					const what =
+						edit.type === "write"
+							? ` ${edit.content.byteLength}`
+							: edit.type === "move"
+								? ` ${edit.to}`
+								: ""
+					const expected =
+						edit.expectedSha256 === undefined ? "" : ` expecting ${edit.expectedSha256}`
+					workspaceCalls.push(
+						`${edit.type} ${sessionId} ${token.turn} ${edit.path}${what}${expected}`,
+					)
 					return undefined
 				}),
 			restoreWorkspace: (sessionId, commitId, turn) =>

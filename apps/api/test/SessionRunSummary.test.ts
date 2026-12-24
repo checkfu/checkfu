@@ -10,7 +10,10 @@ import {
 } from "../src/Session/SessionStore.ts"
 import type { SessionRunSummaryOutboxPayload } from "../src/Session/SessionStore.ts"
 import { RUN_INDEX_RETENTION_MS } from "../src/Tenant/TenantRunIndex.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
+import { makeSessionObjectController } from "../src/Session/Session.do.ts"
+import type { SessionObjectController } from "../src/Session/Session.do.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const settledRuns = async (
@@ -27,6 +30,89 @@ const settledRuns = async (
 }
 
 describe("run summaries", () => {
+	it("notes a subagent's ended turn once in its parent's log, and in no ended or foreign one", async () => {
+		const sessions = new Map<string, SessionObjectController>()
+		const databases: Array<ReturnType<typeof makeTestDoSql>> = []
+		const tenants = makeTenantClientMemory(() => 1000)
+		const open = (sessionId: string, tenantId = "ws_1", parent?: string) => {
+			const db = makeTestDoSql()
+			databases.push(db)
+			const controller = makeSessionObjectController({
+				sql: db.sql,
+				now: () => 1000,
+				alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+				tenants: tenants.service,
+				sessionClient: {
+					forSession: (id) => {
+						const found = sessions.get(id)
+						if (found === undefined) {
+							throw new Error(`No session ${id}`)
+						}
+						return found
+					},
+				},
+			})
+			sessions.set(sessionId, controller)
+			controller.store.initSession({
+				sessionId,
+				tenantId,
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "model",
+			})
+			if (parent !== undefined) {
+				controller.store.patchDetails({
+					metadata_json: JSON.stringify({ parent_session_id: parent }),
+				})
+			}
+			return controller
+		}
+		const endTurn = async (child: SessionObjectController) => {
+			for (const event of [
+				{ eventId: "start", payload: { type: "session.status_running", turn: 1 } },
+				{
+					eventId: "end",
+					payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+				},
+			]) {
+				await child.store.appendEvent({ turn: 1, type: event.payload.type, ...event })
+			}
+			await Effect.runPromise(child.flushTenantOutbox())
+		}
+		const noted = async (session: SessionObjectController) =>
+			(await Effect.runPromise(session.listEvents())).data.filter(
+				({ type }) => type === "session.subagent_idle",
+			)
+		try {
+			const parent = open("sess_parent")
+			const foreign = open("sess_foreign", "ws_2")
+			parent.store.recordSubagentSession("sess_child", 1)
+			foreign.store.recordSubagentSession("sess_stray", 1)
+			await endTurn(open("sess_child", "ws_1", "sess_parent"))
+			await endTurn(open("sess_stray", "ws_1", "sess_foreign"))
+			// It names this session as its parent, which did not start it.
+			await endTurn(open("sess_claims", "ws_1", "sess_parent"))
+			const [event, ...more] = await noted(parent)
+			expect(more).toEqual([])
+			expect(JSON.parse(event?.payloadJson ?? "{}")).toEqual({
+				type: "session.subagent_idle",
+				subagent_session_id: "sess_child",
+				subagent_turn: 1,
+				subagent_stop_reason: { type: "end_turn" },
+				subagent_usage: { input_tokens: 0, output_tokens: 0 },
+			})
+			expect((await Effect.runPromise(parent.getState())).status).toBe("idle")
+			expect(await noted(foreign)).toEqual([])
+		} finally {
+			tenants.close()
+			for (const db of databases) {
+				db.close()
+			}
+		}
+	})
+
 	it("samples only active exporters and cancels a retry after replacing the destination", async () => {
 		const session = makeTestDoSql()
 		const db = makeTestDoSql()

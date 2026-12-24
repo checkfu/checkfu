@@ -34,7 +34,7 @@ import {
 	withAnchor,
 } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels } from "../effort-labels.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
@@ -876,7 +876,6 @@ function configuration(
 ) {
 	const { showYaml, yaml, loadingYaml, yamlError, examples, exportState, exportError } = state
 	const supported = isAgentHarness(agent.harness)
-	const { harness } = agent
 	const details = () =>
 		h.div
 			.attrs(sx(styles.definition))
@@ -942,9 +941,6 @@ function configuration(
 					.children(
 						h.h2.attrs(sx(styles.sectionTitle)).children("Runtime"),
 						DescriptionList(h, [
-							...Description(h, "Harness", [
-								isAgentHarness(harness) ? harnessLabels[harness] : harness,
-							]),
 							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
 							...(agent.model.effort
 								? Description(h, "Reasoning effort", [agentEffortLabels[agent.model.effort]])

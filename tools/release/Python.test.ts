@@ -56,6 +56,29 @@ asyncio.run(replay())
 			expect((await run(asyncExample)).stdout).toContain("Reviewer")
 			await run(`
 import asyncio
+from checkfu import AsyncCheckfu, Checkfu
+
+content = bytes(range(256)) * 40_000
+
+with Checkfu() as api:
+    saved = api.files.upload(content, filename="bytes.bin", content_type="application/octet-stream")
+    assert saved["size"] == len(content)
+    assert api.files.download(saved["id"]) == content
+    for number in range(3):
+        api.agents.create(body={"name": f"Paged {number}", "model": "gpt-4o-mini"})
+    listed = [agent["id"] for agent in api.pages(api.agents.list, params={"limit": 1})]
+    assert len(listed) == len(set(listed)) >= 3
+
+async def same():
+    async with AsyncCheckfu() as api:
+        small = await api.files.upload(b"hi", filename="hi.txt")
+        assert await api.files.download(small["id"]) == b"hi"
+        assert [agent["id"] async for agent in api.pages(api.agents.list, params={"limit": 1})] == listed
+
+asyncio.run(same())
+`)
+			await run(`
+import asyncio
 import os
 from contextlib import aclosing
 from checkfu import Checkfu, AsyncCheckfu, NotFoundError

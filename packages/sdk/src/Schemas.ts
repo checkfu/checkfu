@@ -1878,6 +1878,12 @@ export const SessionEventFields = {
 					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
 		),
+		subagent_session_id: Schema.optionalKey(
+			ResourceId.annotate({
+				description:
+					"Set on the result of a subagent_start call that started a subagent: the session it runs in.",
+			}),
+		),
 		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_use": {
@@ -1957,9 +1963,47 @@ export const SessionEventFields = {
 	},
 	"session.status_terminated": {},
 	"session.archived": {},
+	"session.subagent_idle": {
+		subagent_session_id: ResourceId,
+		subagent_turn: PositiveInt.annotate({
+			description: "The turn of the subagent's session that ended",
+		}),
+		subagent_stop_reason: Schema.NullOr(Schema.Struct({ type: Schema.String })).annotate({
+			description:
+				"Why the subagent stopped, as its own session.status_idle says; null when its session was ended.",
+		}),
+		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
+	},
 } as const
 
 export type SessionEventType = keyof typeof SessionEventFields
+
+export const TurnCost = Schema.Struct({
+	micro_usd: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price.",
+	}),
+	unpriced_requests: NonNegativeInt.annotate({
+		description: "The turn's model requests with no known price.",
+	}),
+	settled: Schema.Boolean.annotate({
+		description:
+			"False when a request had not settled when this was written, so micro_usd is a lower bound.",
+	}),
+})
+export type TurnCost = typeof TurnCost.Type
+
+export const TurnContext = Schema.Struct({
+	used_tokens: NonNegativeInt.annotate({
+		description:
+			"The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models.",
+	}),
+	compacted: Schema.Boolean.annotate({
+		description:
+			"True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full.",
+	}),
+})
+export type TurnContext = typeof TurnContext.Type
 
 export const MAX_SESSION_REPOSITORIES = 8
 export const MAX_BRANCH_NAME_LENGTH = branchNameLimit
