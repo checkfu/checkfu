@@ -32,10 +32,16 @@ _VALIDATION = re.compile(
     rf"(?:{_PATH})?",
     re.ASCII,
 )
+# The API's own fixed words for a failure. A message may quote what was sent.
+_REASON = re.compile(r"[a-z]+(?:_[a-z]+)*")
 
 
 class APIError(Exception):
-    """An unsuccessful HTTP response, including its correlation ID."""
+    """An unsuccessful HTTP response, including its correlation ID.
+
+    `type` and `code` are the API's fixed names for the failure, or None. The server's message is in
+    `body["error"]["message"]`: it may quote what you sent, so the exception's text leaves it out.
+    """
 
     def __init__(self, response: httpx.Response):
         self.status = response.status_code
@@ -44,20 +50,31 @@ class APIError(Exception):
             self.body = response.json()
         except ValueError:
             self.body = None
-        summary = f"Checkfu returned HTTP {self.status} (request {self.request_id})"
+        self.type = self.code = message = None
         match self.body:
             case {
                 "type": "error",
                 "request_id": str(request_id),
-                "error": {"type": "invalid_request_error", "message": str(message)},
-            } if self.status == 400 and request_id == self.request_id:
-                if len(message) <= 512 and _VALIDATION.fullmatch(message):
-                    summary += ": " + " ".join(message.split())
+                "error": {"type": str(kind), "message": str(message)} as error,
+            } if request_id == self.request_id and _REASON.fullmatch(kind):
+                self.type = kind
+                code = error.get("code")
+                if isinstance(code, str) and _REASON.fullmatch(code):
+                    self.code = code
+        reason = self.code or (self.type if self.type != "invalid_request_error" else None)
+        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''} (request {self.request_id})"
+        if self.status == 400 and self.type == "invalid_request_error":
+            if len(message) <= 512 and _VALIDATION.fullmatch(message):
+                summary += ": " + " ".join(message.split())
         super().__init__(summary)
 
 
 class AuthenticationError(APIError):
     pass
+
+
+class PermissionDeniedError(AuthenticationError):
+    """The API key is valid but may not do this."""
 
 
 class NotFoundError(APIError):
@@ -102,7 +119,7 @@ def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict
 
 def _check(response):
     if not response.is_success:
-        errors = {401: AuthenticationError, 403: AuthenticationError, 404: NotFoundError,
+        errors = {401: AuthenticationError, 403: PermissionDeniedError, 404: NotFoundError,
                   409: ConflictError, 429: RateLimitError}
         raise errors.get(response.status_code, APIError)(response)
 
@@ -113,7 +130,7 @@ def _decode(response):
 
 
 def _request(route, *ids, body=None, params=None, idempotency_key=None):
-    method, path, kind, supports_key = route
+    method, path, kind, supports_key, _ = route
     if body is not None and kind != "body":
         raise TypeError("This operation does not accept a body")
     names = re.findall(r"\{(\w+)\}", path)
@@ -133,10 +150,12 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
     return dict(method=method, url=path, params=params, json=body, headers=headers)
 
 
-def _retry_wait(attempt, request, outcome):
-    """Seconds to wait before sending a request again, or None when its outcome stands."""
-    if request["method"] not in ("GET", "PUT", "DELETE") and "Idempotency-Key" not in request["headers"]:
-        return None
+def _repeatable(route, *_, idempotency_key=None, **__):
+    return route[4] or idempotency_key is not None
+
+
+def _retry_wait(attempt, outcome):
+    """Seconds to wait before sending a repeatable request again, or None when its outcome stands."""
     if isinstance(outcome, httpx.Response):
         advice = outcome.headers.get("x-should-retry")
         status = outcome.status_code
@@ -160,7 +179,7 @@ def _upload_end(data):
     return {"sha256": hashlib.sha256(data).hexdigest()}
 
 
-_CONTENT = ("GET", "/v1/files/{file_id}/content", "query", False)
+_CONTENT = ("GET", "/v1/files/{file_id}/content", "query", False, True)
 
 
 def _check_stream(response):
@@ -198,6 +217,62 @@ class _Events:
             return json.loads(payload)
         if line == "data" or line.startswith("data:"):
             self.data.append(line[5:].removeprefix(" "))
+
+
+_MAX_RECONNECTS = 5
+_HEALTHY_SECONDS = 5
+
+
+class _Follower:
+    """Where a session's events resume and when to stop, across connections.
+
+    The server closes every stream after a few minutes, so an ended connection is not the end.
+    `session.archived` is, and so is an answer of 204.
+    """
+
+    def __init__(self, *args, params=None, **kwargs):
+        self._request = _request(*args, **kwargs)
+        self._params = httpx.QueryParams(params)
+        after = self._params.get("after", "")
+        self._seq = int(after) if after.isdecimal() else None
+        self._failures = 0
+        self.ended = False
+
+    def open(self):
+        """The request for the next connection."""
+        self._events = _Events()
+        self._opened = time.monotonic()
+        self._heard = self._advanced = False
+        params = self._params if self._seq is None else self._params.set("after", self._seq)
+        return {**self._request, "params": params}
+
+    def feed(self, chunk):
+        self._heard = True
+        for event in self._events.feed(chunk):
+            seq = event.get("seq")
+            if seq is not None:
+                if self._seq is not None and seq <= self._seq:
+                    continue
+                self._seq = seq
+                self._advanced = True
+            self.ended = event.get("type") == "session.archived"
+            yield event
+            if self.ended:
+                return
+
+    def wait(self, outcome):
+        """Seconds before the next connection. Raises a failure that stands or keeps repeating."""
+        if self._advanced or self._heard and time.monotonic() - self._opened >= _HEALTHY_SECONDS:
+            self._failures = 0
+            if outcome is None:
+                return 0
+        wait = _retry_wait(self._failures, outcome)
+        if wait is None or self._failures == _MAX_RECONNECTS:
+            if isinstance(outcome, httpx.Response):
+                _check(outcome)
+            raise outcome or httpx.RemoteProtocolError("The event stream kept closing without new events")
+        self._failures += 1
+        return wait
 
 
 def _setting(name, value):
@@ -260,13 +335,13 @@ class Checkfu(_Client):
     def close(self):
         self._http.close()
 
-    def _send(self, request):
-        for attempt in range(self._max_retries):
+    def _send(self, request, repeatable=True):
+        for attempt in range(self._max_retries if repeatable else 0):
             try:
                 outcome = self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
-            wait = _retry_wait(attempt, request, outcome)
+            wait = _retry_wait(attempt, outcome)
             if wait is None:
                 if isinstance(outcome, Exception):
                     raise outcome
@@ -275,7 +350,7 @@ class Checkfu(_Client):
         return self._http.request(**request)
 
     def _call(self, *args, **kwargs):
-        return _decode(self._send(_request(*args, **kwargs)))
+        return _decode(self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
 
     def pages(self, method, *ids, params=None):
         """Yield every item of a list method, reading its pages as they are needed."""
@@ -299,16 +374,25 @@ class Checkfu(_Client):
         return response.content
 
     def _stream(self, *args, **kwargs):
-        with self._http.stream(**_request(*args, **kwargs)) as response:
-            if not response.is_success:
-                response.read()
-            if response.status_code == 204:
-                return
-            _check_stream(response)
-            events = _Events()
-            for chunk in response.iter_bytes():
-                for event in events.feed(chunk):
-                    yield event
+        follower = _Follower(*args, **kwargs)
+        while True:
+            outcome = None
+            try:
+                with self._http.stream(**follower.open()) as response:
+                    if response.status_code == 204:
+                        return
+                    if response.is_success:
+                        _check_stream(response)
+                        for chunk in response.iter_bytes():
+                            yield from follower.feed(chunk)
+                            if follower.ended:
+                                return
+                    else:
+                        response.read()
+                        outcome = response
+            except httpx.TransportError as error:
+                outcome = error
+            time.sleep(follower.wait(outcome))
 
 
 class AsyncCheckfu(_Client):
@@ -323,13 +407,13 @@ class AsyncCheckfu(_Client):
     async def aclose(self):
         await self._http.aclose()
 
-    async def _send(self, request):
-        for attempt in range(self._max_retries):
+    async def _send(self, request, repeatable=True):
+        for attempt in range(self._max_retries if repeatable else 0):
             try:
                 outcome = await self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
-            wait = _retry_wait(attempt, request, outcome)
+            wait = _retry_wait(attempt, outcome)
             if wait is None:
                 if isinstance(outcome, Exception):
                     raise outcome
@@ -338,7 +422,7 @@ class AsyncCheckfu(_Client):
         return await self._http.request(**request)
 
     async def _call(self, *args, **kwargs):
-        return _decode(await self._send(_request(*args, **kwargs)))
+        return _decode(await self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
 
     async def pages(self, method, *ids, params=None):
         """Yield every item of a list method, reading its pages as they are needed."""
@@ -364,13 +448,23 @@ class AsyncCheckfu(_Client):
         return response.content
 
     async def _stream(self, *args, **kwargs):
-        async with self._http.stream(**_request(*args, **kwargs)) as response:
-            if not response.is_success:
-                await response.aread()
-            if response.status_code == 204:
-                return
-            _check_stream(response)
-            events = _Events()
-            async for chunk in response.aiter_bytes():
-                for event in events.feed(chunk):
-                    yield event
+        follower = _Follower(*args, **kwargs)
+        while True:
+            outcome = None
+            try:
+                async with self._http.stream(**follower.open()) as response:
+                    if response.status_code == 204:
+                        return
+                    if response.is_success:
+                        _check_stream(response)
+                        async for chunk in response.aiter_bytes():
+                            for event in follower.feed(chunk):
+                                yield event
+                            if follower.ended:
+                                return
+                    else:
+                        await response.aread()
+                        outcome = response
+            except httpx.TransportError as error:
+                outcome = error
+            await asyncio.sleep(follower.wait(outcome))

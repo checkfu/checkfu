@@ -87,6 +87,7 @@ import {
 	parseRunRecovery,
 	parseRunTrigger,
 	patchAutomationStats,
+	readAutomationRecord,
 	readAutomationStats,
 	readAutomationUserState,
 	resetAutomationUserState,
@@ -395,16 +396,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		): Effect.Effect<AutomationRecordData, HandlerError> =>
 			Effect.gen(function* () {
 				const ws = workspaceId ?? (yield* CurrentWorkspace)
-				const stub = automations.forAutomation(id)
-				const { config, details } = yield* stub.getDefinition()
-				if (config === null || config.tenantId !== ws) {
+				const { config, details, stats, awaitingReceipt } = yield* readAutomationRecord(
+					automations.forAutomation(id),
+				)
+				if (config === null || config.tenantId !== ws || awaitingReceipt) {
 					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
-				const awaitingReceipt = yield* stub.getPollingCursor("$internal:awaiting_receipt")
-				if (awaitingReceipt === "1") {
-					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
-				}
-				const stats = yield* readAutomationStats(stub)
 				return { config, details, stats }
 			})
 
