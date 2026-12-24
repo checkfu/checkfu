@@ -198,7 +198,7 @@ export const makeAutomationClientMemory = (
 				settled: () => withCapturedClock(Effect.suspend(() => c().settled())),
 				getDetails: () => withCapturedClock(Effect.suspend(() => c().getDetails())),
 				patchDetails: (patch) => withCapturedClock(Effect.suspend(() => c().patchDetails(patch))),
-				erase: () => withCapturedClock(Effect.suspend(() => c().erase())),
+				eraseWithBranches: () => withCapturedClock(Effect.suspend(() => c().eraseWithBranches())),
 			}
 		},
 	}

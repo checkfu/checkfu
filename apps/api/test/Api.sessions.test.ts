@@ -504,6 +504,12 @@ describe("Session agent overrides", () => {
 						)).status,
 					).toBe(400)
 
+					const keyless = yield* create(
+						{ model: { id: "gpt-4o-mini", fallbacks: [{ id: "openrouter/claude-sonnet-5-5" }] } },
+						false,
+					)
+					expect(keyless.status).toBe(400)
+
 					const unsupported = yield* create({ model: "not-a-model" }, false)
 					expect(unsupported.status).toBe(400)
 

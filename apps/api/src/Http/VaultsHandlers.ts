@@ -76,6 +76,7 @@ import {
 	sha256Json,
 	rejectArchived,
 	requireEmptyBody,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
@@ -752,6 +753,9 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 									idempotency_fingerprint: identity.options.commandId,
 								}),
 					})
+					if (created.status === "erasing") {
+						return yield* rejectWorkspaceErasing(workspaceId)
+					}
 					if (created.status === "idempotency_conflict" || created.status === "already_exists") {
 						return yield* reusedKey
 					}

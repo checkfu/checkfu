@@ -4209,7 +4209,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
 			const { session_cursors: _settled, ...settledPos } = pos
-			const ended = yield* runStub.finishRun({
+			const finished: boolean | undefined = yield* runStub.finishRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
 				error,
@@ -4223,6 +4223,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				} satisfies StoredRunPosition),
 				settlement,
 			})
+			// An object still on the release before this one answers nothing.
+			const ended = finished !== false
 			if (ended) {
 				yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
 			}
@@ -5319,7 +5321,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	)
 
 	const eraseRun: AutomationRunExecutorService["eraseRun"] = Effect.fnUntraced(function* (runId) {
-		yield* Effect.forEach(yield* automations.forRun(runId).erase(), eraseRun, { discard: true })
+		yield* Effect.forEach(yield* automations.forRun(runId).eraseWithBranches(), eraseRun, {
+			discard: true,
+		})
 	})
 
 	const requestCancel: AutomationRunExecutorService["requestCancel"] = (runId) =>

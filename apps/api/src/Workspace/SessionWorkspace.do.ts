@@ -2202,26 +2202,39 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								withCallSignal(
 									signal,
 									async () => {
-										await reportProcesses()
-										await initializeWorkspace((await workspace()).fs)
-										const raw = await answer(call, signal, token.turn, taskId)
-										const whole = oversizedWorkspaceText(call.name, raw)
-										const value =
-											whole === undefined
-												? boundWorkspaceResult(call.name, raw)
-												: await saveWholeResult(call.name, whole, token.turn, taskId).catch(() =>
-														boundWorkspaceResult(call.name, raw),
-													)
-										const machine = machineTime()
-										if (
-											machine !== undefined &&
-											(call.name === "bash" || call.name === "process_start")
-										) {
-											storage.kv.put(LAST_COMMAND_TURN, token.turn)
-										}
-										return {
-											kind: "tool",
-											value: machine === undefined ? value : { ...value, machine },
+										try {
+											await reportProcesses()
+											await initializeWorkspace((await workspace()).fs)
+											const raw = await answer(call, signal, token.turn, taskId)
+											const whole = oversizedWorkspaceText(call.name, raw)
+											const value =
+												whole === undefined
+													? boundWorkspaceResult(call.name, raw)
+													: await saveWholeResult(call.name, whole, token.turn, taskId).catch(() =>
+															boundWorkspaceResult(call.name, raw),
+														)
+											const machine = machineTime()
+											if (
+												machine !== undefined &&
+												(call.name === "bash" || call.name === "process_start")
+											) {
+												storage.kv.put(LAST_COMMAND_TURN, token.turn)
+											}
+											return {
+												kind: "tool",
+												value:
+													machine === undefined || signal.aborted ? value : { ...value, machine },
+											}
+										} finally {
+											// Nobody may read the answer of a call that was stopped, so it does not say the time.
+											const used = signal.aborted ? machineTime() : undefined
+											if (used !== undefined) {
+												machineUses.add({
+													reason: "interrupted_call",
+													turn: token.turn,
+													machine: used,
+												})
+											}
 										}
 									},
 									turn,

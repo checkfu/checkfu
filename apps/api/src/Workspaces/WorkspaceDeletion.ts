@@ -41,6 +41,8 @@ export const WorkspaceDeletionStep = Schema.Struct({
 	]),
 	after: Schema.NullOr(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
 	step: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	/** Set by this release's walk. The release before it saved pages without one, after fewer phases. */
+	walk: Schema.optionalKey(Schema.Literal(2)),
 })
 export type WorkspaceDeletionStep = typeof WorkspaceDeletionStep.Type
 
@@ -49,6 +51,7 @@ export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceD
 	phase: "runs",
 	after: null,
 	step: 0,
+	walk: 2,
 })
 
 export type WorkspaceDeletionServices =
@@ -80,16 +83,15 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 	}
 	const tenant = tenants.forTenant(workspaceId)
 	const next = (phase: WorkspaceDeletionStep["phase"]): WorkspaceDeletionStep => ({
-		workspace_id: workspaceId,
+		...firstWorkspaceDeletionStep(workspaceId),
 		phase,
-		after: null,
 		step: step.step + 1,
 	})
 	yield* lifecycleBoundary(`workspace_delete.${step.phase}`, workspaceId)
-	const first = firstWorkspaceDeletionStep(workspaceId)
-	if ((yield* tenant.beginRecordErasure(workspaceId)) && step.phase !== first.phase) {
-		// The release before this one saved this page after fewer phases, in another order.
-		return first
+	yield* tenant.beginRecordErasure(workspaceId)
+	if (step.walk === undefined) {
+		// Starts over with a later step: the scheduler drops one that is behind the page it runs.
+		return next("runs")
 	}
 	const nextPage = (
 		rows: ReadonlyArray<{ readonly id: string; readonly created_at: number }>,
