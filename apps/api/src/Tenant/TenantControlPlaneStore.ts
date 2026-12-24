@@ -261,6 +261,7 @@ export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
 
+/** Outcome of creating a workspace budget; `created` is false when the same key made it before. */
 export type TenantBudgetCreateResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord; readonly created: boolean }
 	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
