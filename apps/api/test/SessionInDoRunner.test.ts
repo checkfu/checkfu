@@ -1611,6 +1611,65 @@ describe("Messages scheduled for later", () => {
 			}
 		},
 	)
+	it.each(["refusal", "budget_reached", "budget_unavailable"] as const)(
+		"starts a due scheduled message's turn after a turn that ended in %s",
+		async (stopReason) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_950_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_scheduled_after_stop")
+			const asked: Array<ReadonlyArray<string>> = []
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness((args) =>
+					Effect.sync(() => {
+						asked.push(args.input)
+						return makeReply("done")
+					}),
+				),
+			})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							yield* controller.applyAction({ type: "start_turn", runId: "stopped" })
+							yield* controller.applyAction({ type: "complete_turn", stopReason })
+							const due = clockMs + 60_000
+							yield* controller.scheduleUserMessage({
+								input_id: "evt_due",
+								text: "due",
+								blocks: [{ type: "text", text: "due" }],
+								images: [],
+								scheduled_for_ms: due,
+							})
+							clockMs = due
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+							expect(asked).toEqual([["due"]])
+							expect(yield* controller.countPendingInputs()).toBe(0)
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
 	it("ends a turn waiting on a confirmation when a scheduled message comes due, and starts the message's turn", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_950_000_000
