@@ -160,7 +160,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	})
 
 	beforeAll(async () => {
-		const started = await startPiSessionStack()
+		const started = await startPiSessionStack({ waitForApply: true })
 		fakeOpenAI = started.fakeOpenAI
 		fakeGitHub = started.fakeGitHub
 		baseUrl = started.worker.baseUrl
@@ -181,14 +181,7 @@ describe("PiSession real Durable Object under workerd", () => {
 
 	it("keeps Dashboard session reads and file streams independent after cancellation", async () => {
 		const loggedAt = workerLogs.length
-		const deadline = Date.now() + 30_000
-		let app: string | undefined
-		while (app === undefined && Date.now() < deadline) {
-			app = stripAnsi(workerLogs.join("")).match(/\[App\] ready at (http:\/\/[^\s]+)/u)?.[1]
-			if (app === undefined) {
-				await sleep(100)
-			}
-		}
+		const app = stripAnsi(workerLogs.join("")).match(/\[App\] ready at (http:\/\/[^\s]+)/u)?.[1]
 		if (app === undefined) {
 			throw new Error("The Dashboard Worker did not become ready")
 		}
@@ -196,7 +189,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		const host = `app-${port}.localhost:${port}`
 		const dashboard = (path: string, method: string, cookie = "", body = "") =>
 			new Promise<IncomingMessage>((resolve, reject) => {
-				request(
+				const sent = request(
 					{
 						hostname: "localhost",
 						port,
@@ -209,10 +202,15 @@ describe("PiSession real Durable Object under workerd", () => {
 							"content-type": "application/x-www-form-urlencoded",
 						},
 					},
-					resolve,
-				)
-					.once("error", reject)
-					.end(body)
+					(response) => {
+						clearTimeout(unanswered)
+						resolve(response)
+					},
+				).once("error", reject)
+				const unanswered = setTimeout(() => {
+					sent.destroy(new Error(`The Dashboard did not answer ${method} ${path} in 20 s.`))
+				}, 20_000)
+				sent.end(body)
 			})
 		const opened = await dashboard(
 			"/auth/sign-in",
