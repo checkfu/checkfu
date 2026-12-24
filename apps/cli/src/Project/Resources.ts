@@ -26,6 +26,7 @@ import {
 	automationProjectDefinition,
 	automationSessionDefaults,
 	canonicalProjectJson,
+	lockedProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
@@ -79,7 +80,7 @@ const projectToolForm = (entry: Schema.JsonObject): Schema.JsonObject => {
 		return {
 			...rest,
 			...(base_url === undefined ? {} : { base_url }),
-			document_sha256: sha256(canonicalProjectJson(document)),
+			document_sha256: hashJson(document),
 		}
 	}
 	if (operations === undefined) {
@@ -98,7 +99,10 @@ const projectToolForm = (entry: Schema.JsonObject): Schema.JsonObject => {
 		: entry
 }
 
-export const fingerprint = (value: unknown): string => sha256(canonicalProjectJson(value))
+export const hashJson = (value: unknown): string => sha256(canonicalProjectJson(value))
+
+export const fingerprint = (definition: Parameters<typeof lockedProjectJson>[0]): string =>
+	sha256(lockedProjectJson(definition))
 
 const comparableTools = (tools: Schema.JsonArray): string =>
 	canonicalProjectJson(tools.map((tool) => (isJsonObject(tool) ? projectToolForm(tool) : tool)))
@@ -172,11 +176,8 @@ const matchingToolForm = (tools: Schema.JsonArray, desired: Schema.JsonArray): S
 
 export const remoteBody = (resource: Resource) => {
 	switch (resource.type) {
-		case "agent": {
-			const { harness, ...agent } = resource
-			const normalized = agentProjectDefinition(agent)
-			return { ...normalized, body: { ...normalized.body, harness } }
-		}
+		case "agent":
+			return agentProjectDefinition(resource)
 		case "environment":
 			return {
 				kind: "environment",

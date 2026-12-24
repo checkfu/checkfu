@@ -57,7 +57,7 @@ it.skipIf(!required && !chrome)(
 				})
 				try {
 					const [agent, environment, credential] = await Promise.all([
-						sdk.agents.create({ name: "Drafting", harness: "pi", model: "gpt-4o-mini" }),
+						sdk.agents.create({ name: "Drafting", model: "gpt-4o-mini" }),
 						sdk.environments.create({ name: "Customer replies" }),
 						sdk.providerCredentials.create({
 							provider: "typesafe",

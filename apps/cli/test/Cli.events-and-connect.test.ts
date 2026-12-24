@@ -134,7 +134,7 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	}
 
-	it.live("selects a harness and model for the next Session turn", () =>
+	it.live("selects a model for the next Session turn", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
@@ -144,8 +144,6 @@ describe("CLI sessions:events and sessions connect", () => {
 					"select-runtime",
 					"--session-id",
 					sessionId,
-					"--harness",
-					"pi",
 					"--model",
 					"claude-sonnet-4-6",
 				])
@@ -153,8 +151,8 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(selected.exitCode).toBe(0)
 				expect(JSON.parse(selected.stdout) as unknown).toMatchObject({
 					id: sessionId,
-					agent: { harness: "pi", version: 1 },
-					runtime: { harness: "pi", model: { id: "claude-sonnet-4-6" }, generation: 1 },
+					agent: { version: 1 },
+					runtime: { model: { id: "claude-sonnet-4-6" }, generation: 1 },
 				})
 			}),
 		),
@@ -2735,7 +2733,6 @@ describe("CLI sessions:events and sessions connect", () => {
 							type: "agent",
 							version: 1,
 							name: "Assistant",
-							harness: "pi",
 							model: { id: "gpt-6.2-sol" },
 							mcp_servers: [],
 							tools: [],
@@ -3597,7 +3594,6 @@ describe("CLI sessions:events and sessions connect", () => {
 								type: "agent",
 								version: 1,
 								name: "Assistant",
-								harness: "pi",
 								model: { id: "gpt-6.2-sol" },
 								mcp_servers: [],
 								tools: [],
@@ -5028,7 +5024,6 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 							type: "agent",
 							version: 1,
 							name: "Assistant",
-							harness: "pi",
 							model: { id: "gpt-6.2-sol" },
 							mcp_servers: [],
 							tools: [],

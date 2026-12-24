@@ -13,7 +13,6 @@ const agentAt = (version: number, system: string): JsonAgent => ({
 	type: "agent",
 	metadata: {},
 	draft: null,
-	harness: "pi",
 	id: "agent_1",
 	version,
 	name: "Slow desk",

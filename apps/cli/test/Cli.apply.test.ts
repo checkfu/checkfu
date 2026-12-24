@@ -1638,12 +1638,8 @@ describe("YAML projects", () => {
 						throw new Error("The imported Agent is missing.")
 					}
 					const exported = yield* fs.makeTempDirectoryScoped()
-					const { harness } = saved
-					if (harness !== "pi") {
-						throw new Error("Expected the imported Agent to use its default harness.")
-					}
 					const project = yield* Effect.promise(() =>
-						agentProjectFiles({ ...saved, harness }, "http://localhost:1337"),
+						agentProjectFiles(saved, "http://localhost:1337"),
 					)
 					for (const [file, text] of Object.entries(project.files)) {
 						const dest = path.join(exported, file)

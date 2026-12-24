@@ -1,6 +1,5 @@
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -380,9 +379,7 @@ const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProbl
 		!needsReview(model, current) &&
 		!sourceInvalid(source) &&
 		problems.customTools.size === 0 &&
-		(showYaml
-			? source !== null
-			: draft.harness !== "" && !hasProblems(problems) && workspaceToolIssue(draft) === null)
+		(showYaml ? source !== null : !hasProblems(problems) && workspaceToolIssue(draft) === null)
 	)
 }
 
@@ -418,7 +415,7 @@ export const AgentForm = Html.component({
 		},
 		keys: {
 			query: AgentCredentials,
-			args: ({ model }) => (model.draft.harness === "" ? undefined : {}),
+			args: () => ({}),
 		},
 	},
 })
@@ -768,7 +765,6 @@ export const AgentForm = Html.component({
 			const blocked = pending
 			const hasDraft = draftTicket !== null && hasCreateDraft(model)
 			const review = needsReview(model, h.props.current)
-			const unavailable = draft.harness === ""
 			const suggestions = valueOf(h.queries.models)
 			const emptyModelCatalog =
 				draft.model.trim() === "" &&
@@ -821,13 +817,8 @@ export const AgentForm = Html.component({
 							model.draftRestored
 								? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Draft restored.")
 								: null,
-							ModeControl(
-								h,
-								"Form",
-								showYaml,
-								loadingYaml || unavailable,
-								sourceInvalid(source),
-								(open) => Message.SelectedYaml({ open }),
+							ModeControl(h, "Form", showYaml, loadingYaml, sourceInvalid(source), (open) =>
+								Message.SelectedYaml({ open }),
 							),
 							showYaml
 								? source === null
@@ -938,61 +929,53 @@ export const AgentForm = Html.component({
 																.on("click", Message.LoadModels())
 																.children("Load more models"),
 											),
-											isAgentHarness(draft.harness) || draft.modelEffort
-												? Field(
-														h,
-														{
-															id: "agent-model-effort",
-															label: "Reasoning effort",
-															description: isAgentHarness(draft.harness)
-																? "Higher effort can take longer. Models use the nearest supported level."
-																: "This harness uses its default. You can clear the saved level here.",
-														},
-														(attrs) => [
-															Select(h)
-																.attrs(attrs)
-																.value(draft.modelEffort ?? "")
-																.on("change", ({ value }) => {
-																	const effort = ReasoningEffort.literals.find(
-																		(level) => level === value,
-																	)
-																	return effort === undefined && value !== ""
-																		? undefined
-																		: Message.ChangedEffort({ effort: effort ?? null })
-																})
-																.children(
-																	h.option.attr("value", "").children("Default"),
-																	ReasoningEffort.literals.map((effort) =>
-																		h.option
-																			.key(effort)
-																			.attrs({
-																				value: effort,
-																				disabled: isAgentHarness(draft.harness) ? undefined : "",
-																			})
-																			.children(agentEffortLabels[effort]),
-																	),
-																),
-														],
-													)
-												: null,
-											draft.harness === ""
-												? null
-												: AgentModelCredential(h, {
-														props: {
-															selected: draft.modelCredential ?? "",
-															keys,
-															waiting: h.queries.keys.waiting,
-															loadFailed: keysError !== undefined,
-															restoreFocus: model.credentialEditor === "returning",
-														},
-														onEmit: {
-															Changed: Message.ChangedCredential,
-															Refresh: () => Message.RefreshModelKeys(),
-															Add: () => Message.AddCredential(),
-															Focused: () => Message.CredentialFocusRestored(),
-														},
-														fallback,
-													}),
+											Field(
+												h,
+												{
+													id: "agent-model-effort",
+													label: "Reasoning effort",
+													description:
+														"Higher effort can take longer. Models use the nearest supported level.",
+												},
+												(attrs) => [
+													Select(h)
+														.attrs(attrs)
+														.value(draft.modelEffort ?? "")
+														.on("change", ({ value }) => {
+															const effort = ReasoningEffort.literals.find(
+																(level) => level === value,
+															)
+															return effort === undefined && value !== ""
+																? undefined
+																: Message.ChangedEffort({ effort: effort ?? null })
+														})
+														.children(
+															h.option.attr("value", "").children("Default"),
+															ReasoningEffort.literals.map((effort) =>
+																h.option
+																	.key(effort)
+																	.attr("value", effort)
+																	.children(agentEffortLabels[effort]),
+															),
+														),
+												],
+											),
+											AgentModelCredential(h, {
+												props: {
+													selected: draft.modelCredential ?? "",
+													keys,
+													waiting: h.queries.keys.waiting,
+													loadFailed: keysError !== undefined,
+													restoreFocus: model.credentialEditor === "returning",
+												},
+												onEmit: {
+													Changed: Message.ChangedCredential,
+													Refresh: () => Message.RefreshModelKeys(),
+													Add: () => Message.AddCredential(),
+													Focused: () => Message.CredentialFocusRestored(),
+												},
+												fallback,
+											}),
 										),
 										section(
 											"Commits",

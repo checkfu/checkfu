@@ -38,7 +38,6 @@ const agent: JsonAgent = {
 	type: "agent",
 	metadata: {},
 	draft: null,
-	harness: "pi",
 	id: "agent_1",
 	version: 1,
 	name: "Triage",
@@ -203,7 +202,6 @@ it("rejects duplicate schema members during Agent creation and preserves the cor
 	expect(posts()).toHaveLength(1)
 	expect(posts()[0]?.body).toEqual({
 		name: saved.name,
-		harness: "pi",
 		model: { id: "configured-model" },
 		description: null,
 		system: null,

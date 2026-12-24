@@ -10499,7 +10499,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10541,7 +10541,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10639,7 +10639,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10691,7 +10691,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly replies_only?: boolean
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
@@ -10761,7 +10761,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10795,7 +10795,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10829,7 +10829,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10863,7 +10863,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10922,7 +10922,7 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
+			readonly harness?: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10957,7 +10957,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly replies_only?: boolean
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
@@ -14928,7 +14928,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -14963,7 +14963,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15059,7 +15059,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -15094,7 +15094,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15202,7 +15202,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -15237,7 +15237,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15362,7 +15362,7 @@ export interface PromiseOperationTypes {
 				readonly status: JsonSessionStatus
 				readonly requires_action?: boolean
 				readonly runtime?: {
-					readonly harness: "pi"
+					readonly harness?: "pi"
 					readonly model: JsonAgentModel
 					readonly generation: number
 				}
@@ -15397,7 +15397,7 @@ export interface PromiseOperationTypes {
 					readonly type: "agent"
 					readonly version: number
 					readonly name: string
-					readonly harness: string
+					readonly harness?: string
 					readonly model: JsonAgentModelWithCredential
 					readonly system: string | null
 					readonly description: string | null
@@ -15490,7 +15490,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -15525,7 +15525,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15621,7 +15621,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -15656,7 +15656,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15755,7 +15755,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -15790,7 +15790,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15880,7 +15880,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
 			readonly runtime?: {
-				readonly harness: "pi"
+				readonly harness?: "pi"
 				readonly model: JsonAgentModel
 				readonly generation: number
 			}
@@ -15915,7 +15915,7 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
+				readonly harness?: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null

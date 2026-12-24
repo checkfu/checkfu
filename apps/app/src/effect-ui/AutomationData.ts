@@ -108,7 +108,6 @@ export const ScheduleSeed = Schema.Struct({
 	draft: Draft,
 	startingEvents: StartEvents,
 	runtime: Schema.Struct({
-		harness: Schema.String,
 		model: Schema.String,
 		customizedAgent: Schema.optionalKey(Schema.Boolean),
 	}),

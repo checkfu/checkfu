@@ -37,7 +37,6 @@ export const SessionOptions = Html.component({
 		disabled: Schema.Boolean,
 		agent: Schema.NullOr(
 			Schema.Struct({
-				harness: Schema.String,
 				model: Schema.Struct({
 					id: Schema.String,
 					provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -112,7 +111,6 @@ export const SessionOptions = Html.component({
 							h.legend.attrs(sx(ui.label)).children("Agent settings"),
 							SessionAgentSettings(h, {
 								props: {
-									harness: agent.harness,
 									defaultModel: agent.model.id,
 									draft: overrides,
 									usesSavedCredential: Boolean(agent.model.provider_credential_id),

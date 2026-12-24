@@ -943,7 +943,7 @@ export const AgentSnapshot = Schema.Struct({
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
-	harness: NonEmptyString,
+	harness: Schema.optionalKey(NonEmptyString),
 	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: AgentModelWithCredential,
 	system: Schema.NullOr(AgentSystem),
@@ -2349,7 +2349,7 @@ export const SessionMounts = Schema.Array(SessionMount).check(
 export type SessionMounts = typeof SessionMounts.Type
 
 export const SessionRuntimeSelection = Schema.Struct({
-	harness: AgentHarness,
+	harness: Schema.optionalKey(AgentHarness),
 	model: AgentModel,
 })
 export type SessionRuntimeSelection = typeof SessionRuntimeSelection.Type
