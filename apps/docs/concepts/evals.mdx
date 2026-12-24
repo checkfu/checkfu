@@ -84,3 +84,9 @@ Two suggestion endpoints help start a set and improve an agent. Both use fixed r
 - `GET /v1/agents/{id}/instruction_suggestions?eval_set_id=` (`checkfu agents suggest-instructions`) suggests one instruction change for each open [failure issue](/concepts/sessions#failure-issues) of the agent's current version that an instruction can help with. `POST /v1/agents/{id}/instruction_suggestions/test` (`checkfu agents test-instruction-suggestions`) runs the set with the current instructions, if no such run exists yet, and with each untested change, through `system` runs. Each suggestion then shows its newest run and `better`: `suggestion`, `current`, `tie`, or `undecided`. To apply a change, update the agent with the suggestion's `system`. The issue's suggestion goes away with the new version.
 
 The agent's page in the dashboard has a Suggestions section that tests, applies and undoes these changes.
+
+## Measure outcomes in real runs
+
+An eval set tests an Agent on cases you wrote. A goal counts how often its real runs reach an outcome. `POST /v1/goals` takes an `agent_id`, a `name` and a `matcher`: an event type a run has to record, or an exact value at a path of its structured reply. `GET /v1/goals/{goal_id}/rate` pages through hits, runs and rate per day and Agent version, so a new version can be compared with the one before it. To compare weeks, divide the week's hits by its runs.
+
+Goals need the root key, a workspace holds 50, and only runs that settle after the goal was made are counted.

@@ -107,8 +107,10 @@ await client.agents.update(agent.id, {
 ```
 
 - Without `agents`, subagents clone the parent Agent's prompt, model, effort, and tools.
-- With `agents`, you can list up to 8 other Agents (unique names up to 64 characters, not `replies_only`, built-in tools only — no MCP servers, OpenAPI toolsets, or custom tools). Each listed Agent uses its own prompt, model, effort, and built-in tool settings, including workspace-saved [provider credentials](/concepts/models-and-providers).
+- With `agents`, you can list up to 8 other Agents (unique names up to 64 characters, not `replies_only`). Each listed Agent uses its own prompt, model, effort, and tools, MCP servers and OpenAPI toolsets included, including workspace-saved [provider credentials](/concepts/models-and-providers).
 - Archiving a listed Agent takes it out of use. A new Session of a parent that lists it is refused with `409 resource_archived`, and so is an edit to that parent, with `400`, until the edit drops it from `agents`. Sessions created before the archive keep their pinned roster.
+- A listed Agent's MCP servers and OpenAPI toolsets use credentials from the parent Session's Vaults, so a subagent reaches nothing the parent could not. A server or toolset must match exactly one credential there: `mcp_server_credentials` on the parent names the parent's own servers and is not passed on. A custom tool of a listed Agent needs a `url`, since no app reads the subagent's Session to answer it.
+- A subagent's tool call that asks for approval waits in the subagent's own Session. Find it with `GET /v1/sessions?metadata=parent_session_id=<id>` and answer it there.
 - A subagent Session cannot start subagents of its own.
 - Each subagent Session keeps its own events, runs and usage. Pass `subagents: null` to disable.
 - When the parent has a model spend limit, its subagents spend from it. A subagent Session starts with what is left of the limit: the limit, less what the parent and its other subagents have settled. `subagent_start` refuses when nothing is left, and the parent's next model request is refused once its spend and theirs reach the limit.
