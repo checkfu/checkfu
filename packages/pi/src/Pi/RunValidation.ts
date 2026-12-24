@@ -1,10 +1,17 @@
+import type { Context } from "@earendil-works/chord/context"
 import type { Api, AssistantMessage, Model, StreamOptions } from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { contentText } from "@earendil-works/pi-ai/utils/text"
-import { GenerationTask, UserEntry, defineExtension, hook } from "@earendil-works/pi-durable"
-import type { EntryRecord, Extension } from "@earendil-works/pi-durable"
+import {
+	AssistantEntry,
+	GenerationTask,
+	UserEntry,
+	defineExtension,
+	hook,
+} from "@earendil-works/pi-durable"
+import type { EntryRecord, Extension, HookApi } from "@earendil-works/pi-durable"
 import { withProviderFailure } from "../Providers/ProviderFailures.ts"
 import type { ProviderFailure, ProviderFailureType } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
@@ -23,7 +30,11 @@ export const MODEL_STREAM_IDLE = "model_stream_idle" satisfies ProviderFailureTy
 /** Synthetic user continuation prompt emitted after an empty output-length stop. */
 export const LENGTH_CONTINUATION_PROMPT = "Continue from where you stopped and provide your answer."
 
-/** Maximum number of automatic continuation prompts allowed per turn on empty length stops. */
+/** Sent when a reply reached the output limit inside a tool call, which therefore did not run. */
+export const CUT_OFF_CALL_PROMPT =
+	"Your last reply reached the output limit partway through a tool call, so the call did not run. Do the work in smaller steps: for a long file, write the first part and then add the rest with further calls."
+
+/** Maximum number of automatic continuation prompts in a row after replies cut off at the output limit. */
 const MAX_LENGTH_CONTINUATIONS = 2
 
 /** Result of validating a model's stop state and tool calls before accepting an assistant message. */
@@ -463,29 +474,50 @@ const isLengthEmptyCandidate = (message: AssistantMessage): boolean => {
 	return true
 }
 
-const isContinuationUserEntry = (entry: EntryRecord): boolean => {
-	if (entry.kind !== UserEntry.kind) {
-		return false
+/** Whether a user message is a prompt the run sent itself after a reply cut off at the output limit. */
+export const isContinuationPrompt = (text: string): boolean =>
+	text === LENGTH_CONTINUATION_PROMPT || text === CUT_OFF_CALL_PROMPT
+
+/** The text of a user message entry, empty for any other. */
+export const userText = (entry: EntryRecord): string => {
+	const message = entry.kind === UserEntry.kind ? entry.model?.[0] : undefined
+	return message?.role === "user" ? contentText(message.content, "") : ""
+}
+
+const isCutOffInCall = (message: AssistantMessage): boolean =>
+	message.stopReason === "length" && message.content.some((block) => block.type === "toolCall")
+
+/** Whether the last replies were already continued as often in a row as allowed. */
+const continuationsSpent = async (api: HookApi, context: Context): Promise<boolean> => {
+	const page = await api.entries(
+		{ order: "descending" },
+		MAX_LENGTH_CONTINUATIONS * 2 + 2,
+		undefined,
+		context,
+	)
+	let continuations = 0
+	for (const entry of page.items) {
+		if (isContinuationPrompt(userText(entry))) {
+			continuations += 1
+		} else if (entry.kind !== AssistantEntry.kind) {
+			break
+		}
 	}
-	const message = entry.model?.[0]
-	if (message?.role !== "user") {
-		return false
-	}
-	return contentText(message.content, "") === LENGTH_CONTINUATION_PROMPT
+	return continuations >= MAX_LENGTH_CONTINUATIONS
 }
 
 /**
  * Pi Durable extension enforcing run stop validation on live turns:
  * - Rejects empty non-length stops and truncated/unexecuted/malformed tool calls before settling.
- * - Allows an empty output-limit (`stopReason === "length"`) stop with no tool calls to continue
- *   up to `MAX_LENGTH_CONTINUATIONS` times.
+ * - Continues a reply the output limit (`stopReason === "length"`) left empty or cut off inside a tool call,
+ *   up to `MAX_LENGTH_CONTINUATIONS` times in a row. The cut-off call is dropped from the history.
  */
 export const runValidationExtension = (): Extension =>
 	defineExtension({
 		name: "checkfu-run-validation",
 		hooks: [
 			hook(GenerationTask, {
-				afterResponse(message) {
+				async afterResponse(message, api, context) {
 					if (
 						message.stopReason === "error" ||
 						message.stopReason === "aborted" ||
@@ -494,7 +526,10 @@ export const runValidationExtension = (): Extension =>
 						return
 					}
 					const validation = validateModelStop(message)
-					if (validation.ok) {
+					if (
+						validation.ok ||
+						(isCutOffInCall(message) && !(await continuationsSpent(api, context)))
+					) {
 						return
 					}
 					message.stopReason = "error"
@@ -506,24 +541,15 @@ export const runValidationExtension = (): Extension =>
 					delete message.errorMessage
 				},
 				async onYield(answer, api, context) {
-					if (isRefusalAssistantMessage(answer) || !isLengthEmptyCandidate(answer)) {
-						return undefined
+					if (isCutOffInCall(answer)) {
+						answer.content = answer.content.filter((block) => block.type !== "toolCall")
+						return { kind: "continue", continue: CUT_OFF_CALL_PROMPT }
 					}
-					const page = await api.entries(
-						{ order: "descending" },
-						MAX_LENGTH_CONTINUATIONS * 2 + 2,
-						undefined,
-						context,
-					)
-					let continuations = 0
-					for (const entry of page.items) {
-						if (isContinuationUserEntry(entry)) {
-							continuations += 1
-						} else if (entry.kind === UserEntry.kind) {
-							break
-						}
-					}
-					if (continuations >= MAX_LENGTH_CONTINUATIONS) {
+					if (
+						isRefusalAssistantMessage(answer) ||
+						!isLengthEmptyCandidate(answer) ||
+						(await continuationsSpent(api, context))
+					) {
 						return undefined
 					}
 					return { kind: "continue", continue: LENGTH_CONTINUATION_PROMPT }

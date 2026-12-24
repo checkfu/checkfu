@@ -49,6 +49,7 @@ import * as Result from "effect/Result"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 import { compactionTailBudgetTokens } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
+import { isContinuationPrompt, userText } from "./RunValidation.ts"
 import {
 	deliverAnswer,
 	mayHaveParkedActions,
@@ -100,7 +101,12 @@ import type {
 	HarnessTurnRequest,
 } from "../Harness/TurnContract.ts"
 import { hasImages, imageRefusal, userInput } from "./PiImages.ts"
-import { contractOf, correctionsSent, outputInstruction } from "./PiOutputSchema.ts"
+import {
+	contractOf,
+	correctionNumber,
+	correctionsSent,
+	outputInstruction,
+} from "./PiOutputSchema.ts"
 import { gradeReply } from "./ReplyGrade.ts"
 import type { TurnOutput } from "../Protocol/TurnOutput.ts"
 import { SUBAGENT_SESSION_TOOLS, SUBAGENT_TOOL_NAME } from "../Protocol/Subagents.ts"
@@ -282,6 +288,12 @@ const handedOff = (entry: EntryRecord, runTasks: ReadonlySet<TaskId>): boolean =
 	entry.byTaskId !== undefined &&
 	runTasks.has(entry.byTaskId)
 
+/** Whether the run sent a user message itself, to continue a cut-off reply or correct one, so its turn goes on. */
+const sentByRun = (entry: EntryRecord): boolean => {
+	const text = userText(entry)
+	return isContinuationPrompt(text) || correctionNumber(text) > 0
+}
+
 async function* turnEntries(
 	conversation: Conversation,
 	userEntryId: EntryId,
@@ -305,7 +317,7 @@ async function* turnEntries(
 			if (entry.id <= userEntryId) {
 				continue
 			}
-			if (UserEntry.is(entry) && steered.has(entry.id)) {
+			if (UserEntry.is(entry) && (steered.has(entry.id) || sentByRun(entry))) {
 				yield entry
 				continue
 			}
