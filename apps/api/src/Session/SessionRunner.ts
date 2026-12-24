@@ -189,6 +189,31 @@ const makeSessionListingRow = (input: {
 const savesOutputs = (stopReason: StopReason): boolean =>
 	stopReason.type === "budget_reached" || stopReason.type === "budget_unavailable"
 
+/**
+ * Whether `turn` still waits to be settled under `requestId`. A budget makes the session idle as
+ * soon as it is overspent, and the turn's reply, pause or failure is settled after that.
+ */
+const unsettledTurn = (
+	{ state, details }: SessionSnapshot,
+	turn: number,
+	requestId: string,
+): "running" | "stopped_by_budget" | null => {
+	if (
+		details.archived ||
+		details.deleted ||
+		state.turn !== turn ||
+		details.open_model_request_id !== requestId
+	) {
+		return null
+	}
+	if (state.status === "running") {
+		return "running"
+	}
+	return state.status === "idle" && state.lastStopReason === "budget_reached"
+		? "stopped_by_budget"
+		: null
+}
+
 const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "end_turn" ||
 	stopReason.type === "tool_limit" ||
@@ -1239,15 +1264,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 						if (snapshot === null) {
 							return { kind: "aborted" as const }
 						}
-						const { state, details } = snapshot
-						if (
-							details.archived ||
-							details.deleted ||
-							state.status !== "running" ||
-							state.turn !== turn ||
-							details.open_model_request_id !== requestId
-						) {
+						const { details } = snapshot
+						const unsettled = unsettledTurn(snapshot, turn, requestId)
+						if (unsettled === null) {
 							return { kind: "aborted" as const }
+						}
+						if (unsettled === "stopped_by_budget") {
+							return { kind: "stopped_by_budget" as const }
 						}
 						const wasInterrupted = details.interrupted
 						yield* appendAndPublish(sessionId, {
@@ -1337,7 +1360,16 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { kind: "paused" as const }
 					}),
 				)
-				if (pauseResult.kind === "continue") {
+				if (pauseResult.kind === "stopped_by_budget") {
+					yield* settleTurnInterrupted(
+						sessionId,
+						meta.tenantId,
+						turn,
+						segment,
+						requestId,
+						err.model_usage,
+					)
+				} else if (pauseResult.kind === "continue") {
 					yield* forkTurnExecution(sessionId, turn, pauseResult.nextSegment, batch)
 				} else if (pauseResult.kind === "interrupted") {
 					yield* maybeDrainPendingQueue(sessionId, meta.tenantId, pauseResult.stopReason)
@@ -1433,16 +1465,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (snapshot === null) {
 						return null
 					}
-					const { state, details } = snapshot
-					if (
-						details.archived ||
-						details.deleted ||
-						state.status !== "running" ||
-						state.turn !== turn ||
-						details.open_model_request_id !== requestId
-					) {
+					const { details } = snapshot
+					const unsettled = unsettledTurn(snapshot, turn, requestId)
+					if (unsettled === null) {
 						return null
 					}
+					const abortedForBudget = unsettled === "stopped_by_budget"
 					const modelUsage: ModelUsage = usageOf(reply)
 					if (reply.thinking !== null && reply.thinking !== "") {
 						const thinkingEventId =
@@ -1485,12 +1513,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					})
 					// A person who interrupted the turn stopped it, even if the harness finished it after the aborted tool.
-					const interruptedByUser = details.interrupted
-					const stopReason: StopReason = interruptedByUser
-						? { type: "interrupted" }
-						: reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
-							? { type: reply.stop_reason.type }
-							: { type: "end_turn" }
+					const interruptedByUser = !abortedForBudget && details.interrupted
+					const stopReason: StopReason = abortedForBudget
+						? { type: "budget_reached" }
+						: interruptedByUser
+							? { type: "interrupted" }
+							: reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
+								? { type: reply.stop_reason.type }
+								: { type: "end_turn" }
 					const turnBatch = activeTurnInputs.get(`${sessionId}:${turn}`) ?? []
 					const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({
 						...cur,
@@ -1510,27 +1540,32 @@ export const makeSessionRunner = Effect.gen(function* () {
 									),
 								}),
 					}))
+					const budgetStop = abortedForBudget
+						? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, "budget_reached")
+						: null
 					yield* stub.patchDetails({
 						open_model_request_id: null,
 						interrupted: false,
 						paused: false,
 					})
-					const steerPrefix = `${turnOperationId(turn)}:steer:`
-					yield* stub.applyAction({
-						type: "complete_turn",
-						stopReason: interruptedByUser
-							? "interrupted"
-							: reply.stop_reason.type === "refusal"
-								? "refusal"
-								: "end_turn",
-						...(reply.late_steers === undefined
-							? {}
-							: {
-									lateInputs: reply.late_steers.map((steer) =>
-										steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
-									),
-								}),
-					})
+					if (!abortedForBudget) {
+						const steerPrefix = `${turnOperationId(turn)}:steer:`
+						yield* stub.applyAction({
+							type: "complete_turn",
+							stopReason: interruptedByUser
+								? "interrupted"
+								: reply.stop_reason.type === "refusal"
+									? "refusal"
+									: "end_turn",
+							...(reply.late_steers === undefined
+								? {}
+								: {
+										lateInputs: reply.late_steers.map((steer) =>
+											steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
+										),
+									}),
+						})
+					}
 					const idleRow = yield* appendAndPublish(sessionId, {
 						eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
 						turn,
@@ -1540,6 +1575,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							turn,
 							stop_reason: stopReason,
 							...(interruptedByUser ? { interrupted_by_user: true as const } : {}),
+							...(budgetStop === null ? {} : { budget_stop: budgetStop }),
 							usage: nextExt.turn_usage,
 						},
 						...(reply.output === undefined ? {} : { runOutput: reply.output }),
@@ -1615,20 +1651,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (snapshot === null) {
 						return null
 					}
-					const { state, details } = snapshot
-					const abortedForBudget =
-						state.status === "idle" &&
-						state.lastStopReason === "budget_reached" &&
-						details.open_model_request_id === requestId
-					if (
-						details.archived ||
-						details.deleted ||
-						(!abortedForBudget && state.status !== "running") ||
-						state.turn !== turn ||
-						details.open_model_request_id !== requestId
-					) {
+					const { details } = snapshot
+					const unsettled = unsettledTurn(snapshot, turn, requestId)
+					if (unsettled === null) {
 						return null
 					}
+					const abortedForBudget = unsettled === "stopped_by_budget"
 					const interruptedByUser = !abortedForBudget && (details.interrupted || details.paused)
 					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
 					yield* appendAndPublish(sessionId, {
@@ -1726,19 +1754,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const { state, details } = snapshot
-					const abortedForBudget =
-						state.status === "idle" &&
-						state.lastStopReason === "budget_reached" &&
-						details.open_model_request_id === requestId
-					if (
-						details.archived ||
-						details.deleted ||
-						(!abortedForBudget && state.status !== "running") ||
-						state.turn !== turn ||
-						details.open_model_request_id !== requestId
-					) {
+					const unsettled = unsettledTurn(snapshot, turn, requestId)
+					if (unsettled === null) {
 						return null
 					}
+					const abortedForBudget = unsettled === "stopped_by_budget"
 					const spendAdmission = checkSpendAdmission(state.spend)
 					const budgetStop = abortedForBudget
 						? ("budget_reached" as const)
