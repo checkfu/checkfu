@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import type * as Schema from "effect/Schema"
 import { parse, stringify } from "yaml"
-import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -343,6 +343,79 @@ describe("checkfu export (KIR-876)", () => {
 				),
 			),
 	)
+
+	it("applies an agent that lists another's file as its subagent, and exports it the same way", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer().pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const options = { fileSystem: NodeFileSystem.layer }
+					const root = yield* fs.makeTempDirectoryScoped()
+					const helper = path.join(root, "agents/helper.yaml")
+					const write = (file: string, body: Schema.JsonObject) =>
+						fs.writeFileString(file, `model: gpt-4o-mini\n${stringify(body)}`)
+					const listing = (agent_id: string) => ({
+						subagents: { max_concurrent: 1, agents: [{ agent_id }] },
+					})
+					yield* fs.makeDirectory(path.join(root, "agents"))
+					yield* write(helper, { name: "Helper" })
+					yield* write(path.join(root, "agents/lead.yaml"), {
+						name: "Lead",
+						...listing("./helper.yaml"),
+					})
+					const lockFile = path.join(root, "checkfu-lock.json")
+					const apply = (...args: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", lockFile, ...args, root], options)
+					const actions = (result: CliRunResult) =>
+						rows(result).map(({ file, action }) => `${action} ${file}`)
+
+					let creates = 0
+					const interrupted = yield* cli.run(["apply", "--lock-file", lockFile, "--yes", root], {
+						...options,
+						interceptFetch: async (next, request) => {
+							const response = await next(request)
+							if (request.method === "POST" && ++creates === 2) {
+								throw new Error("lost response")
+							}
+							return response
+						},
+					})
+					expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(actions(yield* apply("--yes"))).toEqual([
+						"unchanged ./agents/helper.yaml",
+						"create ./agents/lead.yaml",
+					])
+					yield* write(helper, { name: "Helper", system: "Be brief." })
+					expect(actions(yield* apply("--yes"))).toEqual([
+						"update ./agents/helper.yaml",
+						"update ./agents/lead.yaml",
+					])
+					expect(actions(yield* apply("--dry-run"))).toEqual([
+						"unchanged ./agents/helper.yaml",
+						"unchanged ./agents/lead.yaml",
+					])
+
+					const target = yield* fs.makeTempDirectoryScoped()
+					rows(yield* cli.run(["export", target, "--include", "agents"], options))
+					expect(
+						parse(yield* fs.readFileString(path.join(target, "agents/lead.yaml"))),
+					).toMatchObject(listing("../agents/helper.yaml"))
+					expect(actions(yield* cli.run(["apply", "--dry-run", target], options)).sort()).toEqual([
+						"unchanged ./agents/helper.yaml",
+						"unchanged ./agents/lead.yaml",
+					])
+
+					yield* write(helper, { name: "Helper", ...listing("./lead.yaml") })
+					const loop = yield* apply("--dry-run")
+					expect(loop.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(loop.stderr).toContain("cannot be its own subagent")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
 
 	it("refuses unknown directories in --include", () =>
 		Effect.runPromise(

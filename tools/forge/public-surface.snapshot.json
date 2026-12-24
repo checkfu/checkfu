@@ -36988,7 +36988,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "1e5c30cb897c367bafc13a0670b6fc90d80f3188e8a8704e5046598c7e38a65b"
+			"schemaHash": "27775ffb6f21a40168d791987c340793f1999acc60b22f37d06f228f9bc7b191"
 		},
 		"automation": {
 			"fields": [
