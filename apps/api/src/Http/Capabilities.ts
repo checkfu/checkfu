@@ -16,6 +16,7 @@ const RELEASE_CAPABILITIES = [
 	"self_hosted_runners",
 	"session_connect",
 	"session_effort",
+	"session_processes",
 	"session_runtime",
 	"stateless_runs",
 	"subagent_events",

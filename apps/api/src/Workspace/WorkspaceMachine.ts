@@ -1282,6 +1282,7 @@ export const makeWorkspaceMachine = (options: {
 		},
 		engaged: (): boolean => record().phase !== "local",
 		busy,
+		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (
 			argv: ReadonlyArray<string>,
 			settings: {

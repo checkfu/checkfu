@@ -1148,6 +1148,30 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/outputs",
 			},
 			{
+				group: "sessions:processes",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/processes",
+			},
+			{
+				group: "sessions:processes",
+				name: "output",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/output",
+			},
+			{
+				group: "sessions:processes",
+				name: "start",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/processes",
+			},
+			{
+				group: "sessions:processes",
+				name: "stop",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/stop",
+			},
+			{
 				group: "sessions:resources",
 				name: "add",
 				httpMethod: "POST",
@@ -1815,7 +1839,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(
-			"| `sessions` | `browser`, `events`, `inputs`, `outputs`, `resources`, `runs`, `turns`, `usage`, `usage.requests`, `workspace` |\n",
+			"| `sessions` | `browser`, `events`, `inputs`, `outputs`, `processes`, `resources`, `runs`, `turns`, `usage`, `usage.requests`, `workspace` |\n",
 		)
 		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})

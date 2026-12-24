@@ -1741,6 +1741,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_listProcesses",
+		title: "List a session's background processes",
+		description:
+			"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/processes",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_listResources",
 		title: "List session resources",
 		description:
@@ -1818,6 +1829,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_readProcessOutput",
+		title: "Read a background process's output",
+		description:
+			"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/processes/{process_id}/output",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_replayTurn",
 		title: "Replay a turn",
 		description:
@@ -1892,6 +1914,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: false,
 		idempotencyKey: "optional",
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "sessions_startProcess",
+		title: "Start a background process in a session's machine",
+		description:
+			"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/processes",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "sessions_stopProcess",
+		title: "Stop a background process",
+		description:
+			"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/processes/{process_id}/stop",
+		readOnly: false,
 		idempotent: false,
 		destructive: true,
 	},
