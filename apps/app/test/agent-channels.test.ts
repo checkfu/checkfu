@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { JsonAgent } from "@checkfu/sdk/client"
-import { waitFor, within } from "@testing-library/dom"
+import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { BrowserHost } from "effect/ui/html"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -206,7 +206,10 @@ describe("adding a channel", () => {
 			{ name: "Environment" },
 			wait,
 		)
-		await waitFor(() => expect(environments.value).toBe("env_newest"), wait)
+		await view.findByRole("option", { name: "Older" }, wait)
+		expect(environments.value).toBe("")
+		expect(view.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(true)
+		fireEvent.change(environments, { target: { value: "env_older" } })
 		expect(
 			view.getByRole<HTMLSelectElement>("combobox", { name: "Vault for the token" }).value,
 		).toBe("")
@@ -227,7 +230,7 @@ describe("adding a channel", () => {
 			{
 				type: "telegram",
 				agent_id: agent,
-				environment_id: "env_newest",
+				environment_id: "env_older",
 				credential: { vault_id: "vlt_new", credential_id: "vcr_token" },
 			},
 		])

@@ -870,7 +870,7 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 )
 
 export const MIN_AGENT_TURN_TIMEOUT_SECONDS = 30
-export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 3600
+export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 43_200
 
 export const AgentTurnTimeoutSeconds = Schema.Int.check(
 	Schema.isBetween({
@@ -878,7 +878,7 @@ export const AgentTurnTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_TURN_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit. Pinned into each agent version.`,
+	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS = 5
@@ -890,7 +890,7 @@ export const AgentStreamIdleTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.`,
+	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_IDENTICAL_TOOL_CALLS = 2
@@ -1606,6 +1606,7 @@ export const StopReason = Schema.Struct({
 		"budget_reached",
 		"budget_unavailable",
 		"refusal",
+		"tool_limit",
 	]),
 })
 export type StopReason = typeof StopReason.Type
@@ -2071,6 +2072,13 @@ export const RepositoryCheckout = Schema.Union([
 		sha: Schema.String.check(
 			Schema.isPattern(REPOSITORY_COMMIT, { expected: "a 40-character commit SHA" }),
 		),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("pull_request"),
+		number: PositiveInt.annotate({
+			description:
+				"The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork.",
+		}),
 	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type
@@ -3423,7 +3431,7 @@ export const GitHubRepositoryParams = Schema.Struct({
 	),
 	checkout: Schema.optionalKey(
 		Schema.NullOr(RepositoryCheckout).annotate({
-			description: "Branch or commit to check out. Defaults to the default branch.",
+			description: "Branch, commit or pull request to check out. Defaults to the default branch.",
 		}),
 	),
 	depth: Schema.optionalKey(RepositoryCloneDepth),

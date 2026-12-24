@@ -16,7 +16,9 @@ export const describeResource = (resource: SessionResourceItem): ResourceSummary
 					? "default branch"
 					: checkout.type === "branch"
 						? checkout.name
-						: checkout.sha.slice(0, 12)
+						: checkout.type === "commit"
+							? checkout.sha.slice(0, 12)
+							: `pull request #${checkout.number}`
 			const access = resource.access === "read_only" ? "read-only" : "read-write"
 			return {
 				label: RESOURCE_LABELS.github_repository,

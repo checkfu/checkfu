@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, describe, expect, it } from "vitest"
-import { CLONE, codingArtifacts } from "../src/Workspace/Repositories.ts"
+import { SessionResourceId } from "@checkfu/domain/Session"
+import { CLONE, cloneCommand, codingArtifacts } from "../src/Workspace/Repositories.ts"
 
 const run = promisify(execFile)
 const roots: Array<string> = []
@@ -66,5 +67,42 @@ it("creates a task branch once and delivers commits and binary changes applicabl
 		await git(root, "clone", "-q", source, target)
 		await git(target, kind === "patch" ? "am" : "apply", join(root, file))
 		expect([...(await readFile(join(target, "a.bin")))]).toEqual([0, 1, 2])
+	}
+})
+
+it("checks out a pull request whose branch the repository does not have", async () => {
+	const root = await mkdtemp(join(tmpdir(), "pull-"))
+	roots.push(root)
+	const git = async (dir: string, ...args: Array<string>) => {
+		const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
+		const { stdout } = await run("git", ["-C", dir, ...identity, ...args])
+		return stdout.trim()
+	}
+	const source = join(root, "source")
+	await git(root, "init", "-q", source)
+	await git(source, "commit", "--allow-empty", "-m", "base")
+	await git(source, "checkout", "-q", "--detach")
+	await writeFile(join(source, "proposed.txt"), "from a fork\n")
+	await git(source, "add", "proposed.txt")
+	await git(source, "commit", "-m", "proposed")
+	await git(source, "update-ref", "refs/pull/12/head", "HEAD")
+	const proposed = await git(source, "rev-parse", "HEAD")
+	await git(source, "checkout", "-q", "-")
+	for (const depth of ["1", "full"]) {
+		const dir = join(root, depth)
+		const [shell, ...args] = cloneCommand(
+			{
+				id: SessionResourceId.make("sesrsc_api"),
+				url: source,
+				mount_path: dir,
+				access: "read_write",
+				checkout: { type: "pull_request", number: 12 },
+			},
+			{ depth: depth === "full" ? "full" : 1 },
+		)
+		await run(shell ?? "sh", args)
+		expect(await git(dir, "rev-parse", "HEAD")).toBe(proposed)
+		expect(await git(dir, "branch", "--show-current")).toBe("pull/12")
+		expect(await readFile(join(dir, "proposed.txt"), "utf8")).toBe("from a fork\n")
 	}
 })

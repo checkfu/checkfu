@@ -1855,7 +1855,7 @@ it.skipIf(!required && !chrome)(
 						}, "the persisted later turn's exhausted retries")
 						expect(fixture.calls.some(({ input }) => input === unavailable)).toBe(true)
 						await until(
-							() => issue().then((text) => text === "Turn 2 · Failed after retries"),
+							() => issue().then((text) => text === "Turn 2 · Failed"),
 							"the exact later turn issue on the original run page without refreshing",
 						)
 						await seeStatus("Idle")
@@ -1898,7 +1898,7 @@ it.skipIf(!required && !chrome)(
 						await until(
 							() =>
 								evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${session}`)} &&
-								${transcript}?.innerText.includes('Turn 2 failed after retries')`),
+								${transcript}?.innerText.includes('Turn 2 failed')`),
 							"the failed turn in the linked Session transcript",
 						)
 						await until(
@@ -2154,7 +2154,7 @@ it.skipIf(!required && !chrome)(
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
-								const link = [...document.querySelectorAll('main a')].find((item) => item.textContent === 'Failed after retries');
+								const link = [...document.querySelectorAll('main a')].find((item) => item.textContent === 'Failed');
 								if (!link || new URL(link.href).searchParams.get('turn') !== '1') return false;
 								link.click();
 								return true;

@@ -1,3 +1,4 @@
+import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/pi/session-protocol"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type * as Schema from "effect/Schema"
 import type { Step } from "./HarnessProductProviders.ts"
@@ -24,8 +25,8 @@ export const harnessTable: Record<
 // Native harnesses include their built-in workspace tools and preset prompt (~65-100 KiB),
 // while inlining the 500-tool catalog exceeds 250 KiB.
 export const MODEL_REQUEST_LIMIT = 128 * 1024
-export const MANAGED_TOOL_CALL_LIMIT = 64
-export const managedToolCallText = (call: number) => `managed-${String(call).padStart(2, "0")}`
+export const MANAGED_TOOL_CALL_LIMIT = MAX_TOOL_CALLS_PER_TURN
+export const managedToolCallText = (call: number) => `managed-${String(call).padStart(3, "0")}`
 export const managedToolDiscoveryTool = (harness: AgentHarness): "tool_search" | undefined =>
 	harnessTable[harness].route === "load" ? "tool_search" : undefined
 export const managedToolExpectedEchoCount = (harness: AgentHarness) =>

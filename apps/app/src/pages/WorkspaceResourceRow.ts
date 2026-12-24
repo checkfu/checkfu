@@ -41,6 +41,12 @@ const styles = stylex.create({
 	toolbar: { display: "flex", alignItems: "center", justifyContent: "space-between" },
 })
 
+const CHECKOUT_FIELD = {
+	branch: "Branch name",
+	commit: "Commit ID",
+	pull_request: "Pull request number",
+}
+
 const ResourcePickerKind = Schema.Literals(["memory", "artifact", "skill"])
 const PickerMessage = UiSchema.TaggedEnum({
 	Selected: { id: Schema.String },
@@ -316,14 +322,19 @@ function resourceFields<M>(
 					id: `${id}-checkout`,
 					label: "Checkout",
 					description:
-						"Use the default branch, a named branch, or a full commit ID. Tags are unsupported.",
+						"Use the default branch, a named branch, a pull request, or a full commit ID. Tags are unsupported.",
 				},
 				(attrs) => [
 					Select(h)
 						.attrs(attrs)
 						.value(draft.checkoutKind)
 						.on("change", ({ value }) => {
-							if (value !== "default" && value !== "branch" && value !== "commit") {
+							if (
+								value !== "default" &&
+								value !== "branch" &&
+								value !== "commit" &&
+								value !== "pull_request"
+							) {
 								return undefined
 							}
 							return change({ ...draft, checkoutKind: value, checkout: "" })
@@ -331,6 +342,7 @@ function resourceFields<M>(
 						.children(
 							h.option.attr("value", "default").children("Default branch"),
 							h.option.attr("value", "branch").children("Branch"),
+							h.option.attr("value", "pull_request").children("Pull request"),
 							h.option.attr("value", "commit").children("Commit"),
 						),
 				],
@@ -340,7 +352,7 @@ function resourceFields<M>(
 				: text(
 						h,
 						`${id}-ref`,
-						draft.checkoutKind === "branch" ? "Branch name" : "Commit ID",
+						CHECKOUT_FIELD[draft.checkoutKind],
 						draft.checkout,
 						(checkout) => change({ ...draft, checkout }),
 						{ required: true, error: checkoutError(draft) },

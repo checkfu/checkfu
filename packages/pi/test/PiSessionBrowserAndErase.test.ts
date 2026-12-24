@@ -1,5 +1,3 @@
-import { DatabaseSync } from "node:sqlite"
-import type { SQLInputValue } from "node:sqlite"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
 import type {
@@ -284,200 +282,9 @@ vi.mock("agents/harness/pi", () => {
 
 import { makePiSession } from "../src/Pi/Session.ts"
 import type { PiBrowserBindings } from "../src/Pi/PiBrowser.ts"
+import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
-
-const bindSqliteValue = (value: unknown): SQLInputValue => {
-	if (ArrayBuffer.isView(value)) {
-		return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-	}
-	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
-		return new Uint8Array(value as ArrayBuffer)
-	}
-	return value as SQLInputValue
-}
-
-const createFakeDoState = (name: string) => {
-	const db = new DatabaseSync(":memory:")
-	const kvStore = new Map<string, unknown>()
-	const asyncStore = new Map<string, unknown>()
-	let txDepth = 0
-	let deleteAlarmCalls = 0
-	let deleteAllCalls = 0
-
-	const execSql = <T extends Record<string, unknown>>(
-		query: string,
-		...bindings: Array<unknown>
-	) => {
-		let rows: Array<T> = []
-		if (bindings.length === 0 && query.trim().includes(";")) {
-			db.exec(query)
-		} else {
-			const statement = db.prepare(query)
-			const params = bindings.map(bindSqliteValue)
-			if (statement.columns().length > 0) {
-				rows = statement.all(...params) as Array<T>
-			} else {
-				statement.run(...params)
-			}
-		}
-		let index = 0
-		const cursor = {
-			columnNames: [] as Array<string>,
-			rowsRead: rows.length,
-			rowsWritten: 0,
-			next: (): IteratorResult<T, undefined> => {
-				const value = rows[index]
-				if (value !== undefined) {
-					index += 1
-					return { done: false, value }
-				}
-				return { done: true, value: undefined }
-			},
-			toArray: () => rows.slice(index),
-			one: () => {
-				const value = rows[index]
-				if (value === undefined) {
-					throw new Error("Expected one SQLite row")
-				}
-				index += 1
-				return value
-			},
-			close: () => {
-				index = rows.length
-			},
-			raw: () => {
-				let rawIndex = index
-				const iter = {
-					next: (): IteratorResult<Array<unknown>, undefined> => {
-						const row = rows[rawIndex]
-						if (row !== undefined) {
-							rawIndex += 1
-							return { done: false, value: Object.values(row) }
-						}
-						return { done: true, value: undefined }
-					},
-					[Symbol.iterator]() {
-						return iter
-					},
-				}
-				return iter
-			},
-			[Symbol.iterator]() {
-				return cursor
-			},
-		}
-		return cursor
-	}
-
-	const storage = {
-		sql: { exec: execSql, databaseSize: 0 },
-		kv: {
-			get: <T = unknown>(key: string): T | undefined => {
-				const found = kvStore.get(key)
-				return found === undefined ? undefined : (structuredClone(found) as T)
-			},
-			put: <T = unknown>(key: string, value: T): void => {
-				kvStore.set(key, structuredClone(value))
-			},
-			delete: (key: string): boolean => kvStore.delete(key),
-			list: <T = unknown>(options?: { readonly prefix?: string }) => {
-				const prefix = options?.prefix ?? ""
-				const matched: Array<[string, T]> = []
-				for (const [key, value] of kvStore.entries()) {
-					if (key.startsWith(prefix)) {
-						matched.push([key, structuredClone(value) as T])
-					}
-				}
-				return matched[Symbol.iterator]()
-			},
-		},
-		get: async <T = unknown>(key: string): Promise<T | undefined> =>
-			asyncStore.has(key) ? (structuredClone(asyncStore.get(key)) as T) : undefined,
-		put: async (key: string, value: unknown): Promise<void> => {
-			asyncStore.set(key, structuredClone(value))
-		},
-		delete: async (key: string): Promise<boolean> => asyncStore.delete(key),
-		list: async (options?: { readonly prefix?: string }) => {
-			const prefix = options?.prefix ?? ""
-			const matched = new Map<string, unknown>()
-			for (const [key, value] of asyncStore.entries()) {
-				if (key.startsWith(prefix)) {
-					matched.set(key, structuredClone(value))
-				}
-			}
-			return matched
-		},
-		deleteAll: async () => {
-			deleteAllCalls += 1
-			kvStore.clear()
-			asyncStore.clear()
-			const tables = db
-				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-				.all() as Array<{ readonly name: string }>
-			for (const table of tables) {
-				db.exec(`DROP TABLE IF EXISTS "${table.name.replaceAll('"', '""')}"`)
-			}
-		},
-		transaction: async <T>(closure: () => Promise<T>): Promise<T> => {
-			const savepoint = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-			try {
-				const result = await closure()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
-				return result
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		transactionSync: <T>(closure: () => T): T => {
-			const savepoint = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-			try {
-				const result = closure()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
-				return result
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		getAlarm: async () => null,
-		setAlarm: async () => undefined,
-		deleteAlarm: async () => {
-			deleteAlarmCalls += 1
-		},
-		sync: async () => undefined,
-	}
-
-	const state = {
-		id: { name },
-		storage,
-		waitUntil: (promise: Promise<unknown>) => {
-			void promise.catch(() => undefined)
-		},
-		blockConcurrencyWhile: <T>(callback: () => Promise<T>) => callback(),
-		abort: (reason?: string) => {
-			throw new Error(reason ?? "Durable Object aborted")
-		},
-	} as unknown as WorkerObjectState
-
-	return {
-		state,
-		kvStore,
-		asyncStore,
-		deleteAlarmCalls: () => deleteAlarmCalls,
-		deleteAllCalls: () => deleteAllCalls,
-		close: () => db.close(),
-	}
-}
 
 const fakeBrowserBindings = (): PiBrowserBindings => ({
 	browser: {
@@ -559,7 +366,7 @@ beforeEach(() => {
 
 describe("PiSession lazy browser guardrails and eraseConversation cleanup", () => {
 	it("constructs browserRun lazily with guardrails.allowedDomains on limited networking and persists guardrails across DO restarts", async () => {
-		const fakeDo = createFakeDoState("sess_browser_limited")
+		const fakeDo = makeTestObjectState("sess_browser_limited")
 		const bindings = fakeBrowserBindings()
 		const session = await buildSession(fakeDo, { browser: bindings })
 
@@ -636,7 +443,7 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 	it.each(["browser", "request_browser_handoff"])(
 		"uses the runner for CDP and refuses handoff without pausing: %s",
 		async (name) => {
-			const fakeDo = createFakeDoState("sess_cdp")
+			const fakeDo = makeTestObjectState("sess_cdp")
 			let result = ""
 			const session = await buildSession(fakeDo, {
 				modelReply: async (model, context) => {
@@ -688,7 +495,7 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 		},
 	)
 	it("fails closed when limited networking has empty or non-public allowed_hosts and never constructs an unrestricted browser", async () => {
-		const fakeDo = createFakeDoState("sess_browser_fail_closed")
+		const fakeDo = makeTestObjectState("sess_browser_fail_closed")
 		const bindings = fakeBrowserBindings()
 		let sawToolResult = false
 		let browserToolError = false
@@ -775,7 +582,7 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 	})
 
 	it("runs the turn without a browser when the browser fails to open, and opens it once it can", async () => {
-		const fakeDo = createFakeDoState("sess_browser_unopened")
+		const fakeDo = makeTestObjectState("sess_browser_unopened")
 		const bindings = fakeBrowserBindings()
 		const session = await buildSession(fakeDo, { browser: bindings })
 		const turn = (number: number) =>
@@ -819,7 +626,7 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 	})
 
 	it("closes the prior browser session when networking tightens between turns", async () => {
-		const fakeDo = createFakeDoState("sess_browser_tighten")
+		const fakeDo = makeTestObjectState("sess_browser_tighten")
 		const bindings = fakeBrowserBindings()
 		const session = await buildSession(fakeDo, { browser: bindings })
 
@@ -874,7 +681,7 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 	})
 
 	it("still wipes alarms, storage, MCP, and KV caches in eraseConversation even if browser.close() or harness.dispose() fails", async () => {
-		const fakeDo = createFakeDoState("sess_erase_resilient")
+		const fakeDo = makeTestObjectState("sess_erase_resilient")
 		const bindings = fakeBrowserBindings()
 		const mcpDispose = vi.fn(async () => undefined)
 		const session = await buildSession(fakeDo, {
@@ -939,7 +746,7 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 	})
 
 	it("closes a persisted Browser Run session on cold-restarted eraseConversation and reads liveView without a warm turn", async () => {
-		const fakeDo = createFakeDoState("sess_browser_cold_ops")
+		const fakeDo = makeTestObjectState("sess_browser_cold_ops")
 		const bindings = fakeBrowserBindings()
 		fakeDo.kvStore.set("browser-networking", {
 			type: "limited",
