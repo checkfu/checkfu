@@ -207,9 +207,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						})
 					const listed = yield* thinkingOf("?types=agent.thinking&include=thinking")
 					expect(yield* Effect.promise(() => listed.json())).toMatchObject({
-						data: [
-							{ type: "agent.thinking", content: [{ type: "text", text: "Planning reply" }] },
-						],
+						data: [{ type: "agent.thinking", content: [{ type: "text", text: "Planning reply" }] }],
 					})
 					expect((yield* thinkingOf("?include=reasoning")).status).toBe(400)
 					const replayed = yield* thinkingOf("/stream?after=0&include=thinking")
