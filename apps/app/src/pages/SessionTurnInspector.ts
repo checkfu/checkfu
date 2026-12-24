@@ -107,7 +107,7 @@ const activityOf = (
 	const previous = earlier.findLastIndex(
 		(event) =>
 			event.type === "session.status_idle" &&
-			event.turn === turn - 1 &&
+			event.turn < turn &&
 			event.stop_reason.type !== "requires_action",
 	)
 	const activity = earlier.slice(previous + 1)
