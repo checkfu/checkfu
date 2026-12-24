@@ -33,9 +33,7 @@ export const lockedProjectJson = (definition: { readonly kind: string; readonly 
 			: definition,
 	)
 
-export type AgentDefinition = Omit<CreateAgentBody, "harness">
-
-export const agentProjectDefinition = (body: AgentDefinition) => ({
+export const agentProjectDefinition = (body: CreateAgentBody) => ({
 	kind: "agent" as const,
 	body: normalizeAgentCreateBody(body),
 })

@@ -296,18 +296,18 @@ it(
 				})
 				lastSession = session.id
 				lastAgent = agent.id
-				const selectRuntime = (harness: string, model: string) =>
+				const selectRuntime = (model: string) =>
 					api.apiFetch(`/v1/sessions/${session.id}/runtime`, {
 						method: "POST",
-						body: { harness, model },
+						body: { model },
 					})
-				const unsupported = await selectRuntime("pi", "claude-sonnet-5-5")
+				const unsupported = await selectRuntime("claude-sonnet-5-5")
 				expect(unsupported.status).toBe(400)
 				expect(await unsupported.text()).toContain("active provider credential")
-				const supported = await selectRuntime("pi", "gpt-4o")
+				const supported = await selectRuntime("gpt-4o")
 				expect(supported.status, await supported.clone().text()).toBe(200)
 				expect(await supported.json()).toMatchObject({
-					runtime: { harness: "pi", model: { id: "gpt-4o" } },
+					runtime: { model: { id: "gpt-4o" } },
 				})
 				const reply = await api.replyAfterTurn(session.id, id, 1)
 				expect(
@@ -474,7 +474,6 @@ it(
 			const model = `described-fixture/${describedModel}`
 			const agent = await api.createResource("/v1/agents", {
 				name: "Described provider agent",
-				harness: "pi",
 				model: { id: model, provider_credential_id: credential.id },
 			})
 			const session = await api.createResource("/v1/sessions", {
@@ -549,7 +548,6 @@ it(
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Catalog provider agent",
-				harness: "pi",
 				model: { id: `xai/${catalogModel}`, provider_credential_id: id },
 			})
 			const session = await api.createResource("/v1/sessions", {
@@ -660,12 +658,10 @@ it(
 			const model = `${savedProvider}/${savedModel.id}`
 			const reader = await api.createResource("/v1/agents", {
 				name: delegate.name,
-				harness: "pi",
 				model: { id: model, provider_credential_id: id },
 			})
 			const coordinator = await api.createResource("/v1/agents", {
 				name: "Saved provider coordinator",
-				harness: "pi",
 				model: { id: "gpt-4o-mini", provider_credential_id: coordinatorKey },
 				subagents: { max_concurrent: 1, agents: [{ agent_id: reader.id }] },
 			})
@@ -895,7 +891,6 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: harness,
-				harness,
 				model: { id: model, provider_credential_id: id },
 			})
 			const clients = await installed.connect(baseUrl, agent.id, environmentId, signal)
@@ -1060,7 +1055,6 @@ describe("Agent model credentials through public clients", () => {
 			const requests = () => calls.filter(usesKey)
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list helper",
-				harness,
 				model: { id: model, provider_credential_id: credentialId },
 			})
 			const before = upstreamCount()
@@ -1267,7 +1261,6 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list cost check",
-				harness: "pi",
 				model: { id: anthropicModel, provider_credential_id: credentialId },
 			})
 			const limit = 1_000_000
@@ -1395,7 +1388,6 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Workspace budget check",
-				harness: "pi",
 				model: { id: anthropicModel, provider_credential_id: credentialId },
 			})
 			const budgetFor = async (sessionId: string, metric: string, hardLimit: number) =>
@@ -1477,7 +1469,7 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const agent = await api.createResource("/v1/agents", { name: harness, harness, model })
+			const agent = await api.createResource("/v1/agents", { name: harness, model })
 			const session = await api.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environmentId,
@@ -1571,7 +1563,6 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: harness,
-				harness,
 				model: { id: model, provider_credential_id: id },
 			})
 			const session = await api.createResource("/v1/sessions", {
@@ -1605,12 +1596,10 @@ describe("Agent model credentials through public clients", () => {
 
 	it.for([
 		...AGENT_HARNESSES.map((harness) => ({
-			harness,
 			clause: harness,
 			configuration: credentialHarnesses[harness],
 		})),
 		{
-			harness: "pi" as const,
 			clause: "pi-anthropic",
 			configuration: {
 				provider: "anthropic" as const,
@@ -1621,7 +1610,7 @@ describe("Agent model credentials through public clients", () => {
 	])(
 		"uses a saved model credential and refuses its revoked key using $clause",
 		{ timeout: 150_000, tags: ["acceptance"] },
-		async ({ harness, clause, configuration }, { signal }) => {
+		async ({ clause, configuration }, { signal }) => {
 			if (!worker || !environmentId || !custody || !provider || !messages) {
 				throw new Error("The harness model credential fixture did not start")
 			}
@@ -1638,7 +1627,7 @@ describe("Agent model credentials through public clients", () => {
 				display_name: "Harness credential",
 			})
 			const model = { id: configuration.model, provider_credential_id: id }
-			const agent = await api.createResource("/v1/agents", { name: clause, harness, model })
+			const agent = await api.createResource("/v1/agents", { name: clause, model })
 			const session = await api.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environmentId,
@@ -1646,7 +1635,7 @@ describe("Agent model credentials through public clients", () => {
 			const path = `/v1/sessions/${session.id}`
 			expect(await api.apiJson(path)).toMatchObject({
 				status: 200,
-				body: { agent: { id: agent.id, harness, model } },
+				body: { agent: { id: agent.id, model } },
 			})
 			const responses = provider.requests
 			const messageCalls = messages.calls
@@ -1683,18 +1672,18 @@ describe("Agent model credentials through public clients", () => {
 			const switchesModel = configuration.provider === "openai"
 			const completed = switchesModel ? 2 : 1
 			if (switchesModel) {
-				const select = (selectedHarness: AgentHarness, selectedModel: string) =>
+				const select = (selectedModel: string) =>
 					api.apiJson(`${path}/runtime`, {
 						method: "POST",
-						body: { harness: selectedHarness, model: selectedModel },
+						body: { model: selectedModel },
 					})
-				expect((await select("pi", anthropicModel)).status).toBe(400)
-				expect(await select("pi", "gpt-4o")).toMatchObject({
+				expect((await select(anthropicModel)).status).toBe(400)
+				expect(await select("gpt-4o")).toMatchObject({
 					status: 200,
 					body: {
 						id: session.id,
-						agent: { id: agent.id, harness, model },
-						runtime: { harness: "pi", model: { id: "gpt-4o" } },
+						agent: { id: agent.id, model },
+						runtime: { model: { id: "gpt-4o" } },
 					},
 				})
 				expect(await api.replyAfterTurn(session.id, secondPrompt, 2)).toBe(`Echo: ${secondPrompt}`)

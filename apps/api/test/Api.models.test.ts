@@ -11,7 +11,6 @@ import {
 	ProviderCredentialRegistry,
 	reachRegistry,
 } from "../src/Connection/ProviderCredentialRegistry.ts"
-import { ModelCatalogHarnessPolicy } from "../src/Http/ModelsHandlers.ts"
 import { CUSTOM_PROVIDERS_ENV, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import * as Schedule from "effect/Schedule"
@@ -125,24 +124,22 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					expect(yield* Effect.promise(() => noAuth.text())).not.toContain(candidate)
 					const list = (path: string) =>
 						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
-					const piClaude = yield* list("/v1/models?harness=pi&search=claude")
+					const piClaude = yield* list("/v1/models?search=claude")
 					expect(piClaude.status).toBe(200)
 					const piClaudePage = modelPage(yield* Effect.promise(() => piClaude.json()))
 					expect(piClaudePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
-					const piGpt = yield* list("/v1/models?harness=pi&search=gpt")
+					const piGpt = yield* list("/v1/models?search=gpt")
 					expect(piGpt.status).toBe(200)
 					const piGptPage = modelPage(yield* Effect.promise(() => piGpt.json()))
 					expect(piGptPage.data).toContainEqual({ type: "model", id: "gpt-6.2-sol" })
-					const unsupportedHarness = yield* list("/v1/models?harness=unsupported")
-					expect(unsupportedHarness.status).toBe(400)
 					const fromSuggestion = yield* sendRequest(fetch, {
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Pi Agent", harness: "pi", model: "claude-sonnet-5-5" },
+						body: { name: "Pi Agent", model: "claude-sonnet-5-5" },
 					})
 					expect(fromSuggestion.status).toBe(201)
-					const piPath = "/v1/models?harness=pi&search=shared-report&limit=1"
+					const piPath = "/v1/models?search=shared-report&limit=1"
 					const head = yield* list(piPath)
 					const cursor = modelPage(yield* Effect.promise(() => head.json())).next_page
 					expect(cursor).toBeTypeOf("string")
@@ -151,7 +148,6 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						data: [{ type: "model", id: `studio/${candidate}` }],
 						next_page: null,
 					})
-					expect((yield* list(`/v1/models?search=shared-report&page=${cursor}`)).status).toBe(400)
 					const matchingLiteral = encodeURIComponent(JSON.stringify(["pi", "shared-report"]))
 					expect((yield* list(`/v1/models?search=${matchingLiteral}&page=${cursor}`)).status).toBe(
 						400,
@@ -321,11 +317,11 @@ it("lists only models whose provider has a deployment key or a saved credential"
 						"gpt-6.2-sol",
 						"gpt-6.2-sol-healthcare",
 					])
-					expect(yield* ids("/v1/models?harness=pi&search=gpt-6.2-sol")).toEqual([
+					expect(yield* ids("/v1/models?search=gpt-6.2-sol")).toEqual([
 						"gpt-6.2-sol",
 						"gpt-6.2-sol-healthcare",
 					])
-					expect(yield* ids("/v1/models?harness=pi&search=claude")).toEqual([])
+					expect(yield* ids("/v1/models?search=claude")).toEqual([])
 					const missing = yield* sendRequest(fetch, {
 						method: "GET",
 						path: "/v1/models/claude-sonnet-5-5",
@@ -374,12 +370,12 @@ it("lists only models whose provider has a deployment key or a saved credential"
 					})
 					expect(saved.status).toBe(201)
 					expect(yield* ids("/v1/models?search=sonnet-5-5")).toEqual(["claude-sonnet-5-5"])
-					expect(yield* ids("/v1/models?harness=pi&search=claude-sonnet")).toEqual([
+					expect(yield* ids("/v1/models?search=claude-sonnet")).toEqual([
 						"claude-sonnet-4-6",
 						"claude-sonnet-5",
 						"claude-sonnet-5-5",
 					])
-					expect(yield* ids("/v1/models?harness=pi&search=gpt-6.2-sol")).toEqual([
+					expect(yield* ids("/v1/models?search=gpt-6.2-sol")).toEqual([
 						"gpt-6.2-sol",
 						"gpt-6.2-sol-healthcare",
 					])
@@ -529,7 +525,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Coder", harness: "pi", model: "claude-sonnet-5-5" },
+						body: { name: "Coder", model: "claude-sonnet-5-5" },
 					})
 					expect(autoRes.status).toBe(201)
 					const autoAgent = (yield* Effect.promise(() => autoRes.json())) as {
@@ -549,7 +545,6 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						headers: AUTH_HEADERS,
 						body: {
 							name: "Explicit Default",
-							harness: "pi",
 							model: { id: "claude-sonnet-5-5", provider_credential_id: null },
 						},
 					})
@@ -564,7 +559,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "OpenAI Default", harness: "pi", model: "gpt-6.2-sol" },
+						body: { name: "OpenAI Default", model: "gpt-6.2-sol" },
 					})
 					expect(envDefaultRes.status).toBe(201)
 					const envDefaultAgent = (yield* Effect.promise(() => envDefaultRes.json())) as {
@@ -608,7 +603,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Ambiguous", harness: "pi", model: "claude-sonnet-5-5" },
+						body: { name: "Ambiguous", model: "claude-sonnet-5-5" },
 					})
 					expect(ambiguousRes.status).toBe(400)
 					const ambiguousBody = (yield* Effect.promise(() => ambiguousRes.json())) as {
@@ -625,7 +620,6 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						headers: AUTH_HEADERS,
 						body: {
 							name: "Explicit Backup",
-							harness: "pi",
 							model: { id: "claude-sonnet-5-5", provider_credential_id: anthropicTwo.id },
 						},
 					})
@@ -791,7 +785,7 @@ it("scopes GET /v1/models saved credentials to the current workspace and enriche
 					// Default workspace must NOT see Anthropic models from the other workspace.
 					const defaultModelsRes = yield* sendRequest(fetch, {
 						method: "GET",
-						path: "/v1/models?harness=pi&search=claude",
+						path: "/v1/models?search=claude",
 						headers: AUTH_HEADERS,
 					})
 					expect(defaultModelsRes.status).toBe(200)
@@ -800,7 +794,7 @@ it("scopes GET /v1/models saved credentials to the current workspace and enriche
 					// Secondary workspace DOES see Anthropic models.
 					const wsModelsRes = yield* sendRequest(fetch, {
 						method: "GET",
-						path: "/v1/models?harness=pi&search=claude",
+						path: "/v1/models?search=claude",
 						headers: wsHeaders,
 					})
 					expect(wsModelsRes.status).toBe(200)
@@ -878,56 +872,6 @@ it("scopes GET /v1/models saved credentials to the current workspace and enriche
 		store.close()
 	}
 }, 20_000)
-
-it("shows only models runnable by the host's supported harnesses", async () => {
-	const { layer, closeAll } = makePiDurableTestLayer(
-		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
-		{
-			env: {
-				CHECKFU_API_KEY: TEST_API_KEY,
-				OPENAI_API_KEY: "sk-openai-test",
-				ANTHROPIC_API_KEY: "sk-anthropic-test",
-			},
-		},
-	)
-	try {
-		await Effect.runPromise(
-			Effect.scoped(
-				Effect.gen(function* () {
-					const { fetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(ModelCatalogHarnessPolicy, () => false),
-					)
-					const get = (path: string) =>
-						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
-					const pi = yield* get("/v1/models?harness=pi")
-					expect(pi.status).toBe(200)
-					expect(modelPage(yield* Effect.promise(() => pi.json()))).toEqual({
-						data: [],
-						next_page: null,
-					})
-					expect((yield* get("/v1/models/gpt-6.2-sol")).status).toBe(404)
-					expect((yield* get("/v1/models/claude-sonnet-5-5")).status).toBe(404)
-
-					const { fetch: allowedFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(ModelCatalogHarnessPolicy, (harness) => harness === "pi"),
-					)
-					const getAllowed = (path: string) =>
-						sendRequest(allowedFetch, { method: "GET", path, headers: AUTH_HEADERS })
-					const piAllowed = yield* getAllowed("/v1/models?harness=pi&search=gpt-6.2-sol")
-					expect(piAllowed.status).toBe(200)
-					expect(modelPage(yield* Effect.promise(() => piAllowed.json())).data).toContainEqual({
-						type: "model",
-						id: "gpt-6.2-sol",
-					})
-					expect((yield* getAllowed("/v1/models/gpt-6.2-sol")).status).toBe(200)
-					expect((yield* getAllowed("/v1/models/claude-sonnet-5-5")).status).toBe(200)
-				}).pipe(Effect.provide(layer)),
-			),
-		)
-	} finally {
-		await closeAll()
-	}
-})
 
 it.effect("plans the API Worker's provider list from the harness env without its secrets", () =>
 	Effect.gen(function* () {

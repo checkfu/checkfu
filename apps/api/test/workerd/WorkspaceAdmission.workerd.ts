@@ -32,11 +32,7 @@ it(
 		const prepare = async (name: string) => {
 			const workspace = await created("/v1/workspaces", { name })
 			const headers = { [WORKSPACE_HEADER]: workspace }
-			const agent = await created(
-				"/v1/agents",
-				{ name, harness: "pi", model: "gpt-4o-mini" },
-				workspace,
-			)
+			const agent = await created("/v1/agents", { name, model: "gpt-4o-mini" }, workspace)
 			const environment_id = await created("/v1/environments", { name }, workspace)
 			const session = await created("/v1/sessions", { agent, environment_id }, workspace)
 			const automation = await created(

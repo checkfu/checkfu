@@ -119,12 +119,10 @@ it("refuses a retired model with its replacement, ends a pinned session's run na
 				expect(current.text).not.toContain("replaced_by")
 
 				const stays = yield* call("POST", `/v1/sessions/${id}/runtime`, {
-					harness: "pi",
 					model: "claude-sonnet-5",
 				})
 				expect(stays).toMatchObject({ status: 400, body: { error: { code: "model_retired" } } })
 				const moved = yield* call("POST", `/v1/sessions/${id}/runtime`, {
-					harness: "pi",
 					model: "claude-sonnet-5-5",
 				})
 				expect(moved.status).toBe(200)

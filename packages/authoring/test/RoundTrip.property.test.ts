@@ -76,11 +76,10 @@ const validAgent = Arbitrary.schema(CreateAgentBody).pipe(
 	}),
 )
 
-// What the printer leaves out on purpose: the pi harness, empty lists and metadata, null prose,
+// What the printer leaves out on purpose: empty lists and metadata, null prose,
 // and a model object that carries only an id.
 const printed = (agent: CreateAgentBody) => ({
 	...agent,
-	harness: agent.harness === "pi" ? undefined : agent.harness,
 	description: agent.description ?? undefined,
 	system: agent.system ?? undefined,
 	metadata: agent.metadata && Object.keys(agent.metadata).length > 0 ? agent.metadata : undefined,
