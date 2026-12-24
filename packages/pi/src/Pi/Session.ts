@@ -163,7 +163,7 @@ const AGENT_TOOLS = "agent-tools"
 const BROWSER_NETWORKING = "browser-networking"
 const BROWSER_STORAGE_KEY = "browser-session:browser:session:default"
 const UNATTENDED = "unattended"
-const MODEL_RECEIPT_PREFIX = "pi-pending-model-receipt:"
+const MODEL_RECEIPT = "pi-pending-model-receipt"
 const isUnpricedReceipt = (pending: SettleUsageInput | undefined): boolean =>
 	pending?.usage_known === false && pending.cost.type === "unknown"
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
@@ -700,14 +700,10 @@ export const makePiSession = (
 			registry.install(replayAnswersExtension({ operationId: currentOperationId, log: replay }))
 		}
 
-		const modelUsage = makeKeyedProviderUsageReceipts(
-			rawCtx.storage,
-			MODEL_RECEIPT_PREFIX,
-			options.usage,
-		)
+		const modelUsage = makeKeyedProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, options.usage)
 		const hasUnpricedReceipt = () => {
 			for (const [, pending] of rawCtx.storage.kv.list<SettleUsageInput>({
-				prefix: MODEL_RECEIPT_PREFIX,
+				prefix: MODEL_RECEIPT,
 			})) {
 				if (isUnpricedReceipt(pending)) {
 					return true
