@@ -1,7 +1,5 @@
-import * as Schema from "effect/Schema"
 import type { WorkerObjectState } from "../Protocol/Cloudflare.ts"
 import { emptyTokenCounts } from "../Protocol/Usage.ts"
-import { settleModelUsageInput } from "../Protocol/UsageRpc.ts"
 import type {
 	BeginUsageInput,
 	ModelUsageRecorder,
@@ -9,9 +7,6 @@ import type {
 } from "../Pi/ModelUsageCalls.ts"
 import { makeModelReceiptCheckpoint } from "./ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
-
-export const SUBAGENT_RECEIPT_PREFIX = "subagent-receipt:"
-export const SubagentUsageReceipt = Schema.Struct(settleModelUsageInput)
 
 export type KeyedModelReceiptStorage = ModelReceiptStorage & {
 	readonly kv: ModelReceiptStorage["kv"] & {

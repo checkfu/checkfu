@@ -3,6 +3,10 @@ import type { SQLInputValue } from "node:sqlite"
 import { describe, expect, it } from "vitest"
 import type { DoMigration } from "../src/Sqlite/Migrations.ts"
 import { applyMigrations, currentSchemaVersion } from "../src/Sqlite/Migrations.ts"
+import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
+import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
+import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
+import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { MIGRATION_LISTS } from "./helpers/StorageReads.ts"
 
@@ -45,6 +49,10 @@ const classOf = ({ directory }: RecordedDatabase) => directory.slice(directory.l
 
 type RoundTrip =
 	| { readonly _tag: "Migrated"; readonly migrations: ReadonlyArray<DoMigration> }
+	/** Creates its tables where they are missing each time it opens, with no version recorded. */
+	| { readonly _tag: "Created"; readonly open: (sql: DoSql) => void }
+	/** Keeps no table of its own. */
+	| { readonly _tag: "NoTables" }
 	| { readonly _tag: "NotYet"; readonly issue: string }
 
 const migrated = (migrations: ReadonlyArray<DoMigration>): RoundTrip => ({
@@ -54,17 +62,26 @@ const migrated = (migrations: ReadonlyArray<DoMigration>): RoundTrip => ({
 const notYet: RoundTrip = { _tag: "NotYet", issue: "KIR-1079" }
 
 /** Each Durable Object class's round trip, or the issue that will add it. */
-const ROUND_TRIPS = new Map([
+const ROUND_TRIPS = new Map<string, RoundTrip>([
 	["AutomationDO", migrated(MIGRATION_LISTS.AUTOMATION)],
 	["AutomationRunDO", migrated(MIGRATION_LISTS.AUTOMATION_RUN)],
 	["SessionDO", migrated(MIGRATION_LISTS.SESSION)],
 	["RepoLineageDO", migrated(MIGRATION_LISTS.REPO)],
 	["TenantDO", migrated(MIGRATION_LISTS.TENANT)],
-	["FileObjects", notYet],
-	["WebhookDeliverer", notYet],
-	["Connection", notYet],
+	["FileObjects", { _tag: "NoTables" }],
+	["WebhookDeliverer", { _tag: "NoTables" }],
+	[
+		"Connection",
+		{
+			_tag: "Created",
+			open: (sql) => {
+				const secrets = makeSecretCustody(sql)
+				makeOAuthAuthorizations(sql, makeOAuthGrantStore(sql, secrets), () => 0)
+			},
+		},
+	],
 	["PiSession", notYet],
-	["SessionWorkspace", notYet],
+	["SessionWorkspace", { _tag: "NoTables" }],
 ])
 
 const sqlValue = (value: Json): SQLInputValue => {
@@ -83,7 +100,28 @@ const sqlValue = (value: Json): SQLInputValue => {
 }
 
 const userTables = (database: RecordedDatabase) =>
-	Object.entries(database.tables).filter(([name]) => !name.startsWith("_cf_"))
+	Object.entries(database.tables).filter(
+		([name]) => !name.startsWith("_cf_") && !name.startsWith("alchemy_"),
+	)
+
+/** Writes the release's own rows back through its own columns, as going back to it would. */
+const readAndWriteBack = (
+	db: ReturnType<typeof makeTestDoSql>["db"],
+	database: RecordedDatabase,
+) => {
+	for (const [table, { rows }] of userTables(database)) {
+		const columns = Object.keys(rows[0] ?? {})
+		const read = db
+			.prepare(
+				`SELECT ${columns.length === 0 ? "*" : columns.map((column) => `"${column}"`).join(", ")} FROM "${table}"`,
+			)
+			.all()
+		expect(read.length, table).toBeGreaterThanOrEqual(rows.length)
+		for (const row of rows) {
+			insertRow(db, table, row, "INSERT OR REPLACE")
+		}
+	}
+}
 
 const insertRow = (
 	db: ReturnType<typeof makeTestDoSql>["db"],
@@ -123,6 +161,22 @@ describe("a release's storage round trips through this code and back", () => {
 
 	for (const { release, database, name } of recorded) {
 		const roundTrip = ROUND_TRIPS.get(name)
+		if (roundTrip?._tag === "NoTables") {
+			it(`${name} of server ${release} keeps no table of its own`, () => {
+				expect(userTables(database)).toEqual([])
+			})
+		}
+		if (roundTrip?._tag === "Created") {
+			it(`${name} of server ${release}: this code opens it, and ${release} reads and writes it again`, () => {
+				const store = restore(database)
+				try {
+					roundTrip.open(store.sql)
+					readAndWriteBack(store.db, database)
+				} finally {
+					store.close()
+				}
+			})
+		}
 		if (roundTrip?._tag !== "Migrated") {
 			continue
 		}
@@ -135,18 +189,7 @@ describe("a release's storage round trips through this code and back", () => {
 				expect(applyMigrations(store.sql, list).currentVersion).toBe(list.length)
 
 				expect(() => applyMigrations(store.sql, list.slice(0, before))).not.toThrow()
-				for (const [table, { rows }] of userTables(database)) {
-					const columns = Object.keys(rows[0] ?? {})
-					const read = store.db
-						.prepare(
-							`SELECT ${columns.length === 0 ? "*" : columns.map((column) => `"${column}"`).join(", ")} FROM "${table}"`,
-						)
-						.all()
-					expect(read.length, table).toBeGreaterThanOrEqual(rows.length)
-					for (const row of rows) {
-						insertRow(store.db, table, row, "INSERT OR REPLACE")
-					}
-				}
+				readAndWriteBack(store.db, database)
 			} finally {
 				store.close()
 			}

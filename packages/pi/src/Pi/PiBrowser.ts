@@ -8,7 +8,7 @@ import { BROWSER_HANDOFF_TOOL, BROWSER_TOOL } from "../Protocol/BrowserTools.ts"
 import type { BrowserToolName } from "../Protocol/BrowserTools.ts"
 
 /** The name of the Pi extension that installs the browser tools. */
-export const BROWSER_EXTENSION = "checkfu.browser"
+const BROWSER_EXTENSION = "checkfu.browser"
 
 /** The Cloudflare bindings a session's browser needs: Browser Run and a Worker Loader. */
 export interface PiBrowserBindings {

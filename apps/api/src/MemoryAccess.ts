@@ -17,6 +17,7 @@ import { RepoClient } from "./Repo/RepoClient.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { TenantStub } from "./Tenant/TenantClient.ts"
 import type {
+	TenantMemoryIndexPage,
 	TenantMemoryRecord,
 	TenantMemoryStoreRecord,
 	TenantMemoryWritePrecondition,
@@ -105,7 +106,7 @@ const toMemorySnapshot = (record: TenantMemoryRecord): MemorySnapshot => ({
 	updated_at: DateTime.makeUnsafe(record.updated_at),
 })
 
-const toMemoryIndexEntry = (record: TenantMemoryRecord): MemoryIndexEntry => ({
+const toMemoryIndexEntry = (record: TenantMemoryIndexPage["data"][number]): MemoryIndexEntry => ({
 	id: MemoryId.make(record.id),
 	path: record.path,
 	content_sha256: record.content_sha256,
@@ -114,27 +115,18 @@ const toMemoryIndexEntry = (record: TenantMemoryRecord): MemoryIndexEntry => ({
 	updated_at: DateTime.makeUnsafe(record.updated_at),
 })
 
-const listAllLiveRecords = (
-	tenant: TenantStub,
-	storeId: MemoryStoreId,
-): Effect.Effect<ReadonlyArray<TenantMemoryRecord>> =>
-	Effect.gen(function* () {
-		const collected: Array<TenantMemoryRecord> = []
-		let afterPath: string | undefined
-		for (let pageIndex = 0; pageIndex < 16; pageIndex += 1) {
-			const page = yield* tenant.listMemoriesV2({
-				memory_store_id: storeId,
-				...(afterPath === undefined ? {} : { after_path: afterPath }),
-				limit: MAX_MEMORIES_PER_STORE,
-			})
-			collected.push(...page.data)
-			if (page.next_after_path === null) {
-				break
-			}
-			afterPath = page.next_after_path
-		}
-		return collected
-	})
+// A store holds at most one page of memories.
+const readIndex = (tenant: TenantStub, storeId: MemoryStoreId) =>
+	Effect.map(
+		tenant.pageMemoryIndex({
+			memory_store_id: storeId,
+			path_prefix: "",
+			direct_children_only: false,
+			after_path: "",
+			limit: MAX_MEMORIES_PER_STORE,
+		}),
+		(page) => page.data,
+	)
 
 /** Finds the version history of a memory store. Everything that writes a memory saves a version there. */
 export const MemoryVersions = Effect.gen(function* () {
@@ -166,7 +158,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			if (store === null || store.status === "deleted") {
 				return []
 			}
-			const records = yield* listAllLiveRecords(tenants.forTenant(store.workspace_id), storeId)
+			const records = yield* readIndex(tenants.forTenant(store.workspace_id), storeId)
 			return records.map(toMemoryIndexEntry)
 		})
 
@@ -251,7 +243,7 @@ export const MemoryAccess = Effect.gen(function* () {
 						memory_count: store.memory_count,
 					})
 				}
-				const live = yield* listAllLiveRecords(tenant, request.storeId)
+				const live = yield* readIndex(tenant, request.storeId)
 				const clash = live.find((entry) => holdsOrIsHeldBy(entry.path, request.path))
 				if (clash !== undefined) {
 					return yield* new MemoryPathConflict({

@@ -153,17 +153,16 @@ const generateOperationBindingsFile = (
 	})
 	out("}")
 	out()
-	out(
-		'type FetchOperationBinding = Omit<SdkOperationBinding, "apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety">',
-	)
-	out()
-	// Keep request metadata shared so the browser can omit CLI and retry metadata.
-	out("export const SDK_FETCH_BINDINGS = [")
+	out("export const SDK_OPERATION_BINDINGS = [")
 	out.indent(() => {
 		for (const op of operations) {
 			out("{")
 			out.indent(() => {
 				out("operationId: ", JSON.stringify(op.operationId), ",")
+				out("apiGroup: ", JSON.stringify(op.apiGroup), ",")
+				out("apiEndpoint: ", JSON.stringify(op.apiEndpoint), ",")
+				out("member: ", JSON.stringify(op.operationId), ",")
+				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
 				out("httpMethod: ", JSON.stringify(op.httpMethod), ",")
 				out("path: ", JSON.stringify(op.path), ",")
 				out("pathParams: ", JSON.stringify(op.pathParams.map((param) => param.wireName)), ",")
@@ -176,6 +175,7 @@ const generateOperationBindingsFile = (
 					",",
 				)
 				out("kind: ", JSON.stringify(op.kind), ",")
+				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
 				out("supportsIdempotencyKey: ", op.supportsIdempotencyKey, ",")
 				out("requiresIdempotencyKey: ", op.requiresIdempotencyKey, ",")
 				out("hasBody: ", op.hasBody, ",")
@@ -183,24 +183,6 @@ const generateOperationBindingsFile = (
 				if (op.noContent) {
 					out("noContent: true,")
 				}
-			})
-			out("},")
-		}
-	})
-	out("] as const satisfies ReadonlyArray<FetchOperationBinding>")
-
-	out()
-	out("export const SDK_OPERATION_BINDINGS = [")
-	out.indent(() => {
-		for (const [index, op] of operations.entries()) {
-			out("{")
-			out.indent(() => {
-				out(`...SDK_FETCH_BINDINGS[${index}],`)
-				out("apiGroup: ", JSON.stringify(op.apiGroup), ",")
-				out("apiEndpoint: ", JSON.stringify(op.apiEndpoint), ",")
-				out(`member: SDK_FETCH_BINDINGS[${index}].operationId,`)
-				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
-				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
 			})
 			out("},")
 		}
@@ -232,7 +214,7 @@ const generateResourcesFile = (
 	const CheckfuSdkError = errorsMod.ident("CheckfuSdkError").ty()
 
 	const AnyRequestOptions = runtimeMod.ident("AnyRequestOptions").ty()
-	const AnySessionEventsStreamOptions = runtimeMod.ident("AnySessionEventsStreamOptions").ty()
+	const UnknownSessionEvent = module("../Sse.ts").ident("UnknownSessionEvent").ty()
 	const EffectSdkRuntime = runtimeMod.ident("EffectSdkRuntime").ty()
 	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
 	const EndpointJsonBody = runtimeMod.ident("EndpointJsonBody").ty()
@@ -397,7 +379,7 @@ const generateResourcesFile = (
 
 		if (op.kind === "sse") {
 			if (op.operationId === "sessions.events.stream") {
-				for (const kind of ["events", "previews", "unknown"] as const) {
+				for (const kind of ["events", "previews"] as const) {
 					out(op.methodName, "(")
 					out.indent(() => {
 						out("sessionId: ", PathParam, "<", g, ", ", e, ', "session_id">,')
@@ -406,22 +388,15 @@ const generateResourcesFile = (
 							SessionEventsStreamParams,
 							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
 						)
-						out(
-							"options?: ",
-							kind === "unknown" ? AnySessionEventsStreamOptions : SessionEventsStreamOptions,
-							",",
-						)
+						out("options?: ", SessionEventsStreamOptions, ",")
 					})
 					out(
 						"): ",
 						StreamType,
 						"<",
-						kind === "unknown"
-							? EndpointSseEvent
-							: kind === "previews"
-								? SessionStreamEvent
-								: SessionEvent,
-						...(kind === "unknown" ? ["<", g, ", ", e, ">"] : []),
+						kind === "previews" ? SessionStreamEvent : SessionEvent,
+						" | ",
+						UnknownSessionEvent,
 						", ",
 						CheckfuSdkError,
 						">",
@@ -449,7 +424,7 @@ const generateResourcesFile = (
 						out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
 					}
 				}
-				out("options?: ", AnySessionEventsStreamOptions, ",")
+				out("options?: ", SessionEventsStreamOptions, ",")
 			})
 			out("): ", StreamType, "<", EndpointSseEvent, "<", g, ", ", e, ">, ", CheckfuSdkError, "> {")
 			out.indent(() => {
@@ -939,7 +914,6 @@ const generateFetchBindingsFile = (
 	const promiseRuntimeMod = module("../PromiseRuntime.ts")
 
 	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
-	const AnyPromiseStreamOptions = promiseRuntimeMod.ident("AnyPromiseStreamOptions").ty()
 	const CursorPage = promiseRuntimeMod.ident("CursorPage").ty()
 	const EventStreamPromise = promiseRuntimeMod.ident("EventStreamPromise").ty()
 	const PagePromise = promiseRuntimeMod.ident("PagePromise").ty()
@@ -978,7 +952,7 @@ const generateFetchBindingsFile = (
 			if (op.operationId !== "sessions.events.stream") {
 				throw new Error(`No Promise binding for the event stream ${op.operationId}.`)
 			}
-			for (const kind of ["events", "previews", "unknown"] as const) {
+			for (const kind of ["events", "previews"] as const) {
 				out(op.methodName, "(")
 				out.indent(() => {
 					out("sessionId: ", ...pathParamType("session_id"), ",")
@@ -987,19 +961,14 @@ const generateFetchBindingsFile = (
 						StreamParams,
 						kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
 					)
-					out(
-						"options?: ",
-						kind === "unknown" ? AnyPromiseStreamOptions : PromiseStreamOptions,
-						",",
-					)
+					out("options?: ", PromiseStreamOptions, ",")
 				})
 				out(
 					"): ",
 					EventStreamPromise,
 					"<",
-					...(kind === "unknown"
-						? ["JsonSessionStreamEvent | ", UnknownSessionEventJson]
-						: [kind === "previews" ? "JsonSessionStreamEvent" : "JsonSessionEvent"]),
+					kind === "previews" ? "JsonSessionStreamEvent | " : "JsonSessionEvent | ",
+					UnknownSessionEventJson,
 					">",
 				)
 			}
@@ -1008,7 +977,7 @@ const generateFetchBindingsFile = (
 			out.indent(() => {
 				out("sessionId: ", ...pathParamType("session_id"), ",")
 				out("params?: ", StreamParams, ",")
-				out("options?: ", AnyPromiseStreamOptions, ",")
+				out("options?: ", PromiseStreamOptions, ",")
 			})
 			out("): ", EventStreamPromise, "<JsonSessionStreamEvent | ", UnknownSessionEventJson, "> {")
 			out.indent(() => {

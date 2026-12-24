@@ -157,7 +157,7 @@ const sanitizeGatewayOpenAIResponsesCompat = (
 		: { supportsOpenAIGrammarTools: compat.supportsOpenAIGrammarTools }),
 })
 
-export const materializeModelPlan = (
+const materializeModelPlan = (
 	spec: ProviderSpec,
 	plan: ResolvedProviderModelPlan,
 	baseUrl: string,

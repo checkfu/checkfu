@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
-import type { CheckfuClient, SessionStreamEvent } from "../Client.ts"
+import type { CheckfuClient, SessionStreamEvent, UnknownSessionEvent } from "../Client.ts"
 import {
 	CliFailure,
 	actionRequired,
@@ -396,7 +396,7 @@ const inspectEndedPipedStdin = (stdio: Stdio.Stdio): Effect.Effect<EndedStdinSig
 const renderConnectEvent = (
 	client: CheckfuClient,
 	sessionId: SessionId,
-	event: SessionStreamEvent,
+	event: SessionStreamEvent | UnknownSessionEvent,
 	stateRef: Ref.Ref<ConnectState>,
 	settleDeferredRef: Ref.Ref<Deferred.Deferred<void>>,
 	stopConnectDeferred: Deferred.Deferred<void>,
@@ -414,7 +414,7 @@ const renderConnectEvent = (
 		}
 
 		if (rawStructuredMode) {
-			yield* renderOutput(event, { streaming: true })
+			yield* renderOutput(event.type === "unknown_event" ? event.raw : event, { streaming: true })
 		}
 
 		switch (event.type) {
