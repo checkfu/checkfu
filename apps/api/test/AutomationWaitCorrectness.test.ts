@@ -1392,7 +1392,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 		const delivered: Array<string> = []
 		const open = (deliverUsage: (usage: RunModelUsage) => Effect.Effect<void>) =>
 			makeAutomationRunObjectController({
-				sql: wrapNodeSqlite(db),
+				sql: makeNodeDoSql(db),
 				now: () => nowMs,
 				alarmPlatform: { setAlarm: () => {} },
 				deliverUsage,
