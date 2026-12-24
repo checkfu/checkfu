@@ -1311,6 +1311,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			const repoMem = makeRepoClientMemory(now)
 			const sessionId = SessionId.make(`sesn_webhook_${delivery}`)
 			const published: Array<string> = []
+			const traced: Array<string> = []
 			let broken = true
 			const controller = makeSessionObjectController({
 				sql: makeNodeDoSql(db),
@@ -1327,6 +1328,14 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				tenants: tenantMem.service,
 				repos: repoMem.service,
 				harness: makeStubHarness(({ turn }) => Effect.succeed(makeReply(`Answer ${turn}`))),
+				traces: {
+					sealTraceHeaders: () => Effect.succeed(null),
+					sendTrace: (_workspace, id) =>
+						Effect.sync(() => {
+							traced.push(id)
+							return 200
+						}),
+				},
 				webhookEvents: {
 					publish: (event) =>
 						event.event_type !== "session.status_idled"
@@ -1350,6 +1359,19 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 					Effect.gen(function* () {
 						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
 						const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						yield* tenantMem.service.forTenant(WORKSPACE_ID).createExporter(
+							WORKSPACE_ID,
+							"collector",
+							{
+								name: "Collector",
+								protocol: "otlp_http_json",
+								endpoint: "https://collector.example.test",
+								enabled: true,
+								sample_rate: 1,
+							},
+							"ciphertext",
+							1,
+						)
 						yield* runner.openSession(makeOpenSessionInput(sessionId))
 						yield* runner.sendUserMessage({ ...ids, text: "one" })
 						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
@@ -1363,10 +1385,17 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							snapshot: { status: "idle" },
 						})
 						if (delivery === "fails") {
+							for (let retry = 0; retry < 3; retry += 1) {
+								clockMs += 60_000
+								yield* Effect.promise(alarm)
+							}
 							broken = false
-							clockMs += 60_000
-							yield* Effect.promise(alarm)
+							for (let retry = 0; retry < 2; retry += 1) {
+								clockMs += 60_000
+								yield* Effect.promise(alarm)
+							}
 							expect(published).toHaveLength(2)
+							expect(traced).toEqual(["collector", "collector"])
 							expect(controller.store.countPendingOutbox()).toBe(0)
 						}
 					}).pipe(Effect.scoped),

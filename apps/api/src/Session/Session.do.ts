@@ -1399,13 +1399,6 @@ export const makeSessionObjectController = (
 		if (run.parentSessionId !== undefined) {
 			await runEffect(tellParent(run.parentSessionId, run))
 		}
-		if (options.traces?.sendTrace !== undefined) {
-			await runEffect(
-				queueTraces(tenantClient, store(), run).pipe(
-					Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
-				),
-			)
-		}
 	}
 
 	const deliverOutboxItem = async (
@@ -1468,6 +1461,14 @@ export const makeSessionObjectController = (
 				if (result.status === "rejected") {
 					throw result.reason
 				}
+			}
+			// Last, since a retry would queue every trace again.
+			if (options.traces?.sendTrace !== undefined) {
+				await runEffect(
+					queueTraces(tenantClient, store(), run).pipe(
+						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+					),
+				)
 			}
 			return
 		}
