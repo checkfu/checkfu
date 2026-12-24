@@ -13652,7 +13652,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
 		params: RequestBody<"sessions", "createToken"> | undefined,
