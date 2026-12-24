@@ -1759,10 +1759,16 @@ describe("workspace machine", () => {
 	it("emits structured lifecycle events for start, save, restore, save failure, and replacement", async () => {
 		let now = 1000
 		const events: Array<WorkspaceMachineEvent> = []
-		const { machine, kill, saved } = makeMachine(undefined, {
+		const { machine, kill, saved, state } = makeMachine(undefined, {
 			now: () => now,
 			onEvent: (event) => {
 				events.push(event)
+			},
+		})
+		Object.defineProperty(state, "opening", {
+			get: () => {
+				now += 700
+				return Promise.resolve()
 			},
 		})
 
@@ -1770,6 +1776,7 @@ describe("workspace machine", () => {
 		expect(events.map((e) => e.event)).toEqual(["workspace.machine.started"])
 		expect(events[0]?.fields).toMatchObject({ session_id: "sess_1", incarnation: "1" })
 		expect(typeof events[0]?.fields.bytes).toBe("number")
+		expect(events[0]?.fields.open_ms).toBe(700)
 
 		now = 2000
 		await machine.checkpoint()
@@ -1791,6 +1798,7 @@ describe("workspace machine", () => {
 			session_id: "sess_1",
 			incarnation: "2",
 			previous_incarnation: null,
+			open_ms: 700,
 		})
 
 		now = 5000
@@ -2042,10 +2050,14 @@ describe("machine time", () => {
 
 	it("reports the machine's start and setup as the setup time of the command that waited for it, apart from its own", async () => {
 		let at = 1000
+		const events: Array<WorkspaceMachineEvent> = []
 		const { machine, state } = makeMachine(undefined, {
 			now: () => at,
 			ran: noteMachineTime,
 			setup: () => ({ script: "true" }),
+			onEvent: (event) => {
+				events.push(event)
+			},
 		})
 		Object.defineProperty(state, "opening", {
 			get: () => {
@@ -2071,6 +2083,9 @@ describe("machine time", () => {
 			return machineTime()
 		})
 		expect(again).toEqual({ started_at: new Date(at - 30).toISOString(), duration_ms: 30 })
+		expect(events.filter(({ event }) => event === "workspace.machine.set_up")).toMatchObject([
+			{ level: "info", fields: { session_id: "sess_1", duration_ms: 20_000, ok: true } },
+		])
 	})
 
 	it("adds up one tool call's operations, apart from another call's and from work outside a call", async () => {
