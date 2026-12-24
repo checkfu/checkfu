@@ -34,15 +34,18 @@ import {
 	streamResponseBody,
 } from "./Transport.ts"
 import type { HeaderMap, HeadersLike } from "./Transport.ts"
-
-const DEFAULT_MAX_SSE_RECONNECTS = 5
-const DEFAULT_SSE_RECONNECT_DELAY_MS = 250
-const DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS = 2000
-const DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS = 5000
-const DEFAULT_SSE_OPEN_TIMEOUT_MS = 60_000
-const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
-const MAX_SSE_NO_PROGRESS_DELAY_MS = 5000
-const MAX_SSE_ID_LINE_LENGTH = 10 * 1024 * 1024
+import {
+	DEFAULT_MAX_SSE_RECONNECTS,
+	DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS,
+	DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS,
+	DEFAULT_SSE_IDLE_TIMEOUT_MS,
+	DEFAULT_SSE_OPEN_TIMEOUT_MS,
+	DEFAULT_SSE_RECONNECT_DELAY_MS,
+	encodeEventId,
+	makeSseFrameHealthTracker,
+	noProgressBackoffMs,
+	retryDisconnectDelayMs,
+} from "./SseReconnect.ts"
 
 export type ApiSseError =
 	| ApiError
@@ -217,136 +220,7 @@ const isRetryableRawError = (error: SseConnectionError): boolean => {
 	return false
 }
 
-const noProgressBackoffMs = (baseDelayMs: number, streak: number): number =>
-	Math.min(Math.max(baseDelayMs, 1) * 2 ** Math.min(streak, 16), MAX_SSE_NO_PROGRESS_DELAY_MS)
-
-const retryDisconnectDelayMs = (
-	baseDelayMs: number,
-	retryDelayMs: number | undefined,
-	attempt: number,
-): number => {
-	const base = retryDelayMs !== undefined && retryDelayMs > 0 ? retryDelayMs : baseDelayMs
-	return base * 2 ** Math.min(attempt, 16)
-}
-
-type TrackerFrame = { readonly _tag: "Data" } | { readonly _tag: "IdOnly"; readonly id: string }
-
-interface SseFrameHealthTracker {
-	readonly feed: (chunk: string) => ReadonlyArray<TrackerFrame>
-	readonly hasIncompleteFrame: () => boolean
-	readonly sawCompletedKeepalive: () => boolean
-}
-
-const makeSseFrameHealthTracker = (): SseFrameHealthTracker => {
-	let isFirstChunk = true
-	let discardLf = false
-	let inLine = false
-	let lineIsComment = false
-	let lineBuf = ""
-	let hasPendingFrameField = false
-	let frameHasData = false
-	let frameIdUpdate: string | undefined
-	let completedKeepalive = false
-
-	const finishLine = (
-		line: string,
-		isComment: boolean,
-		completedFrames: Array<TrackerFrame>,
-	): void => {
-		if (line.length === 0) {
-			if (frameHasData) {
-				completedFrames.push({ _tag: "Data" })
-			} else if (frameIdUpdate !== undefined) {
-				completedFrames.push({ _tag: "IdOnly", id: frameIdUpdate })
-			}
-			hasPendingFrameField = false
-			frameHasData = false
-			frameIdUpdate = undefined
-			return
-		}
-		if (isComment) {
-			completedKeepalive = true
-			return
-		}
-		const colon = line.indexOf(":")
-		const field = colon >= 0 ? line.slice(0, colon) : line
-		if (field === "data") {
-			frameHasData = true
-			hasPendingFrameField = true
-			return
-		}
-		if (field === "id") {
-			const rawValue = colon >= 0 ? line.slice(colon + 1) : ""
-			const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue
-			if (!value.includes("\0")) {
-				frameIdUpdate = value
-			}
-			hasPendingFrameField = true
-			return
-		}
-		if (field !== "retry") {
-			hasPendingFrameField = true
-		}
-	}
-
-	const feed = (rawChunk: string): ReadonlyArray<TrackerFrame> => {
-		const completedFrames: Array<TrackerFrame> = []
-		if (rawChunk.length === 0) {
-			return completedFrames
-		}
-		let chunk = rawChunk
-		if (isFirstChunk && chunk.startsWith("\uFEFF")) {
-			chunk = chunk.slice(1)
-		}
-		isFirstChunk = false
-		for (let i = 0; i < chunk.length; i++) {
-			const code = chunk.charCodeAt(i)
-			if (discardLf) {
-				discardLf = false
-				if (code === 10) {
-					continue
-				}
-			}
-			if (code === 13 || code === 10) {
-				discardLf = code === 13
-				finishLine(lineBuf, lineIsComment, completedFrames)
-				lineBuf = ""
-				inLine = false
-				lineIsComment = false
-				continue
-			}
-			if (!inLine) {
-				inLine = true
-				lineIsComment = code === 58
-			}
-			if (
-				lineBuf.length < 16 ||
-				(lineBuf.startsWith("id:") && lineBuf.length < MAX_SSE_ID_LINE_LENGTH)
-			) {
-				lineBuf += chunk[i]
-			}
-		}
-		return completedFrames
-	}
-
-	return {
-		feed,
-		hasIncompleteFrame: () => hasPendingFrameField || (inLine && !lineIsComment),
-		sawCompletedKeepalive: () => completedKeepalive,
-	}
-}
-
 const timeoutMs = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
-
-const encodeEventId = (id: string): string => {
-	// Fetch accepts a ByteString header value. Each code unit carries one UTF-8 byte.
-	const bytes = new TextEncoder().encode(id)
-	let header = ""
-	for (let offset = 0; offset < bytes.length; offset += 8192) {
-		header += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-	}
-	return header
-}
 
 export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 	config: ApiSseStreamConfig<Event, E>,
