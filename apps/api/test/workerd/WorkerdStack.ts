@@ -310,6 +310,15 @@ const ANSI_ESCAPE_RE = new RegExp(
 
 export const stripAnsi = (text: string): string => text.replaceAll(ANSI_ESCAPE_RE, "")
 
+/** Whether `message` was logged about `id`, which the logger may put on the next line. */
+export const loggedAbout = (logs: ReadonlyArray<string>, message: string, id: string): boolean =>
+	stripAnsi(logs.join(""))
+		.split("\n")
+		.some(
+			(line, index, lines) =>
+				line.includes(message) && `${line}${lines[index + 1] ?? ""}`.includes(id),
+		)
+
 const WORKERS = [
 	"ApiWorker",
 	"PiHarnessWorker",

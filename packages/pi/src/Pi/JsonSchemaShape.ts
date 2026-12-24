@@ -1,4 +1,5 @@
 import type * as Schema from "effect/Schema"
+import { isJsonArray, isJsonObject } from "../Protocol/Json.ts"
 
 const JSON_TYPES = new Set(["null", "boolean", "object", "array", "number", "integer", "string"])
 
@@ -45,11 +46,6 @@ const STRING_KEYWORDS = [
 ] as const
 const BOOLEAN_KEYWORDS = ["uniqueItems", "readOnly", "writeOnly", "deprecated"] as const
 
-const isRecord = (value: Schema.Json | undefined): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-
-const isList = (value: Schema.Json | undefined): value is Schema.JsonArray => Array.isArray(value)
-
 const isCount = (value: Schema.Json) =>
 	typeof value === "number" && Number.isInteger(value) && value >= 0
 
@@ -73,12 +69,12 @@ export const schemaShapeFault = (schema: Schema.Json, path = ""): string | null 
 	if (typeof schema === "boolean") {
 		return null
 	}
-	if (!isRecord(schema)) {
+	if (!isJsonObject(schema)) {
 		return `${path || "/"} is not a schema: a schema is an object or a boolean.`
 	}
 	const type = schema["type"]
 	if (type !== undefined) {
-		const names = isList(type) ? type : [type]
+		const names = isJsonArray(type) ? type : [type]
 		const unknown = names.find((name) => typeof name !== "string" || !JSON_TYPES.has(name))
 		if (names.length === 0 || unknown !== undefined || new Set(names).size !== names.length) {
 			return `${at(path, "type")} is ${JSON.stringify(type)}: it names null, boolean, object, array, number, integer or string, once each.`
@@ -87,12 +83,12 @@ export const schemaShapeFault = (schema: Schema.Json, path = ""): string | null 
 	const required = schema["required"]
 	if (
 		required !== undefined &&
-		!(isList(required) && required.every((name) => typeof name === "string"))
+		!(isJsonArray(required) && required.every((name) => typeof name === "string"))
 	) {
 		return `${at(path, "required")} is not a list of property names.`
 	}
 	const enumValues = schema["enum"]
-	if (enumValues !== undefined && !isList(enumValues)) {
+	if (enumValues !== undefined && !isJsonArray(enumValues)) {
 		return `${at(path, "enum")} is not a list.`
 	}
 	for (const keyword of COUNT_KEYWORDS) {
@@ -133,9 +129,9 @@ export const schemaShapeFault = (schema: Schema.Json, path = ""): string | null 
 	if (
 		dependentRequired !== undefined &&
 		!(
-			isRecord(dependentRequired) &&
+			isJsonObject(dependentRequired) &&
 			Object.values(dependentRequired).every(
-				(names) => isList(names) && names.every((name) => typeof name === "string"),
+				(names) => isJsonArray(names) && names.every((name) => typeof name === "string"),
 			)
 		)
 	) {
@@ -148,7 +144,7 @@ export const schemaShapeFault = (schema: Schema.Json, path = ""): string | null 
 		}
 		// Older drafts write a tuple's items as a list of schemas.
 		const fault =
-			keyword === "items" && isList(value)
+			keyword === "items" && isJsonArray(value)
 				? listFault(value, at(path, keyword))
 				: schemaShapeFault(value, at(path, keyword))
 		if (fault !== null) {
@@ -160,7 +156,7 @@ export const schemaShapeFault = (schema: Schema.Json, path = ""): string | null 
 		if (value === undefined) {
 			continue
 		}
-		if (!isRecord(value)) {
+		if (!isJsonObject(value)) {
 			return `${at(path, keyword)} is not an object of schemas.`
 		}
 		for (const [name, member] of Object.entries(value)) {
@@ -175,7 +171,7 @@ export const schemaShapeFault = (schema: Schema.Json, path = ""): string | null 
 		if (value === undefined) {
 			continue
 		}
-		if (!isList(value) || value.length === 0) {
+		if (!isJsonArray(value) || value.length === 0) {
 			return `${at(path, keyword)} is not a list of schemas.`
 		}
 		const fault = listFault(value, at(path, keyword))

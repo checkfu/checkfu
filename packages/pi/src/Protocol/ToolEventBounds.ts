@@ -18,6 +18,7 @@ import type {
 	ToolRejection,
 } from "./SessionFields.ts"
 import { truncateText } from "./TextBounds.ts"
+import { isJsonObject } from "./Json.ts"
 
 const TOOL_USE_ID_PREFIX = "tu"
 
@@ -126,9 +127,6 @@ export interface ToolEventBounds {
 
 const clampName = (value: string): string =>
 	value.length === 0 ? "unknown" : truncateText(value, MAX_IDENTIFIER_LENGTH)
-
-const isJsonObject = (input: Schema.Json): input is Schema.JsonObject =>
-	typeof input === "object" && input !== null && !Array.isArray(input)
 
 const asObject = (input: Schema.Json): Schema.JsonObject =>
 	isJsonObject(input) ? input : { value: input }

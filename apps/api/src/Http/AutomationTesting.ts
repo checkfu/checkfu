@@ -145,7 +145,7 @@ export const testAutomation = Effect.fnUntraced(function* (
 					code.run({
 						call_id: `${preview.id}/${id}`,
 						workspace_id: workspaceId,
-						request: { ...request, state: preview.values },
+						request: { ...request, state: preview.values, large_outputs: true },
 					}),
 		step === undefined
 			? undefined

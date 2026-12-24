@@ -4259,9 +4259,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const { outcome } = run
 			if (!run.isInlineBranch) {
 				const autoStub = automations.forAutomation(run.automationId)
-				const released = yield* autoStub.releaseRun(run.runId, run.status)
+				// An object still on the release before this one answers nothing.
+				const released: boolean | undefined = yield* autoStub.releaseRun(run.runId, run.status)
 				const counts = publicStatus === "started" || publicStatus === "skipped"
-				if (released && (usage !== undefined || counts)) {
+				if (released !== false && (usage !== undefined || counts)) {
 					yield* patchAutomationStats(autoStub, (cur) => ({
 						...cur,
 						started_count: cur.started_count + (publicStatus === "started" ? 1 : 0),
@@ -4381,8 +4382,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				readonly forkWork: () => Effect.Effect<void>
 		  }
 
-	// A start cut between its admission and its run object leaves a slot that nothing gives back.
-	const releaseEndedRuns = (autoStub: AutomationStub, runIds: ReadonlyArray<string>) =>
+	// A start cut between its admission and its run object leaves a slot that nothing gives back. An
+	// automation object still on the release before this one names no runs to check.
+	const releaseEndedRuns = (
+		autoStub: AutomationStub,
+		runIds: ReadonlyArray<string> | undefined = [],
+	) =>
 		Effect.map(
 			Effect.forEach(
 				runIds,

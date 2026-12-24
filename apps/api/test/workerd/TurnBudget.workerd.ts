@@ -15,7 +15,13 @@ import type {
 	TurnTelemetryCollector,
 	TurnTelemetrySnapshot,
 } from "./TurnTelemetryCollector.ts"
-import { AUTH_HEADERS, TEST_GITHUB_TOKEN, sleep, startAlchemyDev } from "./WorkerdStack.ts"
+import {
+	AUTH_HEADERS,
+	TEST_GITHUB_TOKEN,
+	loggedAbout,
+	sleep,
+	startAlchemyDev,
+} from "./WorkerdStack.ts"
 
 const ObjectBudgetSchema = Schema.Struct({
 	rowsRead: Schema.Finite,
@@ -434,10 +440,8 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					await expect
 						.poll(
 							() => {
-								const lines = worker?.logs.slice(windowStart).join("").split("\n") ?? []
-								return sessions.every(({ id }) =>
-									lines.some((line) => line.includes("Machine asleep") && line.includes(id)),
-								)
+								const logs = worker?.logs.slice(windowStart) ?? []
+								return sessions.every(({ id }) => loggedAbout(logs, "Machine asleep", id))
 							},
 							{ timeout: 180_000, interval: 250 },
 						)

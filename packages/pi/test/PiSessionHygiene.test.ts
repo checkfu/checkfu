@@ -259,6 +259,13 @@ describe("PiSession turn setup", () => {
 		)
 		const enterTurns: Array<number> = []
 		const usageBeginTurns: Array<number> = []
+		const settledRequests: Array<string> = []
+		fakeDo.state.storage.kv.put("pi-pending-model-receipt", {
+			session_id: "sess_1",
+			request_id: "cut-off-on-v0.0.1",
+			usage_known: false,
+			cost: { type: "unknown", micro_usd: null },
+		})
 
 		const session = await Effect.runPromise(
 			makePiSession({
@@ -286,7 +293,9 @@ describe("PiSession turn setup", () => {
 					begin: async (input) => {
 						usageBeginTurns.push(input.turn)
 					},
-					settle: async () => undefined,
+					settle: async ({ request_id }) => {
+						settledRequests.push(request_id)
+					},
 				},
 			}),
 		)
@@ -312,6 +321,8 @@ describe("PiSession turn setup", () => {
 				segment: 1,
 			})
 			expect(usageBeginTurns).toEqual([1])
+			expect(settledRequests[0]).toBe("cut-off-on-v0.0.1")
+			expect(fakeDo.state.storage.kv.get("pi-pending-model-receipt")).toBeUndefined()
 
 			const turn2 = await Effect.runPromise(
 				session.runTurn({

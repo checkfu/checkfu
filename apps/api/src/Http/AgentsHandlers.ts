@@ -944,6 +944,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							StoredResourceMetadata.make(head.metadata_json),
 							metadataPatch,
 						)
+			// A tenant object still on the release before this one has no fallbacks column.
+			const storedFallbacks: string | undefined = head.model_fallbacks
 			const unchanged =
 				nextName === head.name &&
 				head.harness === DEFAULT_AGENT_HARNESS &&
@@ -951,7 +953,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				nextModel.id === head.model_id &&
 				nextModel.provider_credential_id === head.provider_credential_id &&
 				nextModel.effort === head.model_effort &&
-				nextModelFallbacks === head.model_fallbacks &&
+				nextModelFallbacks === (storedFallbacks ?? "[]") &&
 				nextSystem === (head.has_system ? head.system : null) &&
 				nextDescription === (head.has_description ? head.description : null) &&
 				nextMcpServers === head.mcp_servers &&

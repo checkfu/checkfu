@@ -780,3 +780,32 @@ it.each(["overspend", "interrupt"] as const)(
 		}
 	},
 )
+
+it("moves a budget's default warning with its limit, and keeps one the caller set", async () => {
+	const { layer } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const { fetch } = yield* makeApiHandler
+			const post = (path: string, body: unknown) =>
+				Effect.gen(function* () {
+					const response = yield* sendRequest(fetch, {
+						method: "POST",
+						path,
+						headers: AUTH_HEADERS,
+						body,
+					})
+					return (yield* Effect.promise(() => response.json())) as { readonly id: string }
+				})
+			const byDefault = `/v1/budgets/${(yield* post("/v1/budgets", { name: "Default", hard_limit: 50 })).id}`
+			expect(yield* post(byDefault, { hard_limit: 500 })).toMatchObject({ soft_limit: 400 })
+			expect(yield* post(byDefault, { hard_limit: 1 })).toMatchObject({ soft_limit: 1 })
+			expect(yield* post(byDefault, { hard_limit: 10 })).toMatchObject({ soft_limit: 8 })
+			expect(yield* post(byDefault, { name: "Renamed" })).toMatchObject({ soft_limit: 8 })
+			expect(yield* post(byDefault, { soft_limit: 5 })).toMatchObject({ soft_limit: 5 })
+			expect(yield* post(byDefault, { hard_limit: 100 })).toMatchObject({ soft_limit: 5 })
+			expect(yield* post(byDefault, { hard_limit: 3 })).toMatchObject({ soft_limit: 3 })
+		}).pipe(Effect.scoped, Effect.provide(layer)),
+	)
+})
