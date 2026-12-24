@@ -2,9 +2,11 @@ import {
 	AgentProfileName,
 	CreateAgentBody,
 	CreateAutomationBody,
+	CreateBudgetBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	CreateVaultBody,
+	CreateWebhookBody,
 } from "@checkfu/sdk/Api"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import {
@@ -13,8 +15,10 @@ import {
 	AutomationNodeId,
 	AutomationSessionResourceInput,
 	MAX_SESSION_RESOURCES,
+	MAX_WEBHOOK_FILTER_IDS,
 	MemoryStoreParams,
 	PositiveInt,
+	WebhookFilters,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { ChannelDefinition } from "./Channel.ts"
@@ -96,11 +100,39 @@ const automationProject = Schema.Struct({
 	),
 })
 
+const webhookFilterReferences = Schema.optionalKey(
+	Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_WEBHOOK_FILTER_IDS)),
+)
+
 export const projectSchemas = {
 	agent: Schema.Struct({ ...CreateAgentBody.fields, ...metadata("agent") }),
 	environment: Schema.Struct({ ...CreateEnvironmentBody.fields, ...metadata("environment") }),
 	memory_store: Schema.Struct({ ...CreateMemoryStoreBody.fields, ...metadata("memory_store") }),
 	vault: Schema.Struct({ ...CreateVaultBody.fields, ...metadata("vault") }),
 	automation: automationProject,
+	webhook: Schema.Struct({
+		...CreateWebhookBody.fields,
+		...metadata("webhook"),
+		filters: Schema.optionalKey(
+			Schema.Struct({
+				...WebhookFilters.fields,
+				agent_ids: webhookFilterReferences,
+				automation_ids: webhookFilterReferences,
+			}).annotate({
+				description: Schema.resolveAnnotations(CreateWebhookBody.fields.filters.schema)
+					?.description,
+			}),
+		),
+	}),
+	budget: Schema.Struct({
+		...CreateBudgetBody.fields,
+		...metadata("budget"),
+		scope_resource_id: Schema.optionalKey(
+			Schema.NullOr(RelativeResourcePath).annotate({
+				description:
+					"The agent an agent budget covers: its ID, or a path to its file relative to this definition.",
+			}),
+		),
+	}),
 	channel: Schema.Struct({ ...ChannelDefinition.fields, ...metadata("channel") }),
 }

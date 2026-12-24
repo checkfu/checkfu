@@ -5,6 +5,7 @@ import type { CheckfuClient } from "../Client.ts"
 import { channelDependents, detailedChannelPlan, planChannels } from "./Channels.ts"
 import {
 	automationDependencyIds,
+	budgetCreateFields,
 	configurationChanges,
 	matchesConfiguration,
 	configurationFields,
@@ -28,6 +29,7 @@ export interface PlanRow {
 		| "update"
 		| "unchanged"
 		| "archive"
+		| "delete"
 		| "revoke"
 		| "forget"
 		| "skipped"
@@ -66,6 +68,13 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		return undefined
 	}
 	const lookup = ({ field, target }: ProjectResource["references"][number]) => {
+		if (field === "filters" || field === "scope_resource_id") {
+			const id =
+				pending.kind === "webhook" || pending.kind === "budget"
+					? pending.dependencies.attachments?.[target]
+					: undefined
+			return id === undefined ? undefined : { id }
+		}
 		if (pending.kind !== "automation") {
 			return undefined
 		}
@@ -175,10 +184,22 @@ export const planProject = (
 				row = { file, action: "unchanged", id: current.id }
 			} else {
 				const fields = Object.keys(configurationChanges(current, desired.body))
+				const fixed =
+					current.type === "budget"
+						? fields.filter((field) => budgetCreateFields.includes(field))
+						: []
 				row =
-					hashOf(current) !== entry.hash && !options.force
-						? { file, action: "blocked", id: current.id, reason: remoteChanged(fields), fields }
-						: { file, action: "update", id: current.id, fields }
+					fixed.length > 0
+						? {
+								file,
+								action: "blocked",
+								id: current.id,
+								reason: `${fixed.join(", ")} can only be set when a budget is created. Put the new budget in another file and remove this one with --prune.`,
+								fields,
+							}
+						: hashOf(current) !== entry.hash && !options.force
+							? { file, action: "blocked", id: current.id, reason: remoteChanged(fields), fields }
+							: { file, action: "update", id: current.id, fields }
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
 			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {
@@ -263,7 +284,7 @@ export const planProject = (
 						reason:
 							entry.kind === "memory_store" || entry.kind === "vault"
 								? "Source file is missing. Archive the resource explicitly if it is no longer needed."
-								: "Source file is missing. Use --prune to archive it.",
+								: `Source file is missing. Use --prune to ${entry.kind === "webhook" ? "delete" : "archive"} it.`,
 					},
 					remote: null,
 				})
@@ -287,12 +308,15 @@ export const planProject = (
 							file,
 							action: "blocked",
 							id: entry.id,
-							reason: "Remote configuration changed. Use --force with --prune to archive it.",
+							reason: `Remote configuration changed. Use --force with --prune to ${remote.type === "webhook" ? "delete" : "archive"} it.`,
 						},
 						remote,
 					})
 				} else {
-					removed.push({ row: { file, action: "archive", id: entry.id }, remote })
+					removed.push({
+						row: { file, action: remote.type === "webhook" ? "delete" : "archive", id: entry.id },
+						remote,
+					})
 				}
 			}
 		}
@@ -531,7 +555,8 @@ export const detailedPlan = (plan: ProjectPlan) => [
 							from: before.get(field),
 							to:
 								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
-								(field === "nodes" && deferred.has("node_agent"))
+								(field === "nodes" && deferred.has("node_agent")) ||
+								(field === "filters" && deferred.has("filters"))
 									? source.document[field]
 									: after.get(field),
 						},

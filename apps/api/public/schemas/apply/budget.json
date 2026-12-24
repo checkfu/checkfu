@@ -1,0 +1,66 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"name": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 120,
+			"description": "Human-readable name for the budget."
+		},
+		"scope_kind": {
+			"type": "string",
+			"enum": ["workspace", "agent", "session"],
+			"description": "Scope of spend tracked by this budget: \"workspace\" (default), \"agent\", or \"session\"."
+		},
+		"scope_resource_id": {
+			"anyOf": [
+				{
+					"type": "string",
+					"minLength": 1,
+					"description": "Resource ID or a path to a resource file relative to this definition."
+				},
+				{
+					"type": "null"
+				}
+			],
+			"description": "The agent an agent budget covers: its ID, or a path to its file relative to this definition."
+		},
+		"metric": {
+			"type": "string",
+			"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms", "storage_bytes"],
+			"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent running tool calls, \"agent_ms\", the milliseconds their turns spent running, or \"storage_bytes\", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert)."
+		},
+		"window_kind": {
+			"type": "string",
+			"enum": ["daily", "monthly", "lifetime"],
+			"description": "Budget reset cadence: \"daily\", \"monthly\" (default), or \"lifetime\"."
+		},
+		"soft_limit": {
+			"type": "integer",
+			"minimum": 0,
+			"maximum": 9007199254740991,
+			"description": "Warning threshold in metric units (defaults to 80% of hard_limit)."
+		},
+		"hard_limit": {
+			"type": "integer",
+			"minimum": 1,
+			"maximum": 9007199254740991,
+			"description": "Maximum threshold in metric units before the configured action fires."
+		},
+		"action": {
+			"type": "string",
+			"enum": ["alert", "block"],
+			"description": "Action when hard_limit is reached: \"alert\" (default) or \"block\"."
+		},
+		"type": {
+			"type": "string",
+			"enum": ["budget"]
+		},
+		"$schema": {
+			"type": "string"
+		}
+	},
+	"required": ["name", "hard_limit"],
+	"additionalProperties": false
+}

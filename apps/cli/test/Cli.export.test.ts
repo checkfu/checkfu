@@ -171,11 +171,13 @@ describe("checkfu export (KIR-876)", () => {
 						"/v1/agents",
 						"/v1/agents",
 						"/v1/automations",
+						"/v1/budgets",
 						"/v1/environments",
 						"/v1/inbound_channels",
 						"/v1/memory_stores",
 						"/v1/vaults",
 						"/v1/vaults",
+						"/v1/webhooks",
 					])
 
 					const refused = yield* cli.run(["export", "--path", target], options)
