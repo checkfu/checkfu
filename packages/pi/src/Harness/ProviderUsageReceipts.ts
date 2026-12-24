@@ -5,13 +5,10 @@ import type {
 	ModelUsageRecorder,
 	SettleUsageInput,
 } from "../Pi/ModelUsageCalls.ts"
-import { makeModelReceiptCheckpoint } from "./ModelReceiptCheckpoint.ts"
-import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
 
-export type KeyedModelReceiptStorage = ModelReceiptStorage & {
-	readonly kv: ModelReceiptStorage["kv"] & {
-		readonly list?: WorkerObjectState["storage"]["kv"]["list"]
-	}
+type ObjectStorage = WorkerObjectState["storage"]
+type ModelReceiptStorage = Pick<ObjectStorage, "sync"> & {
+	readonly kv: Pick<ObjectStorage["kv"], "get" | "put" | "delete" | "list">
 }
 
 export const cancelledRequest = {
@@ -33,61 +30,6 @@ export type ProviderUsageRecorder = ModelUsageRecorder & {
 	) => Promise<void>
 }
 
-export const makeProviderUsageReceipts = (
-	storage: ModelReceiptStorage,
-	key: string,
-	record: ModelUsageRecorder,
-) => {
-	const journal = makeModelReceiptCheckpoint(storage, key, record)
-	let owner: string | undefined
-	const recover = async () => {
-		if (owner === undefined) {
-			await journal.recover()
-		}
-	}
-	const requireOwner = (request: string) => {
-		if (owner !== request) {
-			throw new Error("The model request no longer owns its receipt.")
-		}
-	}
-	return {
-		recover,
-		begin: async (input: BeginUsageInput, assertActive?: () => void) => {
-			await recover()
-			if (owner !== undefined) {
-				throw new Error("A model request is still active.")
-			}
-			assertActive?.()
-			owner = input.request_id
-			try {
-				await journal.checkpoint({
-					session_id: input.session_id,
-					request_id: input.request_id,
-					...cancelledRequest,
-					close_unadmitted: true,
-				})
-				assertActive?.()
-				await record.begin(input)
-			} catch (error) {
-				owner = undefined
-				throw error
-			}
-		},
-		beforeDispatch: async (session_id: SettleUsageInput["session_id"], request_id: string) => {
-			requireOwner(request_id)
-			await journal.checkpoint({ session_id, request_id, ...unknownRequest })
-		},
-		settle: async (receipt: SettleUsageInput) => {
-			requireOwner(receipt.request_id)
-			try {
-				await journal.settle(receipt)
-			} finally {
-				owner = undefined
-			}
-		},
-	}
-}
-
 /**
  * Concurrent-safe receipt journal keyed by `request_id` under `prefix`.
  * Multiple parallel subagent model calls (and concurrent parent + child requests)
@@ -95,7 +37,7 @@ export const makeProviderUsageReceipts = (
  * recovery sweeps any orphaned entries not currently live in this isolate.
  */
 export const makeKeyedProviderUsageReceipts = (
-	storage: KeyedModelReceiptStorage,
+	storage: ModelReceiptStorage,
 	prefix: string,
 	record: ModelUsageRecorder,
 ) => {
@@ -119,9 +61,6 @@ export const makeKeyedProviderUsageReceipts = (
 		}
 	}
 	const recover = async () => {
-		if (typeof storage.kv.list !== "function") {
-			return
-		}
 		const pending: Array<Promise<void>> = []
 		for (const [, receipt] of storage.kv.list<SettleUsageInput>({ prefix })) {
 			if (receipt === undefined || active.has(receipt.request_id)) {

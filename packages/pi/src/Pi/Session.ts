@@ -24,10 +24,7 @@ import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import { REPEATED_CALLS_KEY, toolLimitLog } from "../Harness/ToolLimit.ts"
 import { replayAnswersExtension, replayGateExtension, replayLog } from "./PiReplay.ts"
 import { endAtLimitExtension, repeatedCallsExtension } from "./PiRepeatedCalls.ts"
-import {
-	makeKeyedProviderUsageReceipts,
-	makeProviderUsageReceipts,
-} from "../Harness/ProviderUsageReceipts.ts"
+import { makeKeyedProviderUsageReceipts } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 import type { PreviewPacket } from "../Protocol/PreviewEvents.ts"
 import type {
@@ -166,8 +163,7 @@ const AGENT_TOOLS = "agent-tools"
 const BROWSER_NETWORKING = "browser-networking"
 const BROWSER_STORAGE_KEY = "browser-session:browser:session:default"
 const UNATTENDED = "unattended"
-const MODEL_RECEIPT = "pi-pending-model-receipt"
-const MODEL_RECEIPT_PREFIX = `${MODEL_RECEIPT}:`
+const MODEL_RECEIPT_PREFIX = "pi-pending-model-receipt:"
 const isUnpricedReceipt = (pending: SettleUsageInput | undefined): boolean =>
 	pending?.usage_known === false && pending.cost.type === "unknown"
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
@@ -704,23 +700,12 @@ export const makePiSession = (
 			registry.install(replayAnswersExtension({ operationId: currentOperationId, log: replay }))
 		}
 
-		const legacyModelUsage = makeProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, options.usage)
-		const keyedModelUsage = makeKeyedProviderUsageReceipts(
+		const modelUsage = makeKeyedProviderUsageReceipts(
 			rawCtx.storage,
 			MODEL_RECEIPT_PREFIX,
 			options.usage,
 		)
-		const modelUsage = {
-			...keyedModelUsage,
-			recover: async () => {
-				await legacyModelUsage.recover()
-				await keyedModelUsage.recover()
-			},
-		}
 		const hasUnpricedReceipt = () => {
-			if (isUnpricedReceipt(rawCtx.storage.kv.get<SettleUsageInput>(MODEL_RECEIPT))) {
-				return true
-			}
 			for (const [, pending] of rawCtx.storage.kv.list<SettleUsageInput>({
 				prefix: MODEL_RECEIPT_PREFIX,
 			})) {

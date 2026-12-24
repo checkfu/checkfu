@@ -56,7 +56,7 @@ export interface HarnessTurnWorker {
 		conversation: string,
 		operationId: string,
 		pause: string,
-		segment?: number,
+		segment: number,
 	) => Effect.Effect<ModelUsage>
 	readonly toolEvents: (
 		conversation: string,
@@ -116,7 +116,7 @@ export interface TurnExecutorService {
 		operationId: string,
 		pause: string,
 		route: TurnControlRoute,
-		segment?: number,
+		segment: number,
 	) => Effect.Effect<ModelUsage, HarnessCallFailed>
 	/** The tool calls of a running turn that have ended so far; those of a segment before `segment` are left out. */
 	readonly toolEvents: (
