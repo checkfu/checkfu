@@ -106,7 +106,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `budget_reached`     | Known model spend reached a blocking budget's `hard_limit` or the Session's `model_spend_limit_micro_usd`.                   |
 | `budget_unavailable` | A request of unknown price settled under a blocking spend budget or the Session's spend limit, blocking further model calls. |
 | `refusal`            | The model refused the request.                                                                                               |
-| `tool_limit`         | The turn made as many tool calls as a turn may. Its work is kept: send a `user.message` to continue.                         |
+| `tool_limit`         | The turn made as many tool calls as its Agent allows. Its work is kept: send a `user.message` to continue.                   |
 
 - Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
 - A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when the Session's own spend limit stopped the turn. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.

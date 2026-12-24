@@ -58,6 +58,7 @@ Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the
 - **`stream_idle_timeout_seconds`** (`5` to `600`): A model stream that sends nothing for this long is ended; the turn ends with `retries_exhausted` and a `session.error` of type `model_stream_idle`. `600` when omitted.
 - **`handoff_tools`** (up to 32 tool names, custom tools included): Tools that hand the work to a person. A run whose last successful tool call is one of them completes with `handed_off: true`, and `GET /v1/sessions/{id}/runs?handed_off=true` lists those runs.
 - **`max_identical_tool_calls`** (`2` to `100`): Once the model makes the same tool call, with the same arguments and the same result, this many times in a row in one turn, the turn ends with stop reason `refusal` and no further model request. Off when omitted.
+- **`max_tool_calls_per_turn`** (`1` to `1,000`, default `500`): How many tool calls one turn may make, its subagents' calls included. A turn that reaches it says so in an `agent.message` and ends with stop reason `tool_limit`; its work is kept, and the next `user.message` continues it.
 
 Each of these limits is pinned into each agent version, and `null` on update removes it.
 

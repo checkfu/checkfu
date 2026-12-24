@@ -63,7 +63,7 @@ Checkfu enforces actual settled spend with three hard guards:
 
 A message that was waiting when a limit stopped the turn keeps waiting. Raising the limit, or pausing the budget, does not start it: send another message, and the next turn gets both.
 
-Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 minutes, or the Agent's `turn_timeout_seconds`. See [Limits](/reference/limits#sessions).
+Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 minutes, or the Agent's `max_tool_calls_per_turn` and `turn_timeout_seconds`. See [Limits](/reference/limits#sessions).
 
 ### Budgets vs. Session spend cap
 
