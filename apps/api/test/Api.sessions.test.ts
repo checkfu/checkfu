@@ -4826,6 +4826,36 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 	})
 })
 
+describe("Session model change", () => {
+	it("leaves the workspace alone, whose last turn already saved it", async () => {
+		const { layer, closeAll, savedWorkspaces } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const { id } = yield* createIdleSession(apiFetch)
+					yield* sendAndSettle(apiFetch, id, ["Hello"], 1)
+					yield* sendAndSettle(apiFetch, id, ["Again"], 2)
+					const saved = [...savedWorkspaces]
+					expect(saved).toContain(`${id} 2`)
+					const changed = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${id}/runtime`,
+						headers: AUTH_HEADERS,
+						body: { harness: "pi", model: "gpt-4o-mini" },
+					})
+					expect(changed.status).toBe(200)
+					expect(savedWorkspaces).toEqual(saved)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
+
 describe("Session delete", () => {
 	it("erases every runtime generation and the event history, and keeps the ID taken", async () => {
 		const { layer, closeAll, erasedConversations, unreachable, sessionClient } =
