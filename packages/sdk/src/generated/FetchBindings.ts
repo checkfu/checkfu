@@ -7108,6 +7108,7 @@ export type JsonAutomationRepositoryParams = {
 		| { readonly type: "pull_request"; readonly number: number }
 		| null
 	readonly depth?: number
+	readonly sparse_paths?: ReadonlyArray<string>
 	readonly mount_path?: string
 }
 export type JsonMemoryStoreParams = {
@@ -7690,19 +7691,6 @@ export type JsonAutomationCronScheduleInput = {
 	readonly timezone: string
 }
 export type JsonAutomationOnceScheduleInput = { readonly type: "once"; readonly at: string }
-export type JsonAutomationRepositoryParamsInput = {
-	readonly type: "github_repository"
-	readonly url: string
-	readonly access?: "read_write" | "read_only" | undefined
-	readonly checkout?:
-		| { readonly type: "branch"; readonly name: string }
-		| { readonly type: "commit"; readonly sha: string }
-		| { readonly type: "pull_request"; readonly number: number }
-		| null
-		| undefined
-	readonly depth?: number | undefined
-	readonly mount_path?: string | undefined
-}
 export type JsonMemoryStoreParamsInput = {
 	readonly type: "memory_store"
 	readonly memory_store_id: string
@@ -7720,12 +7708,6 @@ export type JsonFileMountParamsInput = {
 	readonly file_id: string
 	readonly mount_path?: string | null | undefined
 }
-export type JsonAutomationSessionResourceInputInput =
-	| JsonAutomationRepositoryParamsInput
-	| JsonMemoryStoreParamsInput
-	| JsonArtifactMountParamsInput
-	| JsonSkillMountParamsInput
-	| JsonFileMountParamsInput
 export type JsonAutomationTargetInput = string | null
 export type JsonAutomationModelNodeInput = {
 	readonly type: "model"
@@ -7752,6 +7734,20 @@ export type JsonAutomationConsolidateNodeInput = {
 		readonly conflict: JsonAutomationTargetInput
 		readonly error: JsonAutomationTargetInput
 	}
+}
+export type JsonAutomationRepositoryParamsInput = {
+	readonly type: "github_repository"
+	readonly url: string
+	readonly access?: "read_write" | "read_only" | undefined
+	readonly checkout?:
+		| { readonly type: "branch"; readonly name: string }
+		| { readonly type: "commit"; readonly sha: string }
+		| { readonly type: "pull_request"; readonly number: number }
+		| null
+		| undefined
+	readonly depth?: number | undefined
+	readonly sparse_paths?: ReadonlyArray<string> | undefined
+	readonly mount_path?: string | undefined
 }
 export type JsonAutomationSessionResourceInput =
 	| JsonAutomationRepositoryParamsInput
@@ -8360,7 +8356,28 @@ export type JsonCreateAutomationBodyInput = {
 		| JsonAutomationOnceScheduleInput
 		| null
 		| undefined
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
+	readonly resources?:
+		| ReadonlyArray<
+				| {
+						readonly type: "github_repository"
+						readonly url: string
+						readonly access?: "read_write" | "read_only" | undefined
+						readonly checkout?:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
+							| null
+							| undefined
+						readonly depth?: number | undefined
+						readonly sparse_paths?: ReadonlyArray<string> | undefined
+						readonly mount_path?: string | undefined
+				  }
+				| JsonMemoryStoreParamsInput
+				| JsonArtifactMountParamsInput
+				| JsonSkillMountParamsInput
+				| JsonFileMountParamsInput
+		  >
+		| undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -8393,12 +8410,6 @@ export type JsonFileMountParams = {
 	readonly file_id: string
 	readonly mount_path?: string | null
 }
-export type JsonAutomationSessionResourceInput2 =
-	| JsonAutomationRepositoryParams
-	| JsonMemoryStoreParams
-	| JsonArtifactMountParams
-	| JsonSkillMountParams
-	| JsonFileMountParams
 export type JsonAutomationDraftDocument = {
 	readonly name: string
 	readonly description?: string | null
@@ -8416,7 +8427,25 @@ export type JsonAutomationDraftDocument = {
 		readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	}>
 	readonly schedule?: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInput2>
+	readonly resources?: ReadonlyArray<
+		| {
+				readonly type: "github_repository"
+				readonly url: string
+				readonly access?: "read_write" | "read_only"
+				readonly checkout?:
+					| { readonly type: "branch"; readonly name: string }
+					| { readonly type: "commit"; readonly sha: string }
+					| { readonly type: "pull_request"; readonly number: number }
+					| null
+				readonly depth?: number
+				readonly sparse_paths?: ReadonlyArray<string>
+				readonly mount_path?: string
+		  }
+		| JsonMemoryStoreParams
+		| JsonArtifactMountParams
+		| JsonSkillMountParams
+		| JsonFileMountParams
+	>
 	readonly vault_ids?: ReadonlyArray<string>
 	readonly mcp_server_credentials?: ReadonlyArray<{
 		readonly mcp_server_name: string
@@ -8471,7 +8500,28 @@ export type JsonAutomationDraftDocumentInput = {
 		| JsonAutomationOnceScheduleInput
 		| null
 		| undefined
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
+	readonly resources?:
+		| ReadonlyArray<
+				| {
+						readonly type: "github_repository"
+						readonly url: string
+						readonly access?: "read_write" | "read_only" | undefined
+						readonly checkout?:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
+							| null
+							| undefined
+						readonly depth?: number | undefined
+						readonly sparse_paths?: ReadonlyArray<string> | undefined
+						readonly mount_path?: string | undefined
+				  }
+				| JsonMemoryStoreParamsInput
+				| JsonArtifactMountParamsInput
+				| JsonSkillMountParamsInput
+				| JsonFileMountParamsInput
+		  >
+		| undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -8560,7 +8610,28 @@ export type JsonUpdateAutomationBodyInput = {
 		| JsonAutomationOnceScheduleInput
 		| null
 		| undefined
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
+	readonly resources?:
+		| ReadonlyArray<
+				| {
+						readonly type: "github_repository"
+						readonly url: string
+						readonly access?: "read_write" | "read_only" | undefined
+						readonly checkout?:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
+							| null
+							| undefined
+						readonly depth?: number | undefined
+						readonly sparse_paths?: ReadonlyArray<string> | undefined
+						readonly mount_path?: string | undefined
+				  }
+				| JsonMemoryStoreParamsInput
+				| JsonArtifactMountParamsInput
+				| JsonSkillMountParamsInput
+				| JsonFileMountParamsInput
+		  >
+		| undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -9375,6 +9446,7 @@ export type JsonGitHubRepositoryParamsInput = {
 		| null
 		| undefined
 	readonly depth?: number | undefined
+	readonly sparse_paths?: ReadonlyArray<string> | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonCreateSessionResourceInput =
@@ -14843,6 +14915,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -14973,6 +15046,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15115,6 +15189,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15274,6 +15349,7 @@ export interface PromiseOperationTypes {
 								| null
 							readonly access: JsonRepositoryAccess
 							readonly depth?: number
+							readonly sparse_paths?: ReadonlyArray<string>
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -15401,6 +15477,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15531,6 +15608,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15661,6 +15739,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15785,6 +15864,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16317,6 +16397,7 @@ export interface PromiseOperationTypes {
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
+					readonly sparse_paths?: ReadonlyArray<string>
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -16396,6 +16477,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16471,6 +16553,7 @@ export interface PromiseOperationTypes {
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
+					readonly sparse_paths?: ReadonlyArray<string>
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -16543,6 +16626,7 @@ export interface PromiseOperationTypes {
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
+					readonly sparse_paths?: ReadonlyArray<string>
 					readonly created_at: string
 					readonly updated_at: string
 			  }

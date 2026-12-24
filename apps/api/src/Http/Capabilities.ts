@@ -19,6 +19,7 @@ const RELEASE_CAPABILITIES = [
 	"session_connect",
 	"session_effort",
 	"session_runtime",
+	"sparse_checkout",
 	"stateless_runs",
 	"subagent_events",
 	"thinking_text",
