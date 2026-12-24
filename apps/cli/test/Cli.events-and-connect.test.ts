@@ -428,7 +428,7 @@ describe("CLI sessions:events and sessions connect", () => {
 													const frame = buffer.slice(0, idx + 2)
 													buffer = buffer.slice(idx + 2)
 													controller.enqueue(encoder.encode(frame))
-													framesSent++
+													framesSent += frame.startsWith(":") ? 0 : 1
 													idx = buffer.indexOf("\n\n")
 												}
 											}
@@ -829,7 +829,7 @@ describe("CLI sessions:events and sessions connect", () => {
 													const frame = buffer.slice(0, idx + 2)
 													buffer = buffer.slice(idx + 2)
 													controller.enqueue(encoder.encode(frame))
-													framesSent++
+													framesSent += frame.startsWith(":") ? 0 : 1
 													idx = buffer.indexOf("\n\n")
 												}
 											}
