@@ -1,9 +1,19 @@
+import {
+	createPiTestRegistry,
+	makeScriptedPiModels,
+	recordModelRequests,
+	withMachineTime,
+} from "@checkfu/pi/testing/pi"
+import { makeModelUsageRecorder } from "@checkfu/pi/usage"
+import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import { expect, it } from "vitest"
+import { ToolEventsPollInterval } from "../src/Harness/SessionHarness.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -12,6 +22,7 @@ import {
 	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
+	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 
@@ -275,25 +286,59 @@ it("stops the next model request once a tool call's machine time crosses a block
 	}
 })
 
-it("stops a turn's next model request once its own tool calls' machine time, not yet recorded, crosses a blocking machine_ms budget", async () => {
-	const entered = Promise.withResolvers<void>()
-	const resume = Promise.withResolvers<void>()
-	const world = makePiDurableTestLayer(
-		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
-		{
-			beforePrepare: () =>
-				Effect.promise(async () => {
-					entered.resolve()
-					await resume.promise
-				}),
-		},
-	)
+it("counts a turn's machine time once: the turn goes on under a blocking machine_ms budget and stops once its recorded time passes the limit", async () => {
+	const registry = createPiTestRegistry()
+	registry.install({
+		name: "machine",
+		tools: [
+			{
+				name: "build",
+				description: "Runs for 600 ms in the machine.",
+				parameters: { type: "object", properties: {} },
+				execute: () =>
+					Promise.resolve({
+						output: [{ type: "text", text: "built" }],
+						details: withMachineTime(undefined, {
+							started_at: "2026-01-01T00:00:00.000Z",
+							duration_ms: 600,
+						}),
+					}),
+			},
+		],
+	})
+	let request = (_model: Model<Api>, _context: TranscriptContext): Promise<AssistantMessage> =>
+		Promise.reject(new Error("no session yet"))
+	const world = makePiDurableTestLayer((model, context) => request(model, context), {
+		registry: () => registry,
+	})
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch } = yield* makeApiHandler
 				const session = yield* createIdleSession(fetch)
 				const session_id = SessionId.make(session.id)
+				const object = (yield* SessionClient).forSession(session_id)
+				const run = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
+				const read = <A>(path: string) =>
+					Effect.gen(function* () {
+						const answer = yield* sendRequest(fetch, {
+							method: "GET",
+							path,
+							headers: AUTH_HEADERS,
+						})
+						return (yield* Effect.promise(() => answer.json())) as A
+					})
+				const events = read<{
+					readonly data: ReadonlyArray<{
+						readonly type: string
+						readonly stop_reason?: { readonly type: string }
+						readonly budget_stop?: { readonly budget: { readonly id: string } | null }
+					}>
+				}>(`/v1/sessions/${session_id}/events?limit=100`)
+				const results = Effect.map(
+					events,
+					({ data }) => data.filter(({ type }) => type === "agent.tool_result").length,
+				)
 				const created = yield* sendRequest(fetch, {
 					method: "POST",
 					path: "/v1/budgets",
@@ -309,32 +354,72 @@ it("stops a turn's next model request once its own tool calls' machine time, not
 					},
 				})
 				expect(created.status).toBe(201)
-				const started = yield* sendRequest(fetch, {
-					method: "POST",
-					path: `/v1/sessions/${session_id}/runs`,
-					headers: AUTH_HEADERS,
-					body: { prompt: "Again" },
-				})
-				expect(started.status).toBe(201)
-				yield* Effect.promise(() => entered.promise)
-				// The harness's own request, as the session object admits it.
-				expect(
-					yield* (yield* SessionClient).forSession(session_id).runnerBeginModelUsage({
-						session_id,
-						workspace_id: DEFAULT_WORKSPACE_ID,
-						request_id: "after_tool",
-						turn: 1,
-						provider: "openai",
-						model: "gpt-4o-mini",
-						pricing_json: '{"type":"unknown"}',
-						turn_machine_ms: 1004,
+				const budget = (yield* Effect.promise(() => created.json())) as { readonly id: string }
+				const answered: Array<number> = []
+				const models = recordModelRequests(
+					makeScriptedPiModels((model, context) => {
+						answered.push(context.messages.filter(({ role }) => role === "toolResult").length)
+						return Promise.resolve<AssistantMessage>({
+							...makeAssistantReply(model, null, "", 1, 1),
+							content: [
+								{ type: "toolCall", id: `call-${answered.length}`, name: "build", arguments: {} },
+							],
+							stopReason: "toolUse",
+						})
 					}),
-				).toMatchObject({ allowed: false, reason: "budget_reached" })
-				resume.resolve()
-			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+					session_id,
+					() => 1,
+					() => ({ type: "catalog", source: "test", explicitlyFree: false }),
+					makeModelUsageRecorder({
+						begin: (input) =>
+							run(
+								Effect.map(
+									object.runnerBeginModelUsage({
+										...input,
+										session_id,
+										workspace_id: DEFAULT_WORKSPACE_ID,
+									}),
+									(outcome) =>
+										outcome.allowed
+											? { ok: true as const }
+											: outcome.reason === "budget_reached"
+												? { ok: false as const, stop_reason: outcome.reason }
+												: { ok: false as const },
+								),
+							),
+						settle: () => Promise.resolve({ ok: true as const }),
+					}),
+				)
+				// Each request waits until the results it carries are in the event log.
+				request = async (model, context) => {
+					const carried = context.messages.filter(({ role }) => role === "toolResult").length
+					await run(
+						results.pipe(
+							Effect.repeat({
+								until: (recorded) => recorded === carried,
+								schedule: Schedule.spaced("5 millis"),
+							}),
+							Effect.timeout("5 seconds"),
+						),
+					)
+					return models.streamSimple(model, context, {}).result()
+				}
+				yield* sendAndSettle(fetch, session_id, ["Build it."], 1)
+				expect(answered).toEqual([0, 1])
+				expect(yield* read(`/v1/budgets/${budget.id}`)).toMatchObject({ spent_units: 1200 })
+				expect(
+					(yield* events).data.findLast(({ type }) => type === "session.status_idle"),
+				).toMatchObject({
+					stop_reason: { type: "budget_reached" },
+					budget_stop: { reason: "limit_reached", budget: { id: budget.id } },
+				})
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ToolEventsPollInterval, "5 millis"),
+				Effect.provide(world.layer),
+			),
 		)
 	} finally {
-		resume.resolve()
 		await world.closeAll()
 	}
 })
