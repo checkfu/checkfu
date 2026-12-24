@@ -15,6 +15,7 @@ const RELEASE_CAPABILITIES = [
 	"fork_overrides",
 	"history_stores",
 	"mcp_elicitation",
+	"model_fallbacks",
 	"self_hosted_runners",
 	"session_connect",
 	"session_effort",

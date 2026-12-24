@@ -159,6 +159,7 @@ export interface TenantAgentRecord {
 	readonly model_id: string
 	readonly provider_credential_id: string
 	readonly model_effort: string
+	readonly model_fallbacks: string
 	readonly has_system: boolean
 	readonly system: string
 	readonly has_description: boolean
@@ -197,6 +198,7 @@ export interface TenantAgentVersionRecord {
 	readonly model_id: string
 	readonly provider_credential_id: string
 	readonly model_effort: string
+	readonly model_fallbacks: string
 	readonly has_system: boolean
 	readonly system: string
 	readonly has_description: boolean
@@ -509,6 +511,7 @@ const decodeAgentFields = (row: SqlRow) => ({
 	model_id: rowString(row, "model_id"),
 	provider_credential_id: rowString(row, "provider_credential_id"),
 	model_effort: rowString(row, "model_effort"),
+	model_fallbacks: rowString(row, "model_fallbacks"),
 	has_system: rowNumber(row, "has_system") !== 0,
 	system: rowString(row, "system"),
 	has_description: rowNumber(row, "has_description") !== 0,
@@ -1265,7 +1268,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	// ─── Agents ──────────────────────────────────────────────────────────────
 
 	const versionFields =
-		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
+		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
 	const recordAgentVersion = (id: string) =>
 		sql.exec(
 			`INSERT INTO agent_versions_v2 (agent_id, version, version_id, ${versionFields}, created_at)
@@ -1314,6 +1317,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1358,7 +1362,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "already_exists" as const }
 			}
 			sql.exec(
-				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
 				input.id,
 				input.workspace_id,
 				input.version_id,
@@ -1369,6 +1373,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.model_id,
 				input.provider_credential_id,
 				input.model_effort,
+				input.model_fallbacks ?? "[]",
 				input.has_system ? 1 : 0,
 				input.system,
 				input.has_description ? 1 : 0,
@@ -1415,6 +1420,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1463,7 +1469,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.id,
 			)
 			sql.exec(
-				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, model_fallbacks = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
 				nextVersion,
 				input.version_id,
 				input.name,
@@ -1473,6 +1479,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.model_id,
 				input.provider_credential_id,
 				input.model_effort,
+				input.model_fallbacks ?? "[]",
 				input.has_system ? 1 : 0,
 				input.system,
 				input.has_description ? 1 : 0,

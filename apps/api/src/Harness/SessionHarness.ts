@@ -99,6 +99,7 @@ import type {
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 	McpServerError,
+	ModelFallback,
 	RunVerifyStep,
 } from "@checkfu/pi/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
@@ -698,6 +699,7 @@ export const SessionHarnessLive = boundedHarness(
 			outcome: {
 				readonly tool_events?: ReadonlyArray<ToolEvent>
 				readonly mcp_errors?: ReadonlyArray<McpServerError>
+				readonly model_fallbacks?: ReadonlyArray<ModelFallback>
 			},
 		) =>
 			Effect.gen(function* () {
@@ -721,6 +723,23 @@ export const SessionHarnessLive = boundedHarness(
 									mcp_server_name: mcpError.mcp_server_name,
 								},
 							},
+						}),
+						args.session_id,
+					)
+					if (bus !== undefined) {
+						yield* bus.publish(args.session_id, row)
+					}
+				}
+				for (const fallback of outcome.model_fallbacks ?? []) {
+					const row = yield* retryRecording(
+						stub.appendEvent({
+							eventId: submittedSessionEventId(
+								args.session_id,
+								`model-fallback:${args.turn}:${fallback.to}`,
+							),
+							turn: args.turn,
+							type: "session.model_fallback",
+							payload: { type: "session.model_fallback", turn: args.turn, ...fallback },
 						}),
 						args.session_id,
 					)
@@ -1263,6 +1282,15 @@ export const SessionHarnessLive = boundedHarness(
 						})
 					}
 
+					const fallbacks = (overrides?.model?.fallbacks ?? version.model.fallbacks ?? []).flatMap(
+						({ id }) => {
+							const backup = resolveModelSpecifier(id, { customProviders: providers })
+							return backup === null ||
+								(backup.provider === resolved.provider && backup.modelId === resolved.modelId)
+								? []
+								: [{ provider: backup.provider, modelId: backup.modelId }]
+						},
+					)
 					const modelCredentialId =
 						version.model.provider_credential_id === ""
 							? undefined
@@ -1503,6 +1531,7 @@ export const SessionHarnessLive = boundedHarness(
 						turn: args.turn,
 						provider: resolved.provider,
 						modelId: resolved.modelId,
+						...(fallbacks.length === 0 ? {} : { fallbacks }),
 						...(modelCredentialId === undefined ? {} : { modelCredentialId }),
 						...(overrides?.effort !== undefined
 							? { effort: overrides.effort }
