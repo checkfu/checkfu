@@ -54,7 +54,9 @@ Checkfu injects the token at the egress proxy for:
 - REST calls under `api.github.com/repos/<owner>/<repo>`
 - `api.github.com/graphql` and `api.github.com/user` (when exactly one mounted repository carries a token)
 
-Inside the container, `GH_TOKEN` is set to a random per-start placeholder so the `gh` CLI works seamlessly (for example, `gh pr create`), while requests to other repositories never receive the real token.
+Inside the container, `GH_TOKEN` is set to a random per-start placeholder so the `gh` CLI works seamlessly (for example, `gh pr create`).
+
+`git` and REST requests to other repositories never receive the real token. GraphQL requests do not name their repository in the address, so one that receives the token can reach whatever the token can reach: any repository it covers can be read, and changed when the mount is `read_write`. Mount with a fine-grained token limited to the one repository. Requests that change the token's own account (`PATCH /user`) are refused.
 
 ## Automations and Vault credentials
 

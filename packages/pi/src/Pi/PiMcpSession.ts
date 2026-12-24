@@ -67,7 +67,7 @@ const MCP_DISCOVERY_RETRY_MS = 300_000
 const MCP_SLOW_FAILURE_MS = 5000
 
 /** Schema for the persisted turn-scoped MCP server list, networking rules, and admission timestamp. */
-export const McpTurnAdmission = Schema.Struct({
+const McpTurnAdmission = Schema.Struct({
 	turn: Schema.Finite,
 	admittedAt: Schema.Finite,
 	...McpTurn.fields,
@@ -94,7 +94,7 @@ export const McpCatalogEntry = Schema.Struct({
 })
 const MCP_ERRORS_KEY = "mcp-errors"
 /** Schema storing discovery errors recorded for a specific turn in session KV. */
-export const McpTurnErrors = Schema.Struct({ turn: Schema.Finite, errors: McpServerErrors })
+const McpTurnErrors = Schema.Struct({ turn: Schema.Finite, errors: McpServerErrors })
 const turnErrorsJson = Schema.fromJsonString(McpTurnErrors)
 const encodeTurnErrors = Schema.encodeSync(turnErrorsJson)
 const decodeTurnErrors = Schema.decodeOption(turnErrorsJson)

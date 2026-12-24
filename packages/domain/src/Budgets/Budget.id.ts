@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 
-export const MAX_BUDGET_ID_LENGTH = 128
+const MAX_BUDGET_ID_LENGTH = 128
 
 export const BudgetId = Schema.String.check(
 	Schema.isMinLength(1),

@@ -1,16 +1,10 @@
-import { AutomationStoredOutput, ErrorMessage, ErrorType } from "@checkfu/sdk/Schemas"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ErrorMessage, ErrorType } from "@checkfu/sdk/Schemas"
+import type { AutomationStoredOutput, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import type { AutomationId } from "./Automation.id.ts"
-
-export const WorkflowOutputValue = Schema.Union([
-	Schema.Struct({ output: Schema.Json }),
-	Schema.Struct({ stored_output: AutomationStoredOutput }),
-])
-export type WorkflowOutputValue = typeof WorkflowOutputValue.Type
 
 export const WorkflowOutputRefused = Schema.TaggedStruct("WorkflowOutputRefused", {
 	error_type: ErrorType,
@@ -19,12 +13,12 @@ export const WorkflowOutputRefused = Schema.TaggedStruct("WorkflowOutputRefused"
 })
 export type WorkflowOutputRefused = typeof WorkflowOutputRefused.Type
 
-export interface WorkflowOutputsOwner {
+interface WorkflowOutputsOwner {
 	readonly workspace_id: WorkspaceId
 	readonly automation_id: AutomationId
 }
 
-export interface WorkflowOutputsRun extends WorkflowOutputsOwner {
+interface WorkflowOutputsRun extends WorkflowOutputsOwner {
 	readonly run_id: string
 }
 

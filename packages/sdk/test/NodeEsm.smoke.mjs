@@ -11,7 +11,7 @@ import { CheckfuApi } from "../src/Api.ts"
 import { CheckfuClient } from "../src/Effect.ts"
 import { streamApiSse } from "../src/Sse.ts"
 import { makeAuthorizedHttpClient } from "../src/Transport.ts"
-import { Checkfu, SDK_OPERATION_BINDINGS } from "../src/index.ts"
+import { Checkfu } from "../src/index.ts"
 
 const assert = (condition, message) => {
 	if (!condition) {
@@ -25,7 +25,6 @@ assert(
 	"CheckfuClient service missing from packages/sdk/src/Effect.ts",
 )
 assert(CheckfuApi !== undefined, "CheckfuApi missing from packages/sdk/src/Api.ts")
-assert(SDK_OPERATION_BINDINGS.length > 0, "SDK_OPERATION_BINDINGS must be non-empty")
 
 const seenUrls = []
 const client = new Checkfu({

@@ -34,7 +34,7 @@ export const CLOUDFLARE_AI_API_KEY_ENV = "CLOUDFLARE_AI_API_KEY"
 export const CLOUDFLARE_ACCOUNT_ID_ENV = "CLOUDFLARE_ACCOUNT_ID"
 export const CLOUDFLARE_GATEWAY_ID_ENV = "CLOUDFLARE_GATEWAY_ID"
 
-export const defineProvider = <const T extends ProviderSpec>(spec: T): T => spec
+const defineProvider = <const T extends ProviderSpec>(spec: T): T => spec
 
 export const BUILTIN_PROVIDERS = [
 	defineProvider({
@@ -477,24 +477,4 @@ export const checkProviderCredentials = (
 		}
 	}
 	return { ok: true }
-}
-
-export const inferProviderForApiKey = (
-	key: string,
-	providers: ReadonlyArray<ProviderSpec> = BUILTIN_PROVIDERS,
-): ProviderSpec | undefined => {
-	let bestMatch: { readonly provider: ProviderSpec; readonly prefixLength: number } | undefined
-	for (const provider of providers) {
-		if (provider.auth.kind !== "bearer" && provider.auth.kind !== "api_key_header") {
-			continue
-		}
-		for (const prefix of provider.auth.keyPrefixes ?? []) {
-			if (key.startsWith(prefix)) {
-				if (bestMatch === undefined || prefix.length > bestMatch.prefixLength) {
-					bestMatch = { provider, prefixLength: prefix.length }
-				}
-			}
-		}
-	}
-	return bestMatch?.provider
 }

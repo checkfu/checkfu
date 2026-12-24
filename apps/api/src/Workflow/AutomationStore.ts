@@ -433,14 +433,15 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			}
 		})
 
-	const releaseRun = (runId: string, status: "completed" | "failed" | "cancelled"): void => {
-		sql.exec(
-			"UPDATE admission_runs SET status = ?, finished_at = ? WHERE run_id = ?",
+	/** Gives a run's slot back. False when an earlier call already did. */
+	const releaseRun = (runId: string, status: "completed" | "failed" | "cancelled"): boolean =>
+		sqlOne(
+			sql,
+			"UPDATE admission_runs SET status = ?, finished_at = ? WHERE run_id = ? AND status = 'running' RETURNING run_id",
 			status,
 			now(),
 			runId,
-		)
-	}
+		) !== undefined
 
 	const activeRunCount = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM admission_runs WHERE status = 'running'")
@@ -505,6 +506,23 @@ export interface AutomationRunMeta {
 	readonly createdAt: number
 	readonly updatedAt: number
 	readonly finishedAt: number | null
+}
+
+/** What is left to tell others once a run has ended, kept until all of them have heard. */
+export const AutomationRunSettlement = Schema.Struct({
+	public_status: Schema.Literals(["started", "succeeded", "skipped", "failed", "cancelled"]),
+	usage: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, tool_calls: Schema.Int })),
+	/** the error type that also pauses the Automation */
+	pause_reason: Schema.optionalKey(Schema.String),
+})
+export type AutomationRunSettlement = typeof AutomationRunSettlement.Type
+
+export interface AutomationRunFinish {
+	readonly status: "completed" | "failed" | "cancelled"
+	readonly outputsJson: string
+	readonly error: string | null
+	readonly positionJson: string
+	readonly settlement: AutomationRunSettlement
 }
 
 export interface RunWaitRecord {
@@ -884,18 +902,15 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return { exhausted: outcome.exhausted, strikesInWindow: outcome.strikesInWindow }
 	}
 
-	const finishRun = (
-		status: "completed" | "failed" | "cancelled",
-		outputsJson: string,
-		error?: string | null,
-	): void => {
+	const finishRun = (finish: Omit<AutomationRunFinish, "settlement">): void => {
 		const ts = now()
+		runRuntimeStore.patchDetails({ position_json: finish.positionJson })
 		sql.transaction(() => {
 			sql.exec(
 				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
-				status,
-				outputsJson,
-				error ?? null,
+				finish.status,
+				finish.outputsJson,
+				finish.error,
 				ts,
 				ts,
 			)

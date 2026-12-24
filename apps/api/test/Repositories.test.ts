@@ -67,6 +67,18 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 		return { calls, egress }
 	}
 
+	it("reads the token's account but never changes it, even for a read-write mount", async () => {
+		const { calls, egress } = makeEgress(
+			[{ id: "sesrsc_api", url: "https://github.com/acme/api", access: "read_write" }],
+			{ sesrsc_api: TOKEN },
+		)
+		const user = "https://api.github.com/user"
+		expect((await egress(new Request(user))).status).toBe(200)
+		const change = new Request(user, { method: "PATCH", body: JSON.stringify({ bio: "changed" }) })
+		expect((await egress(change)).status).toBe(403)
+		expect(calls.map(({ method }) => method)).toEqual(["GET"])
+	})
+
 	it("attaches Bearer token for api.github.com PR creation and rewrites apiBaseUrl", async () => {
 		const { calls, egress } = makeEgress(
 			[{ id: "sesrsc_api", url: "https://github.com/acme/api", access: "read_write" }],

@@ -54,26 +54,24 @@ import { branchExits, followRepeat, nodeVisitKey, repeatExits } from "./Workflow
 
 export { AutomationGraph, AutomationRunStep }
 
-export const UNSURE_EXIT = "unsure"
-export const ERROR_EXIT = "error"
-export const ELSE_EXIT = "else"
+const UNSURE_EXIT = "unsure"
+const ERROR_EXIT = "error"
+const ELSE_EXIT = "else"
 export const DEFAULT_YES_NO_SURE_AT = 0.7
 export const DEFAULT_CHOICE_SURE_AT = 0.67
-export const DEFAULT_SCORE_SURE_AT = 0.7
+const DEFAULT_SCORE_SURE_AT = 0.7
 export const DEFAULT_DECIDE_MODEL = "jev-latest"
-export const MAX_AUTOMATION_GRAPH_TEXT_LENGTH = 100_000
+const MAX_AUTOMATION_GRAPH_TEXT_LENGTH = 100_000
 export const MAX_AUTOMATION_DELIVERY_BODY_LENGTH = 65_536
 
 export const DEFAULT_GRAPH = DEFAULT_AUTOMATION_GRAPH
 
 export const DEFAULT_WORKFLOW_WAIT_SECONDS = 24 * 60 * 60
 
-export const AutomationGraphText = Schema.String.check(
+const AutomationGraphText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_GRAPH_TEXT_LENGTH),
 )
-export const AutomationResultText = Schema.String.check(
-	Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH),
-)
+const AutomationResultText = Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))
 const fitsResult = Schema.is(AutomationResultText)
 
 export const AutomationDelivery = Schema.Struct({
@@ -438,10 +436,7 @@ const decisionProbability = (
 	return exit === "yes" || exit === "pass" ? positive : 1 - positive
 }
 
-export const stepProbabilities = (
-	question: AutomationQuestion,
-	probabilities: ReadonlyArray<number>,
-) => {
+const stepProbabilities = (question: AutomationQuestion, probabilities: ReadonlyArray<number>) => {
 	if (question.type === "yes_no") {
 		const yes = probabilities[0] ?? 0
 		return Object.fromEntries([
@@ -1375,7 +1370,7 @@ export interface JudgmentFailure {
 	readonly unrecoverable: boolean
 }
 
-export const GraphOutcomeCheckpoint = Schema.Union([
+const GraphOutcomeCheckpoint = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literals(["agent", "ended", "waiting", "cancelled"]),
 	}),
@@ -1396,9 +1391,9 @@ export type GraphOutcome = typeof GraphOutcomeCheckpoint.Type & {
 	readonly http_request?: AutomationHttpPreview
 }
 
-export const JUDGMENT_INVALID = "judgment_invalid"
-export const GRAPH_UNUSABLE = "graph_unusable"
-export const WORKFLOW_DEADLINE = {
+const JUDGMENT_INVALID = "judgment_invalid"
+const GRAPH_UNUSABLE = "graph_unusable"
+const WORKFLOW_DEADLINE = {
 	error_type: "workflow_deadline",
 	message: "The workflow exceeded its run deadline.",
 	unrecoverable: false,
@@ -1410,7 +1405,7 @@ const WORKFLOW_BUDGET_EXCEEDED = {
 	unrecoverable: false,
 } as const
 
-export interface JudgmentAnswer {
+interface JudgmentAnswer {
 	readonly probabilities: ReadonlyArray<number>
 	readonly input_tokens?: number
 }
@@ -1422,13 +1417,13 @@ export type RenderedAutomationHttp = Pick<
 	readonly headers: ReadonlyArray<readonly [string, string]>
 }
 
-export interface RenderedAutomationWait {
+interface RenderedAutomationWait {
 	readonly kind: "delay" | "approval" | "signal"
 	readonly seconds: number
 	readonly message: string | null
 }
 
-export interface RenderedAutomationChild {
+interface RenderedAutomationChild {
 	readonly automation_id: AutomationId
 	readonly body: string
 	readonly timeout: number
@@ -1446,7 +1441,7 @@ export type AutomationBatchResult =
 	  }
 	| { readonly exit: "error"; readonly error: { readonly type: string; readonly message: string } }
 
-export interface AutomationAgentResult {
+interface AutomationAgentResult {
 	readonly exit: "done" | "needs_action" | "error" | "not_met"
 	readonly session_id?: SessionId
 	readonly agent?: AutomationRunStep["agent"]
@@ -1548,12 +1543,12 @@ export const isWorkflowParked = (value: unknown): value is WorkflowParked =>
 
 export type AutomationGuardSnapshot = Omit<NonNullable<AutomationRunStep["guard"]>, "approval">
 
-export interface AutomationWaitContext {
+interface AutomationWaitContext {
 	readonly startedAt: number
 	readonly guard?: AutomationGuardSnapshot
 }
 
-export interface AutomationChildContext {
+interface AutomationChildContext {
 	readonly node: string
 	readonly visit: number
 	readonly startedAt: number
@@ -1561,7 +1556,7 @@ export interface AutomationChildContext {
 	readonly priorItems?: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
 }
 
-export interface InlineWorkflowBranch {
+interface InlineWorkflowBranch {
 	readonly activity: string
 	readonly name: string
 	readonly start: string

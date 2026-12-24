@@ -28,6 +28,8 @@ type Step =
 			readonly body?: ReadableStream<Uint8Array>
 	  }
 	| { readonly kind: "reply"; readonly text: string }
+	/** The request is refused before any send, as a blocked endpoint is. */
+	| { readonly kind: "unsent"; readonly message: string }
 	| { readonly kind: "partial"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
 	| {
@@ -73,6 +75,10 @@ const run = async (
 		const step = steps[calls++] ?? { kind: "reply", text: "unscripted" }
 		requests.push(Date.now())
 		void (async () => {
+			if (step.kind === "unsent") {
+				output.push({ type: "error", reason: "error", error: failed(from, step.message) })
+				return
+			}
 			const send: typeof fetch = () =>
 				Promise.resolve(
 					step.kind === "http"
@@ -198,6 +204,18 @@ const waitTick = (ms = 20): Promise<void> =>
 	})
 
 describe("retryTransientModelFailures", () => {
+	it("settles a request that was never sent at no cost, and one lost in flight as unknown", async () => {
+		const refused = await run([{ kind: "unsent", message: "Refusing request to this endpoint." }])
+		expect(refused.message.errorMessage).toBe("Refusing request to this endpoint.")
+		expect(refused.settled).toMatchObject([
+			{ usage_known: true, cost: { type: "cancelled_before_dispatch", micro_usd: 0 } },
+		])
+		const lost = await run([{ kind: "partial", text: "cut" }])
+		expect(lost.settled).toMatchObject([
+			{ usage_known: false, cost: { type: "unknown", micro_usd: null } },
+		])
+	})
+
 	it("retries a 503 and records the answer's usage once", async () => {
 		const result = await run([
 			{ kind: "http", status: 503, message: "Service unavailable" },

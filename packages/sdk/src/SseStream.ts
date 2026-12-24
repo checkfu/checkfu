@@ -95,10 +95,9 @@ export interface StreamSessionEventsParams {
 	readonly event_deltas?: ReadonlyArray<SessionPreviewKind> | undefined
 }
 
-export interface SessionStreamOptions extends SseStreamOptions, SessionTransportOptions {
-	readonly allowUnknownEventTypes?: boolean | undefined
-}
+export interface SessionStreamOptions extends SseStreamOptions, SessionTransportOptions {}
 
+/** An event of a type added to the API after this SDK version, with the event as sent under `raw`. */
 export type UnknownSessionEventJson = {
 	readonly type: "unknown_event"
 	readonly id: string
@@ -921,11 +920,8 @@ const decodePreview = (event: JsonObject) => {
 	return { ...event, delta: { ...delta, index } }
 }
 
-/** Decodes one session event; with `allowUnknown`, a type this SDK does not know comes back as `unknown_event`. */
-export const decodeSessionEventJson = (
-	raw: string,
-	allowUnknown: boolean,
-): JsonObject | UnknownSessionEventJson => {
+/** Decodes one session event. A type this SDK does not know comes back as `unknown_event`. */
+export const decodeSessionEventJson = (raw: string): JsonObject | UnknownSessionEventJson => {
 	const parsed = parseEventJson(raw)
 	const filled = applyDefaults(SESSION_STREAM_EVENT_DEFAULTS, parsed)
 	const event = isJsonObject(filled) ? filled : parsed
@@ -936,9 +932,6 @@ export const decodeSessionEventJson = (
 	if (isKnownSessionEventType(type)) {
 		checkKnownEvent(event, type)
 		return event
-	}
-	if (!allowUnknown) {
-		throw invalidPayload(`Unknown event type ${JSON.stringify(type)}`)
 	}
 	const id = event["id"]
 	const seq = event["seq"]
@@ -1004,7 +997,6 @@ export async function* streamSessionEvents(
 	const effectiveCursor = headerCursor === undefined ? after : parseCursor(headerCursor)
 	const sendAfterOnFirstOpen = headerCursor === undefined
 	let lastEmittedSeq = effectiveCursor
-	const allowUnknown = options?.allowUnknownEventTypes === true
 	const path = `/v1/sessions/${encodeURIComponent(sessionId)}/events/stream`
 	const events = streamSse<JsonObject>(
 		{
@@ -1029,7 +1021,7 @@ export async function* streamSessionEvents(
 						? openSessionSocket(sessionId, options.onToolChannel)
 						: undefined,
 				),
-			decodeEvent: (raw) => decodeSessionEventJson(raw, allowUnknown),
+			decodeEvent: decodeSessionEventJson,
 			...(effectiveCursor === undefined ? {} : { initialCursor: String(effectiveCursor) }),
 			getCursor: (event) => {
 				const seq = seqOf(event)
