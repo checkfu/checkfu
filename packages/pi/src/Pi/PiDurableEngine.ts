@@ -75,7 +75,7 @@ import { machineTimeIn, outputCutIn, subagentSessionIn } from "../Workspace/PiWo
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
 import { REQUEST_CONNECTION_TOOL, disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
-import { decodeAgentTools } from "../Protocol/Connectors.ts"
+import { canReadAgentTools, decodeAgentTools } from "../Protocol/Connectors.ts"
 import { rejectionIn } from "./PiRejection.ts"
 import {
 	beginTurnUsage,
@@ -1846,6 +1846,12 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 		if (refusal !== undefined) {
 			return failedHarnessTurn(refusal.error_type, refusal.message, true)
 		}
+	}
+	if (request.tools !== undefined && !canReadAgentTools(request.tools)) {
+		return failedHarnessTurn(
+			"agent_tools_unreadable",
+			"This release cannot read the agent's tools, so the turn did not start without them.",
+		)
 	}
 	const admitted = yield* admitPiTurn(backend, request)
 	if (admitted === "missing_model_credential") {
