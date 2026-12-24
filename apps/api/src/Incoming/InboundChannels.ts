@@ -170,6 +170,7 @@ type CreateChannelResult = BoundChannel | ChannelCreateRefusal | null
 /** What finishing a pending channel takes from update, with its signing secret opened. */
 type ChannelPatch = Omit<UpdateInboundChannel, "signing_secret"> & {
 	readonly signing_secret?: string
+	readonly api_origin?: string
 }
 export type ChannelReply =
 	| {
@@ -278,6 +279,8 @@ interface Service {
 		text: string,
 		agentId: string | null,
 	) => Effect.Effect<ChannelSend>
+	/** The public origin links to this deployment open under, or null when no request has shown it. */
+	readonly apiOrigin: (id: string, workspace: WorkspaceId) => Effect.Effect<string | null>
 	/** Where the channel's connect links open, or null when the conversation may not be handed one. */
 	readonly connectOrigin: (
 		id: string,
@@ -343,6 +346,8 @@ interface Binding {
 	readonly customOptions?: NonNullable<ChannelInput["options"]>
 	readonly sessionInputs: AutomationSessionInputs
 	readonly connectOrigin?: string
+	/** The public origin the channel was created or last updated through. */
+	readonly apiOrigin?: string
 }
 
 interface DeliveryJob {
@@ -696,7 +701,7 @@ const resourceExpiry = (
 
 const channelSessions = (
 	input: ChannelInput,
-): Pick<Binding, "sessionInputs" | "connectOrigin"> => ({
+): Pick<Binding, "sessionInputs" | "connectOrigin" | "apiOrigin"> => ({
 	sessionInputs: {
 		resources: input.resources ?? [],
 		custom_tools: "refuse",
@@ -708,6 +713,7 @@ const channelSessions = (
 	...(input.connection_requests === undefined || input.connect_origin === undefined
 		? {}
 		: { connectOrigin: input.connect_origin }),
+	...(input.connect_origin === undefined ? {} : { apiOrigin: input.connect_origin }),
 })
 
 const channelSource = (binding: Binding) =>
@@ -4246,7 +4252,11 @@ const channelObject = Effect.gen(function* () {
 						if (current?.workspaceId !== workspace) {
 							return null
 						}
-						yield* storage.put(BINDING, { ...current, channel } satisfies Binding)
+						yield* storage.put(BINDING, {
+							...current,
+							channel,
+							...(patch.api_origin === undefined ? {} : { apiOrigin: patch.api_origin }),
+						} satisfies Binding)
 						return channel
 					}),
 				)
@@ -4527,6 +4537,14 @@ const channelObject = Effect.gen(function* () {
 					text: string,
 					agentId: string | null,
 				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId))),
+				apiOrigin: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.map(binding, (owned) =>
+								owned?.workspaceId === workspace ? (owned.apiOrigin ?? null) : null,
+							),
+						),
+					),
 				connectOrigin: (workspace: WorkspaceId, conversationId: string) =>
 					reportDefects(
 						Effect.orDie(
@@ -4739,6 +4757,8 @@ export const InboundChannelsLive = Layer.effect(
 					text,
 					agentId,
 				),
+			apiOrigin: (id, workspace) =>
+				callPlacedObject<string | null>(objects, id, "apiOrigin", workspace),
 			connectOrigin: (id, workspace, conversationId) =>
 				callPlacedObject<string | null>(objects, id, "connectOrigin", workspace, conversationId),
 		}

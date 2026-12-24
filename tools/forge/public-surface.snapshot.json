@@ -16196,9 +16196,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["text"],
+					"fields": ["files", "text"],
 					"requiredFields": ["text"],
-					"schemaHash": "60859e57f6dcfd696beec9385124a5e33d9c583375c6e77bcc9b8633a82ac587"
+					"schemaHash": "13b346ded5ff2b3eee9a98f316fd83b80b3181ada1acea547745a75e7d1c141c"
 				},
 				"responses": {
 					"201": {
@@ -26116,6 +26116,7 @@
 			"./Limits": {
 				"values": [
 					"ADMISSION_WAIT_MS",
+					"CHANNEL_FILE_LINK_SECONDS",
 					"DEFAULT_MODEL_USAGE_PAGE_SIZE",
 					"DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS",
 					"DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE",
@@ -26131,6 +26132,7 @@
 					"MAX_ARTIFACT_PATH_LENGTH",
 					"MAX_ARTIFACT_TOTAL_BYTES",
 					"MAX_AUTOMATION_ID_LENGTH",
+					"MAX_CHANNEL_MESSAGE_FILES",
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_EVAL_CASES",
@@ -32965,6 +32967,12 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				},
+				{
+					"name": "files",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "text",
