@@ -152,7 +152,7 @@ export const automationsRunsRetrieve =
 	"automations.runs.retrieve GET /v1/automations/{automation_id}/runs/{run} 0" as SdkFetchRoute<"automations.runs.retrieve">
 export const budgetsArchive =
 	"budgets.archive POST /v1/budgets/{budget_id}/archive 0" as SdkFetchRoute<"budgets.archive">
-export const budgetsCreate = "budgets.create POST /v1/budgets 24" as SdkFetchRoute<"budgets.create">
+export const budgetsCreate = "budgets.create POST /v1/budgets 26" as SdkFetchRoute<"budgets.create">
 export const budgetsList =
 	"budgets.list GET /v1/budgets 0 page limit order include_archived" as SdkFetchRoute<"budgets.list">
 export const budgetsPause =

@@ -13700,6 +13700,7 @@ const budgetParams = {
 const Budgets = HttpApiGroup.make("budgets")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/budgets", {
+			headers: IdempotencyHeaders,
 			payload: CreateBudgetBody,
 			success: Budget.pipe(HttpApiSchema.status(201)),
 			error: [...BodyErrors, ERRORS[403]],

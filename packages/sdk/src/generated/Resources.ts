@@ -5962,29 +5962,29 @@ export class EffectBudgetsResource {
 	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
 	create(
 		params: RequestBody<"budgets", "create">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"budgets", "create">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"budgets", "create">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"budgets", "create">, CheckfuSdkError>
 	create(
 		params: RequestBody<"budgets", "create">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"budgets", "create"> | WithResponse<EndpointSuccess<"budgets", "create">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("budgets.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.budgets.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.budgets.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("budgets", "create", params),
 							responseMode: "decoded-and-response",
 						}),
