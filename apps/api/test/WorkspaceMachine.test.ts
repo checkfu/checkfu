@@ -934,11 +934,12 @@ describe("workspace machine", () => {
 		state.answer = async () => {
 			throw new Error("probe failed")
 		}
-		expect(await machine.shouldStayAwake()).toBe(true)
+		expect(await machine.shouldStayAwake()).toBe("unanswered")
 		state.answer = async () => ({ exitCode: 1, stdout: "0", stderr: "" })
-		expect(await again().shouldStayAwake()).toBe(true)
+		now = 179_999
+		expect(await again().shouldStayAwake()).toBe("unanswered")
 		state.answer = async () => ({ exitCode: 0, stdout: "invalid", stderr: "" })
-		now = 60_000
+		now = 180_000
 		expect(await again().shouldStayAwake()).toBe(false)
 		state.answer = async () => ({ exitCode: 0, stdout: "running 30 0\n", stderr: "" })
 		expect(await again().shouldStayAwake()).toBe(true)
