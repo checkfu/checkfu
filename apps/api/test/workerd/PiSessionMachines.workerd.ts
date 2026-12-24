@@ -2291,6 +2291,19 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			return logged(line)
 		}
 		expect(await within(120_000, "Machine asleep")).toBe(true)
+		const starts = () =>
+			stripAnsi(workerLogs.join(""))
+				.split("\n")
+				.filter(
+					(entry, index, lines) =>
+						/workspace\.machine\.(?:started|restored)/u.test(entry) &&
+						`${entry}${lines[index + 1] ?? ""}`.includes(session.id),
+				).length
+		const before = starts()
+		expect(before).toBeGreaterThan(0)
+		await turn("Only talk.")
+		expect((await outputsAt(session.id, number)).files).toMatchObject([{ filename: "kept.txt" }])
+		expect(starts()).toBe(before)
 		expect(await turn("Is it still there?")).toBe("Done: built\n## 2.0.0\nkept output\n0")
 
 		const archived = await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })

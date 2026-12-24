@@ -450,6 +450,8 @@ export const makeWorkspaceMachine = (options: {
 	readonly stored: StoredFiles
 	readonly settled: () => Promise<void>
 	readonly touched: () => void
+	/** Runs after the last save and before the machine stops, with nothing else running in it. */
+	readonly stopping?: (inMachine: InSandbox) => Promise<void>
 	readonly serviceConfig?: () => EnvironmentConfig | null
 	readonly setup?: () => MachineSetupPlan | null
 	/** Sets a started machine up from its plan; without it, the machine runs the plan itself. */
@@ -980,6 +982,8 @@ export const makeWorkspaceMachine = (options: {
 			})
 			return
 		}
+		const { sandbox } = await settle()
+		await options.stopping?.((call) => run(call(sandbox)))
 		await run(options.sandboxes.remove(options.key))
 		write(machineSlept(record()))
 	}
@@ -1281,6 +1285,11 @@ export const makeWorkspaceMachine = (options: {
 			await setupTurn
 		},
 		engaged: (): boolean => record().phase !== "local",
+		/** Asleep with every change saved, so what it held when it stopped is what the next one starts with. */
+		asleep: (): boolean => {
+			const { phase, notice } = record()
+			return phase === "asleep" && notice !== true
+		},
 		busy,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (

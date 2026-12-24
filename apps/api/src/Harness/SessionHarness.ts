@@ -372,6 +372,11 @@ const checkoutLabel = ({ checkout }: RepositoryMount): string =>
 				? `commit ${checkout.sha}`
 				: `pull request #${checkout.number}, on the local branch pull/${checkout.number}`
 
+const sparseNote = ({ sparse_paths }: RepositoryMount): string =>
+	sparse_paths === undefined
+		? ""
+		: `, only these folders are checked out: ${sparse_paths.join(", ")}; git sparse-checkout add brings another`
+
 const describeStore = (store: MemoryStoreResource): string =>
 	[
 		`- ${store.mount_path} (${store.access === "read_only" ? "read-only" : "read and write"}): ${store.name}.`,
@@ -417,7 +422,7 @@ export const describeMounts = (
 						"Repositories mounted in your workspace:",
 						...repositories.map(
 							(repository) =>
-								`- ${repository.mount_path}: ${repository.url} (${checkoutLabel(repository)}${repository.access === "read_only" ? ", read-only: pushing is refused" : ""})`,
+								`- ${repository.mount_path}: ${repository.url} (${checkoutLabel(repository)}${sparseNote(repository)}${repository.access === "read_only" ? ", read-only: pushing is refused" : ""})`,
 						),
 					].join("\n"),
 				]),

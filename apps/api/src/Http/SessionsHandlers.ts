@@ -1467,6 +1467,7 @@ const askedResource = (resource: CreateSessionResource) => {
 				checkout: resource.checkout ?? null,
 				access: resource.access ?? "read_write",
 				...(resource.depth === undefined ? {} : { depth: resource.depth }),
+				...(resource.sparse_paths === undefined ? {} : { sparse_paths: resource.sparse_paths }),
 				...(resource.authorization_token === undefined ? {} : { requires_token: true as const }),
 			}
 		case "memory_store":
@@ -3690,19 +3691,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						current.runtime.model.id === model.id
 					) {
 						return yield* sessionView(current, agent)
-					}
-					if (Option.isSome(workspaces) && current.turn > 0) {
-						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
-							Effect.timeoutOption("6 seconds"),
-							Effect.tapError((error) =>
-								Effect.logWarning(
-									"Workspace checkpoint failed before runtime switch",
-									sessionId,
-									error.cause,
-								),
-							),
-							Effect.ignore,
-						)
 					}
 					const nextRuntime: SessionRuntime = {
 						harness: selectedHarness,
