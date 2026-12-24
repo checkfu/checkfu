@@ -253,9 +253,9 @@ const collectRequestParts = (
 							Effect.match({ onFailure: ({ message }) => message, onSuccess: () => undefined }),
 						)
 			const need: StdinNeed =
-				Object.keys(flags).length > 0 && missing === undefined
-					? { type: "optional" }
-					: { type: "required", reason: missing ?? "No flags were given." }
+				missing !== undefined
+					? { type: "required", reason: missing }
+					: { type: Object.keys(flags).length > 0 ? "optional" : "unused" }
 			if (repeatFlag !== undefined) {
 				const rawList = rawFlags[repeatFlag.propName]
 				const items = Array.isArray(rawList) ? rawList : []
