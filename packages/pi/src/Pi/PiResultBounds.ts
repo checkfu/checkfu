@@ -10,14 +10,14 @@ export const STORAGE_ROW_BYTES = 2_000_000
 const PI_TEXT_BYTES = 50 * 1024
 
 /** Default tool output byte, line, and head-retention limits applied when a tool declares none. */
-export const PI_DEFAULT_LIMITS: OutputLimits = {
+const PI_DEFAULT_LIMITS: OutputLimits = {
 	maxBytes: PI_TEXT_BYTES,
 	maxLines: 2000,
 	retain: "head",
 }
 
 /** Resolves effective `OutputLimits` for a tool registration by filling defaults from `PI_DEFAULT_LIMITS`. */
-export const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): OutputLimits => ({
+const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): OutputLimits => ({
 	maxBytes: tool.outputLimits?.maxBytes ?? PI_DEFAULT_LIMITS.maxBytes,
 	maxLines: tool.outputLimits?.maxLines ?? PI_DEFAULT_LIMITS.maxLines,
 	retain: tool.outputLimits?.retain ?? PI_DEFAULT_LIMITS.retain,
@@ -26,10 +26,10 @@ export const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): Ou
 const ENTRY_RESERVE_BYTES = 64 * 1024
 
 /** Maximum serialized byte budget allocated to diagnostics attached to a single tool result. */
-export const DIAGNOSTIC_BUDGET_BYTES = PI_TEXT_BYTES
+const DIAGNOSTIC_BUDGET_BYTES = PI_TEXT_BYTES
 
 /** Maximum number of diagnostic entries retained on a single tool result. */
-export const MAX_RESULT_DIAGNOSTICS = 64
+const MAX_RESULT_DIAGNOSTICS = 64
 
 const RENDER_FRAME_BYTES = 64
 
@@ -38,7 +38,7 @@ const DIAGNOSTIC_RESERVE_BYTES = 2 * DIAGNOSTIC_BUDGET_BYTES + RENDER_FRAME_BYTE
 const FRAME_RESERVE_BYTES = 4 * 1024
 
 /** Combined byte budget available for images and details inside a stored tool result row. */
-export const RESULT_BUDGET_BYTES =
+const RESULT_BUDGET_BYTES =
 	STORAGE_ROW_BYTES - DIAGNOSTIC_RESERVE_BYTES - FRAME_RESERVE_BYTES - ENTRY_RESERVE_BYTES
 
 type Stored = Pick<
@@ -51,7 +51,7 @@ type Diagnostics = NonNullable<ToolExecutionResult["diagnostics"]>
 type Diagnostic = Diagnostics[number]
 
 /** Returns the UTF-8 byte length of `value` when JSON-serialized, or `0` for `undefined`. */
-export const serializedBytes = (value: unknown): number =>
+const serializedBytes = (value: unknown): number =>
 	value === undefined ? 0 : utf8ByteLength(JSON.stringify(value))
 
 const imageBytes = (output: Output): number =>
@@ -71,7 +71,7 @@ export const detailsWereCut = (details: unknown): boolean =>
 	details.truncated === true
 
 /** Trims tool result details (or its `calls` list) to fit within `room` serialized bytes. */
-export const boundResultDetails = (
+const boundResultDetails = (
 	details: JsonValue | undefined,
 	room: number,
 ): JsonValue | undefined => {
@@ -123,7 +123,7 @@ const planResultImages = (output: Output, room: number) => {
 }
 
 /** Replaces oversized image blocks with explanatory text notes so images fit within `room` bytes. */
-export const boundResultImages = (output: Output, room: number): Output =>
+const boundResultImages = (output: Output, room: number): Output =>
 	planResultImages(output, room).output
 
 const headWithin = (text: string, room: number): string => {
@@ -165,7 +165,7 @@ const diagnosticsCut = (cut: number, omitted: number): Diagnostic => ({
 const CUT_NOTE_BYTES = serializedBytes(diagnosticsCut(1, Number.MAX_SAFE_INTEGER)) + 1
 
 /** Caps tool result diagnostics by entry count and serialized byte budget, appending a truncation notice. */
-export const boundResultDiagnostics = (
+const boundResultDiagnostics = (
 	diagnostics: Diagnostics | undefined,
 	room: number,
 ): Diagnostics | undefined => {
@@ -200,7 +200,7 @@ export const boundResultDiagnostics = (
 }
 
 /** Merges adjacent text content items and strips text signatures to reduce serialized result overhead. */
-export const coalesceResultText = (output: Output): Output => {
+const coalesceResultText = (output: Output): Output => {
 	const merged: Array<Item> = []
 	let changed = false
 	for (const item of output) {
@@ -243,7 +243,7 @@ const keptByPi = (output: Output, limits: OutputLimits) => {
 }
 
 /** Minimal tool call identifier and name used when measuring stored tool-result row size. */
-export interface CalledAs {
+interface CalledAs {
 	readonly id: string
 	readonly name: string
 }
@@ -278,7 +278,7 @@ const rowBytes = (result: Stored, limits: OutputLimits, call: CalledAs): number 
 }
 
 /** Estimates the worst-case serialized storage row byte size of a top-level tool result across output limits. */
-export const storedRowBytes = (
+const storedRowBytes = (
 	result: Stored,
 	limits: ReadonlyArray<OutputLimits> = [PI_DEFAULT_LIMITS],
 	call: CalledAs = UNNAMED,
@@ -292,7 +292,7 @@ export interface Nested {
 }
 
 /** Determines which nested storage forms apply to a set of matching tool registrations. */
-export const nestedFormsOf = (
+const nestedFormsOf = (
 	registrations: ReadonlyArray<Pick<ToolRegistration, "structuredOutputSchema">>,
 ): Nested => ({
 	forms: [
@@ -351,7 +351,7 @@ const nestedRowBytes = (result: Stored, limits: OutputLimits, form: NestedForm):
 }
 
 /** Estimates the worst-case serialized storage row byte size for a nested script tool result. */
-export const storedNestedBytes = (
+const storedNestedBytes = (
 	result: Stored,
 	nested: Nested,
 	limits: ReadonlyArray<OutputLimits> = [PI_DEFAULT_LIMITS],
@@ -486,7 +486,7 @@ const nestedValue = (
 }
 
 /** Bounds a nested script tool result's output, images, diagnostics, and details to fit `STORAGE_ROW_BYTES`. */
-export const boundNestedResult = (
+const boundNestedResult = (
 	result: ToolExecutionResult,
 	nested: Nested,
 	limits: ReadonlyArray<OutputLimits> = [PI_DEFAULT_LIMITS],
@@ -522,7 +522,7 @@ export const boundNestedResult = (
 }
 
 /** Bounds a top-level tool result's images, details, diagnostics, and text to fit `STORAGE_ROW_BYTES`. */
-export const boundResult = <R extends Stored>(
+const boundResult = <R extends Stored>(
 	result: R,
 	limits: ReadonlyArray<OutputLimits> = [PI_DEFAULT_LIMITS],
 	call: CalledAs = UNNAMED,

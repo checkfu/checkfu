@@ -155,7 +155,6 @@ export const recordModelRequests = (
 			let admitted = false
 			let settling = false
 			let dispatched = false
-			let cancelled = false
 			let toolLimited = false
 			let accountingFailed = false
 			let status: number | undefined
@@ -166,12 +165,10 @@ export const recordModelRequests = (
 			let transport: Promise<void> = Promise.resolve()
 			const ensureActive = () => {
 				if (signal?.aborted === true || turn() !== input.turn) {
-					cancelled = !dispatched
 					throw new Error("The model request's turn has ended.")
 				}
 				if (toolLimitReached?.() === true) {
 					toolLimited = true
-					cancelled = !dispatched
 					throw new Error(TOOL_LIMIT_MESSAGE)
 				}
 			}
@@ -250,7 +247,7 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...(cancelled
+							...(event.type === "error" && !dispatched
 								? cancelledRequest
 								: {
 										...counts,
@@ -278,7 +275,7 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...(cancelled ? cancelledRequest : unknownRequest),
+							...(dispatched || accountingFailed ? unknownRequest : cancelledRequest),
 						})
 					} catch {
 						/* Keep the pending receipt visible. */

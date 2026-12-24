@@ -14,8 +14,6 @@ import {
 import {
 	FORBIDDEN_INLINE_SECRET_KEYS,
 	assertValidCustomProviderCredentials,
-	isCustomProviderSecretEnv,
-	isValidHeaderValue,
 	usesLoopbackHttpBaseUrl,
 	validateCustomProviderCredentials,
 } from "./CustomProviderCredentials.ts"
@@ -23,14 +21,12 @@ import {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
-	CUSTOM_PROVIDER_SECRET_ENV_PREFIX,
 	CustomProviderConfigError,
 	PROVIDER_ID_PATTERN,
 	assertCloudflareWorkerEnvByteLimit,
 	assertNoDuplicateJsonKeys,
 	formatSafeJsonParseError,
 	toObjectMap,
-	utf8ByteLength,
 } from "./CustomProviderJson.ts"
 import { parseProviderBaseUrl } from "./Fetch.ts"
 import { isValidModelId } from "./ModelResolution.ts"
@@ -47,16 +43,11 @@ export {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
-	CUSTOM_PROVIDER_SECRET_ENV_PREFIX,
-	CustomProviderConfigError,
 	assertCloudflareWorkerEnvByteLimit,
 	assertValidCustomProviderCredentials,
-	isCustomProviderSecretEnv,
-	isValidHeaderValue,
 	parseCustomProviderCatalog,
 	serializeCustomProviderCatalog,
 	usesLoopbackHttpBaseUrl,
-	utf8ByteLength,
 	validateCustomProviderCredentials,
 }
 

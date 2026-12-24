@@ -8,7 +8,7 @@ import { obj, str } from "@earendil-works/pi-schema"
 import type { EnvironmentNetworking } from "../Protocol/ProtocolSchemas.ts"
 
 /** The session extension for web tools. */
-export const WEB_EXTENSION = "checkfu.web"
+const WEB_EXTENSION = "checkfu.web"
 
 const WEB_FETCH_TOOL = "web_fetch"
 const screenshotError = (text: string) => ({

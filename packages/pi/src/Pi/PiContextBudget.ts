@@ -7,7 +7,7 @@ import { PROMPT_CACHE_RETENTION } from "./PromptCache.ts"
 export const PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW = 65_536
 
 /** Default upper bound on model output tokens requested per generation call. */
-export const PI_DEFAULT_MAX_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS
+const PI_DEFAULT_MAX_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS
 
 /** Default Pi harness compaction, stream caching, and retry settings. */
 export const PI_HARNESS_SETTINGS = {
