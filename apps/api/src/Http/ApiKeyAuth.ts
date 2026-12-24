@@ -60,6 +60,12 @@ export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
 	{ defaultValue: () => null },
 )
 
+/** The scopes the authenticated caller's key is limited to; `null` when it may use every one. */
+export const CallerScopes = Context.Reference<ReadonlyArray<string> | null>(
+	"@checkfu/api/CallerScopes",
+	{ defaultValue: () => null },
+)
+
 export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
 	defaultValue: () => null,
 })
@@ -365,6 +371,15 @@ const presentedCredential = (own: string) =>
 		return ""
 	})
 
+const missingScope = (scope: string) =>
+	reject(403, `This API key does not have the ${scope} scope.`)
+
+/** Refuses a caller whose key lacks a scope that only part of an operation needs. */
+export const requireScope = (scope: string) =>
+	Effect.flatMap(CallerScopes, (scopes) =>
+		scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope),
+	)
+
 /** Refuses an API key the endpoint does not name, or a named key without the operation's scope, before its handler runs. */
 const admit = (
 	endpoint: HttpApiEndpoint.Top,
@@ -375,9 +390,7 @@ const admit = (
 	const accepted = endpointAccess(endpoint) ?? []
 	if (accepted.includes(key)) {
 		const scope = operationScope(group, endpoint)
-		return scopes === null || scopes.includes(scope)
-			? Effect.void
-			: reject(403, `This API key does not have the ${scope} scope.`)
+		return scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope)
 	}
 	const summary = Context.getOption(endpoint.annotations, OpenApi.Summary).pipe(
 		Option.map((text) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`),
@@ -439,6 +452,9 @@ const authenticationLayer = <R>(
 							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
+					if (presented.length === 0) {
+						return yield* reject(401, "Invalid or missing API key.")
+					}
 					const keyHash = yield* hashApiKey(digest, presented)
 					yield* failedKeys.check(keyHash)
 					const isRoot = yield* mac
@@ -470,10 +486,7 @@ const authenticationLayer = <R>(
 						: fallback(presented)
 					const named = grant?.auth ?? (yield* lookup)
 					if (named.caller === "none") {
-						if (presented.length > 0) {
-							yield* failedKeys.failed
-						}
-						return yield* reject(401, "Invalid or missing API key.")
+						return yield* failedKeys.wrong(keyHash)
 					}
 					if (named.caller === "expired") {
 						return yield* reject(
@@ -487,6 +500,7 @@ const authenticationLayer = <R>(
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
+						Effect.provideService(CallerScopes, named.scopes),
 						Effect.provideService(ActingMember, named.memberId ?? null),
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),
 						Effect.provideService(

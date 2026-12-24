@@ -284,10 +284,16 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
 						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
-						overrides_json: details.overrides_json,
 						resources: decodeSessionResourcesJson(details.resources_json),
-						// The parent's choices name its own servers. A listed agent's bind from the same vaults.
-						mcp_server_credentials: request.agent === undefined ? ext.mcp_server_credentials : [],
+						// The parent's settings and server choices are for its own agent. A listed agent keeps its
+						// own settings, and its servers bind from the same vaults.
+						...(request.agent === undefined
+							? {
+									overrides_json: details.overrides_json,
+									mcp_server_credentials: ext.mcp_server_credentials,
+								}
+							: { mcp_server_credentials: [] }),
+						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
 						machine_credentials: ext.machine_credentials,
 						vault_ids: ext.vault_ids,
 						lineage_id: meta.lineageId,

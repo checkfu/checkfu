@@ -72,7 +72,7 @@ export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
 				main: import.meta.resolve("./apps/mcp/src/Worker.ts"),
 				compatibility: { date: COMPATIBILITY_DATE },
 				observability: { enabled: true, issues: { enabled: true } },
-				env: { API: api },
+				env: { API: api, CHECKFU_PUBLIC_API_URL: api.url.as<string>() },
 				dev: { port: 1338 },
 			})
 			const app = yield* dashboard(yield* Alchemy.makeRandom("DashboardSessionSecret"), mcp)

@@ -6,8 +6,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
-import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import type {
@@ -24,6 +22,7 @@ import {
 	reusedKey,
 	sha256Json,
 } from "./HttpHelpers.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const PREFIX = "oac_"
@@ -140,14 +139,13 @@ const signInFor = (
 
 const exposed = (client: StoredOAuthClient) =>
 	Effect.gen(function* () {
-		const request = yield* HttpServerRequest.HttpServerRequest
-		const url = URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+		const origin = yield* publicOrigin
 		const { apiSignIn } = yield* loadSignIn
 		const signIn = apiSignIn(client.service, client.settings)
 		const redirect_uri =
-			url === null || signIn === null
+			origin === undefined || signIn === null
 				? ""
-				: yield* connectCallbackUrl(url.origin, signIn.api.authorization_endpoint)
+				: yield* connectCallbackUrl(origin, signIn.api.authorization_endpoint)
 		return { ...client, redirect_uri } satisfies OAuthClient
 	})
 
