@@ -1108,33 +1108,6 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
-	it.live("explains a legacy managed deployment record missing an owner", () =>
-		Effect.gen(function* () {
-			const cli = yield* makeTestServer()
-			const dataRoot = "/config/deploy/stages/legacy"
-			const deployment = `${dataRoot}/.checkfu/deployment.json`
-			const legacyRecord = record("legacy")
-			for (const args of [
-				["deploy", "--stage", "legacy", "--yes"],
-				["destroy", "--stage", "legacy", "--yes"],
-			]) {
-				const files = virtualFiles({ ...checkout, [deployment]: legacyRecord })
-				const result = yield* cli.run(args, {
-					env: deployEnv,
-					files,
-					checkout: { managed: true, dataRoot, stage: "legacy" },
-					spawn: fakeAlchemy([]),
-				})
-				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
-				expect(result.errorMessage).toContain(deployment)
-				expect(result.errorMessage).toContain('for stage "legacy"')
-				expect(result.errorMessage).toContain("has no owner")
-				expect(result.errorMessage).toContain("older Checkfu CLI")
-				expect(result.errorMessage).toContain(dataRoot)
-			}
-		}),
-	)
-
 	it.live("deploys with OpenRouter or Cloudflare AI Gateway credentials", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()

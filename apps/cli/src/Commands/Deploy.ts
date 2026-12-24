@@ -52,7 +52,6 @@ import {
 	DEPLOY_SOURCE_REVISION,
 	SandboxImage,
 	clearRevisions,
-	legacyManagedStageError,
 	prepareDestroy,
 	readRevisions,
 } from "../Deployment/Revision.ts"
@@ -1083,14 +1082,6 @@ const deploy = (input: DeployInput) =>
 		const selected = Option.isSome(input.stage) ? input.stage : yield* lastSelectedStage(checkout)
 		const stage = Option.getOrElse(selected, () => checkout.stage ?? DEFAULT_STAGE)
 		const record = yield* readDeploymentRecord(checkout, stage)
-		if (checkout.managed && Option.isSome(record) && record.value.owner === undefined) {
-			const file = yield* deploymentRecordPath(checkout, stage)
-			return yield* configError(
-				legacyManagedStageError(file, checkout.dataRoot ?? checkout.root, stage, "has no owner")
-					.message,
-			)
-		}
-
 		const checked = yield* resolveTarget(checkout, envFile, record)
 		const accountId = yield* requireAccount(checked, Option.some({ retry }))
 		yield* requireRecordedAccount(record, stage, accountId)
@@ -1374,9 +1365,7 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 			const owner = record.owner
 			if (owner === undefined) {
 				const file = yield* deploymentRecordPath(checkout, stage)
-				return yield* configError(
-					legacyManagedStageError(file, dataRoot, stage, "has no owner").message,
-				)
+				return yield* configError(`${file} is not a valid deployment record.`)
 			}
 			const saved = yield* readSavedConnection
 			yield* destroyJournal(() =>
