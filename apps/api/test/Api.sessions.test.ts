@@ -350,9 +350,12 @@ type SessionBody = { readonly overrides?: object; readonly runtime?: object }
 
 describe("Session agent overrides", () => {
 	it("runs the model, effort and system prompt chosen at create and reports them", async () => {
-		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
+		let held = Promise.withResolvers<void>()
+		held.resolve()
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) => {
+			await held.promise
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -438,12 +441,14 @@ describe("Session agent overrides", () => {
 						Effect.gen(function* () {
 							const updated = yield* post(`/v1/sessions/${startedBody.id}`, { effort })
 							expect(updated.status).toBe(200)
+							held = Promise.withResolvers()
 							yield* post(`/v1/sessions/${startedBody.id}/events`, {
 								events: [{ type: "user.message", content: messageContent("Once more") }],
 							})
 							expect(
 								(yield* post(`/v1/sessions/${startedBody.id}`, { effort: "max" })).status,
 							).toBe(409)
+							held.resolve()
 							yield* waitForSession(
 								apiFetch,
 								startedBody.id,

@@ -733,9 +733,7 @@ describe("Session fork conversation", () => {
 					const side = yield* fork(asked)
 					expect(side.status).toBe(201)
 					expect(side.body).toMatchObject({
-						effort: "low",
-						system: "Answer briefly.",
-						tools: [],
+						overrides: { effort: "low", system: "Answer briefly.", tools: [] },
 						model_spend_limit_micro_usd: 50_000,
 						turn: 1,
 					})
