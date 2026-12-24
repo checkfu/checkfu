@@ -64,8 +64,6 @@ export interface SessionSpendState {
 	readonly tenantBudgetBlocked: boolean
 	/** Why a spend guard refused a model request in the current turn; cleared by the next turn. */
 	readonly turnSpendStop?: "budget_reached" | "budget_unavailable"
-	/** The turn's own machine time, not yet recorded, that the refused request's admission counted. */
-	readonly turnPendingMachineMs?: number
 }
 
 /** In-flight tool invocation tracked on the active session turn. */
@@ -220,7 +218,6 @@ export type SessionAction =
 	| {
 			readonly type: "spend_refused"
 			readonly reason: "budget_reached" | "budget_unavailable"
-			readonly pendingMachineMs?: number
 	  }
 	| { readonly type: "recovery_strike"; readonly atMs: number }
 	| {
@@ -410,9 +407,6 @@ export const reduceSession = (
 							spend: {
 								...state.spend,
 								turnSpendStop: action.reason,
-								...(action.pendingMachineMs === undefined
-									? {}
-									: { turnPendingMachineMs: action.pendingMachineMs }),
 							},
 						}
 					: state,

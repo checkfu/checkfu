@@ -1745,9 +1745,6 @@ export const makeSessionObjectController = (
 					...(input.max_cost_micro_usd === undefined
 						? {}
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
-					...(input.turn_machine_ms === undefined
-						? {}
-						: { turn_machine_ms: input.turn_machine_ms }),
 				})
 			}),
 		)
@@ -2310,9 +2307,6 @@ export const makeSessionObjectController = (
 					...(input.max_cost_micro_usd === undefined
 						? {}
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
-					...(input.turn_machine_ms === undefined
-						? {}
-						: { turn_machine_ms: input.turn_machine_ms }),
 				})
 				if (outcome.allowed) {
 					return { ok: true as const }
