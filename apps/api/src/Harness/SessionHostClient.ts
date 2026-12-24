@@ -53,7 +53,7 @@ export const SessionWorkspacesLive = Layer.effect(
 		const telemetry = yield* readTurnTelemetryReporter
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
-			serviceStatus: (id) => harnessCall(Effect.suspend(() => harness.serviceStatus(id))),
+			machineStatus: (id) => harnessCall(Effect.suspend(() => harness.machineStatus(id))),
 			environmentBuild: (id, config, action) =>
 				harnessCall(Effect.suspend(() => harness.environmentBuild(id, config, action))),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>

@@ -2,7 +2,6 @@ import {
 	AgentGitIdentity,
 	CredentialAuth,
 	EnvironmentBuild,
-	EnvironmentServiceStatus,
 	EnvironmentConfig,
 	OpenApiSelection,
 	ProviderCredentialId,
@@ -34,6 +33,7 @@ import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/pi/openapi"
 import {
+	MachineStatus,
 	RepositoryMount,
 	TurnToken,
 	WorkspacePreparation,
@@ -145,9 +145,9 @@ export const SessionHostCalls = {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String, Schema.String]),
 		result: Schema.NullOr(Schema.Int),
 	},
-	serviceStatus: {
+	machineStatus: {
 		args: Schema.Tuple([Schema.String]),
-		result: Schema.Array(EnvironmentServiceStatus),
+		result: MachineStatus,
 	},
 	environmentBuild: {
 		args: Schema.Tuple([Schema.String, EnvironmentConfig, Schema.Literals(["read", "rebuild"])]),
