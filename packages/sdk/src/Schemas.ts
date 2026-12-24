@@ -1926,7 +1926,14 @@ export const SessionEventFields = {
 		),
 		subagent_id: SubagentId,
 	},
-	"agent.thinking": {},
+	"agent.thinking": {
+		content: Schema.optionalKey(
+			TextBlocks.annotate({
+				description:
+					"What the agent thought, when the request asked for it with include=thinking. Cut at 16,384 characters. Absent when the provider returned no readable reasoning.",
+			}),
+		),
+	},
 	"agent.message": {
 		content: TextBlocks,
 		truncated: Schema.optionalKey(Schema.Literal(true)),

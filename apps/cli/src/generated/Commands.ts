@@ -5546,6 +5546,22 @@ const budgetsUpdateCommand = CommandMake(
 	),
 )
 
+const capabilitiesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "capabilities retrieve",
+	apiGroup: "auth",
+	apiEndpoint: "capabilities",
+	hasBody: false,
+	flags: [],
+}
+
+const capabilitiesRetrieveCommand = CommandMake("retrieve", {}, (flags) =>
+	invokeGeneratedOperation(capabilitiesRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have.",
+	),
+)
+
 const catalogEntriesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "catalog-entries list",
 	apiGroup: "catalog_entries",
@@ -12931,6 +12947,14 @@ const sessionsEventsListCommandSpec: GeneratedOperationDescriptor = {
 			min: 0,
 		},
 		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "createdAtGt",
 			flagName: "created-at-gt",
 			wireName: "created_at[gt]",
@@ -12992,6 +13016,12 @@ const sessionsEventsListCommand = CommandMake(
 		types: FlagString("type").pipe(
 			FlagWithDescription("Return events with one of these types."),
 			FlagAtLeast(0),
+		),
+		include: FlagLiterals("include", ["thinking"]).pipe(
+			FlagWithDescription(
+				"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+			),
+			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription(
@@ -13124,6 +13154,14 @@ const sessionsEventsStreamCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "after",
 			flagName: "after",
 			wireName: "after",
@@ -13144,6 +13182,12 @@ const sessionsEventsStreamCommand = CommandMake(
 		),
 		eventDeltas: FlagString("event-deltas").pipe(
 			FlagWithDescription("Event types to preview on this connection."),
+			FlagOptional,
+		),
+		include: FlagLiterals("include", ["thinking"]).pipe(
+			FlagWithDescription(
+				"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+			),
 			FlagOptional,
 		),
 		after: FlagInt("after").pipe(
@@ -17003,6 +17047,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CapabilitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesOpenapiDocumentExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CodingTasksExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17060,6 +17105,7 @@ export const buildGeneratedResourceCommands = <
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
+	readonly capabilities?: CapabilitiesExtras
 	readonly "catalog-entries"?: CatalogEntriesExtras
 	readonly "catalog-entries:openapi-document"?: CatalogEntriesOpenapiDocumentExtras
 	readonly "coding-tasks"?: CodingTasksExtras
@@ -17246,6 +17292,13 @@ export const buildGeneratedResourceCommands = <
 				budgetsRetrieveCommand,
 				budgetsUpdateCommand,
 				...(extras?.["budgets"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("capabilities").pipe(
+			CommandWithDescription("Show what this deployment can do"),
+			CommandWithSubcommands([
+				capabilitiesRetrieveCommand,
+				...(extras?.["capabilities"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("catalog-entries").pipe(

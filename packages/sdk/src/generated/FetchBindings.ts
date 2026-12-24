@@ -1668,6 +1668,31 @@ export class BudgetsResource {
 	}
 }
 
+export class CapabilitiesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have. */
+	retrieve(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["capabilities.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "capabilities.retrieve",
+				method: "GET",
+				path: "/v1/capabilities",
+				safety: "idempotent",
+			},
+			{},
+			options,
+		)
+	}
+}
+
 export class CatalogEntriesOpenapiDocumentResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -3989,6 +4014,7 @@ export class SessionsEventsResource {
 					"page",
 					"limit",
 					"types",
+					"include",
 					"created_at[gt]",
 					"created_at[gte]",
 					"created_at[lt]",
@@ -5819,6 +5845,7 @@ export class PromiseResources {
 	readonly automationRuns: AutomationRunsResource
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
+	readonly capabilities: CapabilitiesResource
 	readonly catalogEntries: CatalogEntriesResource
 	readonly codingTasks: CodingTasksResource
 	readonly custody: CustodyResource
@@ -5853,6 +5880,7 @@ export class PromiseResources {
 		this.automationRuns = new AutomationRunsResource(runtime)
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
+		this.capabilities = new CapabilitiesResource(runtime)
 		this.catalogEntries = new CatalogEntriesResource(runtime)
 		this.codingTasks = new CodingTasksResource(runtime)
 		this.custody = new CustodyResource(runtime)
@@ -9885,6 +9913,7 @@ export type JsonAgentThinkingSessionEvent = {
 	readonly type: "agent.thinking"
 	readonly created_at: string
 	readonly processed_at: string | null
+	readonly content?: ReadonlyArray<JsonTextBlock>
 }
 export type JsonAgentMessageSessionEvent = {
 	readonly id: string
@@ -12396,6 +12425,17 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+		}
+	}
+	"capabilities.retrieve": {
+		readonly path: never
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "capabilities"
+			readonly revision: string | null
+			readonly capabilities: ReadonlyArray<string>
+			readonly limits: { readonly [key: string]: number }
 		}
 	}
 	"catalogEntries.list": {
@@ -15583,6 +15623,7 @@ export interface PromiseOperationTypes {
 						| "session.archived"
 				  >
 				| undefined
+			readonly include?: "thinking" | undefined
 			readonly "created_at[gt]"?: string | undefined
 			readonly "created_at[gte]"?: string | undefined
 			readonly "created_at[lt]"?: string | undefined
@@ -15761,6 +15802,7 @@ export interface PromiseOperationTypes {
 						readonly type: "agent.thinking"
 						readonly created_at: string
 						readonly processed_at: string | null
+						readonly content?: ReadonlyArray<JsonTextBlock>
 				  }
 				| {
 						readonly id: string
@@ -15893,6 +15935,7 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly session_id: string }
 		readonly query: {
 			readonly "event_deltas[]"?: ReadonlyArray<"agent.message" | "agent.thinking"> | undefined
+			readonly include?: "thinking" | undefined
 			readonly after?: string | undefined
 		}
 		readonly body: never
