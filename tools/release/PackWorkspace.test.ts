@@ -1,17 +1,41 @@
 import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
+import { Schema } from "effect"
 import { unpackTar } from "modern-tar"
 import { describe, expect, it } from "vitest"
 import {
 	mapWorkspaceExportTarget,
 	packDeterministicTarGz,
 	WORKSPACE_PACKAGE_SPECS,
+	workspaceRepoRoot,
 } from "./PackWorkspace.ts"
 
+const PackageExports = Schema.fromJsonString(
+	Schema.Struct({
+		exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	}),
+)
+
 describe("PackWorkspace", () => {
+	it.each(WORKSPACE_PACKAGE_SPECS.map((spec) => [spec.dir, spec] as const))(
+		"exports from %s only files the packer compiles or copies",
+		(dir, spec) => {
+			const { exports = {} } = Schema.decodeSync(PackageExports)(
+				readFileSync(join(workspaceRepoRoot, dir, "package.json"), "utf8"),
+			)
+			const packed = [...spec.include, ...(spec.extraAssets ?? [])]
+			const unpacked = Object.values({ ...exports, ...spec.extraExports }).filter(
+				(target) =>
+					!packed.some((path) => target === `./${path}` || target.startsWith(`./${path}/`)),
+			)
+			expect(unpacked).toEqual([])
+		},
+	)
+
 	it("maps TypeScript source exports to compiled dist JS and declaration pairs while preserving static assets", () => {
 		expect(mapWorkspaceExportTarget("./src/*.ts", "src")).toEqual({
 			types: "./dist/*.d.ts",

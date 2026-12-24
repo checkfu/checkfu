@@ -137,7 +137,7 @@ it(
 				return {
 					status: result.status,
 					foreignRefused: result.stderr.includes(
-						'Expected a string or secret(value) from @checkfu/sdk\n  at ["auth"]["token"]',
+						"Expected a string or secret(value) from @checkfu/sdk\n  at auth.token",
 					),
 					requests: result.stdout
 						.trim()

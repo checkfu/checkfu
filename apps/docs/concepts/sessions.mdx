@@ -107,7 +107,7 @@ const trial = await client.sessions.create({
 })
 ```
 
-`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`).
+`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`). `effort` changes the same way, so one hard question does not need a new Session.
 
 ### Title and metadata
 

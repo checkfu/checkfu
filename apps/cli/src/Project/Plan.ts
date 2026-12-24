@@ -66,7 +66,10 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		return undefined
 	}
 	const lookup = ({ field, target }: ProjectResource["references"][number]) => {
-		if (pending.kind !== "automation") {
+		if (pending.kind === "agent") {
+			return pending.dependencies?.subagents[target]
+		}
+		if (pending.kind !== "automation" || field === "subagent") {
 			return undefined
 		}
 		if (field === "node_agent") {
@@ -531,7 +534,8 @@ export const detailedPlan = (plan: ProjectPlan) => [
 							from: before.get(field),
 							to:
 								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
-								(field === "nodes" && deferred.has("node_agent"))
+								(field === "nodes" && deferred.has("node_agent")) ||
+								(field === "subagents" && deferred.has("subagent"))
 									? source.document[field]
 									: after.get(field),
 						},

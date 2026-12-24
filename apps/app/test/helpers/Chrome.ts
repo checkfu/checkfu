@@ -67,6 +67,10 @@ const PAGE_STATE = `JSON.stringify({
 const redactSigningSecrets = (text: string) =>
 	text.replaceAll(/whsec_[\w+/=-]+/gu, "[signing secret]")
 
+// Chrome asks to confirm leaving only once the user has acted on the page.
+const PAGE_LETS_GO = `!navigator.userActivation.hasBeenActive ||
+	window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`
+
 const requestOf = (value: unknown) =>
 	typeof value === "object" &&
 	value !== null &&
@@ -189,7 +193,7 @@ export const openDevtools = async (url: string) => {
 		}
 		replies.clear()
 	})
-	const send = async (method: string, params: JsonObject = {}) => {
+	const request = async (method: string, params: JsonObject) => {
 		const id = ++nextId
 		const pending = Promise.withResolvers<ProtocolResult | undefined>()
 		const timeout = setTimeout(
@@ -206,7 +210,7 @@ export const openDevtools = async (url: string) => {
 		}
 	}
 	const evaluate = async <A>(expression: string): Promise<A> => {
-		const value = await send("Runtime.evaluate", {
+		const value = await request("Runtime.evaluate", {
 			expression,
 			awaitPromise: true,
 			returnByValue: true,
@@ -215,6 +219,17 @@ export const openDevtools = async (url: string) => {
 			throw new Error(`Browser evaluation failed: ${JSON.stringify(value?.exceptionDetails)}`)
 		}
 		return value.result.value as A
+	}
+	// The API has a save before the page hears about it, and leaving in between opens a dialog that
+	// blocks every later command. A test that listens for the dialog answers it itself.
+	const send = async (method: string, params: JsonObject = {}) => {
+		if (
+			(method === "Page.navigate" || method === "Page.reload") &&
+			!eventListeners.has("Page.javascriptDialogOpening")
+		) {
+			await until(() => evaluate<boolean>(PAGE_LETS_GO), "the page to have no unsaved changes")
+		}
+		return request(method, params)
 	}
 	return {
 		errors,

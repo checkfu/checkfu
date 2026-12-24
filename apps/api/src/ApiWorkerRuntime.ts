@@ -26,6 +26,8 @@ import * as Config from "effect/Config"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
+import { submittedSessionEventId } from "@checkfu/domain/Session"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import { PRICE_REFRESH_CRON, priceRefreshSource, refreshPrices } from "./Pi/PriceRefresh.ts"
@@ -598,6 +600,32 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					const meta = yield* sessions.forSession(sessionId).getMeta()
 					return yield* tenants.workspacePaused(meta.tenantId)
 				}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
+			),
+		wakeSession: (sessionId, { process_id, turn, text }) =>
+			ofSession(sessionId, (session) =>
+				Effect.gen(function* () {
+					const actor = yield* session.getTurnActor(turn)
+					const { status } = yield* session.scheduleUserMessage({
+						input_id: submittedSessionEventId(sessionId, process_id),
+						text,
+						blocks: [{ type: "text", text }],
+						images: [],
+						scheduled_for_ms: yield* Clock.currentTimeMillis,
+						...(actor === null ? {} : { actor }),
+					})
+					return status !== "full"
+				}),
+			),
+		reportMachineTime: (sessionId, { id, turn, reason, machine }) =>
+			ofSession(sessionId, (session) =>
+				Effect.asVoid(
+					session.appendEvent({
+						eventId: id,
+						turn,
+						type: "session.machine_used",
+						payload: { type: "session.machine_used", reason, machine },
+					}),
+				),
 			),
 		...sessionMounts,
 		storeWorkBody: (bytes, environmentId) =>

@@ -57,6 +57,7 @@ import type {
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
 	TenantAutomationResourceClaimResult,
+	TenantBudgetCreateResult,
 	TenantBudgetMutationResult,
 	TenantCredentialCreateResult,
 	TenantCredentialMutationResult,
@@ -461,7 +462,9 @@ export type TenantObjectShape = {
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
 		readonly period_key: string
-	}) => Effect.Effect<TenantBudgetMutationResult>
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
+	}) => Effect.Effect<TenantBudgetCreateResult>
 	readonly updateWorkspaceBudget: (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -946,6 +949,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -977,6 +981,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1456,8 +1461,9 @@ export const TenantDOLive = TenantDO.make(
 
 				getWorkspaceBudget: (id) => Effect.sync(() => store().getWorkspaceBudget(id)),
 				createWorkspaceBudget: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createWorkspaceBudget({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createWorkspaceBudget({ ...input, now_ms: nowMs }),
+						(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
 					),
 				updateWorkspaceBudget: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>

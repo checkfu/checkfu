@@ -216,8 +216,22 @@ export const cloudflareDecisionModel = (model: string) =>
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
 
-export const AgentModelWithCredential = Schema.Struct({
+export const MAX_MODEL_FALLBACKS = 3
+
+export const ModelFallbacks = Schema.Array(AgentModel).check(
+	Schema.isMaxLength(MAX_MODEL_FALLBACKS),
+)
+
+export const AgentModelWithFallbacks = Schema.Struct({
 	...AgentModel.fields,
+	fallbacks: Schema.optionalKey(ModelFallbacks).annotate({
+		description:
+			"Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none.",
+	}),
+})
+
+export const AgentModelWithCredential = Schema.Struct({
+	...AgentModelWithFallbacks.fields,
 	effort: Schema.optionalKey(Schema.NullOr(AgentEffort)).annotate({
 		description:
 			"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
@@ -835,10 +849,14 @@ export type AgentMemoryStores = typeof AgentMemoryStores.Type
 export const MAX_CONCURRENT_SUBAGENTS = 8
 export const MAX_SUBAGENT_AGENTS = 8
 
+const ConcurrentSubagents = Schema.Int.check(
+	Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
+)
+
 export const AgentSubagents = Schema.Struct({
-	max_concurrent: Schema.Int.check(
-		Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
-	).annotate({ description: "How many subagents may run at once" }),
+	max_concurrent: ConcurrentSubagents.annotate({
+		description: "How many subagents may run at once",
+	}),
 	agents: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
@@ -858,6 +876,16 @@ export const AgentSubagents = Schema.Struct({
 	),
 })
 export type AgentSubagents = typeof AgentSubagents.Type
+
+const DEFAULT_CONCURRENT_SUBAGENTS = 4
+
+/** An agent's subagents as a request sends them: a limit left out is the default. */
+export const RequestedAgentSubagents = Schema.Struct({
+	...AgentSubagents.fields,
+	max_concurrent: ConcurrentSubagents.annotate({
+		description: `How many subagents may run at once (default: ${DEFAULT_CONCURRENT_SUBAGENTS})`,
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_CONCURRENT_SUBAGENTS))),
+})
 
 export const MIN_REQUIRES_ACTION_TIMEOUT_SECONDS = 60
 export const MAX_REQUIRES_ACTION_TIMEOUT_SECONDS = 2_592_000
@@ -1239,6 +1267,8 @@ export type EnvironmentInstanceType = typeof EnvironmentInstanceType.Type
 
 export const MIN_MACHINE_IDLE_TIMEOUT_SECONDS = 60
 export const MAX_MACHINE_IDLE_TIMEOUT_SECONDS = 3600
+export const DEFAULT_MACHINE_MAX_AWAKE_SECONDS = 21_600
+export const MAX_MACHINE_MAX_AWAKE_SECONDS = 86_400
 
 export const EnvironmentMachine = Schema.Struct({
 	instance_type: Schema.optionalKey(EnvironmentInstanceType),
@@ -1251,6 +1281,16 @@ export const EnvironmentMachine = Schema.Struct({
 		).annotate({
 			description:
 				"How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting.",
+		}),
+	),
+	max_awake_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isBetween({
+				minimum: MIN_MACHINE_IDLE_TIMEOUT_SECONDS,
+				maximum: MAX_MACHINE_MAX_AWAKE_SECONDS,
+			}),
+		).annotate({
+			description: `How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to ${DEFAULT_MACHINE_MAX_AWAKE_SECONDS} seconds.`,
 		}),
 	),
 }).annotate({
@@ -1800,6 +1840,29 @@ const SubagentId = Schema.optionalKey(
 	}),
 )
 
+/** Why a session's machine worked outside a tool call. */
+export const MachineUseReason = Schema.Literals([
+	"request",
+	"background_process",
+	"verify",
+	"prepare",
+]).annotate({
+	description:
+		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call.",
+})
+
+/** Time a session's machine worked. */
+export const MachineTime = Schema.Struct({
+	started_at: Schema.DateTimeUtc,
+	duration_ms: NonNegativeInt,
+	setup_ms: Schema.optionalKey(
+		NonNegativeInt.annotate({
+			description:
+				"Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up",
+		}),
+	),
+})
+
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
@@ -1864,16 +1927,7 @@ export const SessionEventFields = {
 			}),
 		),
 		machine: Schema.optionalKey(
-			Schema.Struct({
-				started_at: Schema.DateTimeUtc,
-				duration_ms: NonNegativeInt,
-				setup_ms: Schema.optionalKey(
-					NonNegativeInt.annotate({
-						description:
-							"Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up",
-					}),
-				),
-			}).annotate({
+			MachineTime.annotate({
 				description:
 					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
@@ -1961,6 +2015,17 @@ export const SessionEventFields = {
 	"session.error": {
 		error: SessionErrorBody,
 	},
+	"session.model_fallback": {
+		from: Schema.String.annotate({
+			description: "The model whose provider failed, as provider/model.",
+		}),
+		to: Schema.String.annotate({
+			description: "The model the rest of the turn runs on, as provider/model.",
+		}),
+		error_type: Schema.String.annotate({
+			description: "What the provider answered, such as model_overloaded_error.",
+		}),
+	},
 	"session.status_terminated": {},
 	"session.archived": {},
 	"session.subagent_idle": {
@@ -1973,6 +2038,10 @@ export const SessionEventFields = {
 				"Why the subagent stopped, as its own session.status_idle says; null when its session was ended.",
 		}),
 		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
+	},
+	"session.machine_used": {
+		reason: MachineUseReason,
+		machine: MachineTime,
 	},
 } as const
 
@@ -2361,7 +2430,7 @@ export const SessionRuntime = Schema.Struct({
 export type SessionRuntime = typeof SessionRuntime.Type
 
 export const SessionAgentOverrides = Schema.Struct({
-	model: Schema.optionalKey(AgentModel),
+	model: Schema.optionalKey(AgentModelWithFallbacks),
 	effort: Schema.optionalKey(AgentEffort),
 	system: Schema.optionalKey(Schema.NullOr(AgentSystem)),
 	mcp_servers: Schema.optionalKey(McpServers),

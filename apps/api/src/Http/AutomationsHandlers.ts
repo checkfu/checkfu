@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import type { TenantAutomationResourceClaimResult } from "../Tenant/TenantResourceStore.ts"
 import { collectAutomationResourceRefs } from "../Workflow/PlatformDispatch.ts"
 import { makeAutomationListingRow } from "../Workflow/AutomationArchive.ts"
@@ -1340,7 +1341,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...(document.polling === undefined || document.polling === null
 					? {}
 					: { polling: encodeAutomationPolling(document.polling) }),
-			}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+			}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, requestSchemaMessage(error))))
 			const validated = yield* validateDraftReferences(id, definition, workspace_id)
 			yield* requireJudgment(validated, workspace_id)
 			const nextRevision = payload.revision + 1
