@@ -96,7 +96,6 @@ export type {
 	TurnState,
 } from "./SessionFold.ts"
 export { accumulateSessionEvent, type SessionMessagePreview } from "./SessionEventPreview.ts"
-export { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 export type {
 	SdkOperationBinding,
 	SdkOperationKind,
