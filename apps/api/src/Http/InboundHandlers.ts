@@ -39,7 +39,7 @@ import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { CheckfuApi } from "./Api.ts"
-import { requestOrigin } from "./DownloadLinks.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { runSessionPrompt } from "./SessionsHandlers.ts"
 import {
 	RetryHint,
@@ -401,15 +401,6 @@ const channelService = Effect.gen(function* () {
 const channelNotFound = (id: typeof InboundChannelId.Type) =>
 	reject(404, `Incoming channel ${id} not found.`, { resource_id: id })
 
-/** The origin a channel's receiver URL is under: the configured public one, else the request's. */
-const receiverOrigin = (configured: string | undefined) =>
-	Effect.gen(function* () {
-		if (configured !== undefined) {
-			return configured
-		}
-		return yield* requestOrigin
-	})
-
 const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => {
 	const receiverUrl =
 		channel.receiver_url ?? (origin === undefined ? undefined : new URL(channel.path, origin).href)
@@ -590,7 +581,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
 							)
 						}
-						const origin = yield* requestOrigin
+						const origin = yield* publicOrigin
 						if (credential === undefined) {
 							if (channelCreation(rest.type)?.create_without_credential !== true) {
 								return yield* reject(
@@ -624,7 +615,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							)
 							return pending === null
 								? yield* reject(404, "Active agent or environment not found.")
-								: yield* present(pending, yield* receiverOrigin(channels.receiverOrigin), workspace)
+								: yield* present(pending, yield* publicOrigin, workspace)
 						}
 						const input = { ...rest, credential }
 						const resource = input.resource_subscription !== undefined
@@ -666,7 +657,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
-							: yield* present(created, yield* receiverOrigin(channels.receiverOrigin), workspace)
+							: yield* present(created, yield* publicOrigin, workspace)
 					}),
 				)
 				.handle("list", ({ query }) =>
@@ -674,7 +665,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const page = yield* channels.list(workspace, query.page, query.limit ?? 50)
-						const origin = yield* receiverOrigin(channels.receiverOrigin)
+						const origin = yield* publicOrigin
 						return {
 							data: yield* Effect.forEach(page.data, (channel) =>
 								present(channel, origin, workspace),
@@ -690,7 +681,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channel = yield* channels.get(params.channel_id, workspace)
 						return channel === null
 							? yield* channelNotFound(params.channel_id)
-							: yield* present(channel, yield* receiverOrigin(channels.receiverOrigin), workspace)
+							: yield* present(channel, yield* publicOrigin, workspace)
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
@@ -698,7 +689,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const { signing_secret, ...changes } = payload
-						const origin = yield* requestOrigin
+						const origin = yield* publicOrigin
 						const patch = {
 							...changes,
 							...(origin === undefined ? {} : { api_origin: origin }),
@@ -736,7 +727,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return updated === null
 							? yield* channelNotFound(params.channel_id)
-							: yield* present(updated, yield* receiverOrigin(channels.receiverOrigin), workspace)
+							: yield* present(updated, yield* publicOrigin, workspace)
 					}),
 				)
 				.handle("revoke", ({ params }) =>
@@ -907,7 +898,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channels = yield* channelService
 						const text = yield* withFileLinks(
 							workspace,
-							yield* requestOrigin,
+							yield* publicOrigin,
 							payload.text,
 							(payload.files ?? []).map(({ file_id }) => file_id),
 						)

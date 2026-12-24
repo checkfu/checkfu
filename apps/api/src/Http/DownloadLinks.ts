@@ -4,11 +4,11 @@ import { ArtifactPath, PositiveInt, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
 import { reject } from "./HttpHelpers.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { makeSessionTokenSigningSecretResolver } from "./SessionTokenAuth.ts"
 
 const Target = Schema.Union([
@@ -31,13 +31,6 @@ const decode = Schema.decodeUnknownOption(
 	),
 )
 const prefix = "dl1_"
-
-/** The public origin the request came in under. */
-export const requestOrigin = Effect.map(
-	HttpServerRequest.HttpServerRequest,
-	(request) =>
-		(URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request)))?.origin,
-)
 
 /** Sign immutable download coordinates with a key scoped to this token format. */
 export const makeDownloadLinks = Effect.gen(function* () {
@@ -73,7 +66,7 @@ export const makeDownloadLinks = Effect.gen(function* () {
 		seconds: number,
 	) =>
 		Effect.gen(function* () {
-			const origin = yield* requestOrigin
+			const origin = yield* publicOrigin
 			return origin === undefined
 				? yield* reject(503, "Download origin is unavailable.")
 				: yield* createAt(origin, workspace, target, sha256, seconds)

@@ -1,6 +1,7 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import type * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -49,7 +50,7 @@ const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
 	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionClient>,
 	limiter: WorkspaceRateLimiterService = WorkspaceRateLimiter.defaultValue(),
-	failedKeys: (address: string) => Effect.Effect<boolean> = FailedKeyLimiter.defaultValue(),
+	failedKeys: Context.Service.Shape<typeof FailedKeyLimiter> = FailedKeyLimiter.defaultValue(),
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(handler)
 	try {
@@ -148,12 +149,76 @@ it("refuses unseen keys from an address that keeps sending wrong ones, and no on
 				expect((yield* as(wrong("d"), "192.0.2.2")).status).toBe(401)
 			}),
 		undefined,
-		(address) =>
-			Effect.sync(() => {
-				const count = (failures.get(address) ?? 0) + 1
-				failures.set(address, count)
-				return count <= 2
+		{
+			failed: (address) =>
+				Effect.sync(() => {
+					const count = (failures.get(address) ?? 0) + 1
+					failures.set(address, count)
+					return count <= 2
+				}),
+			lookUp: () => Effect.succeed(true),
+		},
+	)
+})
+
+it("still takes a right key from an address that sent too many wrong ones, for as many lookups as it is allowed", async () => {
+	const failures: Array<string> = []
+	let lookups = 0
+	await inWorld(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		(call) =>
+			Effect.gen(function* () {
+				const as = (key: string, from: Readonly<Record<string, string>>) =>
+					Effect.map(
+						call("GET", "/v1/agents", undefined, {
+							...AUTH_HEADERS,
+							authorization: `Bearer ${key}`,
+							...from,
+						}),
+						({ status }) => status,
+					)
+				const wrong = (seed: string) => `cfk_${seed.repeat(43)}`
+				const make = Effect.map(call("POST", "/v1/api_keys", { name: "office" }), ({ body }) =>
+					secretOf(body),
+				)
+				const office = { "cf-connecting-ip": "192.0.2.1" }
+				const colleague = yield* make
+				const late = yield* make
+
+				for (let tries = 0; tries < 5; tries += 1) {
+					expect(yield* as(wrong("a"), office)).toBe(401)
+				}
+				expect(failures).toEqual(["192.0.2.1"])
+				yield* as(wrong("b"), office)
+				expect(yield* as(wrong("c"), office)).toBe(429)
+				expect(yield* as(wrong("c"), office)).toBe(429)
+				expect(lookups).toBe(1)
+				expect(yield* as(colleague, office)).toBe(200)
+				expect(yield* as(late, office)).toBe(429)
+				expect(yield* as(colleague, office)).toBe(200)
+
+				const worker = (zone: string) => ({
+					"cf-connecting-ip": "2a06:98c0:3600::103",
+					"cf-worker": zone,
+				})
+				yield* as(wrong("d"), worker("one.example"))
+				yield* as(wrong("e"), worker("one.example"))
+				expect(yield* as(late, worker("one.example"))).toBe(429)
+				expect(yield* as(late, worker("two.example"))).toBe(200)
 			}),
+		undefined,
+		{
+			failed: (address) =>
+				Effect.sync(() => {
+					failures.push(address)
+					return failures.filter((each) => each === address).length < 2
+				}),
+			lookUp: () =>
+				Effect.sync(() => {
+					lookups += 1
+					return lookups <= 2
+				}),
+		},
 	)
 })
 

@@ -10,6 +10,7 @@ import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
+	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
 import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 
@@ -23,7 +24,14 @@ it("offers a link into the vault a session was created with, and none without on
 			links.push(await ask(sessionId, harness.requests.at(-1)?.turn ?? 0))
 			return makeAssistantReply(model, null, "done", 1, 1)
 		},
-		{ vaults: makeVaultsTestLayer().layer },
+		{
+			vaults: makeVaultsTestLayer().layer,
+			env: {
+				CHECKFU_API_KEY: TEST_API_KEY,
+				OPENAI_API_KEY: "sk-openai-test",
+				CHECKFU_INBOUND_REGISTRATION_ORIGIN: "https://api.example.com",
+			},
+		},
 	)
 	try {
 		await Effect.runPromise(
@@ -66,6 +74,31 @@ it("offers a link into the vault a session was created with, and none without on
 						.status,
 				).toBe(400)
 
+				const as = Effect.fnUntraced(function* (scopes: ReadonlyArray<string>) {
+					const key = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/api_keys",
+						body: { name: "app", scopes },
+						headers: AUTH_HEADERS,
+					})
+					const { secret } = yield* Effect.promise(
+						() => key.json() as Promise<{ readonly secret: string }>,
+					)
+					const send = (extra: { readonly connect?: { readonly vault_id: string } }) =>
+						Effect.map(
+							sendRequest(fetch, {
+								method: "POST",
+								path: "/v1/sessions",
+								body: { agent: agent.id, vault_ids: [mine.id], ...extra },
+								headers: { ...AUTH_HEADERS, authorization: `Bearer ${secret}` },
+							}),
+							({ status }) => status,
+						)
+					return [yield* send({}), yield* send({ connect: { vault_id: mine.id } })]
+				})
+				expect(yield* as(["sessions:write"])).toEqual([201, 403])
+				expect(yield* as(["sessions:write", "vaults:write"])).toEqual([201, 201])
+
 				const session = yield* create({
 					connect: { vault_id: mine.id, return_url: "https://app.example.com/back" },
 				})
@@ -75,7 +108,7 @@ it("offers a link into the vault a session was created with, and none without on
 				if (link?.ok !== true) {
 					return expect(link).toMatchObject({ ok: true })
 				}
-				expect(link.url).toMatch(/^http:\/\/localhost\/connect\/cns_tok_/u)
+				expect(link.url).toMatch(/^https:\/\/api\.example\.com\/connect\/cns_tok_/u)
 				expect(
 					JSON.parse(
 						Buffer.from(link.url.split("cns_tok_")[1]?.split(".")[0] ?? "", "base64url").toString(),

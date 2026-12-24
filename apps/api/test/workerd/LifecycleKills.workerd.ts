@@ -70,7 +70,17 @@ const convergedState = ({ operation, sessionId }: Case, killedAt: string | undef
 	}
 	switch (operation) {
 		case "create":
-			return { ...live, refs: [], r2: 0, interrupted: false, discarded: false, terminated: false }
+			return {
+				...live,
+				...(killedAt === "create.publish"
+					? { snapshot: null, listed: { active: false, any: false }, directory: false }
+					: {}),
+				refs: [],
+				r2: 0,
+				interrupted: false,
+				discarded: false,
+				terminated: false,
+			}
 		case "fork":
 			return killedAt === undefined || PUBLISHING.has(killedAt)
 				? {
@@ -158,7 +168,7 @@ const expectConverged = async (
 }
 
 const EXPECTED_BOUNDARIES = {
-	create: ["create.directory", "create.listing"],
+	create: ["create.publish", "create.directory", "create.listing"],
 	fork: [
 		"fork.init",
 		"fork.ref",

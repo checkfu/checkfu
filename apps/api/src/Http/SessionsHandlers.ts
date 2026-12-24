@@ -256,6 +256,7 @@ import {
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import { SessionBrowserSource } from "./SessionBrowserSource.ts"
@@ -271,7 +272,7 @@ import {
 	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
 } from "./SessionTokenAuth.ts"
-import { ActingMember, CallerKeyCheck } from "./ApiKeyAuth.ts"
+import { ActingMember, CallerKeyCheck, requireScope } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -2507,13 +2508,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			if (url !== undefined && returnUrl === null) {
 				return yield* reject(400, "connect.return_url must be an HTTPS URL on a public host.")
 			}
-			const request = yield* HttpServerRequest.HttpServerRequest
-			const at =
-				URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-			if (at === null) {
+			const origin = yield* publicOrigin
+			if (origin === undefined) {
 				return yield* reject(400, "Invalid request URL.")
 			}
-			return { connect_vault: vault, connect_link: { origin: at.origin, return_url: returnUrl } }
+			return { connect_vault: vault, connect_link: { origin, return_url: returnUrl } }
 		})
 		const createSession = (
 			payload: CreateSessionBody,
@@ -3508,7 +3507,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>
-				createSession(payload, headers["idempotency-key"]).pipe(handled),
+				// The link connect makes saves a credential in a vault, so it needs that scope too.
+				(payload.connect === undefined ? Effect.void : requireScope("vaults:write")).pipe(
+					Effect.andThen(createSession(payload, headers["idempotency-key"]).pipe(handled)),
+				),
 			)
 			.handle("list", ({ query, request }) =>
 				Effect.gen(function* () {

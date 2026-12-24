@@ -2276,6 +2276,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? {}
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
+				opening: true,
 			})
 			const fork = input.inherited === undefined ? undefined : input.idempotency
 			if (input.idempotency !== undefined && fork === undefined) {
@@ -2336,6 +2337,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						? null
 						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 			})
+			if (input.inherited === undefined) {
+				yield* lifecycleBoundary("create.publish", input.session_id)
+			}
 			// The object's own job lists the session if this request dies before it does.
 			if (yield* stub.beginPublish(fork)) {
 				const published = yield* stub.getSnapshot()
@@ -2351,7 +2355,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 			}
 			return snapshot
-		})
+		}).pipe(
+			Effect.onError(() => Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen())),
+		)
 
 	const sendInitialMessages: SessionRunnerService["sendInitialMessages"] = (input) =>
 		Effect.gen(function* () {
