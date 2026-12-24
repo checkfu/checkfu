@@ -8,6 +8,7 @@ import {
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
 	MAX_AGENT_SYSTEM_LENGTH,
+	ModelFallbacks,
 	NonEmptyString,
 	NonNegativeInt,
 	PositiveInt,
@@ -32,6 +33,7 @@ export const AgentModel = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed("")),
 		Schema.withConstructorDefault(Effect.succeed("")),
 	),
+	fallbacks: Schema.optionalKey(ModelFallbacks),
 })
 export type AgentModel = typeof AgentModel.Type
 

@@ -40,7 +40,7 @@ export type {
 	RequestMethod,
 	RequestQuery,
 } from "./Checkfu.ts"
-export type { AnyPromiseStreamOptions, PageEnvelope } from "./PromiseRuntime.ts"
+export type { PageEnvelope } from "./PromiseRuntime.ts"
 export {
 	AgentsResource,
 	EnvironmentsResource,

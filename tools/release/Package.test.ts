@@ -1998,6 +1998,7 @@ export const run = async (client: Checkfu): Promise<string> => {
 	})
 	const seen: Array<SessionEvent["type"]> = []
 	for await (const event of client.sessions.events.stream(session.id, {}, { onOpen: () => {} })) {
+		if (event.type === "unknown_event") continue
 		seen.push(event.type)
 		if (event.type === "session.status_idle") break
 	}

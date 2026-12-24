@@ -361,9 +361,18 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 	it("enforces CHECKFU_API_KEY auth on /v1/* and fails closed when unconfigured", async () => {
 		const release = "a".repeat(40)
+		const opened: Array<string> = []
 		const { layer: authedLayer, closeAll: closeAuthed } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
-			{ env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_DEPLOY_SOURCE_REVISION: release } },
+			{
+				env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_DEPLOY_SOURCE_REVISION: release },
+				wrapSessionClient: (inner) => ({
+					forSession: (sessionId) => {
+						opened.push(sessionId)
+						return inner.forSession(sessionId)
+					},
+				}),
+			},
 		)
 		const { layer: unconfiguredLayer, closeAll: closeUnconfigured } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
@@ -439,6 +448,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						})
 					expect((yield* callback("Basic abc")).status).toBe(401)
 					expect((yield* callback("Bearer tcb_unknown")).status).toBe(401)
+					expect(opened).toEqual([])
 					expect(yield* Effect.promise(() => jwks.json())).toEqual({ keys: [] })
 				}).pipe(Effect.scoped, Effect.provide(authedLayer)),
 			)
@@ -757,7 +767,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							"/v1/agents",
 							{ ...agent, model: { id: "gpt-4o-mini", speed: "fast" } },
-							'Unknown field "speed". Expected one of "id", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
+							'Unknown field "speed". Expected one of "id", "fallbacks", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
 						],
 						[
 							"/v1/environments",
@@ -1216,6 +1226,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"unconfirmed",
 				"machine",
 				"subagent_id",
+				"subagent_session_id",
 			],
 			"agent.mcp_tool_use": [
 				"tool_use_id",
@@ -1263,8 +1274,15 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"usage",
 			],
 			"session.error": ["error"],
+			"session.subagent_idle": [
+				"subagent_session_id",
+				"subagent_stop_reason",
+				"subagent_turn",
+				"subagent_usage",
+			],
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
+			"session.model_fallback": ["error_type", "from", "to"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),

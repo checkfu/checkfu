@@ -81,11 +81,14 @@ const decodeStrikeTimestamps: (raw: string) => ReadonlyArray<number> = Schema.de
 	Schema.fromJsonString(Schema.Array(Schema.Finite)),
 )
 
-export interface ClaimSlotResult {
-	readonly claimed: boolean
-	readonly slotId: string
-	readonly runId: string
-}
+/** How a run's hold on its slot ended: with the run, or before its object had it. */
+export type AdmissionEnd = "completed" | "failed" | "cancelled" | "unstarted"
+
+/** How long a run may take to start before an Automation at capacity checks that it did. */
+export const ADMISSION_CHECK_INTERVAL_MS = 5 * 60_000
+
+/** How long a finished run's slot answers a repeated start. Callers retry for days at most. */
+export const ADMISSION_KEPT_MS = 30 * 24 * 60 * 60_000
 
 export type AdmitRunResult =
 	| {
@@ -94,11 +97,16 @@ export type AdmitRunResult =
 			readonly runId: string
 			/** The run number taken when the run was admitted without a `runId`. */
 			readonly runNumber?: number
+			/** an earlier start of the same slot failed, and this one takes its run over */
+			readonly restarted?: true
 	  }
+	| { readonly admitted: false; readonly reason: "paused"; readonly activeCount: number }
 	| {
 			readonly admitted: false
-			readonly reason: "paused" | "at_capacity"
+			readonly reason: "at_capacity"
 			readonly activeCount: number
+			/** runs admitted a while ago, now and then, to check that each still runs */
+			readonly unchecked: ReadonlyArray<string>
 	  }
 	| { readonly admitted: false; readonly reason: "duplicate"; readonly runId: string }
 
@@ -298,33 +306,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			} as const
 		})
 
-	const claimScheduledSlot = (input: {
-		readonly scheduledForMs: number
-		readonly runId: string
-	}): ClaimSlotResult => {
-		const config = getConfig()
-		if (config === null) {
-			throw new Error("AutomationDO not initialized")
-		}
-		const slotId = deterministicScheduleSlotId(config.automationId, input.scheduledForMs)
-		const existing = sqlOne(sql, "SELECT run_id FROM schedule_slots WHERE slot_id = ?", slotId)
-		if (existing !== undefined) {
-			return {
-				claimed: false,
-				slotId,
-				runId: rowNullableString(existing, "run_id") ?? input.runId,
-			}
-		}
-		sql.exec(
-			"INSERT INTO schedule_slots (slot_id, scheduled_for, run_id, status, created_at) VALUES (?, ?, ?, 'claimed', ?)",
-			slotId,
-			Math.floor(input.scheduledForMs),
-			input.runId,
-			now(),
-		)
-		return { claimed: true, slotId, runId: input.runId }
-	}
-
 	const getPollingCursor = (cursorKey: string): string | null => {
 		const row = sqlOne(
 			sql,
@@ -341,6 +322,41 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			cursorValue,
 			now(),
 		)
+	}
+
+	const pruneAdmissions = () => {
+		for (const row of sqlAll(
+			sql,
+			"SELECT run_id, slot_id FROM admission_runs WHERE status IN ('completed', 'failed', 'cancelled', 'unstarted') AND admitted_at < ? LIMIT 100",
+			now() - ADMISSION_KEPT_MS,
+		)) {
+			sql.exec("DELETE FROM admission_runs WHERE run_id = ?", rowString(row, "run_id"))
+			sql.exec(
+				"DELETE FROM polling_cursors WHERE cursor_key = ?",
+				rowNullableString(row, "slot_id"),
+			)
+		}
+	}
+
+	let checkedAt = 0
+	const atCapacity = (activeCount: number): AdmitRunResult => {
+		const ts = now()
+		const due = ts - checkedAt >= ADMISSION_CHECK_INTERVAL_MS
+		if (due) {
+			checkedAt = ts
+		}
+		return {
+			admitted: false,
+			reason: "at_capacity",
+			activeCount,
+			unchecked: due
+				? sqlAll(
+						sql,
+						"SELECT run_id FROM admission_runs WHERE status = 'running' AND admitted_at <= ?",
+						ts - ADMISSION_CHECK_INTERVAL_MS,
+					).map((row) => rowString(row, "run_id"))
+				: [],
+		}
 	}
 
 	/**
@@ -370,17 +386,41 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 					input.runId,
 				)
 				if (existing !== undefined) {
+					sql.exec(
+						"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ? AND status = 'unstarted'",
+						now(),
+						input.runId,
+					)
 					return { admitted: true, activeCount: activeRunCount(), runId: input.runId }
 				}
 			}
 			if (input.slotId !== undefined && input.slotId !== null) {
 				const first = sqlOne(
 					sql,
-					"SELECT run_id FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
+					"SELECT run_id, status FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
 					input.slotId,
 				)
 				if (first !== undefined) {
 					const runId = rowString(first, "run_id")
+					if (rowString(first, "status") === "unstarted") {
+						const activeCount = activeRunCount()
+						if (activeCount >= config.maxConcurrency) {
+							return atCapacity(activeCount)
+						}
+						sql.exec(
+							"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ?",
+							now(),
+							runId,
+						)
+						const position = automationRunPosition(runId)
+						return {
+							admitted: true,
+							activeCount: activeCount + 1,
+							runId,
+							...(position === undefined ? {} : { runNumber: position.run }),
+							restarted: true,
+						}
+					}
 					if (
 						input.platformAttempt !== undefined &&
 						getPollingCursor(input.slotId) === input.platformAttempt
@@ -400,7 +440,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			}
 			const currentActive = activeRunCount()
 			if (currentActive >= config.maxConcurrency) {
-				return { admitted: false, reason: "at_capacity", activeCount: currentActive }
+				return atCapacity(currentActive)
 			}
 			let runId = input.runId
 			let runNumber: number | undefined
@@ -412,6 +452,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 					runNumber,
 				)
 			}
+			pruneAdmissions()
 			sql.exec(
 				"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES (?, ?, 'running', ?, NULL)",
 				runId,
@@ -433,14 +474,18 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			}
 		})
 
-	const releaseRun = (runId: string, status: "completed" | "failed" | "cancelled"): void => {
-		sql.exec(
-			"UPDATE admission_runs SET status = ?, finished_at = ? WHERE run_id = ?",
+	/**
+	 * Gives a run's slot back. False when an earlier call already did. An `unstarted` run is started
+	 * by the next start of its slot.
+	 */
+	const releaseRun = (runId: string, status: AdmissionEnd): boolean =>
+		sqlOne(
+			sql,
+			"UPDATE admission_runs SET status = ?, finished_at = ? WHERE run_id = ? AND status = 'running' RETURNING run_id",
 			status,
 			now(),
 			runId,
-		)
-	}
+		) !== undefined
 
 	const activeRunCount = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM admission_runs WHERE status = 'running'")
@@ -450,7 +495,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
-			sql.exec("DELETE FROM schedule_slots")
 			sql.exec("DELETE FROM polling_cursors")
 			sql.exec("DELETE FROM admission_runs")
 			sql.exec("DELETE FROM alarm_jobs")
@@ -478,7 +522,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		upsertConfig,
 		getConfig,
 		getDefinition: () => ({ config: getConfig(), details: runtimeStore.getDetails() }),
-		claimScheduledSlot,
 		getPollingCursor,
 		setPollingCursor,
 		admitRun,
@@ -505,6 +548,23 @@ export interface AutomationRunMeta {
 	readonly createdAt: number
 	readonly updatedAt: number
 	readonly finishedAt: number | null
+}
+
+/** What is left to tell others once a run has ended, kept until all of them have heard. */
+export const AutomationRunSettlement = Schema.Struct({
+	public_status: Schema.Literals(["started", "succeeded", "skipped", "failed", "cancelled"]),
+	usage: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, tool_calls: Schema.Int })),
+	/** the error type that also pauses the Automation */
+	pause_reason: Schema.optionalKey(Schema.String),
+})
+export type AutomationRunSettlement = typeof AutomationRunSettlement.Type
+
+export interface AutomationRunFinish {
+	readonly status: "completed" | "failed" | "cancelled"
+	readonly outputsJson: string
+	readonly error: string | null
+	readonly positionJson: string
+	readonly settlement: AutomationRunSettlement
 }
 
 export interface RunWaitRecord {
@@ -884,18 +944,15 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return { exhausted: outcome.exhausted, strikesInWindow: outcome.strikesInWindow }
 	}
 
-	const finishRun = (
-		status: "completed" | "failed" | "cancelled",
-		outputsJson: string,
-		error?: string | null,
-	): void => {
+	const finishRun = (finish: Omit<AutomationRunFinish, "settlement">): void => {
 		const ts = now()
+		runRuntimeStore.patchDetails({ position_json: finish.positionJson })
 		sql.transaction(() => {
 			sql.exec(
 				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
-				status,
-				outputsJson,
-				error ?? null,
+				finish.status,
+				finish.outputsJson,
+				finish.error,
 				ts,
 				ts,
 			)

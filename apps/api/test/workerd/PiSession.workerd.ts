@@ -3216,12 +3216,14 @@ describe("PiSession real Durable Object under workerd", () => {
 				],
 			}),
 		)
-		fakeOpenAI.setHandler(
-			(req) =>
-				steps.get(req.lastUserText)?.[req.toolOutputs.length] ?? {
-					kind: "reply",
-					text: `Result: ${req.toolOutputs.at(-1) ?? ""}`,
-				},
+		const release = Promise.withResolvers<string | null>()
+		fakeOpenAI.setHandler((req) =>
+			req.lastUserText === "Wait."
+				? { kind: "hold", release: release.promise }
+				: (steps.get(req.lastUserText)?.[req.toolOutputs.length] ?? {
+						kind: "reply",
+						text: `Result: ${req.toolOutputs.at(-1) ?? ""}`,
+					}),
 		)
 		const session = await createSession()
 		let number = 0
@@ -3291,6 +3293,22 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await change("DELETE", `?path=${encodeURIComponent(moved.to)}`)).toBe(200)
 		expect(await change("DELETE", `?path=${encodeURIComponent(moved.to)}`)).toBe(404)
 		expect(await turn("Look.")).toContain("handoff.txt\nfrom the caller")
+
+		const send = async (event: unknown) =>
+			expect(
+				(
+					await apiJson(`/v1/sessions/${session.id}/events`, {
+						method: "POST",
+						body: { events: [event] },
+					})
+				).status,
+			).toBe(200)
+		await send({ type: "user.message", content: [{ type: "text", text: "Wait." }] })
+		await waitForSession(session.id, (s) => s.status === "running", 60_000)
+		await send({ type: "user.interrupt" })
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 3, 60_000)
+		release.resolve(null)
+		expect(await change("POST", "", { path: draft, content: "after" })).toBe(200)
 	}, 240_000)
 
 	it("searches the session's past messages and tool results through its full-text index", async () => {

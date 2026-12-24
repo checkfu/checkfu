@@ -71,7 +71,13 @@ export default MemoryIndexSizeWorker.make(
 
 		const footprint = (storeId: MemoryStoreId) =>
 			Effect.gen(function* () {
-				const page = yield* tenant.listMemoriesV2({ memory_store_id: storeId, limit: 1000 })
+				const page = yield* tenant.pageMemoryIndex({
+					memory_store_id: storeId,
+					path_prefix: "",
+					direct_children_only: false,
+					after_path: "",
+					limit: MAX_MEMORIES,
+				})
 				const bytes = page.data.reduce((sum, item) => sum + item.content_size_bytes, 0)
 				return {
 					entries: page.data.length,

@@ -6,7 +6,6 @@ import { MAX_THINKING_TEXT_LENGTH } from "../Protocol/ProtocolSchemas.ts"
 import {
 	DEFAULT_REFUSAL_TEXT,
 	isRefusalAssistantMessage,
-	isWireFormatRefusalStopReason,
 	normalizeRefusalAssistantMessage as normalizeWireRefusalAssistantMessage,
 } from "../Providers/Refusals.ts"
 import {
@@ -14,7 +13,7 @@ import {
 	providerFailureOf,
 	settleProviderFailure,
 } from "../Providers/ProviderFailures.ts"
-import type { Api, AssistantMessage } from "@earendil-works/pi-ai"
+import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
 import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil-works/pi-durable"
 
@@ -31,21 +30,12 @@ import { outputSchemaExtension } from "./PiOutputSchema.ts"
 import { runValidationExtension } from "./RunValidation.ts"
 import { logWarning } from "../Log.ts"
 
-export { isRefusalAssistantMessage }
-
 const ABORTED_ERROR: TurnFailed = {
 	_tag: "TurnFailed",
 	error_type: "model_request_aborted",
 	message: "Model request was aborted.",
 	terminal: false,
 }
-
-/** Checks whether a provider's raw stop reason represents a wire-format content refusal. */
-export const isProviderRefusalStopReason = (
-	api: Api,
-	_provider: string,
-	rawStopReason: string | undefined,
-): boolean => isWireFormatRefusalStopReason(api, rawStopReason)
 
 const logRefusalFallback = (message: AssistantMessage): void => {
 	const detail = message.errorMessage?.trim()

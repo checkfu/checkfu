@@ -11,15 +11,17 @@ import { Metrics } from "../Metrics.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
-import { makeAutomationRunStore } from "./AutomationStore.ts"
+import { AutomationRunSettlement, makeAutomationRunStore } from "./AutomationStore.ts"
 import type {
 	AutomationRunDetailsRecord,
+	AutomationRunFinish,
 	AutomationRunMeta,
 	AutomationRunStore,
 	RunBatchCounts,
@@ -46,6 +48,10 @@ export const RUN_DRIVE_JOB_ID = "automation-run:drive"
 export const RUN_DRIVE_JOB_KIND = "automation_run_drive"
 
 /** Stable `alarm_jobs.job_id` for the alarm that delivers a run's model usage to its workspace. */
+export const RUN_SETTLE_JOB_ID = "automation-run:settle"
+
+export const RUN_SETTLE_JOB_KIND = "automation_run_settle"
+
 export const RUN_USAGE_JOB_ID = "automation-run:usage"
 /** Stable `alarm_jobs.kind` for the alarm that delivers a run's model usage to its workspace. */
 export const RUN_USAGE_JOB_KIND = "automation_run_usage"
@@ -78,6 +84,7 @@ const RecoveryPositionWaitSchema = Schema.Struct({
 	),
 })
 
+const decodeSettlement = Schema.decodeUnknownSync(Schema.fromJsonString(AutomationRunSettlement))
 const decodeWaitTimeoutPayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(AutomationWaitTimeoutPayload),
 )
@@ -103,6 +110,11 @@ export interface AutomationRunDriverService {
 	readonly resumeInterruptedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Settles a run its recovery strikes have just failed: its slot, listing, event and parent. */
 	readonly settleExhaustedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Delivers the settlement of an ended run whose drive was cut or failed while doing so. */
+	readonly settleRun?: (input: {
+		readonly runId: string
+		readonly settlement: AutomationRunSettlement
+	}) => Effect.Effect<void>
 	/**
 	 * Drives one piece of a run from where it stands, inside its run object's alarm. A piece that
 	 * leaves the run waiting on an agent's turn rings the alarm again with `armDrive`.
@@ -191,11 +203,9 @@ export type AutomationRunObjectShape = {
 	 */
 	readonly recordModelUsage: (usage: RunModelUsage, priced: boolean) => Effect.Effect<RunModelSpend>
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
-	readonly finishRun: (
-		status: "completed" | "failed" | "cancelled",
-		outputsJson: string,
-		error?: string | null,
-	) => Effect.Effect<void>
+	/** Ends the run. Its settlement is delivered again from the alarm until `settled` clears it. */
+	readonly finishRun: (finish: AutomationRunFinish) => Effect.Effect<void>
+	readonly settled: () => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
 	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
 	readonly erase: () => Effect.Effect<void>
@@ -285,6 +295,7 @@ export const makeAutomationRunObjectController = (
 	const platform: AlarmPlatformPort = {
 		setAlarm: (at) => armPlatform(at),
 		deleteAlarm: () => armPlatform(null),
+		onFailure: (job, error, dropped) => options.alarmPlatform.onFailure?.(job, error, dropped),
 	}
 
 	const store = () => (storeInstance ??= makeAutomationRunStore(options.sql, options.now))
@@ -318,20 +329,8 @@ export const makeAutomationRunObjectController = (
 				: local.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
 		await runEffect(retained)
 	}
-	const settleExhausted = async (nowMs: number, runId: string): Promise<void> => {
-		try {
-			await runDriver(runId, (driver) => driver.settleExhaustedRun?.({ runId }))
-		} catch (error) {
-			// finishing the run cancels this job, so a settle that failed puts it back to be retried
-			await alarms().schedule({
-				jobId: RUN_RECOVERY_JOB_ID,
-				kind: RUN_RECOVERY_JOB_KIND,
-				dueAt: nowMs,
-				policy: "retry",
-			})
-			throw error
-		}
-	}
+	const settleExhausted = (runId: string): Promise<void> =>
+		runDriver(runId, (driver) => driver.settleExhaustedRun?.({ runId }))
 	const invokeDriver = (input: AutomationRunWaitResumeInput) =>
 		runDriver(input.runId, (driver) => driver.resumeAfterWait(input))
 	const scheduleDrive = (dueAt: number) =>
@@ -342,6 +341,13 @@ export const makeAutomationRunObjectController = (
 		if (deliverUsage === undefined) {
 			return
 		}
+		// armed before the delivery, so usage outlives an object cut while it is sent
+		await alarms().schedule({
+			jobId: RUN_USAGE_JOB_ID,
+			kind: RUN_USAGE_JOB_KIND,
+			dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
+			policy: "retry",
+		})
 		await store().flushUsageOutbox(
 			(usage) => runEffect(deliverUsage(usage)),
 			nowMs,
@@ -384,14 +390,14 @@ export const makeAutomationRunObjectController = (
 		currentAlarms: ReturnType<typeof makeAlarmJobs>,
 	) =>
 		currentAlarms.runDue(nowMs, {
-			[RUN_RECOVERY_JOB_KIND]: async () => {
+			[RUN_RECOVERY_JOB_KIND]: async (job) => {
 				const meta = currentStore.getRun()
 				if (meta === null) {
 					return
 				}
-				// only a settle that failed leaves this job with a run its strikes have ended
+				// only a settle that failed before it finished the run leaves one its strikes have ended
 				if (meta.status === "failed" && meta.error === RECOVERY_STRIKE_EXHAUSTED_MESSAGE) {
-					await settleExhausted(nowMs, meta.runId)
+					await settleExhausted(meta.runId)
 					return
 				}
 				if (meta.status !== "running") {
@@ -400,7 +406,7 @@ export const makeAutomationRunObjectController = (
 				const unresumed = findUnresumedResolvedWait(currentStore)
 				const outcome = currentStore.recordRecoveryStrike(nowMs)
 				if (outcome.exhausted) {
-					await settleExhausted(nowMs, meta.runId)
+					await settleExhausted(meta.runId)
 					return
 				}
 				await syncRecoveryAlarm(nowMs, meta)
@@ -417,11 +423,20 @@ export const makeAutomationRunObjectController = (
 								resolution: unresumed.resolution,
 								timedOut: unresumed.timedOut,
 							}))
-				} catch {
+				} catch (error) {
 					// Recovery alarm remains armed for bounded retry.
+					platform.onFailure?.(job, error, false)
 				}
 			},
 			[RUN_USAGE_JOB_KIND]: () => flushUsage(nowMs),
+			[RUN_SETTLE_JOB_KIND]: async (job) => {
+				const runId = currentStore.getRun()?.runId
+				if (runId === undefined) {
+					return
+				}
+				const settlement = decodeSettlement(job.payloadJson)
+				await runDriver(runId, (driver) => driver.settleRun?.({ runId, settlement }))
+			},
 			[RUN_DRIVE_JOB_KIND]: async () => {
 				const meta = currentStore.getRun()
 				if (meta === null || meta.status !== "running") {
@@ -459,8 +474,9 @@ export const makeAutomationRunObjectController = (
 							resolution: timeoutOutcome,
 							timedOut: true,
 						})
-					} catch {
+					} catch (error) {
 						// Recovery alarm remains armed to retry re-drive if driver failed or is unavailable.
+						platform.onFailure?.(job, error, false)
 					}
 				}
 			},
@@ -544,12 +560,22 @@ export const makeAutomationRunObjectController = (
 				}),
 			),
 		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
-		finishRun: (status, outputsJson, error) =>
-			Effect.promise(async () => {
-				store().finishRun(status, outputsJson, error)
-				await alarms().cancel(RUN_RECOVERY_JOB_ID)
-				await alarms().cancelByKind(WAIT_TIMEOUT_JOB_KIND)
-			}),
+		finishRun: ({ settlement, ...finish }) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					store().finishRun(finish)
+					await alarms().schedule({
+						jobId: RUN_SETTLE_JOB_ID,
+						kind: RUN_SETTLE_JOB_KIND,
+						dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
+						policy: "retry",
+						payload: settlement,
+					})
+					await alarms().cancel(RUN_RECOVERY_JOB_ID)
+					await alarms().cancelByKind(WAIT_TIMEOUT_JOB_KIND)
+				}),
+			),
+		settled: () => Effect.promise(async () => void (await alarms().cancel(RUN_SETTLE_JOB_ID))),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 		erase: () =>
@@ -600,10 +626,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 
 				const controller = makeAutomationRunObjectController({
 					sql,
-					alarmPlatform: {
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
+					alarmPlatform: yield* makeObjectAlarms("AutomationRunDO"),
 					driver,
 					...(tenants === undefined
 						? {}
@@ -657,6 +680,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					recordModelUsage: controller.recordModelUsage,
 					getModelSpend: controller.getModelSpend,
 					finishRun: controller.finishRun,
+					settled: controller.settled,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
 					erase: controller.erase,

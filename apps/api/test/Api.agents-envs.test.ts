@@ -1246,6 +1246,71 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("keeps an agent's fallback models on each version and refuses one it could not run", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: res.status,
+								body: (yield* Effect.promise(() => res.json())) as {
+									readonly id: string
+									readonly model: unknown
+									readonly data?: ReadonlyArray<unknown>
+								},
+							}
+						})
+					const fallbacks = [{ id: "gpt-4.1" }, { id: "claude-sonnet-5-5" }]
+					const created = yield* call("POST", "/v1/agents", {
+						name: "Backed up",
+						model: { id: "gpt-4o-mini", fallbacks },
+					})
+					expect(created).toMatchObject({
+						status: 201,
+						body: { model: { id: "gpt-4o-mini", fallbacks } },
+					})
+					const path = `/v1/agents/${created.body.id}`
+					expect((yield* call("POST", path, { model: "gpt-4.1-mini" })).body).toMatchObject({
+						version: 2,
+						model: { id: "gpt-4.1-mini", fallbacks },
+					})
+					const cleared = yield* call("POST", path, {
+						model: { id: "gpt-4.1-mini", fallbacks: [] },
+					})
+					expect(cleared.body).toMatchObject({ version: 3 })
+					expect(cleared.body.model).toEqual({ id: "gpt-4.1-mini" })
+					expect((yield* call("GET", `${path}/versions`)).body.data).toContainEqual(
+						expect.objectContaining({ version: 1, model: { id: "gpt-4o-mini", fallbacks } }),
+					)
+					const refused = (ids: ReadonlyArray<string>) =>
+						Effect.map(
+							call("POST", path, {
+								model: { id: "gpt-4o-mini", fallbacks: ids.map((id) => ({ id })) },
+							}),
+							({ status }) => status,
+						)
+					expect(yield* refused(["not-a-model"])).toBe(400)
+					expect(yield* refused(["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "claude-sonnet-5-5"])).toBe(
+						400,
+					)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("keeps an agent's reasoning effort on each version and sends it with that version's turns", async () => {
 		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model, context) =>
 			makeAssistantReply(model, null, `Echo ${extractLastUserText(context)}`, 1, 1),

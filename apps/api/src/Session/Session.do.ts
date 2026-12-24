@@ -43,6 +43,7 @@ import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -96,6 +97,7 @@ import type {
 	OutboxFlushResult,
 	SessionEventRow,
 	SessionOutboxItem,
+	SessionRunSummaryOutboxPayload,
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
@@ -1239,6 +1241,37 @@ export const makeSessionObjectController = (
 		}
 	}
 
+	/** Notes in the log of the session that started this one that its turn ended. Metadata is the caller's to set, so the parent's own record decides. */
+	const tellParent = (parentSessionId: string, run: SessionRunSummaryOutboxPayload) =>
+		Effect.gen(function* () {
+			const parent = options.sessionClient?.forSession(parentSessionId)
+			if (parent === undefined) {
+				return
+			}
+			const snapshot = yield* parent.getSnapshot()
+			if (
+				snapshot === null ||
+				snapshot.details.deleted ||
+				snapshot.state.status === "terminated" ||
+				snapshot.meta.tenantId !== run.workspaceId ||
+				!(yield* parent.listSubagentSessions()).some((child) => child.sessionId === run.sessionId)
+			) {
+				return
+			}
+			yield* parent.appendEvent({
+				eventId: `subagent_idle_${run.runId}`,
+				turn: snapshot.state.turn,
+				type: "session.subagent_idle",
+				payload: {
+					type: "session.subagent_idle",
+					subagent_session_id: run.sessionId,
+					subagent_turn: run.turn,
+					subagent_stop_reason: run.stopReason === null ? null : { type: run.stopReason },
+					subagent_usage: { input_tokens: run.inputTokens, output_tokens: run.outputTokens },
+				},
+			})
+		})
+
 	const deliverOutboxItem = async (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
@@ -1349,6 +1382,9 @@ export const makeSessionObjectController = (
 						getRunForEvent: store().getRunForEvent,
 					}),
 				)
+			}
+			if (run.parentSessionId !== undefined) {
+				await runEffect(tellParent(run.parentSessionId, run))
 			}
 			if (options.traces?.sendTrace !== undefined) {
 				await runEffect(
@@ -2398,11 +2434,7 @@ export const SessionDOLive = SessionDO.make(
 				const observe = observeDatabase("SessionDO", sql, writer)
 				const controller = makeSessionObjectController({
 					sql,
-					alarmPlatform: {
-						getAlarm: () => storage.getAlarm(),
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
+					alarmPlatform: yield* makeObjectAlarms("SessionDO"),
 					spillover: {
 						put: (key, bytes) =>
 							runWith(

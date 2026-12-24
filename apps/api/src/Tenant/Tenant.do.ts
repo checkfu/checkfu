@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type {
 	TenantRunIndexFilter,
 	TenantRunIndexGroup,
@@ -79,7 +80,6 @@ import type {
 	TenantMcpEventSubscriptionRecord,
 	TenantMemoryDeleteResult,
 	TenantMemoryIndexPage,
-	TenantMemoryPage,
 	TenantMemoryRecord,
 	TenantMemoryStoreCreateResult,
 	TenantMemoryStoreMutationResult,
@@ -941,6 +941,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -972,6 +973,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1156,13 +1158,6 @@ export type TenantObjectShape = {
 		readonly id?: string
 		readonly expected_content_sha256?: string
 	}) => Effect.Effect<TenantMemoryDeleteResult>
-	readonly listMemoriesV2: (options: {
-		readonly memory_store_id: string
-		readonly prefix?: string
-		readonly direct_children_only?: boolean
-		readonly after_path?: string
-		readonly limit?: number
-	}) => Effect.Effect<TenantMemoryPage>
 	readonly pageMemoryIndex: (options: {
 		readonly memory_store_id: string
 		readonly path_prefix: string
@@ -1199,8 +1194,9 @@ export const TenantDOLive = TenantDO.make(
 			telemetry: readTurnTelemetryReporter,
 			writer: MetricWriter,
 			purge: TenantBytePurge,
+			alarmPlatform: makeObjectAlarms("TenantDO"),
 		}),
-		({ state, telemetry, writer, purge }) => {
+		({ state, telemetry, writer, purge, alarmPlatform }) => {
 			const { storage } = state.raw
 			const sql = wrapDurableObjectSql(
 				instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -1210,11 +1206,7 @@ export const TenantDOLive = TenantDO.make(
 			let retentionAlarmArmed = false
 
 			const store = () => (storeInstance ??= makeTenantStore(sql))
-			const alarms = () =>
-				(alarmsInstance ??= makeAlarmJobs(sql, {
-					setAlarm: (at) => storage.setAlarm(at),
-					deleteAlarm: () => storage.deleteAlarm(),
-				}))
+			const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
 
 			const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
 				if (retentionAlarmArmed) {
@@ -1878,7 +1870,6 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().deleteMemoryV2({ ...input, now_ms: nowMs }),
 					),
-				listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
 				pageMemoryIndex: (options) => Effect.sync(() => store().pageMemoryIndex(options)),
 				claimAutomationResourceRefs: (input) =>
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),

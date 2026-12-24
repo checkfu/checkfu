@@ -178,6 +178,8 @@ vi.mock("agents/harness/pi", () => {
 })
 
 import { makePiSession } from "../src/Pi/Session.ts"
+import type { AssistantMessage } from "@earendil-works/pi-ai"
+import { withProviderStatus } from "../src/Providers/ProviderFailures.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import {
 	extractSystemText,
@@ -500,4 +502,104 @@ describe("PiSession turn setup", () => {
 			fakeDo.close()
 		}
 	})
+
+	it("moves a turn to its backup model when the first provider stays down, and starts the next turn on the first", async () => {
+		const fakeDo = createMinimalDoState("sess_model_fallback")
+		let down = true
+		const asked: Array<string> = []
+		const priced: Array<string> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			asked.push(model.id)
+			if (down && model.id === "gpt-4o-mini") {
+				const failed: AssistantMessage = {
+					...makeAssistantReply(model, null, "", 0, 0),
+					content: [],
+					stopReason: "error",
+					errorMessage: "529 Overloaded",
+				}
+				withProviderStatus(failed, 529)
+				return failed
+			}
+			const last = context.messages.at(-1)
+			return last?.role === "user" && down
+				? {
+						...makeAssistantReply(model, null, "", 4, 2),
+						content: [
+							{ type: "toolCall", id: "call_1", name: "bash", arguments: { command: "ls" } },
+						],
+						stopReason: "toolUse",
+					}
+				: makeAssistantReply(model, null, `from ${model.id}`, 4, 2)
+		})
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: {
+					forSession: () =>
+						Effect.succeed({
+							createModels: () => models,
+							pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+							checkCredentials: () => ({ ok: true }) as const,
+						}),
+				},
+				workspace: () => ({
+					declarations: async () => [
+						{
+							name: "bash",
+							description: "Runs a command.",
+							parameters: { type: "object" as const, properties: {} },
+						},
+					],
+					enter: async () => true,
+					call: async () => ({ content: [{ type: "text", text: "a.txt" }], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: {
+					begin: async (input) => {
+						priced.push(input.model)
+					},
+					settle: async () => undefined,
+				},
+			}),
+		)
+		const runTurn = (turn: number) =>
+			Effect.runPromise(
+				session.runTurn({
+					operationId: `turn:${turn}`,
+					unpublishedOperationIds: [],
+					turn,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					fallbacks: [{ provider: "openai", modelId: "gpt-4.1" }],
+					system: null,
+					text: "List the files.",
+				}),
+			)
+		try {
+			const moved = await runTurn(1)
+			expect(moved).toMatchObject({
+				ok: true,
+				reply: { text: "from gpt-4.1" },
+				model_fallbacks: [
+					{
+						from: "openai/gpt-4o-mini",
+						to: "openai/gpt-4.1",
+						error_type: "model_overloaded_error",
+					},
+				],
+			})
+			// Two retries, then the rest of the turn on the backup without asking the first model again.
+			expect(asked).toEqual(["gpt-4o-mini", "gpt-4o-mini", "gpt-4o-mini", "gpt-4.1", "gpt-4.1"])
+			expect(priced).toEqual(asked)
+
+			down = false
+			const next = await runTurn(2)
+			expect(next).toMatchObject({ ok: true, reply: { text: "from gpt-4o-mini" } })
+			expect(next).not.toHaveProperty("model_fallbacks")
+		} finally {
+			fakeDo.close()
+		}
+	}, 20_000)
 })

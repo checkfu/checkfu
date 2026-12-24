@@ -207,6 +207,8 @@ const repoTokenAad = (sessionId: string, resourceId: string) =>
 	`repo_token:${sessionId}:${resourceId}`
 const REPOSITORIES = "repositories"
 
+const TURN_ENDED = "This turn has ended; the workspace no longer accepts its calls."
+const WORKSPACE_DISCARDED = "The session has ended and its workspace was discarded."
 const INTERRUPTED: WorkspacePreparation = { ok: false, interrupted: true }
 
 export interface WorkspaceKvStore {
@@ -1336,46 +1338,49 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					return work(files.shared())
 				}
 
+				const writeFiles = async (
+					signal: AbortSignal,
+					turn: AbortSignal,
+					write: (files: Files) => Promise<string | undefined>,
+				): Promise<string | undefined> => {
+					try {
+						noteLocalWrite()
+						return await withCallSignal(signal, () => onActive(write), turn)
+					} catch (error) {
+						if (signal.aborted) {
+							return TURN_ENDED
+						}
+						throw error
+					}
+				}
+
 				const saveFiles = (
 					token: TurnToken,
 					taskId: WorkspaceTaskId,
 					write: (fs: Workspace["fs"]) => Promise<void>,
-					refuse: (files: Files) => Promise<string | undefined> = async () => undefined,
 				) =>
 					Effect.promise(async (interrupted) => {
-						const ended = "This turn has ended; the workspace no longer accepts its calls."
 						if (storage.kv.get(DISCARDED) === true) {
-							return "The session has ended and its workspace was discarded."
+							return WORKSPACE_DISCARDED
 						}
-						let refused: string | undefined
 						const written = await fence.runTask(
 							token,
 							taskId,
 							interrupted,
 							async (signal, turn) => {
-								try {
-									noteLocalWrite()
-									await withCallSignal(
-										signal,
-										() =>
-											onActive(async (on) => {
-												refused = await refuse(on)
-												if (refused === undefined) {
-													await write(on.fs)
-												}
-											}),
-										turn,
-									)
-									return { kind: "tool", value: { content: [], isError: false } }
-								} catch (error) {
-									if (signal.aborted) {
-										return { kind: "tool", value: failed(ended) }
-									}
-									throw error
+								const error = await writeFiles(signal, turn, async ({ fs }) => {
+									await write(fs)
+									return undefined
+								})
+								return {
+									kind: "tool",
+									value: error === undefined ? { content: [], isError: false } : failed(error),
 								}
 							},
 						)
-						return written?.kind === "tool" && written.value.isError === false ? refused : ended
+						return written?.kind === "tool" && written.value.isError === false
+							? undefined
+							: TURN_ENDED
 					})
 
 				// Inside the call's own fenced task, so it is saved before the call answers.
@@ -1802,30 +1807,41 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							)
 						}),
 					checkpoint: checkpointAt,
-					editFile: (token: TurnToken, edit: WorkspaceEdit): Effect.Effect<string | undefined> => {
-						let refusedByMachine: string | undefined
-						return saveFiles(
-							token,
-							`script:api-write:${crypto.randomUUID()}`,
-							(fs) =>
-								applyEdit(fs, edit).catch((error: unknown) => {
-									refusedByMachine = machineWriteRefusal(
-										error,
-										edit.type === "move" ? edit.to : edit.path,
-									)
-									if (refusedByMachine === undefined) {
-										throw error
-									}
-								}),
-							(files) => editRefusal(files, edit),
-						).pipe(
-							Effect.map((refused) => refused ?? refusedByMachine),
+					// A person's edit comes between turns, so an interrupted last turn does not refuse it.
+					editFile: (token: TurnToken, edit: WorkspaceEdit): Effect.Effect<string | undefined> =>
+						Effect.promise(async () => {
+							if (storage.kv.get(DISCARDED) === true) {
+								return WORKSPACE_DISCARDED
+							}
+							let answer: string | undefined = TURN_ENDED
+							await fence.save(token, async (signal) => {
+								answer = await writeFiles(
+									signal,
+									signal,
+									async (files) =>
+										(await editRefusal(files, edit)) ??
+										(await applyEdit(files.fs, edit).then(
+											() => undefined,
+											(error: unknown) => {
+												const refused = machineWriteRefusal(
+													error,
+													edit.type === "move" ? edit.to : edit.path,
+												)
+												if (refused === undefined) {
+													throw error
+												}
+												return refused
+											},
+										)),
+								)
+							})
+							return answer
+						}).pipe(
 							Effect.filterOrElse(
 								(refused) => refused !== undefined,
 								() => Effect.as(checkpointAt(token), undefined),
 							),
-						)
-					},
+						),
 					// An ended turn's interruption does not stop a person from using the machine, so this
 					// runs as the turn's save does rather than as one of its calls.
 					process: (token: TurnToken, call: ProcessCall): Effect.Effect<ProcessAnswer> =>
@@ -1833,7 +1849,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (storage.kv.get(DISCARDED) === true) {
 								return {
 									type: "refused",
-									message: "The session has ended and its workspace was discarded.",
+									message: WORKSPACE_DISCARDED,
 								}
 							}
 							if (call.type === "start") {
@@ -1877,7 +1893,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {
 							if (storage.kv.get(DISCARDED) === true) {
-								return failed("The session has ended and its workspace was discarded.")
+								return failed(WORKSPACE_DISCARDED)
 							}
 							const ended = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
 								withCallSignal(

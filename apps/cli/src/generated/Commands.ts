@@ -403,14 +403,14 @@ const agentsCreateCommand = CommandMake(
 		turnTimeoutSeconds: FlagInt("turn-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version.",
+				"How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.",
+				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),

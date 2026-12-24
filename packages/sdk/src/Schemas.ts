@@ -216,8 +216,22 @@ export const cloudflareDecisionModel = (model: string) =>
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
 
-export const AgentModelWithCredential = Schema.Struct({
+export const MAX_MODEL_FALLBACKS = 3
+
+export const ModelFallbacks = Schema.Array(AgentModel).check(
+	Schema.isMaxLength(MAX_MODEL_FALLBACKS),
+)
+
+export const AgentModelWithFallbacks = Schema.Struct({
 	...AgentModel.fields,
+	fallbacks: Schema.optionalKey(ModelFallbacks).annotate({
+		description:
+			"Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none.",
+	}),
+})
+
+export const AgentModelWithCredential = Schema.Struct({
+	...AgentModelWithFallbacks.fields,
 	effort: Schema.optionalKey(Schema.NullOr(AgentEffort)).annotate({
 		description:
 			"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
@@ -709,7 +723,7 @@ export const AgentTool = Schema.Union([
 export type AgentTool = typeof AgentTool.Type
 
 export const AgentTools = Schema.Array(AgentTool).check(
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 2),
 )
 
 export const MAX_METADATA_PAIRS = 16
@@ -870,7 +884,7 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 )
 
 export const MIN_AGENT_TURN_TIMEOUT_SECONDS = 30
-export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 3600
+export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 43_200
 
 export const AgentTurnTimeoutSeconds = Schema.Int.check(
 	Schema.isBetween({
@@ -878,7 +892,7 @@ export const AgentTurnTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_TURN_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit. Pinned into each agent version.`,
+	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS = 5
@@ -890,7 +904,7 @@ export const AgentStreamIdleTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.`,
+	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_IDENTICAL_TOOL_CALLS = 2
@@ -1618,6 +1632,7 @@ export const StopReason = Schema.Struct({
 		"budget_reached",
 		"budget_unavailable",
 		"refusal",
+		"tool_limit",
 	]),
 })
 export type StopReason = typeof StopReason.Type
@@ -1889,6 +1904,12 @@ export const SessionEventFields = {
 					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
 		),
+		subagent_session_id: Schema.optionalKey(
+			ResourceId.annotate({
+				description:
+					"Set on the result of a subagent_start call that started a subagent: the session it runs in.",
+			}),
+		),
 		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_use": {
@@ -1966,8 +1987,30 @@ export const SessionEventFields = {
 	"session.error": {
 		error: SessionErrorBody,
 	},
+	"session.model_fallback": {
+		from: Schema.String.annotate({
+			description: "The model whose provider failed, as provider/model.",
+		}),
+		to: Schema.String.annotate({
+			description: "The model the rest of the turn runs on, as provider/model.",
+		}),
+		error_type: Schema.String.annotate({
+			description: "What the provider answered, such as model_overloaded_error.",
+		}),
+	},
 	"session.status_terminated": {},
 	"session.archived": {},
+	"session.subagent_idle": {
+		subagent_session_id: ResourceId,
+		subagent_turn: PositiveInt.annotate({
+			description: "The turn of the subagent's session that ended",
+		}),
+		subagent_stop_reason: Schema.NullOr(Schema.Struct({ type: Schema.String })).annotate({
+			description:
+				"Why the subagent stopped, as its own session.status_idle says; null when its session was ended.",
+		}),
+		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
+	},
 } as const
 
 export type SessionEventType = keyof typeof SessionEventFields
@@ -2327,7 +2370,7 @@ export const SessionRuntime = Schema.Struct({
 export type SessionRuntime = typeof SessionRuntime.Type
 
 export const SessionAgentOverrides = Schema.Struct({
-	model: Schema.optionalKey(AgentModel),
+	model: Schema.optionalKey(AgentModelWithFallbacks),
 	effort: Schema.optionalKey(AgentEffort),
 	system: Schema.optionalKey(Schema.NullOr(AgentSystem)),
 	mcp_servers: Schema.optionalKey(McpServers),

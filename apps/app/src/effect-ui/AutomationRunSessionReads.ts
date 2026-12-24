@@ -31,6 +31,7 @@ export const runSessionStopIssue = {
 	budget_reached: "Model budget limit reached",
 	budget_unavailable: "Model spend could not be confirmed",
 	refusal: "Reply refused",
+	tool_limit: "Tool call limit reached",
 	requires_action: null,
 } satisfies Record<IdleStopReason["type"], string | null>
 export const runSessionActivityOf = (

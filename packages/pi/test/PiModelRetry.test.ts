@@ -28,6 +28,8 @@ type Step =
 			readonly body?: ReadableStream<Uint8Array>
 	  }
 	| { readonly kind: "reply"; readonly text: string }
+	/** The request is refused before any send, as a blocked endpoint is. */
+	| { readonly kind: "unsent"; readonly message: string }
 	| { readonly kind: "partial"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
 	| {
@@ -73,6 +75,10 @@ const run = async (
 		const step = steps[calls++] ?? { kind: "reply", text: "unscripted" }
 		requests.push(Date.now())
 		void (async () => {
+			if (step.kind === "unsent") {
+				output.push({ type: "error", reason: "error", error: failed(from, step.message) })
+				return
+			}
 			const send: typeof fetch = () =>
 				Promise.resolve(
 					step.kind === "http"
@@ -198,6 +204,18 @@ const waitTick = (ms = 20): Promise<void> =>
 	})
 
 describe("retryTransientModelFailures", () => {
+	it("settles a request that was never sent at no cost, and one lost in flight as unknown", async () => {
+		const refused = await run([{ kind: "unsent", message: "Refusing request to this endpoint." }])
+		expect(refused.message.errorMessage).toBe("Refusing request to this endpoint.")
+		expect(refused.settled).toMatchObject([
+			{ usage_known: true, cost: { type: "cancelled_before_dispatch", micro_usd: 0 } },
+		])
+		const lost = await run([{ kind: "partial", text: "cut" }])
+		expect(lost.settled).toMatchObject([
+			{ usage_known: false, cost: { type: "unknown", micro_usd: null } },
+		])
+	})
+
 	it("retries a 503 and records the answer's usage once", async () => {
 		const result = await run([
 			{ kind: "http", status: 503, message: "Service unavailable" },
@@ -404,16 +422,19 @@ describe("retryTransientModelFailures", () => {
 
 	it("reports how many attempts failed once the retries run out", async () => {
 		const result = await run([
-			{ kind: "http", status: 503, message: "Service unavailable" },
-			{ kind: "http", status: 502, message: "Bad gateway" },
+			...Array.from({ length: 8 }, () => ({
+				kind: "http" as const,
+				status: 502,
+				message: "Bad gateway",
+			})),
 			{ kind: "http", status: 503, message: "Service unavailable" },
 			{ kind: "reply", text: "Unreachable." },
 		])
-		expect(result.requests).toHaveLength(3)
+		expect(result.requests).toHaveLength(9)
 		expect(result.message.stopReason).toBe("error")
 		expect(providerFailureOf(result.message)).toMatchObject({
 			error_type: "model_request_failed_error",
-			message: "OpenAI returned 503: Service unavailable (3 attempts)",
+			message: "OpenAI returned 503: Service unavailable (9 attempts)",
 		})
 		expect(result.settled.every(({ usage_known }) => !usage_known)).toBe(true)
 	})
@@ -612,7 +633,8 @@ describe("modelRetryDelayMs", () => {
 	])("retries a %i", (status, text) => {
 		expect(modelRetryDelayMs(withStatus(status, text), 1, policy)).toBe(750)
 		expect(modelRetryDelayMs(withStatus(status, text), 2, policy)).toBe(1500)
-		expect(modelRetryDelayMs(withStatus(status, text), 3, policy)).toBeUndefined()
+		expect(modelRetryDelayMs(withStatus(status, text), 8, policy)).toBe(45_000)
+		expect(modelRetryDelayMs(withStatus(status, text), 9, policy)).toBeUndefined()
 	})
 
 	it.each([
@@ -649,8 +671,9 @@ describe("modelRetryDelayMs", () => {
 
 	it("honours Retry-After up to its cap", () => {
 		expect(modelRetryDelayMs(withStatus(429, "Rate limit reached", 3000), 1, policy)).toBe(3000)
+		expect(modelRetryDelayMs(withStatus(429, "Rate limit reached", 90_000), 3, policy)).toBe(90_000)
 		expect(
-			modelRetryDelayMs(withStatus(429, "Rate limit reached", 120_000), 1, policy),
+			modelRetryDelayMs(withStatus(429, "Rate limit reached", 300_001), 1, policy),
 		).toBeUndefined()
 	})
 })

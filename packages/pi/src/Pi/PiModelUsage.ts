@@ -21,7 +21,6 @@ import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { cancelledRequest, unknownRequest } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
-import { TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
 import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 
 const MODEL_SPEND_REFUSAL_MESSAGE =
@@ -118,7 +117,6 @@ export const recordModelRequests = (
 	turn: () => number,
 	pricingFor: (model: Model<Api>) => ModelPriceEvidence,
 	recorder: ProviderUsageRecorder,
-	toolLimitReached?: () => boolean,
 ): MutableModels => {
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,
@@ -151,12 +149,15 @@ export const recordModelRequests = (
 			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
 			...turnMachineMs(context),
 		}
+		const ensureActive = () => {
+			if (signal?.aborted === true || turn() !== input.turn) {
+				throw new Error("The model request's turn has ended.")
+			}
+		}
 		void (async () => {
 			let admitted = false
 			let settling = false
 			let dispatched = false
-			let cancelled = false
-			let toolLimited = false
 			let accountingFailed = false
 			let status: number | undefined
 			let retryAfter: number | undefined
@@ -164,17 +165,6 @@ export const recordModelRequests = (
 			let rejection: Promise<FailedResponse> | undefined
 			let resendRefused = false
 			let transport: Promise<void> = Promise.resolve()
-			const ensureActive = () => {
-				if (signal?.aborted === true || turn() !== input.turn) {
-					cancelled = !dispatched
-					throw new Error("The model request's turn has ended.")
-				}
-				if (toolLimitReached?.() === true) {
-					toolLimited = true
-					cancelled = !dispatched
-					throw new Error(TOOL_LIMIT_MESSAGE)
-				}
-			}
 			const observe: ProviderRequestObserver = (send) => {
 				const sent = transport.then(async () => {
 					if (accountingFailed) {
@@ -250,7 +240,7 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...(cancelled
+							...(event.type === "error" && !dispatched
 								? cancelledRequest
 								: {
 										...counts,
@@ -278,17 +268,14 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...(cancelled ? cancelledRequest : unknownRequest),
+							...(dispatched || accountingFailed ? unknownRequest : cancelledRequest),
 						})
 					} catch {
 						/* Keep the pending receipt visible. */
 					}
 				}
 				const spendRefused = !admitted && isModelSpendRefused(error)
-				const message = failed(
-					model,
-					toolLimited ? TOOL_LIMIT_MESSAGE : spendRefused ? MODEL_SPEND_REFUSAL_MESSAGE : undefined,
-				)
+				const message = failed(model, spendRefused ? MODEL_SPEND_REFUSAL_MESSAGE : undefined)
 				if (spendRefused) {
 					withProviderFailure(message, {
 						error_type: "billing_error",

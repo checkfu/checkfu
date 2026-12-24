@@ -107,6 +107,7 @@ import {
 	AgentHarness,
 	AgentModel,
 	AgentModelWithCredential,
+	AgentModelWithFallbacks,
 	AgentName,
 	AgentSnapshot,
 	AgentSystem,
@@ -607,7 +608,7 @@ export class Authentication extends HttpApiMiddleware.Service<
 		bearer: HttpApiSecurity.bearer,
 		apiKey: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
 	},
-	error: [ERRORS[401], ERRORS[403], ERRORS[503]],
+	error: [ERRORS[401], ERRORS[403], ERRORS[429], ERRORS[503]],
 }) {}
 
 /** HTTP API middleware resolving and validating the active workspace scope for a request. */
@@ -1551,9 +1552,9 @@ const automationSessionFields = {
 
 const SessionAgentOverridesInput = Schema.Struct({
 	model: Schema.optionalKey(
-		Schema.Union([NonEmptyString, AgentModel]).annotate({
+		Schema.Union([NonEmptyString, AgentModelWithFallbacks]).annotate({
 			description:
-				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own.",
 		}),
 	),
 	effort: Schema.optionalKey(
@@ -4979,7 +4980,7 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	),
 }).annotate({
 	description:
-		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action.",
+		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action.",
 })
 /** Wire schema for a `session.error` session event. */
 export const SessionErrorSessionEvent = wireSessionEvent(
@@ -4989,6 +4990,15 @@ export const SessionErrorSessionEvent = wireSessionEvent(
 	description:
 		"An error occurred while processing a turn. Includes the error and its retry status.",
 })
+/** Wire schema for a `session.model_fallback` session event. */
+export const SessionModelFallbackEvent = wireSessionEvent(
+	"session.model_fallback",
+	SessionEventFields["session.model_fallback"],
+).annotate({
+	description:
+		"The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks.",
+})
+
 /** Wire schema for a `session.status_terminated` session event. */
 export const SessionStatusTerminatedEvent = wireSessionEvent("session.status_terminated", {
 	...SessionEventFields["session.status_terminated"],
@@ -4999,6 +5009,15 @@ export const SessionArchivedEvent = wireSessionEvent(
 	"session.archived",
 	SessionEventFields["session.archived"],
 )
+
+/** Wire schema for a `session.subagent_idle` session event. */
+export const SessionSubagentIdleEvent = wireSessionEvent(
+	"session.subagent_idle",
+	SessionEventFields["session.subagent_idle"],
+).annotate({
+	description:
+		"A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session.",
+})
 
 /** Union schema of all persisted wire events emitted on a session event log. */
 export const SessionEvent = Schema.Union([
@@ -5020,8 +5039,10 @@ export const SessionEvent = Schema.Union([
 	SpanModelRequestEndEvent,
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
+	SessionModelFallbackEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
+	SessionSubagentIdleEvent,
 ]).annotate({ identifier: "SessionEvent" })
 
 /** Decoded union type of all persisted session wire events. */

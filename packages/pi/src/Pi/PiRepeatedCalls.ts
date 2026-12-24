@@ -1,4 +1,11 @@
-import { ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
+import {
+	GenerationTask,
+	ToolTask,
+	defineExtension,
+	defineTask,
+	hook,
+	hookTask,
+} from "@earendil-works/pi-durable"
 
 /** The newest top-level call of a turn and how many times in a row it came back the same. */
 interface Streak {
@@ -7,9 +14,39 @@ interface Streak {
 	readonly count: number
 }
 
+const EndRunTask = defineTask({
+	name: "checkfu.end-run",
+	version: 1,
+	initial: (_input: null) => ({ phase: "end" as const }),
+	phases: {
+		end: (_task, runtime, context) =>
+			runtime.commit(
+				() => ({
+					status: "terminal",
+					outcome: { status: "completed", result: { terminate: true as const } },
+				}),
+				context,
+			),
+	},
+	abort: (_task, runtime, context) =>
+		runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+})
+
+/** Ends the run after a round of tools, with no further model request, once the turn has `reached` a limit of ours. */
+export const endAtLimitExtension = (reached: () => boolean) =>
+	defineExtension({
+		name: "checkfu.end-at-limit",
+		tasks: [EndRunTask],
+		hooks: [
+			hook(GenerationTask, {
+				afterTools: () => (reached() ? { tasks: [hookTask(EndRunTask, null)] } : undefined),
+			}),
+		],
+	})
+
 /**
- * Ends the run, with no further model request, once the model has made the same top-level tool call with the same
- * arguments and the same result `limit()` times in a row in one turn. `reached` records it for the turn.
+ * Calls `reached` once the model has made the same top-level tool call with the same arguments and the same result
+ * `limit()` times in a row in one turn.
  */
 export const repeatedCallsExtension = (options: {
 	readonly limit: () => number | undefined
@@ -38,11 +75,10 @@ export const repeatedCallsExtension = (options: {
 						streak?.operationId === operationId && streak.signature === signature
 							? { ...streak, count: streak.count + 1 }
 							: { operationId, signature, count: 1 }
-					if (streak.count < limit) {
-						return undefined
+					if (streak.count >= limit) {
+						options.reached(operationId)
 					}
-					options.reached(operationId)
-					return { ...result, control: { ...result.control, terminate: true } }
+					return undefined
 				},
 			}),
 		],

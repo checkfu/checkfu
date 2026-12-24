@@ -5,7 +5,7 @@ import { findProvider } from "./Providers.ts"
 
 export const PROVIDER_FAILURE_MESSAGE = "The model provider returned an error."
 
-export const MAX_PROVIDER_FAILURE_TEXT_LENGTH = 500
+const MAX_PROVIDER_FAILURE_TEXT_LENGTH = 500
 
 export type ProviderFailureType =
 	| "model_rate_limited_error"
@@ -21,7 +21,7 @@ export interface ProviderFailure {
 	readonly message: string
 }
 
-export interface ProviderFailureInput {
+interface ProviderFailureInput {
 	readonly status?: number | undefined
 	readonly errorMessage?: string | undefined
 	readonly provider: string
@@ -36,7 +36,7 @@ const OVERLOADED_TEXT = /overloaded/i
 const isHttpStatus = (status: number | undefined): status is number =>
 	status !== undefined && Number.isInteger(status) && status >= 100 && status <= 599
 
-export const statusFromErrorMessage = (errorMessage: string | undefined): number | undefined => {
+const statusFromErrorMessage = (errorMessage: string | undefined): number | undefined => {
 	const match = errorMessage === undefined ? null : LEADING_STATUS.exec(errorMessage)
 	const status = Number(match?.[1] ?? match?.[2])
 	return isHttpStatus(status) && status >= 400 ? status : undefined
@@ -124,7 +124,7 @@ const failureKind = (
 	return { error_type: "model_request_failed_error", retryable: status === 408 || status >= 500 }
 }
 
-export const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure => {
+const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure => {
 	const status = isHttpStatus(input.status)
 		? input.status
 		: statusFromErrorMessage(input.errorMessage)

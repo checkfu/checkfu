@@ -159,6 +159,7 @@ export interface TenantAgentRecord {
 	readonly model_id: string
 	readonly provider_credential_id: string
 	readonly model_effort: string
+	readonly model_fallbacks: string
 	readonly has_system: boolean
 	readonly system: string
 	readonly has_description: boolean
@@ -197,6 +198,7 @@ export interface TenantAgentVersionRecord {
 	readonly model_id: string
 	readonly provider_credential_id: string
 	readonly model_effort: string
+	readonly model_fallbacks: string
 	readonly has_system: boolean
 	readonly system: string
 	readonly has_description: boolean
@@ -457,11 +459,6 @@ export interface TenantMemoryIndexPage {
 }
 
 /** A page of a store's memories with their content, and the path the next page starts after. */
-export interface TenantMemoryPage {
-	readonly data: ReadonlyArray<TenantMemoryRecord>
-	readonly next_after_path: string | null
-}
-
 // ─── Row Decoders ────────────────────────────────────────────────────────────
 
 const decodeFileRow = (row: SqlRow): TenantFileRecord => {
@@ -514,6 +511,7 @@ const decodeAgentFields = (row: SqlRow) => ({
 	model_id: rowString(row, "model_id"),
 	provider_credential_id: rowString(row, "provider_credential_id"),
 	model_effort: rowString(row, "model_effort"),
+	model_fallbacks: rowString(row, "model_fallbacks"),
 	has_system: rowNumber(row, "has_system") !== 0,
 	system: rowString(row, "system"),
 	has_description: rowNumber(row, "has_description") !== 0,
@@ -1270,7 +1268,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	// ─── Agents ──────────────────────────────────────────────────────────────
 
 	const versionFields =
-		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
+		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
 	const recordAgentVersion = (id: string) =>
 		sql.exec(
 			`INSERT INTO agent_versions_v2 (agent_id, version, version_id, ${versionFields}, created_at)
@@ -1319,6 +1317,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1363,7 +1362,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "already_exists" as const }
 			}
 			sql.exec(
-				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
 				input.id,
 				input.workspace_id,
 				input.version_id,
@@ -1374,6 +1373,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.model_id,
 				input.provider_credential_id,
 				input.model_effort,
+				input.model_fallbacks ?? "[]",
 				input.has_system ? 1 : 0,
 				input.system,
 				input.has_description ? 1 : 0,
@@ -1420,6 +1420,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1468,7 +1469,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.id,
 			)
 			sql.exec(
-				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, model_fallbacks = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
 				nextVersion,
 				input.version_id,
 				input.name,
@@ -1478,6 +1479,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.model_id,
 				input.provider_credential_id,
 				input.model_effort,
+				input.model_fallbacks ?? "[]",
 				input.has_system ? 1 : 0,
 				input.system,
 				input.has_description ? 1 : 0,
@@ -2507,55 +2509,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 		})
 
-	const listMemoriesV2 = (options: {
-		readonly memory_store_id: string
-		readonly prefix?: string
-		readonly direct_children_only?: boolean
-		readonly after_path?: string
-		readonly limit?: number
-	}): TenantMemoryPage => {
-		const limit = Math.max(1, Math.min(options.limit ?? 100, 1000))
-		const conditions = ["memory_store_id = ?", "status = 'present'"]
-		const params: Array<string | number | null> = [options.memory_store_id]
-		const normalizedPrefix =
-			options.prefix !== undefined && options.prefix !== "" && options.prefix !== "/"
-				? options.prefix.endsWith("/")
-					? options.prefix
-					: `${options.prefix}/`
-				: options.prefix === "/"
-					? "/"
-					: undefined
-		if (normalizedPrefix !== undefined && normalizedPrefix !== "/") {
-			conditions.push(String.raw`(path = ? OR path LIKE ? ESCAPE '\')`)
-			params.push(normalizedPrefix.slice(0, -1), `${escapeLike(normalizedPrefix)}%`)
-		}
-		if (options.after_path !== undefined && options.after_path !== "") {
-			conditions.push("path > ?")
-			params.push(options.after_path)
-		}
-		const rows = sqlAll(
-			sql,
-			`SELECT * FROM memories_v2 WHERE ${conditions.join(" AND ")} ORDER BY path ASC`,
-			...params,
-		)
-		const filtered = rows.map(decodeMemoryRow).filter((entry) => {
-			if (options.direct_children_only !== true) {
-				return true
-			}
-			const base = normalizedPrefix ?? "/"
-			if (!entry.path.startsWith(base)) {
-				return false
-			}
-			return !entry.path.slice(base.length).includes("/")
-		})
-		const hasMore = filtered.length > limit
-		const slice = hasMore ? filtered.slice(0, limit) : filtered
-		return {
-			data: slice,
-			next_after_path: hasMore ? (slice.at(-1)?.path ?? null) : null,
-		}
-	}
-
 	// One page of a store's index, in path order: a page's rows are read and no more, with no content.
 	const pageMemoryIndex = (options: {
 		readonly memory_store_id: string
@@ -2761,7 +2714,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		consolidationSources,
 		commitConsolidation,
 		deleteMemoryV2,
-		listMemoriesV2,
 		pageMemoryIndex,
 		// Automation resource references
 		claimAutomationResourceRefs,

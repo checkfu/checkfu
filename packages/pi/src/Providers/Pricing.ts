@@ -8,7 +8,7 @@ import type { RefreshedModelRates } from "../Protocol/Pricing.ts"
 import type { ProviderRuntimeConfig } from "./Types.ts"
 
 /** The pricing source of a model whose price the operator set on its custom provider. */
-export const OPERATOR_PRICE_SOURCE = "operator"
+const OPERATOR_PRICE_SOURCE = "operator"
 
 export type ModelPriceEvidence =
 	| {

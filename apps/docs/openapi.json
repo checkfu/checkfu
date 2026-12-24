@@ -25917,6 +25917,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -26857,7 +26873,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -27006,14 +27022,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -27638,6 +27654,22 @@
 													"id": {
 														"type": "string",
 														"minLength": 1
+													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 													},
 													"effort": {
 														"anyOf": [
@@ -29043,14 +29075,14 @@
 									"turn_timeout_seconds": {
 										"type": "integer",
 										"minimum": 30,
-										"maximum": 3600,
-										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										"maximum": 43200,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 									},
 									"stream_idle_timeout_seconds": {
 										"type": "integer",
 										"minimum": 5,
 										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 									},
 									"max_identical_tool_calls": {
 										"type": "integer",
@@ -29214,6 +29246,22 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															},
 															"effort": {
 																"anyOf": [
@@ -30181,7 +30229,7 @@
 																}
 															]
 														},
-														"maxItems": 105
+														"maxItems": 106
 													},
 													"skills": {
 														"type": "array",
@@ -30330,14 +30378,14 @@
 													"turn_timeout_seconds": {
 														"type": "integer",
 														"minimum": 30,
-														"maximum": 3600,
-														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+														"maximum": 43200,
+														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 													},
 													"stream_idle_timeout_seconds": {
 														"type": "integer",
 														"minimum": 5,
 														"maximum": 600,
-														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 													},
 													"max_identical_tool_calls": {
 														"type": "integer",
@@ -30947,6 +30995,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -31887,7 +31951,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -32036,14 +32100,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -32624,6 +32688,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -33564,7 +33644,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -33713,14 +33793,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -34356,6 +34436,22 @@
 													"id": {
 														"type": "string",
 														"minLength": 1
+													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 													},
 													"effort": {
 														"anyOf": [
@@ -35800,8 +35896,8 @@
 											{
 												"type": "integer",
 												"minimum": 30,
-												"maximum": 3600,
-												"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+												"maximum": 43200,
+												"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 											},
 											{
 												"type": "null"
@@ -35815,7 +35911,7 @@
 												"type": "integer",
 												"minimum": 5,
 												"maximum": 600,
-												"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+												"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 											},
 											{
 												"type": "null"
@@ -35962,6 +36058,22 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															},
 															"effort": {
 																"anyOf": [
@@ -36929,7 +37041,7 @@
 																}
 															]
 														},
-														"maxItems": 105
+														"maxItems": 106
 													},
 													"skills": {
 														"type": "array",
@@ -37078,14 +37190,14 @@
 													"turn_timeout_seconds": {
 														"type": "integer",
 														"minimum": 30,
-														"maximum": 3600,
-														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+														"maximum": 43200,
+														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 													},
 													"stream_idle_timeout_seconds": {
 														"type": "integer",
 														"minimum": 5,
 														"maximum": 600,
-														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 													},
 													"max_identical_tool_calls": {
 														"type": "integer",
@@ -37687,6 +37799,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -38628,7 +38756,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -38777,14 +38905,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -39474,6 +39602,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -40414,7 +40558,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -40563,14 +40707,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -41278,6 +41422,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -42218,7 +42378,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -42367,14 +42527,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -80505,6 +80665,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -81438,7 +81614,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -81672,6 +81848,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -82635,7 +82827,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -83592,13 +83784,29 @@
 																			"id": {
 																				"type": "string",
 																				"minLength": 1
+																			},
+																			"fallbacks": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"minLength": 1
+																						}
+																					},
+																					"required": ["id"],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 3,
+																				"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																			}
 																		},
 																		"required": ["id"],
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -85661,6 +85869,22 @@
 																	"id": {
 																		"type": "string",
 																		"minLength": 1
+																	},
+																	"fallbacks": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1
+																				}
+																			},
+																			"required": ["id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 3,
+																		"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																	}
 																},
 																"required": ["id"],
@@ -86598,7 +86822,7 @@
 																		}
 																	]
 																},
-																"maxItems": 105
+																"maxItems": 106
 															}
 														},
 														"additionalProperties": false,
@@ -86835,6 +87059,22 @@
 																	"id": {
 																		"type": "string",
 																		"minLength": 1
+																	},
+																	"fallbacks": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1
+																				}
+																			},
+																			"required": ["id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 3,
+																		"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																	},
 																	"effort": {
 																		"anyOf": [
@@ -87802,7 +88042,7 @@
 																		}
 																	]
 																},
-																"maxItems": 105
+																"maxItems": 106
 															}
 														},
 														"required": [
@@ -88802,6 +89042,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -89735,7 +89991,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -89969,6 +90225,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -90932,7 +91204,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -91880,6 +92152,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -92813,7 +93101,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -93047,6 +93335,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -94010,7 +94314,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -96839,6 +97143,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -97772,7 +98092,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -98006,6 +98326,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -98969,7 +99305,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -103204,13 +103540,29 @@
 																			"id": {
 																				"type": "string",
 																				"minLength": 1
+																			},
+																			"fallbacks": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"minLength": 1
+																						}
+																					},
+																					"required": ["id"],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 3,
+																				"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																			}
 																		},
 																		"required": ["id"],
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -125567,6 +125919,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -126500,7 +126868,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -126734,6 +127102,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -127697,7 +128081,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -128643,13 +129027,29 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															}
 														},
 														"required": ["id"],
 														"additionalProperties": false
 													}
 												],
-												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 											},
 											"effort": {
 												"type": "string",
@@ -130047,6 +130447,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -130980,7 +131396,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -131214,6 +131630,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -132177,7 +132609,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -134406,6 +134838,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -135339,7 +135787,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -135573,6 +136021,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -136536,7 +137000,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -138405,8 +138869,10 @@
 									"span.model_request_end",
 									"session.status_idle",
 									"session.error",
+									"session.model_fallback",
 									"session.status_terminated",
-									"session.archived"
+									"session.archived",
+									"session.subagent_idle"
 								]
 							},
 							"description": "Return events with one of these types."
@@ -165583,6 +166049,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -166516,6 +166983,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -167423,6 +167891,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -175026,6 +175495,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -233668,6 +234138,12 @@
 								"additionalProperties": false,
 								"description": "Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine."
 							},
+							"subagent_session_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on the result of a subagent_start call that started a subagent: the session it runs in."
+							},
 							"subagent_id": {
 								"type": "string",
 								"minLength": 1,
@@ -234225,7 +234701,8 @@
 													"retries_exhausted",
 													"budget_reached",
 													"budget_unavailable",
-													"refusal"
+													"refusal",
+													"tool_limit"
 												]
 											}
 										},
@@ -234441,7 +234918,7 @@
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at", "stop_reason", "turn"],
 						"additionalProperties": false,
-						"description": "The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action."
+						"description": "The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action."
 					},
 					{
 						"type": "object",
@@ -234524,6 +235001,60 @@
 							},
 							"type": {
 								"type": "string",
+								"enum": ["session.model_fallback"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"from": {
+								"type": "string",
+								"description": "The model whose provider failed, as provider/model."
+							},
+							"to": {
+								"type": "string",
+								"description": "The model the rest of the turn runs on, as provider/model."
+							},
+							"error_type": {
+								"type": "string",
+								"description": "What the provider answered, such as model_overloaded_error."
+							}
+						},
+						"required": [
+							"id",
+							"seq",
+							"type",
+							"created_at",
+							"processed_at",
+							"from",
+							"to",
+							"error_type"
+						],
+						"additionalProperties": false,
+						"description": "The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks."
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
 								"enum": ["session.status_terminated"]
 							},
 							"created_at": {
@@ -234581,6 +235112,95 @@
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at"],
 						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
+								"enum": ["session.subagent_idle"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"subagent_session_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"subagent_turn": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "The turn of the subagent's session that ended"
+							},
+							"subagent_stop_reason": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string"
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Why the subagent stopped, as its own session.status_idle says; null when its session was ended."
+							},
+							"subagent_usage": {
+								"type": "object",
+								"properties": {
+									"input_tokens": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"output_tokens": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["input_tokens", "output_tokens"],
+								"additionalProperties": false
+							}
+						},
+						"required": [
+							"id",
+							"seq",
+							"type",
+							"created_at",
+							"processed_at",
+							"subagent_session_id",
+							"subagent_turn",
+							"subagent_stop_reason",
+							"subagent_usage"
+						],
+						"additionalProperties": false,
+						"description": "A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session."
 					}
 				]
 			},
@@ -235140,7 +235760,8 @@
 											"retries_exhausted",
 											"budget_reached",
 											"budget_unavailable",
-											"refusal"
+											"refusal",
+											"tool_limit"
 										]
 									}
 								},
@@ -236532,6 +237153,22 @@
 											"id": {
 												"type": "string",
 												"minLength": 1
+											},
+											"fallbacks": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"id": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"required": ["id"],
+													"additionalProperties": false
+												},
+												"maxItems": 3,
+												"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 											},
 											"effort": {
 												"anyOf": [
@@ -237968,8 +238605,8 @@
 									{
 										"type": "integer",
 										"minimum": 30,
-										"maximum": 3600,
-										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										"maximum": 43200,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 									},
 									{
 										"type": "null"
@@ -237983,7 +238620,7 @@
 										"type": "integer",
 										"minimum": 5,
 										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 									},
 									{
 										"type": "null"

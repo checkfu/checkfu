@@ -73,6 +73,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
+	AgentModelWithFallbacks,
 	SessionAgentOverrides,
 	ContentBlock,
 	SessionEventType,
@@ -635,13 +636,15 @@ const normalizeIdleStopType = (
 	| "retries_exhausted"
 	| "budget_reached"
 	| "budget_unavailable"
-	| "refusal" => {
+	| "refusal"
+	| "tool_limit" => {
 	switch (value) {
 		case "interrupted":
 		case "retries_exhausted":
 		case "budget_reached":
 		case "budget_unavailable":
 		case "refusal":
+		case "tool_limit":
 			return value
 		default:
 			return "end_turn"
@@ -743,6 +746,13 @@ export type DomainSessionEvent = {
 	readonly rejected?: unknown
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
+	readonly subagent_session_id?: unknown
+	readonly subagent_turn?: unknown
+	readonly subagent_stop_reason?: unknown
+	readonly subagent_usage?: unknown
+	readonly from?: unknown
+	readonly to?: unknown
+	readonly error_type?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
@@ -1237,6 +1247,27 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.model_fallback":
+			return {
+				...base,
+				type,
+				from: typeof parsed.from === "string" ? parsed.from : "",
+				to: typeof parsed.to === "string" ? parsed.to : "",
+				error_type: typeof parsed.error_type === "string" ? parsed.error_type : "unknown_error",
+			}
+		case "session.subagent_idle":
+			return {
+				...base,
+				type,
+				subagent_session_id:
+					typeof parsed.subagent_session_id === "string" ? parsed.subagent_session_id : "",
+				subagent_turn: typeof parsed.subagent_turn === "number" ? parsed.subagent_turn : 1,
+				subagent_stop_reason:
+					parsed.subagent_stop_reason === null
+						? null
+						: { type: normalizeIdleStopType(extractStopReasonType(parsed.subagent_stop_reason)) },
+				subagent_usage: extractModelUsage(parsed.subagent_usage),
+			}
 		case "session.error": {
 			const errVal = parsed.error
 			const errorType =
@@ -1324,6 +1355,9 @@ const storedEventOf = (
 				...(parsed.rejected === undefined ? {} : { rejected: parsed.rejected }),
 				...(parsed.unconfirmed === undefined ? {} : { unconfirmed: parsed.unconfirmed }),
 				...machineTime(parsed.machine),
+				...(parsed.subagent_session_id === undefined
+					? {}
+					: { subagent_session_id: parsed.subagent_session_id }),
 				...(parsed.mcp_server_name === undefined
 					? {}
 					: { mcp_server_name: parsed.mcp_server_name }),
@@ -2088,6 +2122,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
+		const checkOverrideModel = (
+			selectedHarness: AgentHarness,
+			model: typeof AgentModelWithFallbacks.Type,
+			agent: AgentVersionSnapshot,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.forEach(
+				[model, ...(model.fallbacks ?? [])],
+				({ id }) => checkRuntime(selectedHarness, id, agent, workspaceId),
+				{ discard: true },
+			)
+
 		/** A session's overrides with what is asked put over them, key by key, and checked. */
 		const mergeOverrides = (
 			session: SessionViewSnapshot,
@@ -2115,7 +2161,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const withChoices = {
 					...rest,
 					...(effort === undefined || effort === null ? {} : { effort }),
-					...(model === undefined ? {} : { model: { id: model.id } }),
+					...(model === undefined ? {} : { model }),
 					...(asked.system === undefined ? {} : { system: asked.system }),
 				}
 				if (!toolsAsked && model === undefined) {
@@ -2131,7 +2177,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
 				}
 				if (model !== undefined) {
-					yield* checkRuntime(selectedHarness, model.id, agent, session.workspace_id)
+					yield* checkOverrideModel(selectedHarness, model, agent, session.workspace_id)
 				}
 				if (!toolsAsked) {
 					return { overrides: encodeSessionOverrides(withChoices) ?? null, model }
@@ -2459,7 +2505,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? undefined
 						: normalizeAgentModel(askedOverrides.model)
 				const chosen = {
-					...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
+					...(overrideModel === undefined ? {} : { model: overrideModel }),
 					...(askedOverrides?.effort === undefined ? {} : { effort: askedOverrides.effort }),
 					...(askedOverrides?.system === undefined ? {} : { system: askedOverrides.system }),
 				}
@@ -2735,7 +2781,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (!isAgentHarness(pinnedReady.harness)) {
 						return yield* reject(400, `Agent ${agentId} has no available harness.`)
 					}
-					yield* checkRuntime(pinnedReady.harness, overrideModel.id, pinnedReady, workspaceId)
+					yield* checkOverrideModel(pinnedReady.harness, overrideModel, pinnedReady, workspaceId)
 				}
 				let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 				if (imageCount > 0) {

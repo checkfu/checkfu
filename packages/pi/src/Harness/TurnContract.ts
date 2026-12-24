@@ -8,6 +8,7 @@ import {
 	MAX_THINKING_TEXT_LENGTH,
 	NonEmptyString,
 	NonNegativeInt,
+	PositiveInt,
 } from "../Protocol/ProtocolSchemas.ts"
 import { isAgentHarness } from "../Protocol/HarnessIds.ts"
 import { MAX_MESSAGE_TEXT_LENGTH } from "../Protocol/Limits.ts"
@@ -79,6 +80,23 @@ export const McpServerErrors = Schema.Array(McpServerError)
 export const mcpServerErrorKey = (error: McpServerError): string =>
 	`${error.mcp_server_name}\n${error.attempt}`
 
+const ModelRef = Schema.Struct({ provider: NonEmptyString, modelId: NonEmptyString })
+
+/** A turn's move from a model whose provider failed to its next backup. Models are `provider/model`. */
+export const ModelFallback = Schema.Struct({
+	from: Schema.String,
+	to: Schema.String,
+	error_type: Schema.String,
+})
+export type ModelFallback = typeof ModelFallback.Type
+
+/** The models a turn may run on, in order, and its moves along them, each with the segment it happened in. */
+export const TurnModels = Schema.Struct({
+	models: Schema.Array(ModelRef),
+	moves: Schema.Array(Schema.Struct({ ...ModelFallback.fields, segment: PositiveInt })),
+})
+export type TurnModels = typeof TurnModels.Type
+
 export { HARNESS_IMAGE_MEDIA_TYPES, HarnessImage, HarnessImages } from "../Protocol/ImageInput.ts"
 
 /** The most bytes one user input or one custom tool result with images takes as JSON, text included. */
@@ -99,6 +117,8 @@ export const HarnessTurnRequest = Schema.Struct({
 	turn: Schema.Finite,
 	provider: Schema.String.check(Schema.isMinLength(1)),
 	modelId: Schema.String,
+	/** The models to move to, in order, when the provider of the one before fails. */
+	fallbacks: Schema.optionalKey(Schema.Array(ModelRef)),
 	effort: Schema.optionalKey(AgentEffort),
 	system: Schema.NullOr(Schema.String),
 	systemContext: Schema.optionalKey(Schema.String),
@@ -154,7 +174,7 @@ export type ContextChange = typeof ContextChange.Type
 export const ContextChangeResult = Schema.Literals(["changed", "unchanged", "no_context"])
 export type ContextChangeResult = typeof ContextChangeResult.Type
 
-export const HarnessTurnReply = Schema.Struct({
+const HarnessTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
 	thinking: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_THINKING_TEXT_LENGTH))),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
@@ -197,21 +217,23 @@ export const TurnTiming = Schema.Struct({
 })
 export type TurnTiming = typeof TurnTiming.Type
 
-export const HarnessPausedTurn = Schema.Struct({
+const HarnessPausedTurn = Schema.Struct({
 	ok: Schema.Literal("paused"),
 	calls: Schema.Array(HarnessParkedCall),
 	pause_usage: Schema.optionalKey(ModelUsage),
 	tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 	mcp_errors: Schema.optionalKey(McpServerErrors),
+	model_fallbacks: Schema.optionalKey(Schema.Array(ModelFallback)),
 	timing: Schema.optionalKey(TurnTiming),
 })
 
-export const HarnessSettledTurn = Schema.Union([
+const HarnessSettledTurn = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		reply: HarnessTurnReply,
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 		mcp_errors: Schema.optionalKey(McpServerErrors),
+		model_fallbacks: Schema.optionalKey(Schema.Array(ModelFallback)),
 		mcp_tool_bytes: Schema.optionalKey(Schema.Int),
 		timing: Schema.optionalKey(TurnTiming),
 	}),
@@ -220,6 +242,7 @@ export const HarnessSettledTurn = Schema.Union([
 		error: Schema.Union([HarnessTurnFailed, TurnInterrupted]),
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 		mcp_errors: Schema.optionalKey(McpServerErrors),
+		model_fallbacks: Schema.optionalKey(Schema.Array(ModelFallback)),
 		mcp_tool_bytes: Schema.optionalKey(Schema.Int),
 		timing: Schema.optionalKey(TurnTiming),
 	}),

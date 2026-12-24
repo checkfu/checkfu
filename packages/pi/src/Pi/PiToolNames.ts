@@ -3,11 +3,11 @@ import { MAX_IDENTIFIER_LENGTH } from "../Protocol/ProtocolSchemas.ts"
 import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations"
 
 /** Regular expression matching valid model-facing tool identifiers (1-64 ASCII alphanumerics, `_`, `-`). */
-export const MODEL_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u
+const MODEL_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u
 const MAX_MODEL_NAME_LENGTH = 64
 
 /** Maximum character length permitted for public tool names in session events. */
-export const MAX_PUBLIC_TOOL_NAME_LENGTH = MAX_IDENTIFIER_LENGTH
+const MAX_PUBLIC_TOOL_NAME_LENGTH = MAX_IDENTIFIER_LENGTH
 
 const digest = (text: string): string => {
 	let hash = 14_695_981_039_346_656_037n
