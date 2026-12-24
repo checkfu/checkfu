@@ -564,7 +564,7 @@ const abandon = (reader: ReadableStream<Uint8Array> | ReadableStreamDefaultReade
 	void reader.cancel().catch(() => undefined)
 }
 
-const CREDENTIAL_CLIENT_ERROR_STATUSES = new Set([400, 403, 404, 409])
+const CREDENTIAL_CLIENT_ERROR_STATUSES = new Set([400, 403, 404, 409, 429])
 
 type CredentialVerdict =
 	| { readonly kind: "accepted" }
@@ -574,6 +574,7 @@ type CredentialVerdict =
 			readonly status: number
 			readonly type: string
 			readonly message: string
+			readonly retryAfter: string | null
 	  }
 	| { readonly kind: "unverified" }
 
@@ -618,6 +619,7 @@ const readCredentialVerdict = async (
 						status: response.status,
 						type: parsed.error.type,
 						message: parsed.error.message,
+						retryAfter: response.headers.get("retry-after"),
 					}
 				}
 				return { kind: "unverified" }
@@ -694,7 +696,12 @@ const admission = <E, R>(
 			return yield* unauthorizedResponse
 		}
 		if (verdict.kind === "client_error") {
-			return yield* errorResponse(verdict.status, verdict.type, verdict.message)
+			return yield* errorResponse(
+				verdict.status,
+				verdict.type,
+				verdict.message,
+				verdict.retryAfter === null ? undefined : { "retry-after": verdict.retryAfter },
+			)
 		}
 		if (verdict.kind === "unverified") {
 			return yield* errorResponse(
