@@ -2611,6 +2611,18 @@ const AutomationWorkflow = Html.component({
 						}).run(HtmlCommand.focus(StepHeading.at(id), () => Component.noop))
 					}
 				}
+				if ($.model.source === null && action === "save") {
+					const unasked = Object.entries($.model.graph.nodes).find(
+						([, node]) => node.type === "approve" && node.message.trim() === "",
+					)
+					if (unasked !== undefined) {
+						const [id] = unasked
+						return $.evolve({
+							selected: id,
+							error: `Write what ${id} asks the approver, then save.`,
+						}).run(HtmlCommand.focus(StepHeading.at(id), () => Component.noop))
+					}
+				}
 				const testing = action === "test" || action === "testStep"
 				const body = parseSample($.model.sample)
 				const previous =
