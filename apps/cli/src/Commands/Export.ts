@@ -23,6 +23,7 @@ import type { Resource } from "../Project/Resources.ts"
 import { directories, fileType } from "../Project/Source.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { writeStderrLine } from "../TerminalOutput.ts"
+import { isJsonArray, isJsonObject } from "../Project/Json.ts"
 
 const exportable = [...resourceKinds.map((kind) => directories[kind]), "channels"]
 
@@ -101,12 +102,6 @@ const slug = (text: string) =>
 		.replaceAll(/[^a-z0-9]+/gu, "-")
 		.replaceAll(/^-+|-+$/gu, "")
 		.slice(0, 60)
-
-const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-
-const isJsonArray = (value: Schema.Json | undefined): value is Schema.JsonArray =>
-	Array.isArray(value)
 
 const withField = (
 	object: Schema.JsonObject,
