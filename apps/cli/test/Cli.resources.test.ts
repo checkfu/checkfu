@@ -137,6 +137,20 @@ describe("CLI help, errors, and resource commands", () => {
 				}),
 			),
 	)
+	it.live("sends a request that needs no fields when an empty stdin pipe stays open", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fork = yield* cli.run(["sessions", "fork", "--session-id", "sess_absent"], {
+					stdin: Stream.never,
+					stdinIsTerminal: false,
+				})
+				expect(fork.stderr).toMatch(
+					/^Nothing arrived on stdin, so the request goes without it\..*Session sess_absent not found/su,
+				)
+			}),
+		),
+	)
 	it.live("waits for missing fields and finishes a slow pipe after the first byte", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
