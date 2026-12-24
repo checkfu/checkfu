@@ -44,7 +44,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib.aclosing` to close early. Set `params={"after": seq}` to resume after a saved sequence number. The default read timeout is 60 seconds. Set `timeout=` on the client to change it.
+Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib.aclosing` to close early. Set `params={"after": seq}` to resume after a saved sequence number. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
 ## Errors and webhooks
 

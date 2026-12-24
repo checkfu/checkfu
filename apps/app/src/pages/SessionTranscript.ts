@@ -259,7 +259,7 @@ function entry<M>(
 			const summary = failed
 				? timedOutTurns.has(event.turn)
 					? `Turn ${event.turn} timed out`
-					: `Turn ${event.turn} failed after retries`
+					: `Turn ${event.turn} failed`
 				: `Turn ${event.turn} ended`
 			const description =
 				event.budget_stop !== undefined &&

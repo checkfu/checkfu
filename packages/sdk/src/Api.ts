@@ -2911,6 +2911,12 @@ export const UpdateSessionBody = Schema.Struct({
 				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
 		}),
 	),
+	effort: Schema.optionalKey(
+		Schema.NullOr(AgentEffort).annotate({
+			description:
+				"How hard the model thinks from the next turn, or null to use the Agent version's level again. The conversation continues. A model without the level uses the nearest one it has.",
+		}),
+	),
 })
 /** Decoded request body type for updating a session. */
 export type UpdateSessionBody = typeof UpdateSessionBody.Type
@@ -5404,6 +5410,12 @@ const ModelResource = Schema.Struct({
 	max_output_tokens: Schema.optionalKey(
 		Schema.NullOr(PositiveInt).annotate({
 			description: "Tokens the model writes in one reply, or null when it is not known.",
+		}),
+	),
+	efforts: Schema.optionalKey(
+		Schema.Array(AgentEffort).annotate({
+			description:
+				"The effort levels the model tells apart. Another level uses the nearest of these. Empty for a model that does not reason.",
 		}),
 	),
 	pricing: Schema.optionalKey(
@@ -11263,6 +11275,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-checkfu-mcp": false,
 				"x-forge-group-name": "artifacts",
 				"x-forge-method-name": "createLink",
+				"x-checkfu-cli": { versionFlag: "at-version" },
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "createLink" },
 			}),
 	)

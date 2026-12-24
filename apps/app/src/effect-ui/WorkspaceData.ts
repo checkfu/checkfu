@@ -15,7 +15,7 @@ const DraftFields = {
 		url: Schema.String,
 		token: Schema.String,
 		checkout: Schema.String,
-		checkoutKind: Schema.Literals(["default", "branch", "commit"]),
+		checkoutKind: Schema.Literals(["default", "branch", "commit", "pull_request"]),
 		access: Access,
 		mountPath: Schema.String,
 	},
@@ -35,6 +35,7 @@ const ResourceDraft = Schema.Union([
 const RepositoryCheckout = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("branch"), name: Schema.String }),
 	Schema.Struct({ type: Schema.Literal("commit"), sha: Schema.String }),
+	Schema.Struct({ type: Schema.Literal("pull_request"), number: Schema.Finite }),
 ])
 export const AutomationMounts = [
 	Schema.Struct({

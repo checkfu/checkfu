@@ -10,7 +10,7 @@ Every stored Session event carries `id`, `seq`, `type`, `created_at`, and `proce
 stateDiagram-v2
     [*] --> idle: Session created
     idle --> running: user.message / runs
-    running --> idle: end_turn / interrupted / retries_exhausted / refusal / budget_*
+    running --> idle: end_turn / interrupted / retries_exhausted / refusal / tool_limit / budget_*
     running --> paused: requires_action
     paused --> running: All event_ids answered (or timeout expires)
     running --> terminated: terminal session.error
@@ -100,6 +100,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `budget_reached`     | Known model spend reached a blocking budget's `hard_limit` or the Session's `model_spend_limit_micro_usd`.                   |
 | `budget_unavailable` | A request of unknown price settled under a blocking spend budget or the Session's spend limit, blocking further model calls. |
 | `refusal`            | The model refused the request.                                                                                               |
+| `tool_limit`         | The turn made as many tool calls as a turn may. Its work is kept: send a `user.message` to continue.                         |
 
 - Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
 - A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when the Session's own spend limit stopped the turn. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.
@@ -122,7 +123,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                                                                                       |
 | `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.                                                                             |
 | `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                                                                                          |
-| `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 10 minutes.                                                                      |
+| `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 60 minutes.                                                                      |
 | `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                                               |
 | `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                                                         |
 | `prompt_too_long`                 | Conversation exceeded the model's context window.                                                                                                                    |

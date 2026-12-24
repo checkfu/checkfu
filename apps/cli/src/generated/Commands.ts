@@ -403,14 +403,14 @@ const agentsCreateCommand = CommandMake(
 		turnTimeoutSeconds: FlagInt("turn-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version.",
+				"How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.",
+				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -2218,7 +2218,7 @@ const artifactsCreateLinkCommandSpec: GeneratedOperationDescriptor = {
 		},
 		{
 			propName: "version",
-			flagName: "current-version",
+			flagName: "at-version",
 			wireName: "version",
 			location: "body",
 			kind: "int",
@@ -2250,7 +2250,7 @@ const artifactsCreateLinkCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Artifact ID"),
 		),
-		version: FlagInt("current-version").pipe(
+		version: FlagInt("at-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Required. Artifact version number"),
 			FlagOptional,
@@ -6179,7 +6179,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 		checkout: FlagString("checkout").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Branch or commit to check out. Defaults to the default branch. (JSON, YAML, or @file)",
+				"Branch, commit or pull request to check out. Defaults to the default branch. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -13148,6 +13148,14 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "effort",
+			flagName: "effort",
+			wireName: "effort",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -13194,6 +13202,12 @@ const sessionsUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
+			),
+			FlagOptional,
+		),
+		effort: FlagLiterals("effort", ["low", "medium", "high", "xhigh", "max"]).pipe(
+			FlagWithDescription(
+				"How hard the model thinks from the next turn, or null to use the Agent version's level again. The conversation continues. A model without the level uses the nearest one it has.",
 			),
 			FlagOptional,
 		),

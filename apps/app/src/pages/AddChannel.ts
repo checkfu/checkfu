@@ -85,11 +85,18 @@ const Message = UiSchema.TaggedEnum({
 	Failed: Refusal.fields,
 })
 
-const firstOpen = (rows: ReadonlyArray<WorkspaceItem> | undefined) =>
-	rows?.find(({ archived }) => !archived)?.id ?? ""
-
 const open = (rows: ReadonlyArray<WorkspaceItem> = []) =>
 	rows.flatMap(({ id, name, archived }) => (archived ? [] : [[id, name] as const]))
+
+/** The one row to choose from, when every page is loaded and only one is open. */
+const onlyOpen = (
+	result:
+		| { readonly items: ReadonlyArray<WorkspaceItem>; readonly more: { readonly _tag: string } }
+		| undefined,
+) => {
+	const rows = open(result?.items)
+	return result?.more._tag === "End" && rows.length === 1 ? (rows[0]?.[0] ?? "") : ""
+}
 
 const channelVault = (rows: ReadonlyArray<WorkspaceItem> | undefined) =>
 	rows?.find(({ name, archived }) => !archived && name === CHANNEL_VAULT_NAME)?.id
@@ -280,8 +287,8 @@ export const AddChannel = Html.component({
 				const { model, props, queries } = $
 				const entry = valueOf(queries.entry)
 				const form = entry === undefined ? undefined : channelForm(entry)
-				const agent = props.agent ?? model.agent
-				const environment = model.environment || firstOpen(valueOf(queries.environments)?.items)
+				const agent = props.agent ?? (model.agent || onlyOpen(valueOf(queries.agents)))
+				const environment = model.environment || onlyOpen(valueOf(queries.environments))
 				if (
 					model.busy ||
 					props.source === undefined ||
@@ -324,8 +331,8 @@ export const AddChannel = Html.component({
 			},
 			CreateApp: ($) => {
 				const { model, props, queries } = $
-				const agent = props.agent ?? model.agent
-				const environment = model.environment || firstOpen(valueOf(queries.environments)?.items)
+				const agent = props.agent ?? (model.agent || onlyOpen(valueOf(queries.agents)))
+				const environment = model.environment || onlyOpen(valueOf(queries.environments))
 				if (model.busy || props.source === undefined || agent === "" || environment === "") {
 					return model
 				}
@@ -411,7 +418,7 @@ export const AddChannel = Html.component({
 			const environments = valueOf(h.queries.environments)
 			const vaults = valueOf(h.queries.vaults)
 			const agents = valueOf(h.queries.agents)
-			const environment = model.environment || firstOpen(environments?.items)
+			const environment = model.environment || onlyOpen(environments)
 			const existingVault = channelVault(vaults?.items)
 			const vault = model.vault ?? existingVault ?? ""
 			const select = (
@@ -446,11 +453,13 @@ export const AddChannel = Html.component({
 							.disabled(result.more._tag === "Loading")
 							.on("click", Message.More({ page }))
 							.children(`Load more ${page}`)
-			const noEnvironment = environments !== undefined && environment === ""
+			const chosenAgent = agent ?? (model.agent || onlyOpen(agents))
+			const noEnvironment =
+				environments?.more._tag === "End" && open(environments.items).length === 0
 			const runsAs = [
 				...(agent === undefined
 					? [
-							select("agent", "Agent", model.agent, [
+							select("agent", "Agent", chosenAgent, [
 								["", "Choose an agent"],
 								...open(agents?.items),
 							]),
@@ -464,11 +473,14 @@ export const AddChannel = Html.component({
 								.attrs(sx(ui.underlined))
 								.children("Create an environment"),
 						])
-					: select("environment", "Environment", environment, open(environments?.items)),
+					: select("environment", "Environment", environment, [
+							["", "Choose an environment"],
+							...open(environments?.items),
+						]),
 				more("environments", environments),
 			]
 			const createFirst = entry.channel?.create_without_credential === true
-			const unready = model.busy || noEnvironment || (agent === undefined && model.agent === "")
+			const unready = model.busy || environment === "" || chosenAgent === ""
 			if (createFirst && !model.existing) {
 				return h.section.attrs(sx(styles.page)).children(
 					PageHeader(h, {

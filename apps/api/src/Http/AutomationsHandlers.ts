@@ -628,7 +628,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						rawReason === "interrupted" ||
 						rawReason === "refusal" ||
 						rawReason === "requires_action" ||
-						rawReason === "retries_exhausted"
+						rawReason === "retries_exhausted" ||
+						rawReason === "tool_limit"
 							? rawReason
 							: null
 					const status: AutomationRunFirstTurn["status"] =

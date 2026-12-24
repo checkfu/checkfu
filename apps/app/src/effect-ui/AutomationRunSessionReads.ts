@@ -27,10 +27,11 @@ export const RunSessionActivity = Schema.Struct({
 export const runSessionStopIssue = {
 	end_turn: null,
 	interrupted: "Interrupted",
-	retries_exhausted: "Failed after retries",
+	retries_exhausted: "Failed",
 	budget_reached: "Model budget limit reached",
 	budget_unavailable: "Model spend could not be confirmed",
 	refusal: "Reply refused",
+	tool_limit: "Tool call limit reached",
 	requires_action: null,
 } satisfies Record<IdleStopReason["type"], string | null>
 export const runSessionActivityOf = (

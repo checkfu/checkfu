@@ -626,13 +626,15 @@ const normalizeIdleStopType = (
 	| "retries_exhausted"
 	| "budget_reached"
 	| "budget_unavailable"
-	| "refusal" => {
+	| "refusal"
+	| "tool_limit" => {
 	switch (value) {
 		case "interrupted":
 		case "retries_exhausted":
 		case "budget_reached":
 		case "budget_unavailable":
 		case "refusal":
+		case "tool_limit":
 			return value
 		default:
 			return "end_turn"
@@ -1979,28 +1981,41 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					readonly mcp_server_name: string
 					readonly credential_id: string
 				}>
+				readonly effort?: AgentEffort | null
 			},
 		) =>
 			Effect.gen(function* () {
-				if (
-					asked.mcp_servers === undefined &&
-					asked.tools === undefined &&
-					asked.mcp_server_credentials === undefined
-				) {
+				const toolsAsked =
+					asked.mcp_servers !== undefined ||
+					asked.tools !== undefined ||
+					asked.mcp_server_credentials !== undefined
+				if (!toolsAsked && asked.effort === undefined) {
 					return undefined
 				}
 				if (session.status === "terminated") {
 					return yield* reject(409, `Session ${session.id} is terminated.`)
 				}
 				if (session.status === "running") {
-					return yield* reject(409, `Session ${session.id} cannot change tools while running.`)
+					return yield* reject(
+						409,
+						`Session ${session.id} cannot change its configuration while running.`,
+					)
+				}
+				const before = decodeSessionOverrides(session.overrides)
+				const { effort: _effort, ...rest } = before ?? {}
+				const effort = asked.effort === undefined ? before?.effort : asked.effort
+				const withEffort = {
+					...rest,
+					...(effort === undefined || effort === null ? {} : { effort }),
+				}
+				if (!toolsAsked) {
+					return { overrides: encodeSessionOverrides(withEffort) ?? null }
 				}
 				const agent = yield* resolvePinnedAgent(
 					session.agent_id,
 					session.agent_version,
 					session.workspace_id,
 				)
-				const before = decodeSessionOverrides(session.overrides)
 				const selectedHarness = session.runtime?.harness ?? agent.harness
 				if (!isAgentHarness(selectedHarness)) {
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
@@ -2012,7 +2027,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					selectedHarness,
 					session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
 				)
-				const { mcp_servers: _servers, tools: _tools, ...kept } = before ?? {}
+				const { mcp_servers: _servers, tools: _tools, ...kept } = withEffort
 				const effective = sessionToolConfiguration(agent, configured)
 				const was = serverUrls(sessionToolConfiguration(agent, before))
 				const now = serverUrls(effective)
@@ -3373,7 +3388,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const nextExt = {
 						...ext,
-						...(configuration === undefined
+						...(configuration?.mcp_server_credentials === undefined
 							? {}
 							: {
 									mcp_server_credentials: decodeMcpServerCredentials(
