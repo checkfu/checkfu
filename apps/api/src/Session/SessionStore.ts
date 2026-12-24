@@ -41,6 +41,7 @@ import {
 	checkRunSpendAdmission,
 	checkSpendAdmission,
 	initialSessionCoreState,
+	isStoppedBySpend,
 	reduceSession,
 } from "./SessionState.ts"
 import type {
@@ -915,7 +916,6 @@ const DEFAULT_SNAPSHOT_DETAILS: SessionDetailsRecord = {
 	open_model_request_id: null,
 	model_requests_started: 0,
 	awaiting_ids_json: "[]",
-	paused: false,
 	asked_calls: 0,
 	interrupted: false,
 }
@@ -954,13 +954,12 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 				open_model_request_id: rowNullableString(row, "open_model_request_id"),
 				model_requests_started: rowNumber(row, "model_requests_started"),
 				awaiting_ids_json: rowString(row, "awaiting_ids_json"),
-				paused: rowNumber(row, "paused") !== 0,
 				asked_calls: rowNumber(row, "asked_calls"),
 				interrupted: rowNumber(row, "interrupted") !== 0,
 			}
 
 const SNAPSHOT_SELECT_SQL =
-	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.paused, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
+	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
@@ -1312,6 +1311,13 @@ export const makeSessionStore = (
 		if (action.type === "archive" || transition.state.status === "terminated") {
 			sql.exec("DELETE FROM pending_inputs")
 		}
+		if ((transition.state.status === "paused") !== (before.status === "paused")) {
+			// Only an older release that takes over the object reads this column.
+			sql.exec(
+				"UPDATE session_details SET paused = ? WHERE id = 1",
+				transition.state.status === "paused" ? 1 : 0,
+			)
+		}
 		if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
 			replaceStatusSyncOutbox(
 				{ sessionId: stored.sessionId, tenantId: stored.tenantId },
@@ -1328,7 +1334,8 @@ export const makeSessionStore = (
 	const heartbeatRun = (runId: string, atMs?: number): boolean =>
 		sql.transaction(() => {
 			const state = getState()
-			if (state.status !== "running" || state.activeRunId !== runId) {
+			// A turn spend stopped is only waited for: without heartbeats the recovery tick ends one that hangs.
+			if (state.status !== "running" || state.activeRunId !== runId || isStoppedBySpend(state)) {
 				return false
 			}
 			const ts = atMs ?? now()
@@ -3023,9 +3030,6 @@ FROM session_meta WHERE id=1`,
 						textEncoder.encode(json).byteLength,
 						null,
 					)
-					if (resumed) {
-						runtimeStore.patchDetails({ paused: false })
-					}
 				}
 				if (input.receiptKey !== undefined && event !== undefined) {
 					claimIdempotencyInTx({
@@ -3071,7 +3075,6 @@ FROM session_meta WHERE id=1`,
 			if (
 				details.archived ||
 				details.deleted ||
-				details.paused ||
 				state.status !== "running" ||
 				state.turn !== turn ||
 				details.model_requests_started !== fence.segment ||
@@ -3079,16 +3082,20 @@ FROM session_meta WHERE id=1`,
 			) {
 				return null
 			}
+			const stopped = isStoppedBySpend(state)
 			if (cause === "recovery_strike") {
 				const strike = applyActionInTx({ type: "recovery_strike", atMs }, atMs)
 				if (!strike.failedByRecoveryExhaustion) {
 					return null
 				}
 			} else {
-				if (!details.interrupted) {
+				if (!details.interrupted && !stopped) {
 					return null
 				}
-				applyActionInTx({ type: "complete_turn", stopReason: "error" }, atMs)
+				applyActionInTx(
+					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "error" },
+					atMs,
+				)
 			}
 			const cancelledIds = runtimeStore.listPendingToolConfirmations(turn).map((call) => {
 				runtimeStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
@@ -3117,7 +3124,7 @@ FROM session_meta WHERE id=1`,
 					request_seq: segment,
 					model_request_start_id: openRequestId,
 					model_usage: EMPTY_MODEL_USAGE,
-					is_error: true,
+					is_error: !stopped,
 				})
 			}
 			const failure =
@@ -3127,23 +3134,24 @@ FROM session_meta WHERE id=1`,
 							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
 						}
 					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
-			append("err", {
-				type: "session.error",
-				turn,
-				error: { ...failure, retry_status: { type: "exhausted" } },
-			})
+			if (!stopped) {
+				append("err", {
+					type: "session.error",
+					turn,
+					error: { ...failure, retry_status: { type: "exhausted" } },
+				})
+			}
 			const context = decodeSessionExtendedContext(details.system_context_json)
 			const idle = append("idle", {
 				type: "session.status_idle",
 				turn,
-				stop_reason: { type: "retries_exhausted" },
+				stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
 				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 				usage: context.turn_usage,
 			})
 			runtimeStore.patchDetails({
 				open_model_request_id: null,
 				interrupted: false,
-				paused: false,
 				system_context_json: JSON.stringify({
 					...context,
 					preview: {
@@ -3201,7 +3209,7 @@ FROM session_meta WHERE id=1`,
 				if (preDetails.archived || preState.status === "terminated") {
 					return { status: "archived" }
 				}
-				if (preState.status === "paused" || preDetails.paused) {
+				if (preState.status === "paused") {
 					return { status: "paused" }
 				}
 				const existingEventRow = sqlOne(
@@ -3272,7 +3280,7 @@ FROM session_meta WHERE id=1`,
 				if (details.archived || before.status === "terminated") {
 					return { status: "archived" as const }
 				}
-				if (before.status === "paused" || details.paused) {
+				if (before.status === "paused") {
 					return { status: "paused" as const }
 				}
 

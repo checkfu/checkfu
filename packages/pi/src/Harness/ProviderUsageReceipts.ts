@@ -55,10 +55,11 @@ export const makeKeyedProviderUsageReceipts = (
 		await storage.sync()
 	}
 	const acknowledge = async (receipt: SettleUsageInput, stored = keyOf(receipt.request_id)) => {
-		await record.settle(receipt)
+		const stopped = await record.settle(receipt)
 		if (storage.kv.get<SettleUsageInput>(stored)?.request_id === receipt.request_id) {
 			storage.kv.delete(stored)
 		}
+		return stopped
 	}
 	const recover = async () => {
 		const pending: Array<Promise<void>> = []
@@ -68,9 +69,11 @@ export const makeKeyedProviderUsageReceipts = (
 			}
 			let task = recovering.get(receipt.request_id)
 			if (task === undefined) {
-				task = acknowledge(receipt, stored).finally(() => {
-					recovering.delete(receipt.request_id)
-				})
+				task = acknowledge(receipt, stored)
+					.then(() => undefined)
+					.finally(() => {
+						recovering.delete(receipt.request_id)
+					})
 				recovering.set(receipt.request_id, task)
 			}
 			pending.push(task)
@@ -118,7 +121,7 @@ export const makeKeyedProviderUsageReceipts = (
 			requireActive(receipt.request_id)
 			try {
 				await checkpoint(receipt)
-				await acknowledge(receipt)
+				return await acknowledge(receipt)
 			} finally {
 				active.delete(receipt.request_id)
 			}

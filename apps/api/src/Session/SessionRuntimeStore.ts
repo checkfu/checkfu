@@ -24,7 +24,6 @@ export interface SessionDetailsRecord {
 	readonly open_model_request_id: string | null
 	readonly model_requests_started: number
 	readonly awaiting_ids_json: string
-	readonly paused: boolean
 	readonly asked_calls: number
 	readonly interrupted: boolean
 }
@@ -136,7 +135,6 @@ const DEFAULT_DETAILS: SessionDetailsRecord = {
 	open_model_request_id: null,
 	model_requests_started: 0,
 	awaiting_ids_json: "[]",
-	paused: false,
 	asked_calls: 0,
 	interrupted: false,
 }
@@ -156,7 +154,6 @@ const decodeDetails = (row: SqlRow): SessionDetailsRecord => ({
 	open_model_request_id: rowNullableString(row, "open_model_request_id"),
 	model_requests_started: rowNumber(row, "model_requests_started"),
 	awaiting_ids_json: rowString(row, "awaiting_ids_json"),
-	paused: rowNumber(row, "paused") !== 0,
 	asked_calls: rowNumber(row, "asked_calls"),
 	interrupted: rowNumber(row, "interrupted") !== 0,
 })
@@ -272,7 +269,6 @@ export const makeSessionRuntimeStore = (
 		pushColumn(columns, bindings, "open_model_request_id", patch.open_model_request_id)
 		pushColumn(columns, bindings, "model_requests_started", patch.model_requests_started)
 		pushColumn(columns, bindings, "awaiting_ids_json", patch.awaiting_ids_json)
-		pushColumn(columns, bindings, "paused", patch.paused)
 		pushColumn(columns, bindings, "asked_calls", patch.asked_calls)
 		pushColumn(columns, bindings, "interrupted", patch.interrupted)
 

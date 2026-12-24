@@ -415,8 +415,7 @@ export const buildSessionViewSnapshot = (
 				? "running"
 				: "idle"
 	const requiresAction =
-		status !== "terminated" &&
-		(state.status === "paused" || state.pendingActionCallIds.length > 0 || details.paused)
+		status !== "terminated" && (state.status === "paused" || state.pendingActionCallIds.length > 0)
 	const resourcesAddedAt =
 		ext.resources_added_at === undefined
 			? undefined

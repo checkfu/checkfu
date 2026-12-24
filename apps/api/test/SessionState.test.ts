@@ -123,13 +123,26 @@ describe("SessionState functional core (fast-check property suite)", () => {
 		expect(s1.abortedForRunawaySpend).toBe(false)
 		expect(checkSpendAdmission(s1.state.spend)).toEqual({ ok: false, stopReason: "budget_reached" })
 
-		// Second settles at 105 (total 210 >= 2x=200): aborts runaway turn & reports open tools.
+		// Second settles at 105 (total 210 >= 2x=200): stops the turn, which runs until its ending is written.
 		const s2 = reduceSession(s1.state, { type: "model_settled", costMicroUsd: 105 })
 		expect(s2.abortedForRunawaySpend).toBe(true)
-		expect(s2.interruptedToolCallIds).toEqual(["c1"])
-		expect(s2.state.status).toBe("idle")
-		expect(s2.state.lastStopReason).toBe("budget_reached")
+		expect(s2.state.status).toBe("running")
 		expect(shouldAbortSessionSpend(s2.state.spend)).toBe(true)
+
+		// Raising the limit admits nothing more into it, it cannot wait for an answer, and it is stopped once.
+		const raised = reduceSession(s2.state, { type: "set_spend_limit", limitMicroUsd: 1000 }).state
+		expect(checkSpendAdmission(raised.spend)).toEqual({ ok: false, stopReason: "budget_reached" })
+		expect(reduceSession(raised, { type: "pause_for_action", callIds: ["c1"] }).state).toEqual(
+			raised,
+		)
+		expect(reduceSession(raised, { type: "tenant_budget_stop" }).abortedForRunawaySpend).toBe(false)
+		const ended = reduceSession(raised, {
+			type: "complete_turn",
+			stopReason: "budget_reached",
+		}).state
+		expect(ended).toMatchObject({ status: "idle", lastStopReason: "budget_reached" })
+		const next = reduceSession(ended, { type: "start_turn", runId: "run_2" }).state
+		expect(checkSpendAdmission(next.spend)).toEqual({ ok: true })
 
 		// Unpriced guard: even with 0 spent, unpriced request blocks further starts under limit.
 		let unpriced = initialSessionCoreState({ limitMicroUsd: 1000 })
