@@ -4376,6 +4376,10 @@ export type BudgetMetric = typeof BudgetMetric.Type
 export const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
 export type BudgetWindowKind = typeof BudgetWindowKind.Type
 
+/** The soft_limit of a budget that sets none. */
+export const defaultBudgetSoftLimit = (hardLimit: number): number =>
+	Math.max(1, Math.floor(hardLimit * 0.8))
+
 export const BudgetAction = Schema.Literals(["alert", "block"])
 export type BudgetAction = typeof BudgetAction.Type
 
