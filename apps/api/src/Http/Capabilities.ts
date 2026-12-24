@@ -23,6 +23,7 @@ const RELEASE_CAPABILITIES = [
 	"subagent_events",
 	"thinking_text",
 	"turn_cost",
+	"vault_tool_calls",
 	"workspace_edit",
 	"workspace_write",
 ]

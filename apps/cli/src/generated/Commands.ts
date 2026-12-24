@@ -16341,6 +16341,106 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const vaultsToolCallsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "vaults:tool-calls create",
+	apiGroup: "vaults",
+	apiEndpoint: "callTool",
+	hasBody: true,
+	flags: [
+		{
+			propName: "vaultId",
+			flagName: "vault-id",
+			wireName: "vault_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "mcpServerUrl",
+			flagName: "mcp-server-url",
+			wireName: "mcp_server_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credentialId",
+			flagName: "credential-id",
+			wireName: "credential_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "arguments",
+			flagName: "arguments",
+			wireName: "arguments",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "allowWrites",
+			flagName: "allow-writes",
+			wireName: "allow_writes",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+	],
+}
+
+const vaultsToolCallsCreateCommand = CommandMake(
+	"create",
+	{
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
+		mcpServerUrl: FlagString("mcp-server-url").pipe(
+			FlagWithDescription(
+				"Required. HTTPS address of the MCP server, on a host the credential is saved for.",
+			),
+			FlagOptional,
+		),
+		credentialId: FlagString("credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The credential in this vault the call is made with."),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. The tool, as the server names it."),
+			FlagOptional,
+		),
+		arguments: FlagString("arguments").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The tool's arguments, up to 64 KiB. Defaults to none. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		allowWrites: FlagBoolean("allow-writes").pipe(
+			FlagWithDescription(
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(vaultsToolCallsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const webhooksCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "webhooks create",
 	apiGroup: "webhooks",
@@ -17802,6 +17902,7 @@ export const buildGeneratedResourceCommands = <
 	const VaultsCatalogCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsConnectSessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const VaultsToolCallsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17860,6 +17961,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "vaults:catalog-credentials"?: VaultsCatalogCredentialsExtras
 	readonly "vaults:connect-sessions"?: VaultsConnectSessionsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
+	readonly "vaults:tool-calls"?: VaultsToolCallsExtras
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
 	readonly workspaces?: WorkspacesExtras
@@ -18423,6 +18525,13 @@ export const buildGeneratedResourceCommands = <
 				vaultsCredentialsRetrieveCommand,
 				vaultsCredentialsUpdateCommand,
 				...(extras?.["vaults:credentials"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("vaults:tool-calls").pipe(
+			CommandWithDescription("Call a tool of a connected MCP server"),
+			CommandWithSubcommands([
+				vaultsToolCallsCreateCommand,
+				...(extras?.["vaults:tool-calls"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("webhooks").pipe(

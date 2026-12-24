@@ -56,6 +56,8 @@ import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
 import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
+import { VaultToolCaller, toolInputFits } from "../Connection/VaultToolCall.ts"
+import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -616,6 +618,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			return yield* renderCredential(yield* exposedRecord(latest))
 		})
 
+		const hasCredential = yield* makeWorkspaceCredentialCheck
 		const requireVault = (id: VaultId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -999,6 +1002,93 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						type: "vault_connect_session" as const,
 						url: `${url.origin}/connect/${token}`,
 						expires_at: DateTime.makeUnsafe(exp * 1000),
+					}
+				}).pipe(handled),
+			)
+			.handle("callTool", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					yield* requireVault(params.vault_id)
+					const url = payload.mcp_server_url
+					if (!mcpAddressAllowed(url, yield* allowLoopbackMcp)) {
+						return yield* reject(400, MCP_ADDRESS_REQUIRED)
+					}
+					const args = payload.arguments ?? {}
+					if (!toolInputFits(args)) {
+						return yield* reject(400, "The tool arguments exceed 64 KiB.")
+					}
+					const credential = {
+						vault_id: params.vault_id,
+						credential_id: payload.credential_id,
+					}
+					if (!(yield* hasCredential(workspaceId, credential))) {
+						return yield* reject(404, `Credential ${payload.credential_id} not found.`, {
+							resource_id: payload.credential_id,
+						})
+					}
+					const callTool = yield* VaultToolCaller
+					if (callTool === null) {
+						return yield* reject(503, "Tool calls are currently unavailable.")
+					}
+					const answer = yield* callTool({
+						...credential,
+						url,
+						callId: `vault-tool/${yield* random.uuidV4()}`,
+						name: payload.name,
+						arguments: args,
+						allowWrites: payload.allow_writes === true,
+					})
+					switch (answer.type) {
+						case "unlisted":
+							return yield* reject(400, answer.message)
+						case "missing":
+							return yield* reject(404, `The server has no tool ${payload.name}.`)
+						case "writes":
+							return yield* reject(
+								400,
+								`The server does not mark ${payload.name} read-only. Set allow_writes to call it.`,
+							)
+						case "called": {
+							const { outcome } = answer
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "vault.tool_called",
+								resource_id: params.vault_id,
+								detail: {
+									credential_id: payload.credential_id,
+									server: new URL(url).host,
+									tool: payload.name,
+									writes: payload.allow_writes === true,
+									failed: outcome?.ok !== true || outcome.isError,
+								},
+							})
+							return outcome?.ok === true
+								? {
+										type: "vault_tool_call" as const,
+										content: outcome.content.map((block) =>
+											block.type === "text"
+												? block
+												: { type: "image" as const, data: block.data, mime_type: block.mimeType },
+										),
+										...(outcome.structuredContent === undefined
+											? {}
+											: { structured_content: outcome.structuredContent }),
+										is_error: outcome.isError,
+									}
+								: {
+										type: "vault_tool_call" as const,
+										content: [
+											{
+												type: "text" as const,
+												text:
+													outcome !== undefined && "message" in outcome
+														? outcome.message
+														: "The server did not finish the call. Check the tool before calling it again.",
+											},
+										],
+										is_error: true,
+									}
+						}
 					}
 				}).pipe(handled),
 			)

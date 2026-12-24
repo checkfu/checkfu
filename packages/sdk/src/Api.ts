@@ -197,6 +197,7 @@ import {
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
 	MachineCredentialRequests,
+	MAX_MCP_TOOL_NAME_LENGTH,
 	McpServerUrl,
 	MessageText,
 	ModelUsage,
@@ -3771,6 +3772,58 @@ export const VaultConnectSession = Schema.Struct({
 }).annotate({ identifier: "VaultConnectSession" })
 /** Decoded response type for a vault connect session. */
 export type VaultConnectSession = typeof VaultConnectSession.Type
+
+/** Request body schema for calling one tool of a connected MCP server. */
+export const CallVaultToolBody = Schema.Struct({
+	mcp_server_url: McpServerUrlInput.pipe(
+		Schema.annotateEncoded({
+			description: "HTTPS address of the MCP server, on a host the credential is saved for.",
+		}),
+	),
+	credential_id: CredentialId.annotate({
+		description: "The credential in this vault the call is made with.",
+	}),
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MCP_TOOL_NAME_LENGTH),
+	).annotate({
+		description: "The tool, as the server names it.",
+	}),
+	arguments: Schema.optionalKey(
+		Schema.JsonObject.annotate({
+			description: "The tool's arguments, up to 64 KiB. Defaults to none.",
+		}),
+	),
+	allow_writes: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+		}),
+	),
+})
+
+/** Response schema for a direct tool call: what the server answered. */
+export const VaultToolCallResult = Schema.Struct({
+	type: Schema.Literal("vault_tool_call"),
+	content: Schema.Array(
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+			Schema.Struct({
+				type: Schema.Literal("image"),
+				data: Schema.String.annotate({ description: "The image's bytes in base64." }),
+				mime_type: Schema.String,
+			}),
+		]),
+	),
+	structured_content: Schema.optionalKey(
+		Schema.Json.annotate({
+			description: "The server's structured result, when it sent one.",
+		}),
+	),
+	is_error: Schema.Boolean.annotate({
+		description: "The tool failed, or its answer did not arrive; content says which.",
+	}),
+}).annotate({ identifier: "VaultToolCallResult" })
 
 /** Request body schema for rotating secrets or updating metadata on a vault credential. */
 export const UpdateCredentialBody = Schema.Struct({
@@ -11900,6 +11953,26 @@ const Vaults = HttpApiGroup.make("vaults")
 				"x-checkfu-endpoint": { group: "vaults", endpoint: "createConnectSession" },
 				"x-checkfu-mcp": { name: "vaults_createConnectSession", destructive: false },
 				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("callTool", "/v1/vaults/:vault_id/tool_calls", {
+			params: vaultParams,
+			payload: CallVaultToolBody,
+			success: VaultToolCallResult,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Call a connected server's tool")
+			.annotate(
+				OpenApi.Description,
+				"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "vaults.toolCalls",
+				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Call a tool of a connected MCP server" },
+				"x-checkfu-endpoint": { group: "vaults", endpoint: "callTool" },
+				"x-checkfu-mcp": { name: "vaults_callTool" },
 			}),
 	)
 	.add(

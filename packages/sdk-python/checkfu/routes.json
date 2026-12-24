@@ -541,6 +541,7 @@
 		"body",
 		false
 	],
+	"vaults.tool_calls.create": ["POST", "/v1/vaults/{vault_id}/tool_calls", "body", false],
 	"vaults.credentials.retrieve": [
 		"GET",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}",
