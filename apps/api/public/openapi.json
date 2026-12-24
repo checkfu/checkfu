@@ -25988,10 +25988,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -26028,7 +26024,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -27721,11 +27717,6 @@
 										"type": "boolean",
 										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 									},
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Agent harness. Defaults to pi."
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -27765,7 +27756,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+														"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 													},
 													"provider_credential_id": {
 														"anyOf": [
@@ -29076,7 +29067,7 @@
 												"type": "null"
 											}
 										],
-										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
+										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off)."
 									},
 									"requires_action_timeout_seconds": {
 										"type": "integer",
@@ -29316,10 +29307,6 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"harness": {
-														"type": "string",
-														"minLength": 1
-													},
 													"replies_only": {
 														"type": "boolean"
 													},
@@ -29356,7 +29343,7 @@
 																		"type": "null"
 																	}
 																],
-																"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+																"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 															},
 															"provider_credential_id": {
 																"anyOf": [
@@ -31063,10 +31050,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -31103,7 +31086,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -32755,10 +32738,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -32795,7 +32774,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -34499,11 +34478,6 @@
 										"type": "boolean",
 										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 									},
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Agent harness for the new version"
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -34543,7 +34517,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+														"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 													},
 													"provider_credential_id": {
 														"anyOf": [
@@ -36124,10 +36098,6 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"harness": {
-														"type": "string",
-														"minLength": 1
-													},
 													"replies_only": {
 														"type": "boolean"
 													},
@@ -36164,7 +36134,7 @@
 																		"type": "null"
 																	}
 																],
-																"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+																"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 															},
 															"provider_credential_id": {
 																"anyOf": [
@@ -37866,10 +37836,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -37906,7 +37872,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -39599,11 +39565,6 @@
 										"type": "boolean",
 										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 									},
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Agent harness. Defaults to pi."
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -39643,7 +39604,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+														"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 													},
 													"provider_credential_id": {
 														"anyOf": [
@@ -40954,7 +40915,7 @@
 												"type": "null"
 											}
 										],
-										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
+										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off)."
 									},
 									"requires_action_timeout_seconds": {
 										"type": "integer",
@@ -41139,10 +41100,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -41179,7 +41136,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -42825,10 +42782,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -42865,7 +42818,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -44626,10 +44579,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -44666,7 +44615,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -46445,10 +46394,6 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
-										"harness": {
-											"type": "string",
-											"minLength": 1
-										},
 										"replies_only": {
 											"type": "boolean"
 										},
@@ -46485,7 +46430,7 @@
 															"type": "null"
 														}
 													],
-													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+													"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 												},
 												"provider_credential_id": {
 													"anyOf": [
@@ -48151,23 +48096,13 @@
 				"operationId": "models.list",
 				"parameters": [
 					{
-						"name": "harness",
-						"in": "query",
-						"schema": {
-							"type": "string",
-							"enum": ["pi"],
-							"description": "Only models this harness can run (default pi)."
-						},
-						"required": false
-					},
-					{
 						"name": "page",
 						"in": "query",
 						"schema": {
 							"type": "string",
 							"maxLength": 2182,
 							"pattern": "^[A-Za-z0-9_-]+$",
-							"description": "Page token returned by a previous list request with the same harness, model search, and available providers."
+							"description": "Page token returned by a previous list request with the same model search and available providers."
 						},
 						"required": false
 					},
@@ -48843,7 +48778,7 @@
 						}
 					}
 				},
-				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
@@ -49501,7 +49436,7 @@
 						}
 					}
 				},
-				"description": "Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
+				"description": "Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed.",
 				"summary": "Retrieve a model",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "retrieve",
@@ -85729,10 +85664,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -86935,10 +86866,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -86972,7 +86899,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -88930,7 +88857,7 @@
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
+																"description": "Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -91006,10 +90933,6 @@
 													"runtime": {
 														"type": "object",
 														"properties": {
-															"harness": {
-																"type": "string",
-																"enum": ["pi"]
-															},
 															"model": {
 																"type": "object",
 																"properties": {
@@ -92219,10 +92142,6 @@
 																"minLength": 1,
 																"maxLength": 256
 															},
-															"harness": {
-																"type": "string",
-																"minLength": 1
-															},
 															"model": {
 																"type": "object",
 																"properties": {
@@ -92256,7 +92175,7 @@
 																				"type": "null"
 																			}
 																		],
-																		"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+																		"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 																	},
 																	"provider_credential_id": {
 																		"anyOf": [
@@ -94206,10 +94125,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -95412,10 +95327,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -95449,7 +95360,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -97343,10 +97254,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -98549,10 +98456,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -98586,7 +98489,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -102361,10 +102264,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -103567,10 +103466,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -103604,7 +103499,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -105496,11 +105391,6 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"harness": {
-										"type": "string",
-										"enum": ["pi"],
-										"description": "Only pi, which it is when left out."
-									},
 									"model": {
 										"anyOf": [
 											{
@@ -108879,7 +108769,7 @@
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
+																"description": "Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -131657,10 +131547,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -132863,10 +132749,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -132900,7 +132782,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -134847,7 +134729,7 @@
 														"additionalProperties": false
 													}
 												],
-												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
+												"description": "Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 											},
 											"effort": {
 												"type": "string",
@@ -136212,10 +136094,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -137418,10 +137296,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -137455,7 +137329,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -140630,10 +140504,6 @@
 										"runtime": {
 											"type": "object",
 											"properties": {
-												"harness": {
-													"type": "string",
-													"enum": ["pi"]
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -141836,10 +141706,6 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
-												"harness": {
-													"type": "string",
-													"minLength": 1
-												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -141873,7 +141739,7 @@
 																	"type": "null"
 																}
 															],
-															"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+															"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -244173,11 +244039,6 @@
 								"type": "boolean",
 								"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 							},
-							"harness": {
-								"type": "string",
-								"enum": ["pi"],
-								"description": "Agent harness for the new version"
-							},
 							"model": {
 								"anyOf": [
 									{
@@ -244217,7 +244078,7 @@
 														"type": "null"
 													}
 												],
-												"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+												"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 											},
 											"provider_credential_id": {
 												"anyOf": [

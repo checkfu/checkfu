@@ -98,7 +98,6 @@ const followUpJourney = async (harness: AgentHarness) => {
 	})
 	const agent = await api.agents.create({
 		name: `Follow-up ${harness}`,
-		harness,
 		model: productModels[harness],
 		mcp_servers: [
 			{ type: "url", name: SESSION_AUTOMATION_MCP_NAME, url: SESSION_AUTOMATION_MCP_URL },

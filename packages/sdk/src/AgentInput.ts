@@ -9,7 +9,7 @@ export const SESSION_AUTOMATION_MCP_SERVER = {
 } as const
 
 export const isAgentHarness = (value: string): value is AgentHarness =>
-	AGENT_HARNESSES.some((harness) => harness === value)
+	value === DEFAULT_AGENT_HARNESS
 
 export const normalizeAgentModel = (
 	input: string | AgentModelWithCredential,
@@ -17,7 +17,6 @@ export const normalizeAgentModel = (
 
 export const normalizeAgentCreateBody = ({
 	name,
-	harness,
 	replies_only,
 	model,
 	system,
@@ -37,7 +36,6 @@ export const normalizeAgentCreateBody = ({
 	handoff_tools,
 }: CreateAgentBody) => ({
 	name,
-	...(harness === undefined ? {} : { harness }),
 	...(replies_only === undefined ? {} : { replies_only }),
 	model: normalizeAgentModel(model),
 	system: system ?? null,

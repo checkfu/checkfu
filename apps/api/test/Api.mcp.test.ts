@@ -761,7 +761,7 @@ const BILLING = {
 }
 
 describe("OpenAPI toolsets on agents", () => {
-	it("validates the harness model before importing a toolset and keeps the committed version on refusal", async () => {
+	it("validates the model before importing a toolset and keeps the committed version on refusal", async () => {
 		const tools = [
 			{
 				type: "openapi_toolset",
@@ -773,10 +773,9 @@ describe("OpenAPI toolsets on agents", () => {
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const alternate = { harness: "pi", model: "claude-sonnet-4-6" }
+					const alternate = { model: "claude-sonnet-4-6" }
 					const unsupported = yield* call("POST", "/v1/agents", {
 						name: "Billing",
-						harness: "pi",
 						model: "unsupported-model-fixture",
 						tools,
 					})
@@ -792,7 +791,6 @@ describe("OpenAPI toolsets on agents", () => {
 					const edited = yield* call("POST", agent, { ...alternate, version: 1 })
 					expect(edited.body).toMatchObject({
 						version: 2,
-						harness: "pi",
 						model: { id: "claude-sonnet-4-6" },
 					})
 					expect(edited.body.tools).toHaveLength(1)
@@ -806,7 +804,6 @@ describe("OpenAPI toolsets on agents", () => {
 					const current = yield* call("GET", agent)
 					expect(current.body).toMatchObject({
 						version: 2,
-						harness: "pi",
 						model: { id: "claude-sonnet-4-6" },
 					})
 
@@ -817,7 +814,6 @@ describe("OpenAPI toolsets on agents", () => {
 					expect(imported.status).toBe(200)
 					expect(imported.body).toMatchObject({
 						version: 3,
-						harness: alternate.harness,
 						tools: [{ type: "openapi_toolset", name: "billing_reports" }],
 					})
 					expect(imports).toBe(2)

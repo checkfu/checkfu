@@ -176,7 +176,6 @@ export const contractSuite = (shard: ContractShard) => {
 		)
 		const agent = await createResource("/v1/agents", {
 			name: `Tool contract ${name}`,
-			harness,
 			model: productModels[harness],
 			mcp_servers: started.map(([fixture, { url }]) => ({
 				type: "url",

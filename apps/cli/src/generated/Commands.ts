@@ -159,14 +159,6 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -318,10 +310,6 @@ const agentsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness. Defaults to pi."),
-			FlagOptional,
-		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -368,7 +356,7 @@ const agentsCreateCommand = CommandMake(
 		subagents: FlagString("subagents").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off). (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -997,14 +985,6 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -1152,10 +1132,6 @@ const agentsPutByKeyCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness. Defaults to pi."),
-			FlagOptional,
-		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -1202,7 +1178,7 @@ const agentsPutByKeyCommand = CommandMake(
 		subagents: FlagString("subagents").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off). (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -1554,14 +1530,6 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -1715,10 +1683,6 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithDescription(
 				"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 			),
-			FlagOptional,
-		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness for the new version"),
 			FlagOptional,
 		),
 		model: FlagString("model").pipe(
@@ -10996,14 +10960,6 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: false,
 	flags: [
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -11043,13 +10999,9 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 const modelsListCommand = CommandMake(
 	"list",
 	{
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Only models this harness can run (default pi)."),
-			FlagOptional,
-		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
-				"Page token returned by a previous list request with the same harness, model search, and available providers.",
+				"Page token returned by a previous list request with the same model search and available providers.",
 			),
 			FlagOptional,
 		),
@@ -11074,7 +11026,7 @@ const modelsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+		"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 	),
 )
 
@@ -11106,7 +11058,7 @@ const modelsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
+		"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed.",
 	),
 )
 
@@ -13253,14 +13205,6 @@ const sessionsSelectRuntimeCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
-			propName: "harness",
-			flagName: "harness",
-			wireName: "harness",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -13277,10 +13221,6 @@ const sessionsSelectRuntimeCommand = CommandMake(
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Session ID"),
-		),
-		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Only pi, which it is when left out."),
-			FlagOptional,
 		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
