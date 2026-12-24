@@ -6,6 +6,7 @@ import {
 	foldSessionEvent,
 	foldSessionEvents,
 	outstandingCalls,
+	startsQueuedTurn,
 } from "../src/SessionFold.ts"
 import type { SessionFold, SessionFoldEvent, SessionFoldRetention } from "../src/SessionFold.ts"
 
@@ -609,5 +610,21 @@ describe("the session fold", () => {
 		])
 		expect(fold.calls.get("tu_1")?.subagentId).toBeUndefined()
 		expect(fold.calls.get("tu_2")?.subagentId).toBe("tu_1")
+	})
+})
+
+describe("startsQueuedTurn", () => {
+	it("is true of each stop after which the server starts the next queued message", () => {
+		const stops = [
+			"end_turn",
+			"tool_limit",
+			"interrupted",
+			"retries_exhausted",
+			"budget_reached",
+			"requires_action",
+			"refusal",
+			undefined,
+		]
+		expect(stops.filter(startsQueuedTurn)).toEqual(stops.slice(0, 4))
 	})
 })

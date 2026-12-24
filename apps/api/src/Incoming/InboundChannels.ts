@@ -184,8 +184,6 @@ export type ChannelReply =
 	  }
 
 interface Service {
-	/** The deployment's configured public origin, which every channel's receiver URL is under when set. */
-	readonly receiverOrigin?: string
 	readonly create: (
 		id: string,
 		input: ChannelInput,
@@ -4579,7 +4577,6 @@ export const InboundChannelsLive = Layer.effect(
 		const withdraw = (id: string, workspace: WorkspaceId) =>
 			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
-			...(formOrigin === undefined ? {} : { receiverOrigin: formOrigin }),
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
 			create: Effect.fnUntraced(
 				function* (

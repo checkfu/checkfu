@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { VaultToolCaller, makeVaultToolCaller } from "../src/Connection/VaultToolCall.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -20,6 +21,7 @@ describe("Calling a connected server's tool without a model", () => {
 			readonly tool: string
 			readonly args: unknown
 		}> = []
+		let onCall = () => {}
 		const caller = makeVaultToolCaller({
 			mcpList: () =>
 				Effect.succeed({
@@ -37,6 +39,7 @@ describe("Calling a connected server's tool without a model", () => {
 				}),
 			mcpCall: (_vault, credential, _session, _url, tool, args) => {
 				calls.push({ credential, tool: tool.name, args })
+				onCall()
 				const answer: Schema.Json =
 					tool.name === "lost"
 						? { ok: false, kind: "connection", message: "The server closed.", unconfirmed: true }
@@ -52,6 +55,7 @@ describe("Calling a connected server's tool without a model", () => {
 				return Effect.succeed(answer)
 			},
 		})
+		let auditDown = false
 		const vaults = makeVaultsTestLayer()
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
@@ -62,6 +66,19 @@ describe("Calling a connected server's tool without a model", () => {
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(VaultToolCaller, caller),
+						Effect.updateService(TenantClient, (tenants) => ({
+							...tenants,
+							forTenant: (id) => {
+								const tenant = tenants.forTenant(id)
+								return {
+									...tenant,
+									appendAuditChainRecord: (record) =>
+										auditDown
+											? Effect.die(new Error("The audit log is down."))
+											: tenant.appendAuditChainRecord(record),
+								}
+							},
+						})),
 					)
 					const call = (method: string, path: string, body?: unknown) =>
 						Effect.gen(function* () {
@@ -137,6 +154,22 @@ describe("Calling a connected server's tool without a model", () => {
 
 					const audit = yield* call("GET", "/v1/audit?action=vault.tool_called")
 					expect(audit.body.data).toHaveLength(3)
+					const finished = yield* call("GET", "/v1/audit?action=vault.tool_finished")
+					expect(finished.body.data).toMatchObject([
+						{ detail: { tool: "lost", failed: true } },
+						{ detail: { tool: "send", writes: true, failed: false } },
+						{ detail: { tool: "search", failed: false } },
+					])
+
+					onCall = () => {
+						auditDown = true
+					}
+					expect((yield* tool("send", { allow_writes: true })).status).toBe(200)
+					expect((yield* tool("send", { allow_writes: true })).status).toBe(500)
+					expect(calls).toHaveLength(4)
+					auditDown = false
+					const after = yield* call("GET", "/v1/audit?action=vault.tool_called")
+					expect(after.body.data).toHaveLength(4)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

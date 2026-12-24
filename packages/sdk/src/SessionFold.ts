@@ -14,7 +14,10 @@ type Body<E> = E extends unknown
 export type SessionFoldEvent = Body<SessionEvent> | UnknownSessionEventJson
 
 export const startsQueuedTurn = (stopReason: string | undefined): boolean =>
-	stopReason === "end_turn" || stopReason === "interrupted" || stopReason === "retries_exhausted"
+	stopReason === "end_turn" ||
+	stopReason === "interrupted" ||
+	stopReason === "retries_exhausted" ||
+	stopReason === "tool_limit"
 
 type EventOf<T extends SessionFoldEvent["type"]> = Extract<SessionFoldEvent, { readonly type: T }>
 type Use = EventOf<"agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use">
