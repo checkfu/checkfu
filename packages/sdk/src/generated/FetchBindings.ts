@@ -9934,6 +9934,7 @@ export type JsonAgentToolResultSessionEvent = {
 		readonly duration_ms: number
 		readonly setup_ms?: number
 	}
+	readonly subagent_session_id?: string
 	readonly subagent_id?: string
 }
 export type JsonAgentMcpToolUseSessionEvent = {
@@ -10087,6 +10088,17 @@ export type JsonSessionArchivedEvent = {
 	readonly created_at: string
 	readonly processed_at: string | null
 }
+export type JsonSessionSubagentIdleEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.subagent_idle"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly subagent_session_id: string
+	readonly subagent_turn: number
+	readonly subagent_stop_reason: { readonly type: string } | null
+	readonly subagent_usage: { readonly input_tokens: number; readonly output_tokens: number }
+}
 export type JsonSessionEvent =
 	| JsonSystemMessageSessionEvent
 	| JsonUserMessageSessionEvent
@@ -10109,6 +10121,7 @@ export type JsonSessionEvent =
 	| JsonSessionModelFallbackEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
+	| JsonSessionSubagentIdleEvent
 export type JsonSessionEventPreview =
 	| {
 			readonly type: "event_start"
@@ -10145,6 +10158,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionModelFallbackEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
+	| JsonSessionSubagentIdleEvent
 	| {
 			readonly type: "event_start"
 			readonly event: { readonly id: string; readonly type: "agent.message" | "agent.thinking" }
@@ -15726,6 +15740,7 @@ export interface PromiseOperationTypes {
 						| "session.model_fallback"
 						| "session.status_terminated"
 						| "session.archived"
+						| "session.subagent_idle"
 				  >
 				| undefined
 			readonly include?: "thinking" | undefined
@@ -15846,6 +15861,7 @@ export interface PromiseOperationTypes {
 							readonly duration_ms: number
 							readonly setup_ms?: number
 						}
+						readonly subagent_session_id?: string
 						readonly subagent_id?: string
 				  }
 				| {
@@ -16001,6 +16017,20 @@ export interface PromiseOperationTypes {
 						readonly type: "session.archived"
 						readonly created_at: string
 						readonly processed_at: string | null
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.subagent_idle"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly subagent_session_id: string
+						readonly subagent_turn: number
+						readonly subagent_stop_reason: { readonly type: string } | null
+						readonly subagent_usage: {
+							readonly input_tokens: number
+							readonly output_tokens: number
+						}
 				  }
 			>
 			readonly next_page: string | null

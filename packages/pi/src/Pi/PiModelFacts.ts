@@ -1,6 +1,5 @@
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai"
+import type { Api, Model } from "@earendil-works/pi-ai"
 import { AgentEffort } from "../Protocol/ModelEffort.ts"
-import * as Schema from "effect/Schema"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import { findProvider } from "../Providers/Catalog.ts"
 import type { ProviderSpec } from "../Providers/Catalog.ts"
@@ -24,6 +23,20 @@ export interface CatalogModelFacts {
 	readonly pricing: ModelPricingSnapshot
 }
 
+/**
+ * The effort levels a model tells apart, by the library's own rule. The public Worker reads these, and importing the
+ * library's function would load its provider clients there.
+ */
+export const effortsOf = (
+	model: Pick<Model<Api>, "reasoning" | "thinkingLevelMap">,
+): ReadonlyArray<AgentEffort> =>
+	model.reasoning
+		? AgentEffort.literals.filter((level) => {
+				const mapped = model.thinkingLevelMap?.[level]
+				return mapped !== null && (mapped !== undefined || (level !== "xhigh" && level !== "max"))
+			})
+		: []
+
 /** Reads a model's provider, context window, output limit and rates, or null when no provider resolves it. */
 export const catalogModelFacts = (
 	requestedModelId: string,
@@ -39,8 +52,7 @@ export const catalogModelFacts = (
 		return null
 	}
 	const model = materializeModelPlan(spec, plan, "")
-	const efforts =
-		model === undefined ? [] : getSupportedThinkingLevels(model).filter(Schema.is(AgentEffort))
+	const efforts = model === undefined ? [] : effortsOf(model)
 	const evidence = modelPriceEvidence(
 		{
 			...(customProviders === undefined ? {} : { customProviders }),

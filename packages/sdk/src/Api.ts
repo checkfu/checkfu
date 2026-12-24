@@ -4920,6 +4920,15 @@ export const SessionArchivedEvent = wireSessionEvent(
 	SessionEventFields["session.archived"],
 )
 
+/** Wire schema for a `session.subagent_idle` session event. */
+export const SessionSubagentIdleEvent = wireSessionEvent(
+	"session.subagent_idle",
+	SessionEventFields["session.subagent_idle"],
+).annotate({
+	description:
+		"A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session.",
+})
+
 /** Union schema of all persisted wire events emitted on a session event log. */
 export const SessionEvent = Schema.Union([
 	SystemMessageSessionEvent,
@@ -4943,6 +4952,7 @@ export const SessionEvent = Schema.Union([
 	SessionModelFallbackEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
+	SessionSubagentIdleEvent,
 ]).annotate({ identifier: "SessionEvent" })
 
 /** Decoded union type of all persisted session wire events. */

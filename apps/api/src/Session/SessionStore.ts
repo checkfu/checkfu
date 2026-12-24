@@ -199,6 +199,8 @@ export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
 export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	runId: Schema.String,
 	evalRunId: Schema.optionalKey(Schema.String),
+	/** The session whose turn started this one as its subagent. */
+	parentSessionId: Schema.optionalKey(Schema.String),
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	agentId: Schema.String,
@@ -1915,11 +1917,12 @@ FROM session_meta WHERE id=1`,
 	// --- Event archive ---
 	// A settled turn older than the turns kept inline moves its heavy events to one R2 object; each
 	// row stays as the event's index and is read back from the object on demand.
-	const archivableTurns = (keepTurns: number): ReadonlyArray<number> =>
+	// `archived_through_turn` keeps the search from rereading every older turn each time.
+	const archivableTurns = (lastTurn: number): ReadonlyArray<number> =>
 		sqlAll(
 			sql,
-			`SELECT DISTINCT e.turn AS turn FROM events e JOIN run_records r ON r.turn = e.turn WHERE e.turn <= ? AND e.archive_r2_key IS NULL AND e.spillover_r2_key IS NULL AND e.type IN (${ARCHIVED_TYPES_SQL}) ORDER BY e.turn ASC LIMIT ?`,
-			getState().turn - keepTurns,
+			`SELECT DISTINCT e.turn AS turn FROM events e JOIN run_records r ON r.turn = e.turn WHERE e.turn > (SELECT archived_through_turn FROM session_meta WHERE id = 1) AND e.turn <= ? AND e.archive_r2_key IS NULL AND e.spillover_r2_key IS NULL AND e.type IN (${ARCHIVED_TYPES_SQL}) ORDER BY e.turn ASC LIMIT ?`,
+			lastTurn,
 			MAX_ARCHIVED_TURNS_PER_CALL,
 		).map((row) => rowNumber(row, "turn"))
 
@@ -1961,10 +1964,19 @@ FROM session_meta WHERE id=1`,
 		if (spillover === undefined || getDeletionMarker() !== null) {
 			return 0
 		}
+		const lastTurn = getState().turn - keepTurns
+		const turns = archivableTurns(lastTurn)
 		let archived = 0
-		for (const turn of archivableTurns(keepTurns)) {
+		for (const turn of turns) {
 			archived += await archiveTurn(turn, spillover)
 		}
+		const through =
+			turns.length < MAX_ARCHIVED_TURNS_PER_CALL ? lastTurn : (turns.at(-1) ?? lastTurn)
+		sql.exec(
+			"UPDATE session_meta SET archived_through_turn = ? WHERE id = 1 AND archived_through_turn < ?",
+			through,
+			through,
+		)
 		return archived
 	}
 
@@ -2092,7 +2104,7 @@ FROM session_meta WHERE id=1`,
 	): void => {
 		const meta = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id, (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS subagent_parent FROM session_meta WHERE id = 1",
 		)
 		const settledBy = run.settledBy
 		if (meta === undefined || settledBy === null) {
@@ -2111,11 +2123,13 @@ FROM session_meta WHERE id=1`,
 		const sessionId = rowString(meta, "session_id")
 		const candidate = runHandoffCandidate(run)
 		const evalRunId = meta["eval_run_id"]
+		const parentSessionId = meta["subagent_parent"]
 		enqueueOutbox(
 			"run_summary",
 			{
 				runId: sessionRunId(sessionId, run.turn),
 				...(typeof evalRunId === "string" ? { evalRunId } : {}),
+				...(typeof parentSessionId === "string" ? { parentSessionId } : {}),
 				workspaceId: rowString(meta, "tenant_id"),
 				sessionId,
 				agentId: rowString(meta, "agent_id"),

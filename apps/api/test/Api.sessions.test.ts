@@ -350,9 +350,11 @@ type SessionBody = { readonly overrides?: object; readonly runtime?: object }
 
 describe("Session agent overrides", () => {
 	it("runs the model, effort and system prompt chosen at create and reports them", async () => {
-		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
+		let held = Promise.resolve()
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) => {
+			await held
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -438,12 +440,15 @@ describe("Session agent overrides", () => {
 						Effect.gen(function* () {
 							const updated = yield* post(`/v1/sessions/${startedBody.id}`, { effort })
 							expect(updated.status).toBe(200)
+							const { promise, resolve } = Promise.withResolvers<void>()
+							held = promise
 							yield* post(`/v1/sessions/${startedBody.id}/events`, {
 								events: [{ type: "user.message", content: messageContent("Once more") }],
 							})
 							expect(
 								(yield* post(`/v1/sessions/${startedBody.id}`, { effort: "max" })).status,
 							).toBe(409)
+							resolve()
 							yield* waitForSession(
 								apiFetch,
 								startedBody.id,
@@ -4083,6 +4088,26 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					from: "anthropic/first",
 					to: "openai/second",
 					error_type: "model_overloaded",
+				},
+			},
+			{
+				event: {
+					_tag: "session.subagent_idle",
+					subagent_session_id: "sess_child",
+					subagent_turn: 2,
+					subagent_stop_reason: { type: "end_turn" },
+					subagent_usage: { input_tokens: 3, output_tokens: 4 },
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_25`,
+					seq: 25,
+					type: "session.subagent_idle",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					subagent_session_id: "sess_child",
+					subagent_turn: 2,
+					subagent_stop_reason: { type: "end_turn" },
+					subagent_usage: { input_tokens: 3, output_tokens: 4 },
 				},
 			},
 		]

@@ -1267,6 +1267,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 								body: (yield* Effect.promise(() => res.json())) as {
 									readonly id: string
 									readonly model: unknown
+									readonly data?: ReadonlyArray<unknown>
 								},
 							}
 						})

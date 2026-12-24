@@ -767,7 +767,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							"/v1/agents",
 							{ ...agent, model: { id: "gpt-4o-mini", speed: "fast" } },
-							'Unknown field "speed". Expected one of "id", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
+							'Unknown field "speed". Expected one of "id", "effort", "provider_credential_id", "fallbacks".\n  at ["model"]["speed"]',
 						],
 						[
 							"/v1/environments",
@@ -1223,6 +1223,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"unconfirmed",
 				"machine",
 				"subagent_id",
+				"subagent_session_id",
 			],
 			"agent.mcp_tool_use": [
 				"tool_use_id",
@@ -1270,6 +1271,12 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"usage",
 			],
 			"session.error": ["error"],
+			"session.subagent_idle": [
+				"subagent_session_id",
+				"subagent_stop_reason",
+				"subagent_turn",
+				"subagent_usage",
+			],
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 			"session.model_fallback": ["error_type", "from", "to"],

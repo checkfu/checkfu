@@ -27,6 +27,7 @@ import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
 	AutomationDraftRecord,
+	AdmissionEnd,
 	AutomationStore,
 	AutomationVersionRecord,
 	McpEventFiringRecord,
@@ -134,14 +135,6 @@ export type AutomationObjectShape = {
 	}) => Effect.Effect<void>
 	/** Arms the poll alarm at `dueAtMs` unless a poll is already due. */
 	readonly armPolling: (dueAtMs: number) => Effect.Effect<void>
-	readonly claimScheduledSlot: (input: {
-		readonly scheduledForMs: number
-		readonly runId: string
-	}) => Effect.Effect<{
-		readonly claimed: boolean
-		readonly slotId: string
-		readonly runId: string
-	}>
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
 	readonly admitRun: (input: {
@@ -150,10 +143,7 @@ export type AutomationObjectShape = {
 		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
 	}) => Effect.Effect<AdmitRunResult>
-	readonly releaseRun: (
-		runId: string,
-		status: "completed" | "failed" | "cancelled",
-	) => Effect.Effect<boolean>
+	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
 	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
@@ -465,7 +455,6 @@ export const AutomationDOLive = AutomationDO.make(
 						await armPoll(dueAtMs)
 					}
 				}),
-			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
