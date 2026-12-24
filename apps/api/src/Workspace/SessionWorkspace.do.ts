@@ -204,6 +204,8 @@ const isScriptOutputPath = (path: string): boolean =>
 const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean =>
 	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
 const LAST_COMMAND_TURN = "last-command-turn"
+/** The outputs a machine held when it went to sleep, so listing them again does not start it. */
+const SLEEPING_OUTPUTS = "sleeping-outputs"
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
 const GIT_IDENTITY = "git-identity"
@@ -985,6 +987,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							})
 						}
 					},
+					stopping: async (inMachine) => {
+						const listing = await makeSessionOutputs(
+							makeSandboxOutputFiles(SESSION_OUTPUTS_PATH, inMachine),
+						)
+							.list()
+							.catch(() => undefined)
+						if (listing?.ok === true) {
+							storage.kv.put(SLEEPING_OUTPUTS, listing)
+						} else {
+							storage.kv.delete(SLEEPING_OUTPUTS)
+						}
+					},
 					serviceConfig: environmentConfig,
 					setup: () => machineSetupOf(environmentConfig()),
 					provision: provisionMachine,
@@ -1336,7 +1350,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						(sandbox) =>
 							syncMemoryMountsBack(sandbox, snapshot, makeSessionMemoryWriteBack(memory)),
 						signal,
-						{ internal: true },
+						{ internal: true, passive: true },
 					)
 					const currentState = readPersistedMountState(storage.kv)
 					writePersistedMountState(storage.kv, currentState.materialized, report.nextSnapshot)
@@ -1525,7 +1539,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										}),
 									)
 						},
-						adopt: (restored) => storage.kv.put(AGENT_COMMIT, restored),
+						adopt: (restored) => {
+							storage.kv.put(AGENT_COMMIT, restored)
+							storage.kv.delete(SLEEPING_OUTPUTS)
+						},
 						record,
 					})
 
@@ -2184,16 +2201,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(async () =>
 							storage.kv.get(DISCARDED) === true
 								? { ok: true, files: [], skipped: [] }
-								: ((await fence.run({ turn }, (signal) =>
-										!machine.engaged() && !hasLocalWrites()
-											? Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
-											: withCallSignal(
+								: ((await fence.run({ turn }, (signal) => {
+										if (!machine.engaged() && !hasLocalWrites()) {
+											return Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
+										}
+										const task =
+											turn === 1
+												? mounted().find((repo) => repo.coding_task !== undefined)
+												: undefined
+										const held =
+											task === undefined && machine.asleep()
+												? storage.kv.get<OutputsListing>(SLEEPING_OUTPUTS)
+												: undefined
+										return held === undefined
+											? withCallSignal(
 													signal,
 													async () => {
-														const task =
-															turn === 1
-																? mounted().find((repo) => repo.coding_task !== undefined)
-																: undefined
 														if (task?.coding_task && machine.engaged()) {
 															await machine.command(
 																codingArtifacts(
@@ -2208,8 +2231,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 														return onActive((on) => on.outputs.list())
 													},
 													signal,
-												),
-									)) ?? null),
+												)
+											: Promise.resolve(held)
+									})) ?? null),
 						),
 					readOutputs: (
 						turn: number,

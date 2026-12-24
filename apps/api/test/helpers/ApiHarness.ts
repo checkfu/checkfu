@@ -775,6 +775,7 @@ export const makePiDurableTestLayer = (
 		readonly setup: EnvironmentSetup | null
 	}> = []
 	const workspaceCalls: Array<string> = []
+	const savedWorkspaces: Array<string> = []
 	const builds = new Map<string, EnvironmentBuild>()
 	const workspaceEnvironments = new Map<string, WorkspaceEnvironment>()
 	const refusedWorkspaces = new Set<string>()
@@ -1076,7 +1077,10 @@ export const makePiDurableTestLayer = (
 				Effect.sync(() => {
 					workspaceCalls.push(`interrupt ${sessionId} ${token.turn}`)
 				}),
-			checkpointWorkspace: () => Effect.void,
+			checkpointWorkspace: (sessionId, token) =>
+				Effect.sync(() => {
+					savedWorkspaces.push(`${sessionId} ${token.turn}`)
+				}),
 			verifyWorkspace: (_sessionId, _token, step) =>
 				Effect.sync(
 					() =>
@@ -1499,6 +1503,7 @@ export const makePiDurableTestLayer = (
 		},
 		preparedWorkspaces,
 		workspaceCalls,
+		savedWorkspaces,
 		refusedWorkspaces,
 		busyWorkspaces,
 		repositoryTokens,
