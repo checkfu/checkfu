@@ -373,7 +373,7 @@ const inboundObject = Effect.gen(function* () {
 				if (started.status === "workspace_paused") {
 					return { paused: "workspace" as const }
 				}
-				if (started.status === "at_capacity") {
+				if (started.status === "at_capacity" || started.status === "starting") {
 					return { limited: true as const, retry_at: started.retry_at_ms }
 				}
 				if (started.status === "duplicate") {

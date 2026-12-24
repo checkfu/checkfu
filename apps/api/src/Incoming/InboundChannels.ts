@@ -1346,6 +1346,9 @@ const channelObject = Effect.gen(function* () {
 							channel_sender: sender,
 						}),
 					})
+					if (created.status === "erasing") {
+						return undefined
+					}
 					yield* tenants.directory.registerVaultDirectory(vaultId, workspaceId)
 					if (created.status === "created") {
 						yield* publishVaultEvent(

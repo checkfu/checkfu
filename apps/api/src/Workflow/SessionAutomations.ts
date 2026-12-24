@@ -512,23 +512,26 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					yield* autoStub.setPollingCursor(AWAITING_RECEIPT_KEY, "1")
 				}
 				yield* tenants.directory.registerAutomationDirectory(automation_id, workspaceId)
-				yield* tenant
-					.recordListingRows(
-						[
-							makeAutomationListingRow({
-								id: automation_id,
-								workspace_id: workspaceId,
-								created_at: created.createdAt,
-								name: requested.name,
-								revision: 1,
-								agent_id: null,
-								status: LISTED,
-								parent_session_id: sessionId,
-							}),
-						],
-						[],
-					)
-					.pipe(Effect.ignore)
+				const listed = yield* tenant.recordListingRows(
+					[
+						makeAutomationListingRow({
+							id: automation_id,
+							workspace_id: workspaceId,
+							created_at: created.createdAt,
+							name: requested.name,
+							revision: 1,
+							agent_id: null,
+							status: LISTED,
+							parent_session_id: sessionId,
+						}),
+					],
+					[],
+				)
+				if (listed === false) {
+					yield* autoStub.erase()
+					yield* tenants.directory.deleteAutomationDirectory(automation_id)
+					return yield* refused("The follow-up workspace is no longer available.")
+				}
 
 				const nowMs = yield* Clock.currentTimeMillis
 				const nextDue =

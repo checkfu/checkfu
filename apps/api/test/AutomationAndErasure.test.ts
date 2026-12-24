@@ -105,6 +105,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				admitted: false,
 				reason: "duplicate",
 				runId: "arun_auto_receipt_1",
+				admittedAt: 12_345,
 			})
 			expect(target().getDetails().runs_count).toBe(1)
 		} finally {
@@ -147,6 +148,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				admitted: false,
 				reason: "duplicate",
 				runId: "run_1",
+				admittedAt: 1_000_000,
 			})
 			expect(auto.admitRun({ runId: "run_2" })).toEqual({
 				admitted: true,
@@ -231,7 +233,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 			})
 			await Effect.runPromise(begin)
 			await Effect.runPromise(run.openForkBranch("wfbranch_1", "run_1/parallel/1"))
-			expect(await Effect.runPromise(run.erase())).toEqual(["wfbranch_1"])
+			expect(await Effect.runPromise(run.eraseWithBranches())).toEqual(["wfbranch_1"])
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					expect(yield* run.claimDispatch("write")).toBe(false)
@@ -263,7 +265,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 			for (const start of [begin, run.openForkBranch("wfbranch_2", "run_1/parallel/1")]) {
 				expect(Exit.isFailure(await Effect.runPromiseExit(start))).toBe(true)
 			}
-			expect(await Effect.runPromise(run.erase())).toEqual(["wfbranch_1"])
+			expect(await Effect.runPromise(run.eraseWithBranches())).toEqual(["wfbranch_1"])
 		} finally {
 			close()
 		}
