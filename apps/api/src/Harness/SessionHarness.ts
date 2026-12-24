@@ -368,7 +368,9 @@ const checkoutLabel = ({ checkout }: RepositoryMount): string =>
 		? "default branch"
 		: checkout.type === "branch"
 			? `branch ${checkout.name}`
-			: `commit ${checkout.sha}`
+			: checkout.type === "commit"
+				? `commit ${checkout.sha}`
+				: `pull request #${checkout.number}, on the local branch pull/${checkout.number}`
 
 const describeStore = (store: MemoryStoreResource): string =>
 	[

@@ -16,6 +16,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { GetMountChecks, mountReferenceKey, ReloadMountChecks } from "../effect-ui/WorkspaceData.ts"
 import type { MountKey } from "../effect-ui/WorkspaceData.ts"
 import { messageOf } from "../automation-labels.ts"
+import { checkoutText } from "../session-resources.ts"
 const contextStyles = stylex.create({
 	contents: { display: "contents" },
 	panel: {
@@ -125,7 +126,7 @@ const AutomationInputs = Html.component({
 						h.a.attr("href", row.url).attrs(sx(ui.link)).children(row.url),
 						row.checkout === null || row.checkout === undefined
 							? ""
-							: ` · ${row.checkout.type === "branch" ? row.checkout.name : row.checkout.sha}`,
+							: ` · ${row.checkout.type === "pull_request" ? "#" : ""}${checkoutText(row.checkout)}`,
 						access(row.access),
 						mount(row.mount_path),
 					]

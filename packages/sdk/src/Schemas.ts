@@ -2029,6 +2029,13 @@ export const RepositoryCheckout = Schema.Union([
 			Schema.isPattern(REPOSITORY_COMMIT, { expected: "a 40-character commit SHA" }),
 		),
 	}),
+	Schema.Struct({
+		type: Schema.Literal("pull_request"),
+		number: PositiveInt.annotate({
+			description:
+				"The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork.",
+		}),
+	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type
 
@@ -3380,7 +3387,7 @@ export const GitHubRepositoryParams = Schema.Struct({
 	),
 	checkout: Schema.optionalKey(
 		Schema.NullOr(RepositoryCheckout).annotate({
-			description: "Branch or commit to check out. Defaults to the default branch.",
+			description: "Branch, commit or pull request to check out. Defaults to the default branch.",
 		}),
 	),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
