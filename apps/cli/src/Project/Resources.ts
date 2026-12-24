@@ -9,9 +9,11 @@ import {
 	AgentToolInput,
 	UpdateAgentBody,
 	UpdateAutomationBody,
+	UpdateBudgetBody,
 	UpdateEnvironmentBody,
 	UpdateMemoryStoreBody,
 	UpdateVaultBody,
+	UpdateWebhookBody,
 } from "@checkfu/sdk/Api"
 import type {
 	Agent,
@@ -19,7 +21,10 @@ import type {
 	Automation,
 	CreateAgentBody,
 	Environment,
+	CreateBudgetBody,
+	CreateWebhookBody,
 	Vault,
+	Webhook,
 } from "@checkfu/sdk/Api"
 import {
 	agentProjectDefinition,
@@ -33,13 +38,22 @@ import {
 	AgentId,
 	ArtifactId,
 	AutomationId,
+	BudgetId,
 	DEFAULT_AUTOMATION_GRAPH,
 	EnvironmentId,
 	MemoryStoreId,
 	VaultId,
+	WebhookId,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationNodes, MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import type {
+	AutomationNodes,
+	Budget,
+	MemoryStoreSnapshot,
+	ResourceMetadata,
+} from "@checkfu/sdk/Schemas"
 import * as Cache from "effect/Cache"
+import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -60,7 +74,51 @@ import {
 import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
-export type Resource = Agent | Environment | Automation | MemoryStoreSnapshot | Vault
+/** A webhook is deleted rather than archived, so a live one has no archive time. */
+type ProjectWebhook = Webhook & { readonly archived_at: DateTime.Utc | null }
+
+export type Resource =
+	| Agent
+	| Environment
+	| Automation
+	| MemoryStoreSnapshot
+	| Vault
+	| ProjectWebhook
+	| Budget
+
+export const liveWebhook = (webhook: Webhook): ProjectWebhook => ({ ...webhook, archived_at: null })
+
+const webhookDefinition = ({ url, description, event_types, filters }: CreateWebhookBody) => ({
+	kind: "webhook" as const,
+	body: {
+		url: parsePublicHttpsWebhookUrl(url) ?? url,
+		description: description ?? "",
+		event_types: [...new Set(event_types)],
+		filters: Object.fromEntries(Object.entries(filters ?? {}).filter(([, ids]) => ids.length > 0)),
+	},
+})
+
+const budgetDefinition = (body: CreateBudgetBody) => ({
+	kind: "budget" as const,
+	body: {
+		name: body.name.trim(),
+		scope_kind: body.scope_kind ?? "workspace",
+		scope_resource_id: body.scope_resource_id ?? null,
+		metric: body.metric ?? "total_spend_micro_usd",
+		window_kind: body.window_kind ?? "monthly",
+		soft_limit: body.soft_limit ?? Math.floor(body.hard_limit * 0.8),
+		hard_limit: body.hard_limit,
+		action: body.action ?? "alert",
+	},
+})
+
+/** What a budget counts. Only a create sets it, and a new budget starts its count again. */
+export const budgetCreateFields: ReadonlyArray<string> = [
+	"scope_kind",
+	"scope_resource_id",
+	"metric",
+	"window_kind",
+]
 
 const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
@@ -193,6 +251,18 @@ export const remoteBody = (resource: Resource) => {
 			return vaultProjectDefinition(resource)
 		case "automation":
 			return savedAutomationDefinition(resource)
+		case "webhook":
+			return {
+				kind: "webhook",
+				body: {
+					url: resource.url,
+					description: resource.description,
+					event_types: resource.event_types,
+					filters: resource.filters,
+				},
+			}
+		case "budget":
+			return budgetDefinition(resource)
 	}
 }
 
@@ -234,6 +304,10 @@ export const desiredBody = (
 			return vaultProjectDefinition(definition.body)
 		case "automation":
 			return automationProjectDefinition(definition.body)
+		case "webhook":
+			return webhookDefinition(definition.body)
+		case "budget":
+			return budgetDefinition(definition.body)
 	}
 }
 
@@ -350,9 +424,11 @@ export const matchesConfiguration = (current: Resource, desired: Definition): bo
 export const resourceRevision = (resource: Resource): number | undefined =>
 	resource.type === "automation"
 		? resource.revision
-		: "version" in resource
-			? resource.version
-			: undefined
+		: resource.type === "webhook"
+			? resource.definition_revision
+			: "version" in resource
+				? resource.version
+				: undefined
 
 const mountedMemoryStores = (
 	resources:
@@ -529,6 +605,12 @@ const retrieve = (
 			return api.vaults.get({ params: { vault_id: VaultId.make(id) } })
 		case "automation":
 			return api.automations.get({ params: { automation_id: AutomationId.make(id) } })
+		case "webhook":
+			return api.webhooks
+				.get({ params: { webhook_id: WebhookId.make(id) } })
+				.pipe(Effect.map(liveWebhook))
+		case "budget":
+			return api.budgets.get({ params: { budget_id: BudgetId.make(id) } })
 	}
 }
 
@@ -597,6 +679,12 @@ export const createResource = (
 			return api.vaults.create({ headers, payload: definition.body })
 		case "automation":
 			return api.automations.create({ headers, payload: definition.body })
+		case "webhook":
+			return api.webhooks
+				.create({ headers, payload: definition.body })
+				.pipe(Effect.map(({ signing_secret: _secret, ...webhook }) => liveWebhook(webhook)))
+		case "budget":
+			return api.budgets.create({ headers, payload: definition.body })
 	}
 }
 
@@ -695,6 +783,20 @@ export const updateResource = (
 				Effect.mapError(formatClientError),
 			)
 		}
+		case "webhook":
+			return Schema.decodeEffect(UpdateWebhookBody)(changes).pipe(
+				Effect.flatMap((payload) =>
+					api.webhooks.update({ params: { webhook_id: current.id }, payload }),
+				),
+				Effect.mapBoth({ onSuccess: liveWebhook, onFailure: formatClientError }),
+			)
+		case "budget":
+			return Schema.decodeEffect(UpdateBudgetBody)(changes).pipe(
+				Effect.flatMap((payload) =>
+					api.budgets.update({ params: { budget_id: current.id }, payload }),
+				),
+				Effect.mapError(formatClientError),
+			)
 		case "automation": {
 			const graph =
 				definition.kind !== "automation" ||
@@ -765,6 +867,18 @@ export const archiveResource = (
 					params: { automation_id: current.id },
 					query: { revision: current.revision },
 				})
+				.pipe(Effect.mapError(formatClientError))
+		case "webhook":
+			return api.webhooks.delete({ params: { webhook_id: current.id } }).pipe(
+				Effect.andThen(DateTime.now),
+				Effect.mapBoth({
+					onSuccess: (archived_at) => ({ ...current, archived_at }),
+					onFailure: formatClientError,
+				}),
+			)
+		case "budget":
+			return api.budgets
+				.archive({ params: { budget_id: current.id } })
 				.pipe(Effect.mapError(formatClientError))
 	}
 }

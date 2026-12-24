@@ -23,8 +23,6 @@ export const automationRunId = (automationId: string, run: number): string =>
 
 export const inlineWorkflowRunId = (sha256: string) => `wfbranch_${sha256}`
 
-export const isInlineWorkflowRunId = (runId: string) => /^wfbranch_[0-9a-f]{64}$/u.test(runId)
-
 export interface AutomationRunPosition {
 	readonly id: AutomationId
 	readonly run: number

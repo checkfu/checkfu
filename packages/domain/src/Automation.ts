@@ -3,7 +3,6 @@ export {
 	AutomationId,
 	automationRunId,
 	automationRunPosition,
-	isInlineWorkflowRunId,
 	sessionIdOfNextRun,
 } from "./Automation/Automation.id.ts"
 export type { AutomationRunPosition } from "./Automation/Automation.id.ts"
