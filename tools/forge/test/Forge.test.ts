@@ -1239,6 +1239,18 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:workspace",
+				name: "delete-file",
+				httpMethod: "DELETE",
+				path: "/v1/sessions/{session_id}/workspace/files",
+			},
+			{
+				group: "sessions:workspace",
+				name: "move-file",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/workspace/files/move",
+			},
+			{
+				group: "sessions:workspace",
 				name: "restore",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/workspace/restore",

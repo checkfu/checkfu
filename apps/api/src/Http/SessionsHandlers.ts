@@ -183,6 +183,8 @@ import {
 	encodeEvalSetBody,
 } from "../Evals/EvalStorage.ts"
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
+import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
+import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
@@ -190,6 +192,7 @@ import {
 	listWorkspaceFiles,
 	downloadWorkspaceFile,
 	readWorkspaceFile,
+	requireSavedFile,
 	searchWorkspace,
 } from "./SessionWorkspaceFiles.ts"
 import { diffOfCommits } from "../Repo/CommitDiff.ts"
@@ -367,14 +370,13 @@ type PreparedEvent =
 
 const decodeAskUserInput = Schema.decodeUnknownOption(Schema.fromJsonString(AskUserInput))
 
-// A normalized absolute path inside the workspace, or undefined for one that leaves it.
-const workspaceWritePath = (path: string): string | undefined => {
+const workspaceEditPath = (field: string, path: string) => {
 	const segments = path.split("/").slice(1)
 	return path.startsWith("/workspace/") &&
 		segments.length >= 2 &&
 		segments.every((segment) => segment !== "" && segment !== "." && segment !== "..")
-		? path
-		: undefined
+		? Effect.succeed(path)
+		: reject(400, `${field} must be an absolute path under /workspace, without . or .. segments.`)
 }
 
 const readToolUseId = (sessionId: string, eventId: string) =>
@@ -1814,6 +1816,66 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { repo: repos.forLineage(meta.lineageId), refName: meta.refName }
 			})
 
+		/** Changes one file once no run is going, and names the commit that saved the change. */
+		const editWorkspaceFile = (
+			id: SessionId,
+			expectedCommit: string | undefined,
+			edit: WorkspaceEdit,
+		) =>
+			Effect.gen(function* () {
+				let session = yield* existing(id)
+				if (session.status === "running") {
+					const waited = yield* runner.waitForTurnSettlement(id, session.turn, "30 seconds")
+					if (!waited.settled) {
+						return yield* reject(
+							409,
+							`Session ${id} has a run going. Change its workspace once the run stops.`,
+						)
+					}
+					session = yield* existing(id)
+				}
+				if (Option.isNone(workspaces)) {
+					return yield* reject(503, "The session's workspace cannot be reached here.")
+				}
+				const saved = yield* savedWorkspace(id)
+				const head = () =>
+					Effect.map(saved.repo.listCommitHistory(saved.refName, 1), (commits) => commits[0])
+				if (expectedCommit !== undefined) {
+					const current = yield* head()
+					if (current?.commitId !== expectedCommit) {
+						return yield* reject(
+							409,
+							`The workspace of session ${id} has moved on from commit ${expectedCommit}${current === undefined ? "" : `; it is at ${current.commitId}`}.`,
+						)
+					}
+				}
+				if (edit.type !== "write") {
+					yield* requireSavedFile(saved, edit.path)
+				}
+				const refused = yield* workspaces.value
+					.editWorkspaceFile(id, { turn: session.turn }, edit)
+					.pipe(
+						Effect.catchTag("HarnessCallFailed", () =>
+							reject(503, "The session's workspace could not be reached. Try again."),
+						),
+					)
+				if (refused !== undefined) {
+					return yield* reject(409, refused)
+				}
+				const commit = yield* head()
+				return {
+					commit:
+						commit === undefined
+							? null
+							: {
+									type: "session_workspace_commit" as const,
+									id: commit.commitId,
+									message: commit.message,
+									created_at: DateTime.makeUnsafe(commit.createdAt),
+								},
+				}
+			})
+
 		const existingWithDetails = (id: SessionId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -1982,9 +2044,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const reconfigure = (
+		/** A session's overrides with what is asked put over them, key by key, and checked. */
+		const mergeOverrides = (
 			session: SessionViewSnapshot,
 			asked: {
+				readonly model?: Parameters<typeof normalizeAgentModel>[0]
+				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<McpServer> | null
 				readonly tools?: ReadonlyArray<AgentToolInput> | null
 				readonly mcp_server_credentials?: ReadonlyArray<{
@@ -1999,27 +2064,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					asked.mcp_servers !== undefined ||
 					asked.tools !== undefined ||
 					asked.mcp_server_credentials !== undefined
-				if (!toolsAsked && asked.effort === undefined) {
-					return undefined
-				}
-				if (session.status === "terminated") {
-					return yield* reject(409, `Session ${session.id} is terminated.`)
-				}
-				if (session.status === "running") {
-					return yield* reject(
-						409,
-						`Session ${session.id} cannot change its configuration while running.`,
-					)
-				}
+				const model = asked.model === undefined ? undefined : normalizeAgentModel(asked.model)
 				const before = decodeSessionOverrides(session.overrides)
 				const { effort: _effort, ...rest } = before ?? {}
 				const effort = asked.effort === undefined ? before?.effort : asked.effort
-				const withEffort = {
+				const withChoices = {
 					...rest,
 					...(effort === undefined || effort === null ? {} : { effort }),
+					...(model === undefined ? {} : { model: { id: model.id } }),
+					...(asked.system === undefined ? {} : { system: asked.system }),
 				}
-				if (!toolsAsked) {
-					return { overrides: encodeSessionOverrides(withEffort) ?? null }
+				if (!toolsAsked && model === undefined) {
+					return { overrides: encodeSessionOverrides(withChoices) ?? null }
 				}
 				const agent = yield* resolvePinnedAgent(
 					session.agent_id,
@@ -2030,14 +2086,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (!isAgentHarness(selectedHarness)) {
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
 				}
+				if (model !== undefined) {
+					yield* checkRuntime(selectedHarness, model.id, agent, session.workspace_id)
+				}
+				if (!toolsAsked) {
+					return { overrides: encodeSessionOverrides(withChoices) ?? null, model }
+				}
 				const configured = yield* declareSessionTools(
 					asked,
 					before,
 					agent,
 					selectedHarness,
-					session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
+					model?.id ?? session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
 				)
-				const { mcp_servers: _servers, tools: _tools, ...kept } = withEffort
+				const { mcp_servers: _servers, tools: _tools, ...kept } = withChoices
 				const effective = sessionToolConfiguration(agent, configured)
 				const was = serverUrls(sessionToolConfiguration(agent, before))
 				const now = serverUrls(effective)
@@ -2065,7 +2127,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (overrides === undefined && Object.keys(next).length > 0) {
 					return yield* reject(400, "The session's overrides could not be stored.")
 				}
-				return { overrides: overrides ?? null, mcp_server_credentials }
+				return { overrides: overrides ?? null, mcp_server_credentials, model }
+			})
+
+		const reconfigure = (
+			session: SessionViewSnapshot,
+			asked: Parameters<typeof mergeOverrides>[1],
+		) =>
+			Effect.gen(function* () {
+				if (
+					asked.mcp_servers === undefined &&
+					asked.tools === undefined &&
+					asked.mcp_server_credentials === undefined &&
+					asked.effort === undefined
+				) {
+					return undefined
+				}
+				if (session.status === "terminated") {
+					return yield* reject(409, `Session ${session.id} is terminated.`)
+				}
+				if (session.status === "running") {
+					return yield* reject(
+						409,
+						`Session ${session.id} cannot change its configuration while running.`,
+					)
+				}
+				return yield* mergeOverrides(session, asked)
 			})
 
 		const slotOf = (id: SessionId) => sessions.forSession(id).slot()
@@ -5182,75 +5269,60 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("writeWorkspaceFile", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const id = params.session_id
-					const path = workspaceWritePath(payload.path)
-					if (path === undefined) {
-						return yield* reject(
-							400,
-							"path must be an absolute path under /workspace, without . or .. segments.",
-						)
-					}
-					const bytes =
+					const path = yield* workspaceEditPath("path", payload.path)
+					const content =
 						payload.encoding === "base64"
 							? yield* Effect.try({
 									try: () => Uint8Array.from(atob(payload.content), (c) => c.charCodeAt(0)),
 									catch: () => "invalid",
 								}).pipe(Effect.catch(() => reject(400, "content is not valid base64.")))
 							: new TextEncoder().encode(payload.content)
-					if (bytes.byteLength > MAX_WORKSPACE_WRITE_BYTES) {
+					if (content.byteLength > MAX_WORKSPACE_WRITE_BYTES) {
 						return yield* reject(400, `content is more than ${MAX_WORKSPACE_WRITE_BYTES} bytes.`)
 					}
-					let session = yield* existing(id)
-					if (session.status === "running") {
-						const waited = yield* runner.waitForTurnSettlement(id, session.turn, "30 seconds")
-						if (!waited.settled) {
-							return yield* reject(
-								409,
-								`Session ${id} has a run going. Write into its workspace once the run stops.`,
-							)
-						}
-						session = yield* existing(id)
-					}
-					if (Option.isNone(workspaces)) {
-						return yield* reject(503, "The session's workspace cannot be reached here.")
-					}
-					const saved = yield* savedWorkspace(id)
-					const head = () =>
-						Effect.map(saved.repo.listCommitHistory(saved.refName, 1), (commits) => commits[0])
-					if (payload.expected_commit !== undefined) {
-						const current = yield* head()
-						if (current?.commitId !== payload.expected_commit) {
-							return yield* reject(
-								409,
-								`The workspace of session ${id} has moved on from commit ${payload.expected_commit}${current === undefined ? "" : `; it is at ${current.commitId}`}.`,
-							)
-						}
-					}
-					const refused = yield* workspaces.value
-						.writeWorkspaceFile(id, { turn: session.turn }, path, bytes)
-						.pipe(
-							Effect.catchTag("HarnessCallFailed", () =>
-								reject(503, "The session's workspace could not be reached. Try again."),
-							),
-						)
-					if (refused !== undefined) {
-						return yield* reject(409, refused)
-					}
-					const commit = yield* head()
+					const { commit } = yield* editWorkspaceFile(params.session_id, payload.expected_commit, {
+						type: "write",
+						path,
+						content,
+						...(payload.expected_sha256 === undefined
+							? {}
+							: { expectedSha256: payload.expected_sha256 }),
+					})
 					return {
 						type: "session_workspace_file_written" as const,
 						path,
-						bytes: bytes.byteLength,
-						commit:
-							commit === undefined
-								? null
-								: {
-										type: "session_workspace_commit" as const,
-										id: commit.commitId,
-										message: commit.message,
-										created_at: DateTime.makeUnsafe(commit.createdAt),
-									},
+						bytes: content.byteLength,
+						sha256: yield* Effect.promise(() => sha256Of(content)),
+						commit,
 					}
+				}).pipe(handled),
+			)
+			.handle("deleteWorkspaceFile", ({ params, query }) =>
+				Effect.gen(function* () {
+					const path = yield* workspaceEditPath("path", query.path)
+					const { commit } = yield* editWorkspaceFile(params.session_id, query.expected_commit, {
+						type: "delete",
+						path,
+						...(query.expected_sha256 === undefined
+							? {}
+							: { expectedSha256: query.expected_sha256 }),
+					})
+					return { type: "session_workspace_file_deleted" as const, path, commit }
+				}).pipe(handled),
+			)
+			.handle("moveWorkspaceFile", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const from = yield* workspaceEditPath("from", payload.from)
+					const to = yield* workspaceEditPath("to", payload.to)
+					const { commit } = yield* editWorkspaceFile(params.session_id, payload.expected_commit, {
+						type: "move",
+						path: from,
+						to,
+						...(payload.expected_sha256 === undefined
+							? {}
+							: { expectedSha256: payload.expected_sha256 }),
+					})
+					return { type: "session_workspace_file_moved" as const, from, to, commit }
 				}).pipe(handled),
 			)
 			.handle("restoreWorkspace", ({ params, payload }) =>
@@ -5312,7 +5384,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						fork_source: source.id,
 						at_seq: payload.at_seq ?? null,
 						...(payload.title === undefined ? {} : { title: payload.title }),
+						...(payload.overrides === undefined ? {} : { overrides: payload.overrides }),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 					}
+					const configuration =
+						payload.overrides === undefined
+							? undefined
+							: yield* mergeOverrides(source, payload.overrides)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
 						key: idempotencyKey,
@@ -5329,6 +5409,24 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
 						title,
 						metadata_json: forkedMetadata,
+						...(configuration === undefined
+							? {}
+							: {
+									configuration: {
+										overrides_json: configuration.overrides ?? "{}",
+										...(configuration.mcp_server_credentials === undefined
+											? {}
+											: {
+													mcp_server_credentials: decodeMcpServerCredentials(
+														configuration.mcp_server_credentials,
+													),
+												}),
+										...(configuration.model === undefined ? {} : { model: configuration.model }),
+									},
+								}),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 						...(idempotencyKey === undefined || bodyFingerprint === undefined
 							? {}
 							: {

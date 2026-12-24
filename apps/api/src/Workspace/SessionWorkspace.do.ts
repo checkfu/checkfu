@@ -133,6 +133,8 @@ import {
 } from "./LocalWorkspaceSave.ts"
 import type { LocalSave } from "./LocalWorkspaceSave.ts"
 import { PENDING_SAVE_RETRY_MS, checkpointSave, finishPendingSave } from "./WorkspaceSave.ts"
+import { applyEdit, editRefusal, machineWriteRefusal, writeFileIn } from "./WorkspaceEdit.ts"
+import type { PathKinds, WorkspaceEdit } from "./WorkspaceEdit.ts"
 import type { WorkspaceSave, WorkspaceSaveStore } from "./WorkspaceSave.ts"
 import type {
 	WorkspaceStorageConfig,
@@ -164,13 +166,7 @@ import {
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import type { ToolResultFile } from "@checkfu/pi/workspace"
-import {
-	callSignal,
-	machineTime,
-	noteMachineTime,
-	throwIfCallStopped,
-	withCallSignal,
-} from "./CallSignal.ts"
+import { callSignal, machineTime, noteMachineTime, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
@@ -379,8 +375,6 @@ const failed = (text: string): WorkspaceToolResult => ({
 	isError: true,
 })
 
-type PathKinds = Parameters<typeof writePathRefusal>[0]
-
 const isMachinePath = (path: string): boolean =>
 	[WORKING_DIRECTORY, SESSION_OUTPUTS_PATH].some(
 		(root) => path === root || path.startsWith(`${root}/`),
@@ -393,66 +387,6 @@ interface Files {
 	readonly tools: ReturnType<typeof createPiTools>
 	readonly outputs: ReturnType<typeof makeSessionOutputs>
 	readonly capture: (root: string, signal: AbortSignal) => OutputFiles
-}
-
-type WritableFiles = Pick<Workspace["fs"], "mkdir" | "writeFile">
-
-/**
- * Why a file cannot be written at `path`: the path is a directory, lies under a file, or passes
- * through a symbolic link, which could lead out of the workspace and is saved as the link alone.
- */
-export const writePathRefusal = async (
-	fs: {
-		readonly lstat: (
-			path: string,
-		) => Promise<{ readonly isDirectory: boolean; readonly isSymbolicLink: boolean }>
-	},
-	path: string,
-): Promise<string | undefined> => {
-	const parts = path.split("/")
-	for (let end = 2; end <= parts.length; end += 1) {
-		const at = parts.slice(0, end).join("/")
-		const found = await fs.lstat(at).catch((error: unknown) => {
-			if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") {
-				return undefined
-			}
-			throw error
-		})
-		if (found === undefined) {
-			return undefined
-		}
-		if (end > 2 && found.isSymbolicLink) {
-			return `${at} is a symbolic link, so nothing can be written through it.`
-		}
-		if (end === parts.length && found.isDirectory) {
-			return `${at} is a directory, so a file cannot be written over it.`
-		}
-		if (end < parts.length && !found.isDirectory) {
-			return `${at} is a file, so nothing can be written under it.`
-		}
-	}
-	return undefined
-}
-
-const REFUSED_WRITE_CODES: ReadonlySet<string> = new Set(["EACCES", "EPERM", "EROFS"])
-
-/** Why the machine refused to write `path`, when the error is a refusal that a retry cannot change. */
-export const machineWriteRefusal = (error: unknown, path: string): string | undefined =>
-	Predicate.hasProperty(error, "code") &&
-	typeof error.code === "string" &&
-	REFUSED_WRITE_CODES.has(error.code)
-		? `${path} cannot be written: the machine refused it (${error.code}).`
-		: undefined
-
-export const writeFileIn = async (
-	fs: WritableFiles,
-	path: string,
-	content: string | Uint8Array,
-): Promise<void> => {
-	throwIfCallStopped()
-	await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true })
-	throwIfCallStopped()
-	await fs.writeFile(path, content)
 }
 
 const messageOf = (error: unknown): string =>
@@ -468,12 +402,8 @@ export interface SessionWorkspaceShape {
 	readonly interrupt: (token: TurnToken) => Effect.Effect<void>
 	readonly checkpoint: (token: TurnToken) => Effect.Effect<void>
 	readonly verify: (token: TurnToken, step: RunVerifyStep) => Effect.Effect<RunVerification>
-	/** Writes a file into the workspace under the turn's fence and saves it as a commit; a refusal says why. */
-	readonly writeFile: (
-		token: TurnToken,
-		path: string,
-		content: Uint8Array,
-	) => Effect.Effect<string | undefined>
+	/** Changes a file of the workspace under the turn's fence and saves it as a commit; a refusal says why. */
+	readonly editFile: (token: TurnToken, edit: WorkspaceEdit) => Effect.Effect<string | undefined>
 	readonly runTool: (
 		call: WorkspaceToolCall,
 		token: TurnToken,
@@ -1400,8 +1330,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const saveFiles = (
 					token: TurnToken,
 					taskId: WorkspaceTaskId,
-					write: (fs: WritableFiles) => Promise<void>,
-					refuse: (files: PathKinds) => Promise<string | undefined> = async () => undefined,
+					write: (fs: Workspace["fs"]) => Promise<void>,
+					refuse: (files: Files) => Promise<string | undefined> = async () => undefined,
 				) =>
 					Effect.promise(async (interrupted) => {
 						const ended = "This turn has ended; the workspace no longer accepts its calls."
@@ -1840,23 +1770,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							)
 						}),
 					checkpoint: checkpointAt,
-					writeFile: (
-						token: TurnToken,
-						path: string,
-						content: Uint8Array,
-					): Effect.Effect<string | undefined> => {
+					editFile: (token: TurnToken, edit: WorkspaceEdit): Effect.Effect<string | undefined> => {
 						let refusedByMachine: string | undefined
 						return saveFiles(
 							token,
 							`script:api-write:${crypto.randomUUID()}`,
 							(fs) =>
-								writeFileIn(fs, path, content).catch((error: unknown) => {
-									refusedByMachine = machineWriteRefusal(error, path)
+								applyEdit(fs, edit).catch((error: unknown) => {
+									refusedByMachine = machineWriteRefusal(
+										error,
+										edit.type === "move" ? edit.to : edit.path,
+									)
 									if (refusedByMachine === undefined) {
 										throw error
 									}
 								}),
-							(files) => writePathRefusal(files, path),
+							(files) => editRefusal(files, edit),
 						).pipe(
 							Effect.map((refused) => refused ?? refusedByMachine),
 							Effect.filterOrElse(

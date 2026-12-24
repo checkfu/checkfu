@@ -1040,6 +1040,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/workspace/commits",
 						"/v1/sessions/{session_id}/workspace/files",
 						"/v1/sessions/{session_id}/workspace/files/content",
+						"/v1/sessions/{session_id}/workspace/files/move",
 						"/v1/sessions/{session_id}/workspace/files/raw",
 						"/v1/sessions/{session_id}/workspace/restore",
 						"/v1/sessions/{session_id}/workspace/search",

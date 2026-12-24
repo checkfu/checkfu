@@ -9,6 +9,7 @@ import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
 const RELEASE_CAPABILITIES = [
 	"context_report",
 	"decisions",
+	"fork_overrides",
 	"history_stores",
 	"mcp_elicitation",
 	"self_hosted_runners",
@@ -17,6 +18,7 @@ const RELEASE_CAPABILITIES = [
 	"stateless_runs",
 	"thinking_text",
 	"turn_cost",
+	"workspace_edit",
 	"workspace_write",
 ]
 

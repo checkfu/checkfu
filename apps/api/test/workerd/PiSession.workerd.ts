@@ -3275,6 +3275,21 @@ describe("PiSession real Durable Object under workerd", () => {
 			message: "/workspace/input/handoff.txt is a file, so nothing can be written under it.",
 		})
 		expect(await commits()).toEqual(after)
+		const change = async (method: string, path: string, body?: unknown) =>
+			(
+				await apiJson<unknown>(`/v1/sessions/${session.id}/workspace/files${path}`, {
+					method,
+					...(body === undefined ? {} : { body }),
+				})
+			).status
+		const draft = "/workspace/input/draft.txt"
+		expect(await change("POST", "", { path: draft, content: "d", expected_sha256: null })).toBe(200)
+		expect(await change("POST", "", { path: draft, content: "e", expected_sha256: null })).toBe(409)
+		const moved = { from: draft, to: "/workspace/moved/draft.txt" }
+		expect(await change("POST", "/move", moved)).toBe(200)
+		expect(await change("POST", "/move", moved)).toBe(404)
+		expect(await change("DELETE", `?path=${encodeURIComponent(moved.to)}`)).toBe(200)
+		expect(await change("DELETE", `?path=${encodeURIComponent(moved.to)}`)).toBe(404)
 		expect(await turn("Look.")).toContain("handoff.txt\nfrom the caller")
 	}, 240_000)
 
