@@ -15,6 +15,6 @@
 		"@checkfu/ui": "workspace:*"
 	},
 	"devDependencies": {
-		"vite": "8.3.8"
+		"vite": "catalog:"
 	}
 }

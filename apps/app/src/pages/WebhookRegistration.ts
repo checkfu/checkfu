@@ -222,7 +222,7 @@ export const WebhookRegistration = Html.component({
 					),
 					h.details.children(
 						h.summary.children(
-							`Events (${setup.events.includes("*") ? "all" : setup.events.length})`,
+							`Events (${setup.events.includes("*") ? "all" : setup.events.length || "choose at least one"})`,
 						),
 						...(["*", ...WEBHOOK_EVENT_TYPES] as const).map((event) =>
 							h.label.attrs(sx(styles.eventOption)).children(

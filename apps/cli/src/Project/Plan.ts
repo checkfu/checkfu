@@ -15,6 +15,7 @@ import {
 	makeAutomationAgentPinResolver,
 	readRemote,
 	remoteBody,
+	remoteChanged,
 } from "./Resources.ts"
 import type { Resource } from "./Resources.ts"
 import { withReferenceIds } from "./Source.ts"
@@ -172,22 +173,12 @@ export const planProject = (
 						}
 			} else if (deferredReferences.length === 0 && matchesConfiguration(current, desired)) {
 				row = { file, action: "unchanged", id: current.id }
-			} else if (hashOf(current) !== entry.hash && !options.force) {
-				row = {
-					file,
-					action: "blocked",
-					id: current.id,
-					reason:
-						"Remote configuration changed. Update the file to match the remote configuration, or use --force to overwrite it.",
-					fields: Object.keys(configurationChanges(current, desired.body)),
-				}
 			} else {
-				row = {
-					file,
-					action: "update",
-					id: current.id,
-					fields: Object.keys(configurationChanges(current, desired.body)),
-				}
+				const fields = Object.keys(configurationChanges(current, desired.body))
+				row =
+					hashOf(current) !== entry.hash && !options.force
+						? { file, action: "blocked", id: current.id, reason: remoteChanged(fields), fields }
+						: { file, action: "update", id: current.id, fields }
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
 			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {

@@ -18,7 +18,7 @@ import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { PlanRow } from "./Plan.ts"
-import { fingerprint } from "./Resources.ts"
+import { fingerprint, remoteChanged } from "./Resources.ts"
 import type { ProjectChannel } from "./Source.ts"
 
 type Api = CheckfuClient["api"]
@@ -271,8 +271,7 @@ export const planChannels = (
 						file,
 						action: "blocked",
 						id: remote.id,
-						reason:
-							"Remote configuration changed. Update the file to match the remote configuration, or use --force to overwrite it.",
+						reason: remoteChanged(changed),
 						fields: changed,
 					}),
 				)

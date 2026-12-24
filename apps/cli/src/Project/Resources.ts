@@ -301,6 +301,10 @@ export const configurationFields = (
 				}
 			: { metadata: {}, ...body }
 
+/** Why a resource edited outside the project is not overwritten. */
+export const remoteChanged = (fields: ReadonlyArray<string>) =>
+	`Remote configuration changed. This file differs from it in ${fields.join(", ")}. Update the file to match the remote configuration, or use --force to overwrite it.`
+
 export const configurationChanges = (
 	current: Resource,
 	desired: Definition["body"],

@@ -24,7 +24,6 @@ import { generateDocsTables } from "./DocsTables.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
 import { generateSdkFiles } from "./SdkTransformer.ts"
-import { terraformResources } from "./Terraform.ts"
 import { pythonClient } from "./Python.ts"
 
 const THIS_DIR = import.meta.dirname
@@ -212,7 +211,6 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		},
 		...generateApplySchemas(),
 		{ relativePath: "apps/app/src/generated/AgentStarters.ts", content: agentStarters() },
-		terraformResources(openApiJson),
 		pythonClient(openApiJson),
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,

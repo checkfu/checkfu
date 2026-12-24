@@ -7,7 +7,7 @@ description: Set up Checkfu, open-source managed agents on Cloudflare, and run a
 
 Follow these steps in order. Each links to the page that explains it; read that page when a step fails.
 
-1. Install the CLI. It needs Node.js 22.18 or newer.
+1. Install the CLI. It needs Node.js 22 or later.
 
    ```sh
    npm install -g checkfu

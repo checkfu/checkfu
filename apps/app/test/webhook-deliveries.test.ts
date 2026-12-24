@@ -299,7 +299,7 @@ it("replays an uncertain registration after the Dashboard session expires", asyn
 		const description = page.getByLabelText("Description (optional)")
 		fireEvent.input(url, { target: { value: webhook.url } })
 		fireEvent.input(description, { target: { value: webhook.description } })
-		fireEvent.click(page.getByText("Events (0)"))
+		fireEvent.click(page.getByText("Events (choose at least one)"))
 		fireEvent.click(page.getByLabelText("All events"))
 		await waitFor(() =>
 			expect(page.getByRole("button", { name: "Create webhook" })).toHaveProperty(
@@ -754,7 +754,7 @@ it("lets operators correct a fresh Webhook registration rejected by the API", as
 		fireEvent.click(await page.findByRole("button", { name: "Add webhook" }))
 		const url = await page.findByLabelText("Destination URL")
 		fireEvent.input(url, { target: { value: webhook.url } })
-		fireEvent.click(page.getByText("Events (0)"))
+		fireEvent.click(page.getByText("Events (choose at least one)"))
 		fireEvent.click(page.getByLabelText("All events"))
 		await waitFor(() =>
 			expect(page.getByRole("button", { name: "Create webhook" })).toHaveProperty(
