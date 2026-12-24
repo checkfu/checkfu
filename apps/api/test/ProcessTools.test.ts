@@ -1,5 +1,13 @@
 import { execFile, execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -8,11 +16,15 @@ import {
 	PROCESS_TIMES_SCRIPT,
 	PROCESS_TOOL_DECLARATIONS,
 	PROCESS_TOOL_NAMES,
+	listProcesses,
 	readProcessTimes,
 	runProcessTool,
+	startProcess,
+	stopProcess,
 } from "../src/Workspace/ProcessTools.ts"
 import { SESSION_STATE_DIRECTORY } from "../src/Workspace/WorkspacePolicy.ts"
 import type { MachineScript, ProcessRan } from "../src/Workspace/ProcessTools.ts"
+import { makeLocalMachine } from "./helpers/LocalMachine.ts"
 
 const textOf = (result: { readonly content: ReadonlyArray<{ readonly type: string }> }) =>
 	result.content.map((part) => ("text" in part ? String(part.text) : "")).join("")
@@ -131,6 +143,77 @@ describe("background process tools", () => {
 		} finally {
 			sleeper.kill("SIGKILL")
 			rmSync(folder, { recursive: true, force: true })
+		}
+	})
+
+	it("keeps the exit code and end of a command that ended before its time limit, and stops what it left", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const start = (id: string, command: string) =>
+			startProcess(
+				machine.run,
+				{ id, cwd: machine.workspace, command, startedBy: "api", maxSeconds: 3 },
+				signal,
+			)
+		const runs = (pid: number) => {
+			try {
+				return process.kill(pid, 0)
+			} catch {
+				return false
+			}
+		}
+		try {
+			await start("p000000000001", "sleep 60 & echo $! >left; exit 3")
+			await start("p000000000002", "sleep 60")
+			const left = join(machine.workspace, "left")
+			await expect.poll(() => existsSync(left) && readFileSync(left, "utf8")).toMatch(/\d\n/u)
+			const pid = Number(readFileSync(left, "utf8"))
+			expect(runs(pid)).toBe(true)
+			await expect.poll(() => runs(pid), { timeout: 10_000 }).toBe(false)
+			await expect
+				.poll(async () => (await listProcesses(machine.run, signal)).map(({ state }) => state))
+				.toEqual(["exited 3", "exited 124"])
+			const { output } = await machine.run(
+				PROCESS_TIMES_SCRIPT,
+				[],
+				{ cwd: "/", seconds: 5 },
+				signal,
+			)
+			const ran = (readProcessTimes(output, 0) ?? []).map(({ from, to }) => to - from)
+			expect(ran[0]).toBeLessThan(2000)
+			expect(ran[1]).toBeGreaterThanOrEqual(2000)
+		} finally {
+			machine.remove()
+		}
+	}, 20_000)
+
+	it("keeps the end of a command that had ended when it was stopped", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const id = "p000000000003"
+		try {
+			await startProcess(
+				machine.run,
+				{ id, cwd: machine.workspace, command: "exit 0", startedBy: "api", maxSeconds: 0 },
+				signal,
+			)
+			const states = async () =>
+				(await listProcesses(machine.run, signal)).map(({ state }) => state)
+			await expect.poll(states).toEqual(["exited 0"])
+			const folder = join(machine.workspace, ".checkfu", "processes")
+			const ended = new Date(Date.now() - 60_000)
+			utimesSync(join(folder, `${id}.pid`), ended, ended)
+			utimesSync(join(folder, `${id}.exit`), ended, ended)
+			await stopProcess(machine.run, id, signal)
+			const { output } = await machine.run(
+				PROCESS_TIMES_SCRIPT,
+				[],
+				{ cwd: "/", seconds: 5 },
+				signal,
+			)
+			expect((readProcessTimes(output, 0) ?? []).map(({ from, to }) => to - from)).toEqual([0])
+		} finally {
+			machine.remove()
 		}
 	})
 

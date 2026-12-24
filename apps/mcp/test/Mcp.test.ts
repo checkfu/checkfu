@@ -1404,6 +1404,22 @@ describe("Checkfu Code Mode MCP server", () => {
 					},
 				)
 				expect(proxyForbidden.status).toBe(503)
+
+				const limited = yield* fetch(
+					listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),
+					{
+						fetch: async () =>
+							Response.json(
+								{
+									type: "error",
+									error: { type: "rate_limit_error", message: "Too many wrong API keys." },
+								},
+								{ status: 429, headers: { "retry-after": "10" } },
+							),
+					},
+				)
+				expect(limited.status).toBe(429)
+				expect(limited.headers.get("retry-after")).toBe("10")
 			}).pipe(Effect.scoped),
 	)
 })

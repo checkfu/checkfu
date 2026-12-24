@@ -706,7 +706,10 @@ export interface SessionSnapshot {
 	readonly unpricedAcks?: number
 	readonly meta: SessionMeta
 	readonly state: SessionCoreState
-	readonly details: SessionDetailsRecord
+	readonly details: SessionDetailsRecord & {
+		/** The turn and workspace of the archived session are still being stopped. */
+		readonly stopping?: true
+	}
 }
 
 const SessionCoreStateSchema = Schema.Struct({
