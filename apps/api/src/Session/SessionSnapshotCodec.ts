@@ -54,8 +54,10 @@ export interface SessionExtendedContext {
 	}
 	readonly key?: string
 	readonly channel_conversation?: string
-	/** The one vault of the person in the session's chat conversation, where a link they are handed saves their account. */
+	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
+	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
+	readonly connect_link?: { readonly origin: string; readonly return_url: string | null }
 	readonly unattended?: Unattended
 	readonly usage: ModelUsage
 	readonly turn_usage: ModelUsage
@@ -157,6 +159,9 @@ const StoredExtendedContextSchema = Schema.Struct({
 	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
 	connect_vault: Schema.optionalKey(Schema.String),
+	connect_link: Schema.optionalKey(
+		Schema.Struct({ origin: Schema.String, return_url: Schema.NullOr(Schema.String) }),
+	),
 	unattended: Schema.optionalKey(Unattended),
 	usage: Schema.optionalKey(StoredModelUsageSchema),
 	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
@@ -221,6 +226,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 			? {}
 			: { channel_conversation: record.channel_conversation }),
 		...(record.connect_vault === undefined ? {} : { connect_vault: record.connect_vault }),
+		...(record.connect_link === undefined ? {} : { connect_link: record.connect_link }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
 		usage: record.usage ?? EMPTY_MODEL_USAGE,
 		turn_usage: record.turn_usage ?? EMPTY_MODEL_USAGE,

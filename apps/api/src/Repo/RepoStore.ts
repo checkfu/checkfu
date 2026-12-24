@@ -1550,12 +1550,25 @@ export const makeRepoStore = (
 	const applyFileChanges = (input: ApplyFileChangesInput) =>
 		withSharedLock(() => applyFileChangesUnlocked(input))
 
-	const filesOfCommit = (commitId: string | null): Map<string, TreeEntry> => {
+	const chunksOfCommit = (commitId: string | null): ReadonlyArray<ChunkRef> => {
 		const commit = commitId === null ? null : getCommit(commitId)
+		return commit === null ? [] : (treeChunks(commit.treeId) ?? [])
+	}
+
+	/** The files of `chunks` outside the ones `other` holds too, whose files are the same in both. */
+	const filesOnlyIn = (
+		chunks: ReadonlyArray<ChunkRef>,
+		other: ReadonlyArray<ChunkRef>,
+	): Map<string, TreeEntry> => {
+		const shared = new Set(other.map(({ id }) => id))
 		return new Map(
-			(commit === null ? [] : (getTree(commit.treeId) ?? []))
-				.filter((entry) => !isDirectoryMode(entry.mode))
-				.map((entry) => [entry.path, entry]),
+			chunks.flatMap(({ id }) =>
+				shared.has(id)
+					? []
+					: parseChunk(chunkJson(id)).flatMap((entry) =>
+							isDirectoryMode(entry.mode) ? [] : [[entry.path, entry] as const],
+						),
+			),
 		)
 	}
 
@@ -1563,8 +1576,10 @@ export const makeRepoStore = (
 		fromCommitId: string | null,
 		toCommitId: string,
 	): ReadonlyArray<DiffEntry> => {
-		const before = filesOfCommit(fromCommitId)
-		const after = filesOfCommit(toCommitId)
+		const from = chunksOfCommit(fromCommitId)
+		const to = chunksOfCommit(toCommitId)
+		const before = filesOnlyIn(from, to)
+		const after = filesOnlyIn(to, from)
 		const paths = [...new Set([...before.keys(), ...after.keys()])].toSorted()
 		const diffs: Array<DiffEntry> = []
 		for (const path of paths) {
@@ -1704,32 +1719,45 @@ export const makeRepoStore = (
 	}): DirectoryPage | null => {
 		const directory = input.path === "" ? "" : normalizeTreePath(input.path)
 		const prefix = directory === "" ? "" : `${directory}/`
+		const treeId = headTreeOf(input.refName)
+		const own = treeId === null || directory === "" ? undefined : entryOfTree(treeId, directory)
+		if (own !== undefined && !isDirectoryMode(own.mode)) {
+			return null
+		}
 		const children = new Map<string, DirectoryEntry>()
-		let found = directory === ""
-		for (const entry of entriesOfRef(input.refName)) {
-			if (entry.path === directory) {
-				if (!isDirectoryMode(entry.mode)) {
-					return null
+		let found = directory === "" || own !== undefined
+		const chunks = treeId === null ? [] : (treeChunks(treeId) ?? [])
+		for (let index = chunkIndexOf(chunks, prefix); index < chunks.length;) {
+			// The first path past the last directory seen, so the chunks that only hold its contents are not read.
+			let past = ""
+			let ended = false
+			for (const entry of parseChunk(chunkJson(chunks[index]?.id ?? ""))) {
+				if (!entry.path.startsWith(prefix)) {
+					ended = comparePaths(entry.path, prefix) > 0
+					if (ended) {
+						break
+					}
+					continue
 				}
 				found = true
-				continue
+				const rest = entry.path.slice(prefix.length)
+				const slash = rest.indexOf("/")
+				const name = slash === -1 ? rest : rest.slice(0, slash)
+				if (slash !== -1 || isDirectoryMode(entry.mode)) {
+					children.set(name, { name, type: "directory", size: null })
+				} else {
+					children.set(name, {
+						name,
+						type: isRegularFileMode(entry.mode) ? "file" : "symlink",
+						size: entry.size,
+					})
+				}
+				past = slash === -1 ? "" : `${prefix}${name}0`
 			}
-			if (!entry.path.startsWith(prefix)) {
-				continue
+			if (ended) {
+				break
 			}
-			found = true
-			const rest = entry.path.slice(prefix.length)
-			const slash = rest.indexOf("/")
-			const name = slash === -1 ? rest : rest.slice(0, slash)
-			if (slash !== -1 || isDirectoryMode(entry.mode)) {
-				children.set(name, { name, type: "directory", size: null })
-			} else {
-				children.set(name, {
-					name,
-					type: isRegularFileMode(entry.mode) ? "file" : "symlink",
-					size: entry.size,
-				})
-			}
+			index = Math.max(index + 1, past === "" ? 0 : chunkIndexOf(chunks, past))
 		}
 		if (!found) {
 			return null

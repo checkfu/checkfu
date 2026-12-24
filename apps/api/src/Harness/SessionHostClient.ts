@@ -119,16 +119,16 @@ export const SessionWorkspacesLive = Layer.effect(
 						Effect.suspend(() => harness.verifyWorkspace(sessionId, token, step)),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.verifyWorkspace")),
-			writeWorkspaceFile: (sessionId, token, path, content) =>
+			editWorkspaceFile: (sessionId, token, edit) =>
 				harnessCall(
 					traceRpcEffect(
 						telemetry,
 						"ApiWorker",
 						"SessionHostWorker",
-						"writeWorkspaceFile",
-						Effect.suspend(() => harness.writeWorkspaceFile(sessionId, token, path, content)),
+						"editWorkspaceFile",
+						Effect.suspend(() => harness.editWorkspaceFile(sessionId, token, edit)),
 					),
-				).pipe(Effect.withSpan("SessionWorkspaces.writeWorkspaceFile")),
+				).pipe(Effect.withSpan("SessionWorkspaces.editWorkspaceFile")),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				harnessCall(
 					traceRpcEffect(

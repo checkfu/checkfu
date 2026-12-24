@@ -250,6 +250,7 @@ export const ToolResult = Schema.Struct({
 	mcp: Schema.optionalKey(Schema.Literal(true)),
 	unconfirmed: Schema.optionalKey(Schema.Literal(true)),
 	machine: Schema.optionalKey(MachineTime),
+	subagent_session_id: Schema.optionalKey(ResourceId),
 	subagent_id: Schema.optionalKey(ResourceId),
 })
 export type ToolResult = typeof ToolResult.Type

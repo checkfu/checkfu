@@ -1,3 +1,4 @@
+import type { CachedTokens } from "./SessionRuntimeStore.ts"
 import type { PassageRequest, HistoryPassage } from "./SessionHistory.ts"
 import type { HistoryScope } from "./SharedHistory.ts"
 import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
@@ -245,6 +246,7 @@ export interface RunnerSettleModelUsageInput {
 	readonly cost_micro_usd: number
 	readonly priced: boolean
 	readonly cost_reported?: boolean
+	readonly cached?: CachedTokens
 	readonly record_workspace_budgets?: boolean
 }
 
@@ -450,6 +452,7 @@ export type SessionObjectShape = {
 		readonly cost_micro_usd: number
 		readonly priced: boolean
 		readonly cost_reported?: boolean
+		readonly cached?: CachedTokens
 	}) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {

@@ -243,7 +243,9 @@
 | `GET`    | `/v1/sessions/{session_id}/usage`                                                | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/commits`                                    | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files/content`                              | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `POST`   | `/v1/sessions/{session_id}/workspace/files/move`                                 | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files/raw`                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `DELETE` | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/workspace/restore`                                    | `root_key`, `named_key`                  | `sessions:write`             |                                   |

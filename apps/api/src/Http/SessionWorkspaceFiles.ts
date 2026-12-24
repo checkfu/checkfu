@@ -101,6 +101,9 @@ const savedFileEntry = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
 			: { treePath, entry }
 	})
 
+export const requireSavedFile = (saved: SavedWorkspace, path: string) =>
+	savedFileEntry(saved, { path })
+
 const savedFileBytes = (saved: SavedWorkspace, query: WorkspaceFileQuery, treePath: string) =>
 	Effect.flatMap(saved.repo.readFileAtRef(saved.refName, treePath, query.at_commit), (file) =>
 		file === null ? missingFile(query) : Effect.succeed(file.bytes),
@@ -120,6 +123,7 @@ export const readWorkspaceFile = (saved: SavedWorkspace, query: WorkspaceFileQue
 			type: "session_workspace_file",
 			path: machinePath(treePath),
 			size: bytes.byteLength,
+			sha256: entry.sha256,
 			...encodeContent(bytes),
 		} satisfies SessionWorkspaceFile
 	})
