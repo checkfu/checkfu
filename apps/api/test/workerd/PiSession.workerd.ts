@@ -3087,24 +3087,18 @@ describe("PiSession real Durable Object under workerd", () => {
 			body: { command: "sleep 600" },
 		})
 		expect(started.status).toBe(201)
-		const uses = async () =>
-			new Map<string, number>(
-				(await listAllEvents(session.id)).flatMap((event) =>
-					event.type === "session.machine_used"
-						? [[String(event.reason), Number(event.machine?.duration_ms)] as const]
-						: [],
-				),
-			)
+		const reported = async (reason: string) =>
+			(await listAllEvents(session.id))
+				.filter((event) => event.type === "session.machine_used" && event.reason === reason)
+				.reduce((sum, event) => sum + Number(event.machine?.duration_ms), 0)
+		// The fixture's machines look for idleness every ten seconds: this takes a second look.
 		await expect
-			.poll(async () => [...(await uses()).keys()].toSorted((a, b) => a.localeCompare(b)), {
-				timeout: 200_000,
-				interval: 1000,
-			})
-			.toEqual(["background_process", "request", "verify"])
-		const recorded = await uses()
-		expect(recorded.get("verify")).toBeGreaterThanOrEqual(2000)
-		// The fixture's machines check for idleness every ten seconds.
-		expect(recorded.get("background_process")).toBeGreaterThanOrEqual(10_000)
+			.poll(() => reported("background_process"), { timeout: 200_000, interval: 1000 })
+			.toBeGreaterThanOrEqual(12_000)
+		expect(await reported("verify")).toBeGreaterThanOrEqual(2000)
+		await expect
+			.poll(() => reported("request"), { timeout: 90_000, interval: 1000 })
+			.toBeGreaterThan(0)
 
 		const admit = (new_work: "allowed" | "paused") =>
 			apiJson("/v1/workspaces/ws_default", { method: "POST", body: { admission: { new_work } } })
@@ -3114,15 +3108,40 @@ describe("PiSession real Durable Object under workerd", () => {
 				.poll(
 					() =>
 						stripAnsi(workerLogs.join(""))
-							.split("\n")
-							.some((line) => line.includes("Machine asleep") && line.includes(session.id)),
+							.split("Machine asleep")
+							.slice(1)
+							// The log may put the id on a line of its own.
+							.some((after) => after.split("\n", 2).join("").includes(session.id)),
 					{ timeout: 60_000 },
 				)
 				.toBe(true)
 		} finally {
 			expect((await admit("allowed")).status).toBe(200)
 		}
-	}, 300_000)
+
+		const left = await createSession()
+		await apiJson(`/v1/sessions/${left.id}/runs`, {
+			method: "POST",
+			body: { prompt: "Get ready.", wait: true, timeout_ms: 120_000 },
+		})
+		const last = await apiJson(`/v1/sessions/${left.id}/processes`, {
+			method: "POST",
+			body: { command: "sleep 600" },
+		})
+		expect(last.status).toBe(201)
+		await sleep(3000)
+		expect((await apiJson(`/v1/sessions/${left.id}/archive`, { method: "POST" })).status).toBe(200)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(left.id)).some(
+						(event) =>
+							event.type === "session.machine_used" && event.reason === "background_process",
+					),
+				{ timeout: 60_000, interval: 1000 },
+			)
+			.toBe(true)
+	}, 360_000)
 
 	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
 		fakeOpenAI.setHandler((req) =>

@@ -129,7 +129,9 @@ mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; printf '%s' "$by" >"$d/$id
 setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`
 
-const STATE = `state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif kill -0 "$(cat "$d/$1.pid" 2>/dev/null)" 2>/dev/null; then echo running; else echo ended; fi; }`
+// A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
+const STATE = `alive() { kill -0 "$1" 2>/dev/null && { [ ! -r "/proc/$1/cmdline" ] || grep -qa "$2" "/proc/$1/cmdline"; }; }
+state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif alive "$(cat "$d/$1.pid" 2>/dev/null)" "$1"; then echo running; else echo ended; fi; }`
 
 // A stopped process keeps only its .stopped mark, so a later call can say it was stopped.
 const GONE = `[ -e "$d/$id.pid" ] || { if [ -e "$d/$id.stopped" ]; then echo stopped; else echo missing; fi; exit 0; }`
@@ -145,7 +147,7 @@ ${STATE}
 printf '%s' "$2" >"$d/$id.in"; echo written`
 
 const STOP = `d=${dir}; id=$1; ${GONE}
-pid=$(cat "$d/$id.pid"); : >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
+pid=$(cat "$d/$id.pid"); date -r "$d/$id.pid" +%s >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
 for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
 kill -KILL -- "-$pid" 2>/dev/null || true; rm -f -- "$d/$id.in" "$d/$id.pid" "$d/$id.log" "$d/$id.cmd" "$d/$id.by" "$d/$id.exit"; echo stopped`
 
@@ -153,10 +155,42 @@ const LIST = `d=${dir}; [ -d "$d" ] || exit 0
 ${STATE}
 for p in "$d"/*.pid; do [ -e "$p" ] || continue; id=$(basename "$p" .pid); printf '%s\\t%s\\t%s\\t%s\\n' "$id" "$(state "$id")" "$(cat "$d/$id.by" 2>/dev/null || echo agent)" "$(head -c 200 "$d/$id.cmd" | tr '\\t\\n' '  ')"; done`
 
-/** Prints how many background processes run, to keep the machine awake while any do. */
-export const RUNNING_PROCESSES_SCRIPT = `d=${dir}; [ -d "$d" ] || { echo 0; exit 0; }
+/**
+ * Prints one line for each background process: whether it runs, and how many seconds ago it started and ended. One
+ * that was killed ended with its last output, the last that is known of it.
+ */
+export const PROCESS_TIMES_SCRIPT = `d=${dir}; [ -d "$d" ] || exit 0
 ${STATE}
-n=0; for p in "$d"/*.pid; do [ -e "$p" ] || continue; [ "$(state "$(basename "$p" .pid)")" = running ] && n=$((n + 1)); done; echo $n`
+now=$(date +%s); ago() { echo $((now - $(date -r "$1" +%s))); }
+for p in "$d"/*.pid; do [ -e "$p" ] || continue; id=$(basename "$p" .pid); case "$(state "$id")" in running) echo "running $(ago "$p") 0";; exited*) echo "ended $(ago "$p") $(ago "$d/$id.exit")";; *) echo "ended $(ago "$p") $(ago "$d/$id.log")";; esac; done
+for p in "$d"/*.stopped; do [ -s "$p" ] || continue; echo "ended $((now - $(cat "$p"))) $(ago "$p")"; done; exit 0`
+
+/** When one background process ran, in milliseconds since the epoch, up to now while it runs. */
+export interface ProcessRan {
+	readonly running: boolean
+	readonly from: number
+	readonly to: number
+}
+
+/** Reads what `PROCESS_TIMES_SCRIPT` printed, or undefined when it is something else. */
+export const readProcessTimes = (
+	output: string,
+	now: number,
+): ReadonlyArray<ProcessRan> | undefined => {
+	const times: Array<ProcessRan> = []
+	for (const line of output.split("\n").filter((line) => line !== "")) {
+		const parsed = /^(running|ended) (-?\d+) (-?\d+)$/u.exec(line)
+		if (parsed === null) {
+			return undefined
+		}
+		times.push({
+			running: parsed[1] === "running",
+			from: now - Number(parsed[2]) * 1000,
+			to: now - Number(parsed[3]) * 1000,
+		})
+	}
+	return times
+}
 
 /** Runs a short script in the machine as the agent and returns its standard output. */
 export type MachineScript = (

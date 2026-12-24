@@ -1,16 +1,18 @@
 import { execFile, execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
 	PROCESS_DIRECTORY,
+	PROCESS_TIMES_SCRIPT,
 	PROCESS_TOOL_DECLARATIONS,
 	PROCESS_TOOL_NAMES,
+	readProcessTimes,
 	runProcessTool,
 } from "../src/Workspace/ProcessTools.ts"
 import { SESSION_STATE_DIRECTORY } from "../src/Workspace/WorkspacePolicy.ts"
-import type { MachineScript } from "../src/Workspace/ProcessTools.ts"
+import type { MachineScript, ProcessRan } from "../src/Workspace/ProcessTools.ts"
 
 const textOf = (result: { readonly content: ReadonlyArray<{ readonly type: string }> }) =>
 	result.content.map((part) => ("text" in part ? String(part.text) : "")).join("")
@@ -82,7 +84,13 @@ describe("background process tools", () => {
 			})
 		const signal = new AbortController().signal
 		const id = "p0123456789ab"
-		const sleeper = spawn("sleep", ["30"], { detached: true, stdio: "ignore" })
+		const times = async (): Promise<ReadonlyArray<ProcessRan> | undefined> =>
+			readProcessTimes(
+				(await run(PROCESS_TIMES_SCRIPT, [], { cwd: "/", seconds: 5 }, signal)).output,
+				0,
+			)
+		// Named for the process, as its real wrapper is.
+		const sleeper = spawn("bash", ["-c", "sleep 30; :", id], { detached: true, stdio: "ignore" })
 		try {
 			writeFileSync(join(folder, `${id}.pid`), `${sleeper.pid}\n`)
 			writeFileSync(join(folder, `${id}.cmd`), "sleep 30")
@@ -91,8 +99,15 @@ describe("background process tools", () => {
 				runProcessTool(name, args, run, options, signal)
 
 			expect(textOf(await call("process_read", { process_id: id }))).toContain(`${id}: running.`)
+			const started = new Date(Date.now() - 90_000)
+			utimesSync(join(folder, `${id}.pid`), started, started)
+			expect(await times()).toEqual([{ running: true, from: expect.closeTo(-90_000, -3.7), to: 0 }])
 			expect(textOf(await call("process_stop", { process_id: id }))).toBe(`Stopped ${id}.`)
 			expect(readdirSync(folder)).toEqual([`${id}.stopped`])
+			// What a stop removes must not take the time the process ran with it.
+			expect(await times()).toEqual([
+				{ running: false, from: expect.closeTo(-90_000, -3.7), to: expect.closeTo(0, -3.7) },
+			])
 			const stopped = `${id} was stopped with process_stop, and its output went with it.`
 			expect(await call("process_read", { process_id: id })).toEqual({
 				content: [{ type: "text", text: stopped }],

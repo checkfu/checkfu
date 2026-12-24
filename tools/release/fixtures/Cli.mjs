@@ -1048,7 +1048,11 @@ for (const args of [
 ]) {
 	await assert.rejects(run(["sessions:workspace", ...args, ...sessionId]))
 }
-assert.deepEqual((await run(["sessions:processes", "list", ...sessionId])).data, [])
+// This API has no machines to ask.
+await assert.rejects(
+	run(["sessions:processes", "list", ...sessionId]),
+	/workspace cannot be reached here/,
+)
 await assert.rejects(
 	run(["sessions:processes", "start", ...sessionId, "--command", "true", "--cwd", "relative"]),
 )

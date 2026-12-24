@@ -33,14 +33,18 @@ export const makeMachineUses = (options: {
 			return
 		}
 		const uses = stored()
-		const open = uses.find(
-			({ reason, turn, sending }) =>
-				reason === use.reason && turn === use.turn && sending === undefined,
-		)
+		const next = (options.kv.get<number>(REPORTED_AT) ?? 0) + MACHINE_USE_REPORT_MS
+		options.reportAfter(use.reason === "request" ? Math.max(0, next - options.now()) : 0)
+		// Each stretch a process ran is an event of its own: when it ran is part of what it says.
+		const open =
+			use.reason === "background_process"
+				? undefined
+				: uses.find(
+						({ reason, turn, sending }) =>
+							reason === use.reason && turn === use.turn && sending === undefined,
+					)
 		if (open === undefined) {
 			options.kv.put(MACHINE_USES, [...uses, { id: options.newId(), ...use }])
-			const next = (options.kv.get<number>(REPORTED_AT) ?? 0) + MACHINE_USE_REPORT_MS
-			options.reportAfter(use.reason === "request" ? Math.max(0, next - options.now()) : 0)
 			return
 		}
 		const setup = (open.machine.setup_ms ?? 0) + (use.machine.setup_ms ?? 0)
@@ -57,24 +61,70 @@ export const makeMachineUses = (options: {
 			uses.map((other) => (other.id === open.id ? merged : other)),
 		)
 	}
-	/** Records every stored use; one that fails keeps its id and is tried again. */
+	/** Records every stored use; one that fails keeps its id for the next try. */
 	const report = async (): Promise<void> => {
 		const sending = stored().map((use) => ({ ...use, sending: true as const }))
 		options.kv.put(MACHINE_USES, sending)
 		options.kv.put(REPORTED_AT, options.now())
-		try {
-			for (const { sending: _, ...use } of sending) {
-				await options.record(use)
-				options.kv.put(
-					MACHINE_USES,
-					stored().filter(({ id }) => id !== use.id),
-				)
-			}
-		} finally {
-			if (stored().length > 0) {
-				options.reportAfter(MACHINE_USE_REPORT_MS)
-			}
+		for (const { sending: _, ...use } of sending) {
+			await options.record(use)
+			options.kv.put(
+				MACHINE_USES,
+				stored().filter(({ id }) => id !== use.id),
+			)
 		}
 	}
 	return { add, report }
+}
+
+interface Stretch {
+	readonly from: number
+	readonly to: number
+}
+
+/** What is kept of an awake machine, from the first work in it until it sleeps. */
+export interface AwakeMachine {
+	/** When work in it last began or ended. Looking at it is not work. */
+	readonly workedAt: number
+	/** Up to when the time of its background processes is reported. */
+	readonly reportedTo: number
+	/** Whether a process may have run since then. */
+	readonly processes: boolean
+	/** Longer work since then, which its own event or tool result reports. */
+	readonly work: ReadonlyArray<Stretch>
+}
+
+/** Work shorter than this may be reported twice when a process runs beside it. */
+export const COUNTED_WORK_MS = 10_000
+
+/** When background processes ran after `reportedTo`, beside the longer work that is reported by itself. */
+export const unreportedStretches = (
+	ran: ReadonlyArray<Stretch>,
+	{ reportedTo, work }: Pick<AwakeMachine, "reportedTo" | "work">,
+	now: number,
+): ReadonlyArray<Stretch> => {
+	const byStart = (a: Stretch, b: Stretch) => a.from - b.from
+	const merged: Array<Stretch> = []
+	for (const { from, to } of ran.toSorted(byStart)) {
+		const next = { from: Math.max(from, reportedTo), to: Math.min(to, now) }
+		const last = merged.at(-1)
+		if (next.to <= next.from) {
+			continue
+		}
+		if (last !== undefined && next.from <= last.to) {
+			merged[merged.length - 1] = { from: last.from, to: Math.max(last.to, next.to) }
+		} else {
+			merged.push(next)
+		}
+	}
+	return work.reduce<ReadonlyArray<Stretch>>(
+		(left, covered) =>
+			left.flatMap(({ from, to }) =>
+				[
+					{ from, to: Math.min(to, covered.from) },
+					{ from: Math.max(from, covered.to), to },
+				].filter((part) => part.to > part.from),
+			),
+		merged,
+	)
 }

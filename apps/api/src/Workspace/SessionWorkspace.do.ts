@@ -20,12 +20,14 @@ import type { MachineScript } from "./ProcessTools.ts"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import * as Predicate from "effect/Predicate"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
@@ -90,8 +92,13 @@ import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { hasSetup, machineSetupOf, runSetup } from "./MachineSetup.ts"
 import type { LayerBuildOutcome } from "./EnvironmentLayers.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
-import { makeMachineUses } from "./MachineUse.ts"
-import type { MachineUse } from "./MachineUse.ts"
+import {
+	COUNTED_WORK_MS,
+	MACHINE_USE_REPORT_MS,
+	makeMachineUses,
+	unreportedStretches,
+} from "./MachineUse.ts"
+import type { AwakeMachine, MachineUse } from "./MachineUse.ts"
 import {
 	layerStatus,
 	layerSnapshot,
@@ -204,8 +211,9 @@ const readGitIdentity = Schema.decodeUnknownOption(AgentGitIdentity)
 const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
-/** When background processes began to be all that keeps the machine awake. */
-const HELD_SINCE = "machine-held-since"
+const AWAKE_MACHINE = "awake-machine"
+/** How soon a machine that was busy at its check is looked at again. */
+const BUSY_CHECK_MS = 60_000
 const FINISH_SAVE = "finish-save"
 const CHECK_WAKES = "check-wakes"
 const REPORT_MACHINE_USES = "report-machine-uses"
@@ -947,13 +955,49 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						await Promise.allSettled(stored)
 					},
 					touched: () => {
-						storage.kv.delete(HELD_SINCE)
-						fork(stayAwake)
+						const now = Date.now()
+						storage.kv.put(AWAKE_MACHINE, {
+							reportedTo: now,
+							processes: false,
+							work: [],
+							...awakeMachine(),
+							workedAt: now,
+						} satisfies AwakeMachine)
+						fork(checkLater)
+					},
+					processes: (ran) => {
+						const awake = awakeMachine()
+						if (awake === undefined) {
+							return
+						}
+						const now = Date.now()
+						storage.kv.put(AWAKE_MACHINE, {
+							...awake,
+							reportedTo: now,
+							processes: ran.some(({ running }) => running),
+							work: [],
+						} satisfies AwakeMachine)
+						for (const { from, to } of unreportedStretches(ran, awake, now)) {
+							machineUses.add({
+								reason: "background_process",
+								turn: preparedEnvironment()?.turn ?? 1,
+								machine: { started_at: new Date(from).toISOString(), duration_ms: to - from },
+							})
+						}
 					},
 					serviceConfig: environmentConfig,
 					setup: () => machineSetupOf(environmentConfig()),
 					provision: provisionMachine,
-					ran: noteMachineTime,
+					ran: (startedAt, ms) => {
+						noteMachineTime(startedAt, ms)
+						const awake = awakeMachine()
+						if (awake !== undefined && ms >= COUNTED_WORK_MS) {
+							storage.kv.put(AWAKE_MACHINE, {
+								...awake,
+								work: [...awake.work, { from: startedAt, to: startedAt + ms }],
+							} satisfies AwakeMachine)
+						}
+					},
 					startPaused: () => call(api.newWorkPaused(sessionId)),
 					environment: sandboxEnvironment,
 					gitIdentity: () => Option.getOrUndefined(readGitIdentity(storage.kv.get(GIT_IDENTITY))),
@@ -1335,8 +1379,23 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 				}
 
+				const awakeMachine = () => storage.kv.get<AwakeMachine>(AWAKE_MACHINE)
+				/** The next look at the machine asks when this process ran. */
+				const processStarted = (): void => {
+					const awake = awakeMachine()
+					if (awake !== undefined) {
+						storage.kv.put(AWAKE_MACHINE, { ...awake, processes: true } satisfies AwakeMachine)
+					}
+				}
 				const machineScript: MachineScript = (script, args, options, signal) =>
 					machine.script(["bash", "-c", script, "bash", ...args], options, signal)
+				/** A script that only looks at the machine, or stops something in it. */
+				const passiveScript: MachineScript = (script, args, options, signal) =>
+					machine.script(
+						["bash", "-c", script, "bash", ...args],
+						{ ...options, internal: true, passive: true },
+						signal,
+					)
 
 				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
 				const holdWake = (process: WakingProcess): boolean => {
@@ -1511,6 +1570,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								},
 								signal,
 							).catch((error: unknown) => failed(messageOf(error)))
+							if (call.name === "process_start") {
+								processStarted()
+							}
 							if (call.name !== "process_list" || result.isError) {
 								return result
 							}
@@ -1660,7 +1722,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							.schedule(SLEEP, { after, payload: null })
 							.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 					)
-				const stayAwake = Effect.suspend(() => sleepAfter(Duration.millis(machineSize().idleMs)))
+				/** Keeps the check that is already ahead, so that work in the machine never puts it off. */
+				const checkLater = Effect.gen(function* () {
+					const planned = yield* idle.getStatus(SLEEP)
+					if (planned === undefined || planned.scheduledAt <= (yield* Clock.currentTimeMillis)) {
+						yield* sleepAfter(Duration.millis(machineSize().idleMs))
+					}
+				}).pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 				const retrySleep = Effect.suspend(() =>
 					sleepAfter(Duration.millis(machine.sleepRetryMs(machineSize().idleMs))),
 				)
@@ -1675,6 +1743,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const slept = await machine.sleep()
 					if (slept) {
 						clearPersistedMountState(storage.kv)
+						storage.kv.delete(AWAKE_MACHINE)
 						if (waking().length > 0) {
 							await runPromise(checkWakesAfter(0))
 						}
@@ -1745,11 +1814,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					reportAfter: (ms) => fork(reportUsesAfter(ms)),
 				})
 				const usesReport = yield* makeCallback(REPORT_MACHINE_USES, (_: null) =>
-					Effect.promise(machineUses.report).pipe(
-						Effect.catchCause((cause) =>
-							Effect.logWarning("Machine time not recorded yet", sessionId, cause),
-						),
-					),
+					Effect.promise(machineUses.report),
 				)
 				const reportUsesAfter = (ms: number) =>
 					usesReport
@@ -1765,6 +1830,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					withCallSignal(
 						signal,
 						async () => {
+							await reportProcesses()
 							try {
 								return await work()
 							} finally {
@@ -1777,25 +1843,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						signal,
 					)
 
-				// Background processes alone hold the machine awake for only so long, counted from the
-				// first idle check they passed since a command last ran.
-				const heldTooLong = async (): Promise<boolean> => {
-					if (machine.busy()) {
-						storage.kv.delete(HELD_SINCE)
-						return false
+				/**
+				 * Asks the machine when its background processes ran, unless it was asked lately, so that
+				 * their time is recorded before the work that starts now.
+				 */
+				const reportProcesses = async (): Promise<void> => {
+					const awake = awakeMachine()
+					if (
+						awake?.processes === true &&
+						machine.awake() &&
+						Date.now() - awake.reportedTo >= MACHINE_USE_REPORT_MS
+					) {
+						await machine.shouldStayAwake()
 					}
-					const now = Date.now()
-					const since = storage.kv.get<number>(HELD_SINCE) ?? now
-					storage.kv.put(HELD_SINCE, since)
-					const { idleMs } = machineSize()
-					machineUses.add({
-						reason: "background_process",
-						turn: preparedEnvironment()?.turn ?? 1,
-						machine: { started_at: new Date(now - idleMs).toISOString(), duration_ms: idleMs },
-					})
-					const seconds =
-						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
-					return now - since >= seconds * 1000
 				}
 				/** A process left running is work too, so pausing new work ends it at the next idle check. */
 				const workPaused = () =>
@@ -1803,37 +1863,42 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						void runPromise(Effect.logWarning("Pause not read", sessionId, error))
 						return false
 					})
+				/** How long until the machine is looked at again, or undefined when it is to sleep now. */
+				const nextCheck = async (held: boolean): Promise<number | undefined> => {
+					const { idleMs } = machineSize()
+					if (machine.busy()) {
+						return Math.min(idleMs, BUSY_CHECK_MS)
+					}
+					const quietMs = Date.now() - (awakeMachine()?.workedAt ?? 0)
+					if (quietMs < idleMs) {
+						return idleMs - quietMs
+					}
+					if (!held) {
+						return undefined
+					}
+					const seconds =
+						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
+					const leftMs = seconds * 1000 - quietMs
+					if (leftMs > 0 && !(await workPaused())) {
+						return Math.min(idleMs, leftMs)
+					}
+					await runPromise(Effect.logInfo("Machine stopped with processes running", sessionId))
+					return undefined
+				}
+				// The next check is scheduled outside this run: the scheduler takes a schedule made inside it for
+				// a retry, and spaces those further and further apart.
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
-					Effect.flatMap(Effect.promise(machine.shouldStayAwake), (held) =>
-						held
-							? Effect.flatMap(
-									Effect.promise(
-										async () => (await heldTooLong()) || (!machine.busy() && (await workPaused())),
-									),
-									(over) =>
-										over
-											? Effect.andThen(
-													Effect.logInfo("Machine stopped with processes running", sessionId),
-													putToSleep,
-												)
-											: stayAwake,
-								)
-							: putToSleep,
-					),
+					Effect.promise(async () => {
+						const next = await nextCheck(await machine.shouldStayAwake())
+						await runPromise(next === undefined ? putToSleep : sleepAfter(Duration.millis(next)))
+					}),
 				)
 
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end = await processEnd(
 						process.id,
-						machine.awake()
-							? (script, args, options, signal) =>
-									machine.script(
-										["bash", "-c", script, "bash", ...args],
-										{ ...options, internal: true },
-										signal,
-									)
-							: undefined,
+						machine.awake() ? passiveScript : undefined,
 						new AbortController().signal,
 					)
 					if (end === undefined) {
@@ -2025,13 +2090,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							const { answerProcessCall } = await import("./ProcessCalls.ts")
 							const answered = await fence.save(token, (signal) =>
 								metered("request", token.turn, signal, async () => {
-									await initializeWorkspace((await workspace()).fs)
+									const starts = call.type === "start"
+									if (starts) {
+										await initializeWorkspace((await workspace()).fs)
+									} else {
+										await runPromise(checkLater)
+									}
 									return answerProcessCall(
 										call,
-										machineScript,
+										starts ? machineScript : passiveScript,
 										{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
 										signal,
-									)
+									).finally(() => {
+										if (starts) {
+											processStarted()
+										}
+									})
 								}),
 							)
 							return (
@@ -2054,6 +2128,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								withCallSignal(
 									signal,
 									async () => {
+										await reportProcesses()
 										await initializeWorkspace((await workspace()).fs)
 										const raw = await answer(call, signal, token.turn, taskId)
 										const whole = oversizedWorkspaceText(call.name, raw)
@@ -2261,14 +2336,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							yield* wakeCheck
 								.cancel(CHECK_WAKES)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
-							yield* usesReport
-								.cancel(REPORT_MACHINE_USES)
-								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* pendingSave
 								.cancel(FINISH_SAVE)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* Effect.promise(() => fence.drain())
 							yield* Effect.promise(() => machine.settledSetup())
+							yield* Effect.promise(async () => {
+								await machine.shouldStayAwake()
+								await machineUses.report()
+							}).pipe(
+								Effect.sandbox,
+								Effect.retry({ times: 2, schedule: Schedule.exponential("1 second") }),
+								Effect.timeout("1 minute"),
+								Effect.catchCause((cause) =>
+									Effect.logError("Machine time lost with its workspace", sessionId, cause),
+								),
+							)
+							yield* usesReport
+								.cancel(REPORT_MACHINE_USES)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							if (yield* Effect.promise(() => machine.remove())) {
 								yield* Effect.logInfo("Machine removed", sessionId)
 							}
