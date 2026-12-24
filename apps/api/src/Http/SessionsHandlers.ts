@@ -3494,19 +3494,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					) {
 						return yield* sessionView(current, agent)
 					}
-					if (Option.isSome(workspaces) && current.turn > 0) {
-						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
-							Effect.timeoutOption("6 seconds"),
-							Effect.tapError((error) =>
-								Effect.logWarning(
-									"Workspace checkpoint failed before runtime switch",
-									sessionId,
-									error.cause,
-								),
-							),
-							Effect.ignore,
-						)
-					}
 					const nextRuntime: SessionRuntime = {
 						harness: selectedHarness,
 						model,
