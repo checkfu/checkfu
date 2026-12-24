@@ -273,6 +273,9 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 					eventPayload: { type: "user.message", content: [], actor: inputId },
 					...more,
 				})
+			const from = (actor: string) => ({
+				eventPayload: { type: "user.message", content: [], actor },
+			})
 			const end = () => store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
 			const opened = await measureAsync(() => send("alice"))
 			expect(opened.value).toMatchObject({ status: "started", turn: 1, priorInputs: [] })
@@ -293,7 +296,10 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			// Waiting across a restart.
 			await send("carol", { awaitingAdmission: true })
 			store = makeSessionStore(sql, { now: () => 5000 })
-			expect(await send("dave")).toMatchObject({ turn: 3, priorInputs: [{ event_id: "carol" }] })
+			expect(await send("dave", from("carol"))).toMatchObject({
+				turn: 3,
+				priorInputs: [{ event_id: "carol" }],
+			})
 			expect(store.getTurnActor(3)).toBe("carol")
 			end()
 
@@ -308,7 +314,10 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				atMs: 4000,
 			})
 			store.releaseScheduledInput("due", 5000)
-			expect(await send("erin")).toMatchObject({ turn: 4, priorInputs: [{ event_id: "due" }] })
+			expect(await send("erin", from("due"))).toMatchObject({
+				turn: 4,
+				priorInputs: [{ event_id: "due" }],
+			})
 			expect(store.getTurnActor(4)).toBe("due")
 			end()
 
