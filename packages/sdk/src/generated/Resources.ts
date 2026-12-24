@@ -702,6 +702,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"budgets", "update">,
 		EndpointJsonBody<"budgets", "update">
 	>
+	readonly "capabilities.retrieve": OperationShape<
+		EndpointParams<"auth", "capabilities">,
+		EndpointQuery<"auth", "capabilities">,
+		RequestBody<"auth", "capabilities">,
+		EndpointSuccess<"auth", "capabilities">,
+		EndpointJsonSuccess<"auth", "capabilities">,
+		EndpointJsonBody<"auth", "capabilities">
+	>
 	readonly "catalogEntries.list": OperationShape<
 		EndpointParams<"catalog_entries", "list">,
 		RelaxOptionalProps<EndpointQuery<"catalog_entries", "list">>,
@@ -6057,6 +6065,45 @@ export class EffectBudgetsResource {
 							decodeResponse(CheckfuApi, { group: "budgets", endpoint: "update" }),
 						),
 					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectCapabilitiesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have. */
+	retrieve(
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"auth", "capabilities">>, CheckfuSdkError>
+	retrieve(
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"auth", "capabilities">, CheckfuSdkError>
+	retrieve(
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"auth", "capabilities"> | WithResponse<EndpointSuccess<"auth", "capabilities">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("capabilities.retrieve", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.capabilities.retrieve",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.auth.capabilities({
+							responseMode: "decoded-and-response",
+						}),
+				),
 			),
 			options,
 		)
@@ -15742,6 +15789,7 @@ export class EffectResources {
 	readonly automationRuns: EffectAutomationRunsResource
 	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
+	readonly capabilities: EffectCapabilitiesResource
 	readonly catalogEntries: EffectCatalogEntriesResource
 	readonly codingTasks: EffectCodingTasksResource
 	readonly custody: EffectCustodyResource
@@ -15776,6 +15824,7 @@ export class EffectResources {
 		this.automationRuns = new EffectAutomationRunsResource(runtime)
 		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
+		this.capabilities = new EffectCapabilitiesResource(runtime)
 		this.catalogEntries = new EffectCatalogEntriesResource(runtime)
 		this.codingTasks = new EffectCodingTasksResource(runtime)
 		this.custody = new EffectCustodyResource(runtime)

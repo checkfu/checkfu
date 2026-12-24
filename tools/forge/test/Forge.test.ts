@@ -492,6 +492,7 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/budgets/{budget_id}",
 			},
+			{ group: "capabilities", name: "retrieve", httpMethod: "GET", path: "/v1/capabilities" },
 			{
 				group: "catalog-entries",
 				name: "list",

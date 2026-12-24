@@ -4288,6 +4288,50 @@
 					}
 				}
 			},
+			"GET /v1/capabilities": {
+				"operationId": "auth.capabilities",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "4fe970f22964499dc3f4c9f6e19764ff9f48e6c8f885424f684a921fac85bbfe"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/catalog_entries": {
 				"operationId": "catalog_entries.list",
 				"parameters": [
@@ -21698,6 +21742,11 @@
 				"required": ["metered_runs", "steps", "tool_calls"],
 				"schemaHash": "4a53ba45007a2be087c946c18f18b1baa39bdd9bc8f421fc9fc74700dc01f80a"
 			},
+			"Capabilities": {
+				"fields": ["capabilities", "limits", "revision", "type"],
+				"required": ["capabilities", "limits", "revision", "type"],
+				"schemaHash": "9766f75aa5703f1bde64853f16c0da17be4f76bb6b8c898d321009de15c4c242"
+			},
 			"CatalogEntry": {
 				"fields": [
 					"api",
@@ -25366,6 +25415,7 @@
 					"budgetsResume",
 					"budgetsRetrieve",
 					"budgetsUpdate",
+					"capabilitiesRetrieve",
 					"catalogEntriesList",
 					"catalogEntriesOpenapiDocumentRetrieve",
 					"catalogEntriesRetrieve",
@@ -27016,6 +27066,11 @@
 			"budgets.update": {
 				"httpMethod": "POST",
 				"path": "/v1/budgets/{budget_id}",
+				"kind": "unary"
+			},
+			"capabilities.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/capabilities",
 				"kind": "unary"
 			},
 			"catalogEntries.list": {
@@ -30423,6 +30478,16 @@
 					"type": "INT"
 				}
 			]
+		},
+		"checkfu capabilities": {
+			"command": "checkfu capabilities",
+			"args": [],
+			"flags": []
+		},
+		"checkfu capabilities retrieve": {
+			"command": "checkfu capabilities retrieve",
+			"args": [],
+			"flags": []
 		},
 		"checkfu catalog-entries": {
 			"command": "checkfu catalog-entries",

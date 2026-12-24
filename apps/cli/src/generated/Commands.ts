@@ -5546,6 +5546,22 @@ const budgetsUpdateCommand = CommandMake(
 	),
 )
 
+const capabilitiesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "capabilities retrieve",
+	apiGroup: "auth",
+	apiEndpoint: "capabilities",
+	hasBody: false,
+	flags: [],
+}
+
+const capabilitiesRetrieveCommand = CommandMake("retrieve", {}, (flags) =>
+	invokeGeneratedOperation(capabilitiesRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have.",
+	),
+)
+
 const catalogEntriesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "catalog-entries list",
 	apiGroup: "catalog_entries",
@@ -17003,6 +17019,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CapabilitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesOpenapiDocumentExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CodingTasksExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17060,6 +17077,7 @@ export const buildGeneratedResourceCommands = <
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
+	readonly capabilities?: CapabilitiesExtras
 	readonly "catalog-entries"?: CatalogEntriesExtras
 	readonly "catalog-entries:openapi-document"?: CatalogEntriesOpenapiDocumentExtras
 	readonly "coding-tasks"?: CodingTasksExtras
@@ -17246,6 +17264,13 @@ export const buildGeneratedResourceCommands = <
 				budgetsRetrieveCommand,
 				budgetsUpdateCommand,
 				...(extras?.["budgets"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("capabilities").pipe(
+			CommandWithDescription("Show what this deployment can do"),
+			CommandWithSubcommands([
+				capabilitiesRetrieveCommand,
+				...(extras?.["capabilities"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("catalog-entries").pipe(

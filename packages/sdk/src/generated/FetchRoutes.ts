@@ -159,6 +159,8 @@ export const budgetsRetrieve =
 	"budgets.retrieve GET /v1/budgets/{budget_id} 0" as SdkFetchRoute<"budgets.retrieve">
 export const budgetsUpdate =
 	"budgets.update POST /v1/budgets/{budget_id} 24" as SdkFetchRoute<"budgets.update">
+export const capabilitiesRetrieve =
+	"capabilities.retrieve GET /v1/capabilities 0" as SdkFetchRoute<"capabilities.retrieve">
 export const catalogEntriesList =
 	"catalogEntries.list GET /v1/catalog_entries 0 query kind tier page limit" as SdkFetchRoute<"catalogEntries.list">
 export const catalogEntriesRetrieve =
