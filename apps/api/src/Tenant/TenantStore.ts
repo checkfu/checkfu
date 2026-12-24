@@ -72,6 +72,21 @@ export const TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
 export const TENANT_STORAGE_COUNT_BATCH = 20
 /** Alarm job kind used by `TenantDO` for the daily count of each workspace's stored bytes. */
 export const TENANT_STORAGE_COUNT_JOB_KIND = "tenant_storage_count"
+/**
+ * What an erased workspace's own object keeps: its schema, the marks that refuse a late write, and
+ * the ids of deleted files, artifacts, sessions and tokens. None holds anything a person wrote.
+ */
+const KEPT_AFTER_ERASURE = new Set([
+	"schema_meta",
+	"schema_compat",
+	"tenant_meta",
+	"workspace_byte_erasure",
+	"files_v2",
+	"artifacts_v2",
+	"retired_sessions",
+	"session_token_cutoffs",
+])
+
 /** Singleton `alarm_jobs` identifier for the daily storage count. */
 export const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 /** Alarm job kind used by `TenantDO` for recurring retention pruning. */
@@ -1937,6 +1952,23 @@ ORDER BY 1 LIMIT ?`,
 		}
 	}
 
+	const eraseWorkspaceRecords = (): void =>
+		sql.transaction(() => {
+			const tables = sqlAll(
+				sql,
+				String.raw`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\_cf\_%' ESCAPE '\' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT LIKE 'alchemy\_%' ESCAPE '\'`,
+			).map((row) => rowString(row, "name"))
+			for (const table of tables) {
+				if (!KEPT_AFTER_ERASURE.has(table)) {
+					sql.exec(`DELETE FROM "${table}"`)
+				}
+			}
+			sql.exec("UPDATE files_v2 SET filename = '', filename_search = '', origin_path = ''")
+			sql.exec(
+				"UPDATE artifacts_v2 SET name = '', name_search = '', manifest = '', capabilities = '', made_from = ''",
+			)
+		})
+
 	const deleteUsageLedgerRowsByWorkspace = (workspaceId: string): number => {
 		sql.transaction(() => {
 			if (pendingSessionCleanup(workspaceId).length) {
@@ -2216,6 +2248,7 @@ ORDER BY 1 LIMIT ?`,
 		pendingSessionCleanup,
 		confirmSessionCleanup,
 		deleteUsageLedgerRowsByWorkspace,
+		eraseWorkspaceRecords,
 	}
 }
 

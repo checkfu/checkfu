@@ -140,6 +140,16 @@ export const MemoryVersions = Effect.gen(function* () {
 				})
 })
 
+/** Erases every saved version of a store's memories. The store's repository holds nothing else. */
+export const eraseMemoryVersions = Effect.fnUntraced(function* (store: TenantMemoryStoreRecord) {
+	if (store.lineage_id === "") {
+		return
+	}
+	const versions = (yield* RepoClient).forLineage(store.lineage_id)
+	const refs = yield* versions.listRefs()
+	yield* versions.deleteRefsAndGc(refs.map((ref) => ref.refName))
+})
+
 export const sessionAuthor = (sessionId: string) => `session:${sessionId}`
 export const automationRunAuthor = (runId: string) => `automation_run:${runId}`
 

@@ -377,6 +377,8 @@ export type TenantObjectShape = {
 		granularity: TenantUsageSeriesGranularity,
 	) => Effect.Effect<TenantUsageSeriesResult>
 	readonly deleteUsageLedgerRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
+	/** Erases every record of the workspace this object belongs to. Never called on the directory. */
+	readonly eraseWorkspaceRecords: () => Effect.Effect<void>
 
 	// --- Control Plane (Workspaces, Named API Keys, Audit Chain, Budgets, Erasure, Webhooks) ---
 	readonly getWorkspace: (id: string) => Effect.Effect<TenantWorkspaceRecord | null>
@@ -1394,6 +1396,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
 				aggregateUsageLedgerSeries: (filter, granularity) =>
 					Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
+				eraseWorkspaceRecords: () => Effect.sync(() => store().eraseWorkspaceRecords()),
 				deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
 					Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
 

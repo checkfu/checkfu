@@ -5302,6 +5302,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			return { resolved: true }
 		})
 
+	const eraseAutomation: AutomationRunExecutorService["eraseAutomation"] = Effect.fnUntraced(
+		function* (automationId, workspaceId) {
+			const outputs = Option.getOrUndefined(outputsOpt)
+			if (outputs !== undefined) {
+				yield* Effect.orDie(
+					withRuntime(
+						outputs.eraseAutomation({
+							workspace_id: workspaceId,
+							automation_id: AutomationId.make(automationId),
+						}),
+					),
+				)
+			}
+			yield* automations.forAutomation(automationId).erase()
+		},
+	)
+
+	const eraseRun: AutomationRunExecutorService["eraseRun"] = Effect.fnUntraced(function* (runId) {
+		const run = automations.forRun(runId)
+		const { branch_ids = [] } = parseRunPosition((yield* run.getDetails()).position_json)
+		yield* Effect.forEach(branch_ids, eraseRun, { discard: true })
+		yield* run.erase()
+	})
+
 	const requestCancel: AutomationRunExecutorService["requestCancel"] = (runId) =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(runId)
@@ -5756,6 +5780,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		settleRun,
 		drivePiece,
 		requestCancel,
+		eraseAutomation,
+		eraseRun,
 		recoverRun,
 		findRecoverableStep,
 		dispatchPlatformPage,

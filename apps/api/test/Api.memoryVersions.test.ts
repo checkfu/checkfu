@@ -1,6 +1,9 @@
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { DEFAULT_WORKSPACE_ID, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { RepoClient } from "../src/Repo/RepoClient.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -158,6 +161,17 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 				expect(noReason.status).toBe(400)
 				const noMemory = yield* call<unknown>("GET", `${base}/mem_missing/versions`)
 				expect(noMemory.status).toBe(404)
+
+				// Deleting the store erases the history with it.
+				const record = yield* (yield* TenantClient)
+					.forTenant(DEFAULT_WORKSPACE_ID)
+					.getMemoryStoreV2(MemoryStoreId.make(store.body.id))
+				const versions = (yield* RepoClient).forLineage(record?.lineage_id ?? "")
+				const saved = (yield* versions.listRefs())[0]?.commitId ?? ""
+				expect(yield* versions.getCommit(saved)).not.toBeNull()
+				expect((yield* call("DELETE", `/v1/memory_stores/${store.body.id}`)).status).toBe(200)
+				expect(yield* versions.listRefs()).toEqual([])
+				expect(yield* versions.getCommit(saved)).toBeNull()
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {
