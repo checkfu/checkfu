@@ -75,6 +75,27 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("names the nested group that has the command, in errors and in help", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, hint] of [
+					[["webhooks", "deliveries"], "Did you mean checkfu webhooks:deliveries?"],
+					[["webhooks", "redeliver"], "Did you mean checkfu webhooks:deliveries redeliver?"],
+				] as const) {
+					const result = yield* cli.run([...args])
+					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(hint)
+				}
+				const unknown = yield* cli.run(["webhooks", "nonsense"])
+				expect(unknown.stderr).toContain("Unknown subcommand")
+				expect(unknown.stderr).not.toContain("Did you mean")
+				expect((yield* cli.run(["webhooks", "--help"])).stdout).toMatch(
+					/webhooks:deliveries +Inspect and replay webhook deliveries/u,
+				)
+			}),
+		),
+	)
 	it.live(
 		"says what it is waiting for when flags are wrong and an empty stdin pipe stays open",
 		() =>
