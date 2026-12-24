@@ -8,6 +8,7 @@ import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protoco
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
+import type { WorkspaceEdit } from "./WorkspaceEdit.ts"
 import type { OutputBytes, OutputRead, OutputsListing } from "./SessionOutputs.ts"
 import type {
 	RepositoryMount,
@@ -53,12 +54,11 @@ export interface SessionWorkspacesService {
 		token: TurnToken,
 		step: RunVerifyStep,
 	) => Effect.Effect<RunVerification, HarnessCallFailed>
-	/** Writes a file into the workspace under the turn's fence and saves it as a commit; a refusal says why. */
-	readonly writeWorkspaceFile: (
+	/** Changes a file of the workspace under the turn's fence and saves it as a commit; a refusal says why. */
+	readonly editWorkspaceFile: (
 		sessionId: string,
 		token: TurnToken,
-		path: string,
-		content: Uint8Array,
+		edit: WorkspaceEdit,
 	) => Effect.Effect<string | undefined, HarnessCallFailed>
 	/** Puts the saved workspace back to an earlier commit, recorded against `turn`. */
 	readonly restoreWorkspace: (

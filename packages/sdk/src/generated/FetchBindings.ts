@@ -4463,6 +4463,26 @@ export class SessionsWorkspaceResource {
 		this.#runtime = runtime
 	}
 
+	/** Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	deleteFile(
+		sessionId: PromiseOperationTypes["sessions.workspace.deleteFile"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.deleteFile"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.deleteFile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.deleteFile",
+				method: "DELETE",
+				path: "/v1/sessions/{session_id}/workspace/files",
+				safety: "idempotent",
+				query: ["path", "expected_commit", "expected_sha256"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
 	/** List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
 	listCommits(
 		sessionId: PromiseOperationTypes["sessions.workspace.listCommits"]["path"]["session_id"],
@@ -4505,6 +4525,25 @@ export class SessionsWorkspaceResource {
 				query: ["path", "page", "limit"],
 			},
 			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	moveFile(
+		sessionId: PromiseOperationTypes["sessions.workspace.moveFile"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.moveFile"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.moveFile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.moveFile",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/workspace/files/move",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
 			options,
 		)
 	}
@@ -9187,6 +9226,11 @@ export type JsonRequiresActionStopReason = {
 	readonly type: "requires_action"
 	readonly event_ids: ReadonlyArray<string>
 }
+export type JsonTurnCost = {
+	readonly micro_usd: number | null
+	readonly unpriced_requests: number
+	readonly settled: boolean
+}
 export type JsonSessionRunToolCall = {
 	readonly id: string
 	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
@@ -9228,6 +9272,7 @@ export type JsonUpdateMemoryBodyInput = {
 		| { readonly type: "content_sha256"; readonly content_sha256: string }
 		| undefined
 }
+export type JsonAgentEffort = "low" | "medium" | "high" | "xhigh" | "max"
 export type JsonOAuthClientDeleted = { readonly id: string; readonly type: "oauth_client_deleted" }
 export type JsonOAuthClient = {
 	readonly id: string
@@ -9429,6 +9474,23 @@ export type JsonSessionDeleted = { readonly id: string; readonly type: "session_
 export type JsonForkSessionBodyInput = {
 	readonly at_seq?: number | undefined
 	readonly title?: string | null | undefined
+	readonly overrides?:
+		| {
+				readonly model?: string | JsonAgentModelInput | undefined
+				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined
+				readonly system?: string | null | undefined
+				readonly mcp_servers?:
+					| ReadonlyArray<{
+							readonly type: "url"
+							readonly name: string
+							readonly url: string
+							readonly send_caller_token?: boolean | undefined
+					  }>
+					| undefined
+				readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
+		  }
+		| undefined
+	readonly model_spend_limit_micro_usd?: number | null | undefined
 }
 export type JsonSessionHistoryImportResource = {
 	readonly type: "session_history_import"
@@ -9460,6 +9522,7 @@ export type JsonUpdateSessionBodyInput = {
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
 		| undefined
 	readonly model_spend_limit_micro_usd?: number | null | undefined
+	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 }
 export type JsonSessionBrowserLiveViewResource = {
 	readonly type: "session_browser_live_view"
@@ -9616,10 +9679,17 @@ export type JsonSessionWorkspaceEntry = {
 	readonly path: string
 	readonly size: number | null
 }
+export type JsonMoveWorkspaceFileBodyInput = {
+	readonly from: string
+	readonly to: string
+	readonly expected_commit?: string | undefined
+	readonly expected_sha256?: string | undefined
+}
 export type JsonSessionWorkspaceFile = {
 	readonly type: "session_workspace_file"
 	readonly path: string
 	readonly size: number
+	readonly sha256: string
 	readonly encoding: "utf8" | "base64"
 	readonly content: string
 }
@@ -9638,6 +9708,7 @@ export type JsonWriteWorkspaceFileBodyInput = {
 	readonly content: string
 	readonly encoding?: "utf8" | "base64" | undefined
 	readonly expected_commit?: string | undefined
+	readonly expected_sha256?: string | null | undefined
 }
 export type JsonUsageTotals = {
 	readonly requests: number
@@ -9930,6 +10001,7 @@ export type JsonAgentToolResultSessionEvent = {
 		readonly duration_ms: number
 		readonly setup_ms?: number
 	}
+	readonly subagent_session_id?: string
 	readonly subagent_id?: string
 }
 export type JsonAgentMcpToolUseSessionEvent = {
@@ -10043,6 +10115,12 @@ export type JsonSessionStatusIdleEvent = {
 			readonly ephemeral_1h_input_tokens: number
 		}
 	}
+	readonly cost?: {
+		readonly micro_usd: number | null
+		readonly unpriced_requests: number
+		readonly settled: boolean
+	}
+	readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
 }
 export type JsonSessionErrorSessionEvent = {
 	readonly id: string
@@ -10067,6 +10145,17 @@ export type JsonSessionArchivedEvent = {
 	readonly created_at: string
 	readonly processed_at: string | null
 }
+export type JsonSessionSubagentIdleEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.subagent_idle"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly subagent_session_id: string
+	readonly subagent_turn: number
+	readonly subagent_stop_reason: { readonly type: string } | null
+	readonly subagent_usage: { readonly input_tokens: number; readonly output_tokens: number }
+}
 export type JsonSessionEvent =
 	| JsonSystemMessageSessionEvent
 	| JsonUserMessageSessionEvent
@@ -10088,6 +10177,7 @@ export type JsonSessionEvent =
 	| JsonSessionErrorSessionEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
+	| JsonSessionSubagentIdleEvent
 export type JsonSessionEventPreview =
 	| {
 			readonly type: "event_start"
@@ -10123,6 +10213,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionErrorSessionEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
+	| JsonSessionSubagentIdleEvent
 	| {
 			readonly type: "event_start"
 			readonly event: { readonly id: string; readonly type: "agent.message" | "agent.thinking" }
@@ -13793,6 +13884,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -14214,6 +14306,7 @@ export interface PromiseOperationTypes {
 				readonly replaced_by?: string
 				readonly context_window?: number | null
 				readonly max_output_tokens?: number | null
+				readonly efforts?: ReadonlyArray<JsonAgentEffort>
 				readonly pricing?:
 					| {
 							readonly type: "catalog"
@@ -14257,6 +14350,7 @@ export interface PromiseOperationTypes {
 			readonly replaced_by?: string
 			readonly context_window?: number | null
 			readonly max_output_tokens?: number | null
+			readonly efforts?: ReadonlyArray<JsonAgentEffort>
 			readonly pricing?:
 				| {
 						readonly type: "catalog"
@@ -14520,6 +14614,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -15708,6 +15803,7 @@ export interface PromiseOperationTypes {
 						| "session.error"
 						| "session.status_terminated"
 						| "session.archived"
+						| "session.subagent_idle"
 				  >
 				| undefined
 			readonly include?: "thinking" | undefined
@@ -15828,6 +15924,7 @@ export interface PromiseOperationTypes {
 							readonly duration_ms: number
 							readonly setup_ms?: number
 						}
+						readonly subagent_session_id?: string
 						readonly subagent_id?: string
 				  }
 				| {
@@ -15944,6 +16041,12 @@ export interface PromiseOperationTypes {
 								readonly ephemeral_1h_input_tokens: number
 							}
 						}
+						readonly cost?: {
+							readonly micro_usd: number | null
+							readonly unpriced_requests: number
+							readonly settled: boolean
+						}
+						readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
 				  }
 				| {
 						readonly id: string
@@ -15967,6 +16070,20 @@ export interface PromiseOperationTypes {
 						readonly type: "session.archived"
 						readonly created_at: string
 						readonly processed_at: string | null
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.subagent_idle"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly subagent_session_id: string
+						readonly subagent_turn: number
+						readonly subagent_stop_reason: { readonly type: string } | null
+						readonly subagent_usage: {
+							readonly input_tokens: number
+							readonly output_tokens: number
+						}
 				  }
 			>
 			readonly next_page: string | null
@@ -16427,6 +16544,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -16475,6 +16593,7 @@ export interface PromiseOperationTypes {
 				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
+				readonly cost?: JsonTurnCost | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 				readonly tool_call_count: number
 				readonly handed_off: boolean
@@ -16513,6 +16632,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -16609,6 +16729,25 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 		}
 	}
+	"sessions.workspace.deleteFile": {
+		readonly path: { readonly session_id: string }
+		readonly query: {
+			readonly path: string
+			readonly expected_commit?: string | undefined
+			readonly expected_sha256?: string | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly type: "session_workspace_file_deleted"
+			readonly path: string
+			readonly commit: {
+				readonly type: "session_workspace_commit"
+				readonly id: string
+				readonly message: string
+				readonly created_at: string
+			} | null
+		}
+	}
 	"sessions.workspace.listCommits": {
 		readonly path: { readonly session_id: string }
 		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
@@ -16634,6 +16773,22 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly data: ReadonlyArray<JsonSessionWorkspaceEntry>
 			readonly next_page: string | null
+		}
+	}
+	"sessions.workspace.moveFile": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonMoveWorkspaceFileBodyInput
+		readonly result: {
+			readonly type: "session_workspace_file_moved"
+			readonly from: string
+			readonly to: string
+			readonly commit: {
+				readonly type: "session_workspace_commit"
+				readonly id: string
+				readonly message: string
+				readonly created_at: string
+			} | null
 		}
 	}
 	"sessions.workspace.readFile": {
@@ -16671,6 +16826,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session_workspace_file_written"
 			readonly path: string
 			readonly bytes: number
+			readonly sha256: string
 			readonly commit: {
 				readonly type: "session_workspace_commit"
 				readonly id: string
