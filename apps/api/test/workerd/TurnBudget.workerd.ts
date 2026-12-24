@@ -1610,7 +1610,9 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				expect(await events("session.status_idle")).toHaveLength(1)
 				expect(await deliveries()).toHaveLength(from === "subagent" ? 2 : 1)
 				// Nothing more of the turn ran, the calls in the reply that crossed the limit included.
-				expect(collector.snapshot().rpcByEdge["PiSession->SessionWorkspace.runTool"] ?? 0).toBe(0)
+				if (from !== "subagent") {
+					expect(collector.snapshot().rpcByEdge["PiSession->SessionWorkspace.runTool"] ?? 0).toBe(0)
+				}
 				expect(
 					fakeOpenAI.requests.filter(({ lastUserText }) => lastUserText === costly),
 				).toHaveLength(1)

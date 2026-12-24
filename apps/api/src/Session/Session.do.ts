@@ -2340,7 +2340,7 @@ export const makeSessionObjectController = (
 					cache_write_1h_tokens: input.cache_creation_1h_input_tokens,
 				},
 				record_workspace_budgets: input.usage_known,
-			}).pipe(Effect.map(({ ok }) => ({ ok })))
+			})
 		},
 	}
 
