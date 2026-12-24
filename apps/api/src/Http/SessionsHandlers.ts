@@ -125,6 +125,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -248,6 +249,7 @@ import {
 	sha256Json,
 	toApiError,
 	recordCommandRejection,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
@@ -2323,6 +2325,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						config_json: JSON.stringify(config),
 						metadata_json: encodeResourceMetadata(environmentMetadata(undefined)),
 					})
+					if (created.status === "erasing") {
+						return yield* rejectWorkspaceErasing(workspaceId)
+					}
 					if (created.status === "created") {
 						yield* tenants.directory.registerEnvironmentDirectory(defaultId, workspaceId)
 						yield* tenant.recordListingRows(
@@ -2866,43 +2871,51 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
-				const opened = yield* runner.openSession({
-					...baseline,
-					created_by_member: yield* ActingMember,
-					session_id: id,
-					workspace_id: workspaceId,
-					agent_id: agentId,
-					agent_version: given.agent_version,
-					environment_id: environmentId,
-					harness: pinnedReady.harness,
-					model: overrideModel?.id ?? pinnedReady.model.id,
-					agent_default_model_spend_limit_micro_usd:
-						pinnedReady.default_model_spend_limit_micro_usd ?? null,
-					title,
-					metadata_json:
-						payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),
-					...(overrides === undefined ? {} : { overrides_json: overrides }),
-					resources,
-					mcp_server_credentials: decodeMcpServerCredentials(
-						given.text || NO_MCP_SERVER_CREDENTIALS,
-					),
-					machine_credentials:
-						given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
-					vault_ids: vaultIds,
-					...connect,
-					...(key === undefined ? {} : { key }),
-					...(spendLimit.model_spend_limit_micro_usd === undefined
-						? {}
-						: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),
-					...(idempotencyKey === undefined
-						? {}
-						: {
-								idempotency: {
-									key_hash: sessionCreateKey(idempotencyKey),
-									fingerprint: bodyFingerprint,
-								},
-							}),
-				})
+				const opened = yield* runner
+					.openSession({
+						...baseline,
+						created_by_member: yield* ActingMember,
+						session_id: id,
+						workspace_id: workspaceId,
+						agent_id: agentId,
+						agent_version: given.agent_version,
+						environment_id: environmentId,
+						harness: pinnedReady.harness,
+						model: overrideModel?.id ?? pinnedReady.model.id,
+						agent_default_model_spend_limit_micro_usd:
+							pinnedReady.default_model_spend_limit_micro_usd ?? null,
+						title,
+						metadata_json:
+							payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),
+						...(overrides === undefined ? {} : { overrides_json: overrides }),
+						resources,
+						mcp_server_credentials: decodeMcpServerCredentials(
+							given.text || NO_MCP_SERVER_CREDENTIALS,
+						),
+						machine_credentials:
+							given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
+						vault_ids: vaultIds,
+						...connect,
+						...(key === undefined ? {} : { key }),
+						...(spendLimit.model_spend_limit_micro_usd === undefined
+							? {}
+							: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),
+						...(idempotencyKey === undefined
+							? {}
+							: {
+									idempotency: {
+										key_hash: sessionCreateKey(idempotencyKey),
+										fingerprint: bodyFingerprint,
+									},
+								}),
+					})
+					.pipe(
+						Effect.catchDefect((defect) =>
+							Predicate.isTagged(defect, "WorkspaceErasing")
+								? rejectWorkspaceErasing(workspaceId)
+								: Effect.die(defect),
+						),
+					)
 
 				if (given.experimentId !== undefined) {
 					yield* tenants

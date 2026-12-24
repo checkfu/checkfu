@@ -107,6 +107,7 @@ import {
 	requireEmptyBody,
 	reusedKey,
 	rejectArchived,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
@@ -1199,6 +1200,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							idempotency_fingerprint: identity.options.commandId,
 						}),
 			})
+			if (created.status === "erasing") {
+				return yield* rejectWorkspaceErasing(workspaceId)
+			}
 			if (created.status === "conflict" || created.status === "already_exists") {
 				return yield* reusedKey
 			}

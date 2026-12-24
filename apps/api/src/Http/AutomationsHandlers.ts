@@ -159,6 +159,7 @@ import {
 	rejectWorkspacePaused,
 	reusedKey,
 	rejectArchived,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -1730,23 +1731,26 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				yield* autoStub.setPollingCursor(CREATE_CMD_KEY, commandId)
 			}
 			yield* tenants.directory.registerAutomationDirectory(id, workspaceId)
-			yield* tenant
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id: workspaceId,
-							created_at: createdConfig.createdAt,
-							name: payload.name,
-							revision: 1,
-							agent_id,
-							status: LISTED,
-							parent_session_id: null,
-						}),
-					],
-					[],
-				)
-				.pipe(Effect.ignore)
+			const listed = yield* tenant.recordListingRows(
+				[
+					makeAutomationListingRow({
+						id,
+						workspace_id: workspaceId,
+						created_at: createdConfig.createdAt,
+						name: payload.name,
+						revision: 1,
+						agent_id,
+						status: LISTED,
+						parent_session_id: null,
+					}),
+				],
+				[],
+			)
+			if (listed === false) {
+				yield* autoStub.erase()
+				yield* tenants.directory.deleteAutomationDirectory(id)
+				return yield* rejectWorkspaceErasing(workspaceId)
+			}
 			const snapshot = yield* autoStub.getDetails()
 			if (!snapshot.platformEditing) {
 				yield* tenant.indexPlatform({

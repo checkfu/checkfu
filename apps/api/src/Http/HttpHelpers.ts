@@ -190,6 +190,9 @@ export const rejectArchived = (message: string, resourceId?: string) =>
 		...(resourceId === undefined ? {} : { resource_id: resourceId }),
 	})
 
+export const rejectWorkspaceErasing = (workspaceId: string) =>
+	reject(409, `Workspace ${workspaceId} is being erased.`)
+
 /** Refuses a request that would start new work in a workspace its operator paused. */
 export const rejectWorkspacePaused = (workspaceId: string) =>
 	reject(409, `Workspace ${workspaceId} is paused and is not starting new work.`, {
