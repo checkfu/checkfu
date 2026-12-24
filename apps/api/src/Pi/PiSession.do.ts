@@ -56,6 +56,7 @@ import {
 } from "./PiProviderRuntime.ts"
 import type { PiProviderRuntimeService } from "./PiProviderRuntime.ts"
 import { readRefreshedPrices } from "./RefreshedPrices.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
 export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
@@ -446,7 +447,7 @@ export const PiSessionLive = PiSession.make(
 					),
 				})
 				return session
-			}),
+			}).pipe(withObjectLogs({ session_id: raw.id.name })),
 		)
 	}),
 ).pipe(Layer.provide(Cloudflare.R2.ReadBucketBinding))

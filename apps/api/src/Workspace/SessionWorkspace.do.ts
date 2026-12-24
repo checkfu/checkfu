@@ -171,6 +171,7 @@ import {
 	throwIfCallStopped,
 	withCallSignal,
 } from "./CallSignal.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
@@ -870,7 +871,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									fork(
 										Effect.logInfo("Environment layer built").pipe(
 											Effect.annotateLogs({
-												session_id: sessionId,
 												environment_id: environmentId,
 												...built.manifest,
 											}),
@@ -922,7 +922,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									sandbox.restoredLayer === undefined
 										? "Machine set up from environment layer"
 										: "Machine set up from environment layer snapshot",
-								).pipe(Effect.annotateLogs({ session_id: sessionId, seconds: outcome.seconds })),
+								).pipe(Effect.annotateLogs({ seconds: outcome.seconds })),
 							)
 						}
 						return outcome
@@ -1194,7 +1194,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					await bindStorage().catch((error: unknown) => {
 						fork(
 							Effect.logWarning("Workspace storage could not be bound").pipe(
-								Effect.annotateLogs({ sessionId, error: String(error) }),
+								Effect.annotateLogs({ error: String(error) }),
 							),
 						)
 					})
@@ -1282,7 +1282,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (!signal.aborted) {
 								fork(
 									Effect.logWarning("The cloned repository could not be saved before turn 1").pipe(
-										Effect.annotateLogs({ sessionId, error: String(error) }),
+										Effect.annotateLogs({ error: String(error) }),
 									),
 								)
 							}
@@ -2099,6 +2099,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							cachedLocalWrites = undefined
 						}),
 				}
-			}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks)),
+			}).pipe(
+				withObjectLogs({ session_id: state.raw.id.name }),
+				Effect.provide(Cloudflare.DurableObjectCallbacks),
+			),
 	),
 ).pipe(Layer.provide(Cloudflare.R2.ReadWriteBucketBinding))

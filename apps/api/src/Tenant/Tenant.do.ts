@@ -130,6 +130,7 @@ import type {
 	TenantWorkspaceRecord,
 	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -1873,7 +1874,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
 					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
-			})
+			}).pipe(withObjectLogs({ workspace_id: state.raw.id.name }))
 		},
 	),
 )

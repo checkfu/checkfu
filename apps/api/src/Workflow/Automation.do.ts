@@ -34,6 +34,7 @@ import type {
 } from "./AutomationStore.ts"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type { ScheduleRearm, ScheduleTickInput } from "./AutomationScheduleFiring.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
 const SCHEDULE_TICK_JOB_KIND = "automation_schedule_tick"
@@ -490,6 +491,6 @@ export const AutomationDOLive = AutomationDO.make(
 					store().eraseAll()
 					await storage.deleteAlarm()
 				}),
-		})
+		}).pipe(withObjectLogs({ automation_id: state.raw.id.name }))
 	}),
 )
