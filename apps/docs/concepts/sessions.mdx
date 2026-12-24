@@ -192,6 +192,23 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 - **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives each person's runs and model cost.
 - **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
 
+### Search a person's earlier Sessions
+
+A history store lets one Session search what one person said, and what agents answered, in earlier Sessions. Its ID is the ID of the Session that reads it. Name the `actor` and 1 to 50 `members`: Agents, which cover every Session they ran for that person, or single Sessions.
+
+```sh
+checkfu history-stores set --history-store-id "$SESSION_ID" --name "Past orders" \
+  --actor user_42 --members '[{"type":"agent","id":"'"$AGENT_ID"'"}]'
+checkfu history-stores search --history-store-id "$SESSION_ID" --query "refund"
+```
+
+- **In the Session**: enable `history_search` and `history_read` by name in the Agent's `agent_toolset`. They are off by default, and work only in a turn whose `actor` is the store's.
+- **What is found**: messages from runs whose `actor` is the store's, in the 50 member Sessions used most recently. `more` is `true` when there are others. A run can be searched a few seconds after it finishes.
+- **What is left out**: `skipped` lists the member Sessions a search could not read. Other people's messages are never returned.
+- **Changing it**: `set` replaces the store. `checkfu history-stores delete` ends the access at once and keeps the Sessions.
+
+The endpoints are under `/v1/history_stores/{history_store_id}`.
+
 ### One request, no Session to keep
 
 `POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.

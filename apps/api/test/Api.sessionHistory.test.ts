@@ -231,6 +231,15 @@ it.live("searches and reads only the granted person's earlier member messages", 
 			status: 200,
 			body: { text: "zebra crossing is blue" },
 		})
+		expect(
+			yield* request("PUT", path, { ...config, members: [{ type: "agent", id: "agent_absent" }] }),
+		).toMatchObject({
+			status: 404,
+			body: { error: { message: "Agent agent_absent not found.", resource_id: "agent_absent" } },
+		})
+		expect(yield* request("GET", path)).toMatchObject({
+			body: { members: [{ type: "agent", id: agentId }] },
+		})
 		expect((yield* request("DELETE", path)).status).toBe(200)
 		expect((yield* request("POST", path + "/read", { session_id: source, seq: 1 })).status).toBe(
 			404,
