@@ -21690,7 +21690,7 @@
 			"AgentDraft": {
 				"fields": ["base_version", "changes", "updated_at"],
 				"required": ["base_version", "changes", "updated_at"],
-				"schemaHash": "b29f03f7c32e976a0ab3aa8acefd8990b6e504894bb960e9a7929783925a34fa"
+				"schemaHash": "a36d33cbe7588c0fc483a1fab2f44f5409c45f129669966ef9b500b49846bef3"
 			},
 			"AgentGitIdentity": {
 				"fields": ["email", "name"],

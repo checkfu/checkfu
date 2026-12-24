@@ -242742,7 +242742,7 @@
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 8,
-												"description": "How many subagents may run at once (default: 4)"
+												"description": "How many subagents may run at once"
 											},
 											"agents": {
 												"type": "array",
@@ -242767,6 +242767,7 @@
 												"maxItems": 8
 											}
 										},
+										"required": ["max_concurrent"],
 										"additionalProperties": false
 									},
 									{

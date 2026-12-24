@@ -214,6 +214,7 @@ import {
 	GitHubRepositoryResource,
 	MAX_SESSION_RESOURCES,
 	AgentSkills,
+	AgentSubagents,
 	RequestedAgentSubagents,
 	RequiresActionTimeoutSeconds,
 	AgentGitIdentity,
@@ -1128,6 +1129,8 @@ export const CreateAgentBody = Schema.Struct({
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
 
+const REPLACEMENT_SUBAGENTS_DESCRIPTION = "Replacement subagent settings. null turns subagents off."
+
 /** Request body schema for updating an agent and creating a new version. */
 export const UpdateAgentBody = Schema.Struct({
 	version: Schema.optionalKey(
@@ -1179,7 +1182,7 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	subagents: Schema.optionalKey(
 		Schema.NullOr(RequestedAgentSubagents).annotate({
-			description: "Replacement subagent settings. null turns subagents off.",
+			description: REPLACEMENT_SUBAGENTS_DESCRIPTION,
 		}),
 	),
 	requires_action_timeout_seconds: Schema.optionalKey(
@@ -1229,9 +1232,12 @@ export const UpdateAgentBody = Schema.Struct({
 export type UpdateAgentBody = typeof UpdateAgentBody.Type
 
 /** The fields a draft changes: what an update sends, less its version check and its target. */
-export const AgentDraftChanges = Schema.Struct(
-	Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
-)
+export const AgentDraftChanges = Schema.Struct({
+	...Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(AgentSubagents).annotate({ description: REPLACEMENT_SUBAGENTS_DESCRIPTION }),
+	),
+})
 /** Decoded type of the fields a draft changes. */
 export type AgentDraftChanges = typeof AgentDraftChanges.Type
 

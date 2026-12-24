@@ -5,58 +5,13 @@ import type { DefaultsByOperation, DefaultsPlan } from "../ResponseDefaults.ts"
 /** Values the API's schemas fill in for response fields an older server leaves out, by operation. */
 export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"agents.archive": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.create": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.getByKey": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.list": {
 		object: {
@@ -66,20 +21,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 						object: {
 							skills: { default: [] },
 							subagents: { default: null },
-							draft: {
-								default: null,
-								plan: {
-									object: {
-										changes: {
-											plan: {
-												object: {
-													subagents: { plan: { object: { max_concurrent: { default: 4 } } } },
-												},
-											},
-										},
-									},
-								},
-							},
+							draft: { default: null },
 						},
 					},
 				},
@@ -87,76 +29,16 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"agents.publish": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.putByKey": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.retrieve": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.rollback": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.suggestInstructions": {
 		object: {
@@ -199,22 +81,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"agents.update": {
-		object: {
-			skills: { default: [] },
-			subagents: { default: null },
-			draft: {
-				default: null,
-				plan: {
-					object: {
-						changes: {
-							plan: {
-								object: { subagents: { plan: { object: { max_concurrent: { default: 4 } } } } },
-							},
-						},
-					},
-				},
-			},
-		},
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
 	"agents.versions.list": {
 		object: {
@@ -224,20 +91,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 						object: {
 							skills: { default: [] },
 							subagents: { default: null },
-							draft: {
-								default: null,
-								plan: {
-									object: {
-										changes: {
-											plan: {
-												object: {
-													subagents: { plan: { object: { max_concurrent: { default: 4 } } } },
-												},
-											},
-										},
-									},
-								},
-							},
+							draft: { default: null },
 						},
 					},
 				},
