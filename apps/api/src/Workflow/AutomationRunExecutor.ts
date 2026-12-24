@@ -117,7 +117,7 @@ import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
 import { makeAutomationPoll } from "./AutomationPolling.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
 import { LocalAutomationRun } from "./AutomationRun.do.ts"
-import { AutomationRunExecutor } from "./AutomationRunExecutorService.ts"
+import { AutomationRunExecutor, startEventRun } from "./AutomationRunExecutorService.ts"
 import type {
 	AutomationRunExecutorService,
 	RecoverableStepCandidate,
@@ -4084,12 +4084,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (duplicate !== undefined) {
 				return { status: "fired" as const, run_id: duplicate.run_id }
 			}
-			const started = yield* startRunInternal({
-				automation_id: input.automation_id,
-				workspace_id: input.workspace_id,
-				trigger_type: "mcp",
-				delivery: input.delivery,
-			})
+			const started = yield* startEventRun(
+				startRunInternal({
+					automation_id: input.automation_id,
+					workspace_id: input.workspace_id,
+					trigger_type: "mcp",
+					delivery: input.delivery,
+					slot_id: input.receipt_id,
+				}),
+				Effect.map(
+					tenants.forTenant(input.workspace_id).getMcpEventSubscription(input.subscription_id),
+					(current) =>
+						current !== null && current.status !== "revoked" && current.status !== "erased",
+				),
+			)
 			if (started.status === "not_found" || started.status === "archived") {
 				return { status: "not_found" as const }
 			}
@@ -4097,7 +4105,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return { status: "conflict" as const }
 			}
 			if (started.status === "at_capacity" || started.status === "starting") {
-				return { status: "rate_limited" as const, retry_at_ms: started.retry_at_ms }
+				return started
 			}
 			yield* autoStub.recordMcpEventFiring({
 				firing_id: input.receipt_id,

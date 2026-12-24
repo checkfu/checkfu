@@ -547,11 +547,11 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			Effect.gen(function* () {
 				const made = yield* send("POST", "/v1/eval_sets", {
 					name: "First",
-					cases: [{ id: "a", input: "Hello" }],
+					cases: [{ id: "a", input: "Hello", expected: "Hi" }],
 					graders: [{ type: "contains" }],
 				})
 				const saved = yield* send("POST", `/v1/eval_sets/${made.body.id}`, {
-					cases: [{ id: "b", input: "Hi" }],
+					cases: [{ id: "b", input: "Hi", expected: "Hello" }],
 				})
 				expect([saved.status, saved.body.version]).toEqual([200, 2])
 				const missing = yield* send("POST", "/v1/eval_sets/evset_000000000000000000000000", {

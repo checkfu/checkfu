@@ -175,6 +175,8 @@ checkfu sessions:runs create --session-id "$SESSION_ID" --prompt "Summarize the 
 | `stopped`         | Ended by interrupt, spend or tool call limit, or archive. |
 | `failed`          | Ended by `session.error` (returned in `run.error`).       |
 
+A `queued` run has `held_by` when the turn before it stopped at a spend limit or was refused, such as `{"type": "budget_reached"}`. It then waits for your next message, which starts both; raise a spend limit first. A message sent with `wait: true` answers at once in this case.
+
 - **Structured output**: `output_schema` (up to 16,384 characters) validates the final reply (raw JSON or a single fenced JSON block), sets `run.output` and `run.output_grade`, and retries up to `output_schema_retries` (`0`–`5`) inside the same run when invalid. Cannot be combined with `while_running: "steer"`.
 - **Workspace diff**: `GET /v1/sessions/{session_id}/runs/{run_id}/diff` returns changed `files` and a unified `patch` for text files under 256 KiB (~500 changed lines; sets `patch_truncated` when trimmed).
 - **Trace pointers**: Runs include `text`, `usage`, up to 100 `tool_calls` (`tool_call_count` total), and `first_event_seq`..`last_event_seq`.

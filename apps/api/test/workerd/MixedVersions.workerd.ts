@@ -1,54 +1,16 @@
-import { execFileSync } from "node:child_process"
-import { mkdtemp, readdir, rename, rm, symlink, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, it } from "vitest"
+import { apiModule as path, checkoutPreviousRelease, git } from "./PreviousReleaseCheckout.ts"
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 import { AUTH_HEADERS, REPO_ROOT, userMessage, parseResponseJson } from "./WorkerdStack.ts"
-
-const git = (...args: ReadonlyArray<string>) =>
-	execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" }).trim()
-const path = (root: string, name: string) => JSON.stringify(join(root, "apps/api", name + ".ts"))
-const stableTag = /^v\d+\.\d+\.\d+$/u
 
 it(
 	"recovers the same pending turn and settlement across both Worker version pairings",
 	{ tags: ["acceptance"], timeout: 840_000 },
 	async ({ signal }) => {
-		const previousTag =
-			process.env["CHECKFU_UPGRADE_FROM_TAG"] ||
-			git("tag", "--merged", "HEAD^", "--sort=-version:refname")
-				.split("\n")
-				.find((tag) => stableTag.test(tag))
-		if (!previousTag || !stableTag.test(previousTag)) {
-			throw new Error("Expected a previous stable release tag.")
-		}
-		const previous = git("rev-parse", `refs/tags/${previousTag}^{commit}`)
-		const candidate = git("rev-parse", "HEAD")
-		expect(candidate).not.toBe(previous)
-		const folder = await mkdtemp(join(tmpdir(), "worker-skew-"))
-		const released = join(folder, "released")
+		const { previous, candidate, folder, released, remove } = await checkoutPreviousRelease()
 		try {
-			git("worktree", "add", "--detach", released, previous)
-			execFileSync("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
-				cwd: released,
-				stdio: "inherit",
-			})
-			// Alchemy plans both stacks in one process. Share matching third-party runtimes so
-			// Effect's Redacted registry can read configuration across the two revisions.
-			const store = "node_modules/.bun"
-			const installed = new Set(await readdir(join(REPO_ROOT, store)))
-			for (const name of await readdir(join(released, store))) {
-				if (!/^(?:effect|alchemy|@alchemy\.run\+cloudflare)@/u.test(name)) {
-					continue
-				}
-				if (!installed.has(name)) {
-					throw new Error("Incompatible planning dependency: " + name)
-				}
-				const target = join(released, store, name)
-				await rename(target, join(folder, name))
-				await symlink(join(REPO_ROOT, store, name), target, "dir")
-			}
 			const pairing = async (oldHost: boolean) => {
 				const api = oldHost ? REPO_ROOT : released
 				const host = oldHost ? released : REPO_ROOT
@@ -179,11 +141,7 @@ it(
 			}
 			expect(completed).toEqual(new Set([previous, candidate]))
 		} finally {
-			try {
-				git("worktree", "remove", "--force", released)
-			} finally {
-				await rm(folder, { recursive: true, force: true })
-			}
+			await remove()
 		}
 	},
 )

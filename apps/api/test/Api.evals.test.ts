@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
@@ -85,11 +86,12 @@ const addingModel = (system: string, prompt: string): string => {
 }
 
 describe("Eval set updates", () => {
-	const cases = [{ id: "a", input: "First" }]
+	const cases = [{ id: "a", input: "First", expected: "yes" }]
 	const graders = [{ type: "contains" }]
 	const largeCases = Array.from({ length: 64 }, (_, i) => ({
 		id: String(i),
-		input: "é".repeat(8170),
+		input: "é".repeat(8150),
+		expected: "yes",
 	}))
 	const code = (spaces: number) => [{ type: "code", script: "return true" + " ".repeat(spaces) }]
 	const bytes = (padding: number) =>
@@ -100,14 +102,14 @@ describe("Eval set updates", () => {
 	it.each([
 		{
 			label: "cases",
-			first: { cases: [{ id: "b", input: "Second" }] },
+			first: { cases: [{ id: "b", input: "Second", expected: "yes" }] },
 			second: { graders: [{ type: "exact_match" }] },
 			status: 200,
 		},
 		{
 			label: "graders",
 			first: { graders: [{ type: "exact_match" }] },
-			second: { cases: [{ id: "b", input: "Second" }] },
+			second: { cases: [{ id: "b", input: "Second", expected: "yes" }] },
 			status: 200,
 		},
 		{
@@ -561,7 +563,7 @@ describe("Evals", () => {
 		} finally {
 			await closeAll()
 		}
-	})
+	}, 15_000)
 
 	it("keeps each set version, grades JSON replies against a schema, and refuses what it cannot run", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer((model, context) =>
@@ -840,4 +842,234 @@ describe("Evals", () => {
 			await closeAll()
 		}
 	})
+})
+
+describe("Eval mistakes", () => {
+	const ran: Array<string> = []
+	const inWorld = (body: (call: Send) => Effect.Effect<void>) => async () => {
+		ran.length = 0
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			ran.push(extractLastUserText(context))
+			return makeAssistantReply(model, null, "yes", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					yield* body((method, path, payload) => call(fetch, method, path, payload))
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}
+	type Answer = {
+		readonly id: string
+		readonly status?: string
+		readonly better?: string
+		readonly error?: { readonly message: string; readonly code?: string }
+	}
+	type Send = (
+		method: "GET" | "POST" | "DELETE",
+		path: string,
+		body?: unknown,
+	) => Effect.Effect<{ readonly status: number; readonly body: Answer }>
+	const one = (id: string, expected?: string) => ({
+		id,
+		input: id,
+		...(expected === undefined ? {} : { expected }),
+	})
+	const prepare = (send: Send, cases: ReadonlyArray<unknown>) =>
+		Effect.gen(function* () {
+			const agent = yield* send("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })
+			const set = yield* send("POST", "/v1/eval_sets", {
+				name: "Set",
+				cases,
+				graders: [{ type: "contains" }],
+			})
+			expect(set.status).toBe(201)
+			const start = (more?: {
+				readonly environment_id?: string
+				readonly eval_set_version?: number
+			}) =>
+				send("POST", "/v1/eval_runs", {
+					eval_set_id: set.body.id,
+					agent_id: agent.body.id,
+					...more,
+				})
+			return { set: set.body.id, start }
+		})
+
+	it(
+		"refuses a text grader for a case with no expected text, on create and on update",
+		inWorld((send) =>
+			Effect.gen(function* () {
+				const { set } = yield* prepare(send, [one("a", "yes")])
+				for (const type of ["exact_match", "contains"]) {
+					for (const expected of [undefined, "", " "]) {
+						const cases = [one("a", "yes"), one("b", expected)]
+						const refused = {
+							status: 400,
+							body: {
+								error: {
+									message: `graders[0] is ${type}, which needs the expected text of every case. Case b has none.`,
+								},
+							},
+						}
+						const body = { cases, graders: [{ type }] }
+						expect(yield* send("POST", "/v1/eval_sets", { name: "No", ...body })).toMatchObject(
+							refused,
+						)
+						expect(yield* send("POST", `/v1/eval_sets/${set}`, body)).toMatchObject(refused)
+					}
+				}
+				const rubric = {
+					name: "Rubric",
+					cases: [one("a")],
+					graders: [{ type: "rubric", rubric: "?" }],
+				}
+				expect((yield* send("POST", "/v1/eval_sets", rubric)).status).toBe(201)
+			}),
+		),
+	)
+
+	it(
+		"compares two runs over the cases both ran",
+		inWorld((send) =>
+			Effect.gen(function* () {
+				const { set, start } = yield* prepare(send, [one("a", "yes"), one("b", "yes")])
+				const run = Effect.gen(function* () {
+					const { id } = (yield* start()).body
+					yield* send("GET", `/v1/eval_runs/${id}`).pipe(
+						Effect.repeat({
+							until: ({ body }) => body.status === "completed",
+							schedule: Schedule.spaced("5 millis"),
+						}),
+					)
+					return id
+				})
+				const first = yield* run
+				yield* send("POST", `/v1/eval_sets/${set}`, {
+					cases: [one("a", "yes"), one("b", "no"), one("c", "yes"), one("d", "yes")],
+				})
+				const second = yield* run
+				// The second run passes three cases to two, but only because its set has more of them.
+				expect(yield* send("GET", `/v1/eval_runs/${first}/compare?with=${second}`)).toMatchObject({
+					status: 200,
+					body: { better: "base" },
+				})
+			}),
+		),
+	)
+
+	it(
+		"starts no run in an environment that is missing or archived, or in a paused workspace",
+		inWorld((send) =>
+			Effect.gen(function* () {
+				const { set, start } = yield* prepare(send, [one("a", "yes")])
+				const missing = "env_000000000000000000000000"
+				expect(yield* start({ environment_id: missing })).toMatchObject({
+					status: 404,
+					body: { error: { message: `Environment ${missing} not found.` } },
+				})
+				const old = (yield* send("POST", "/v1/environments", { name: "Old" })).body.id
+				yield* send("POST", `/v1/environments/${old}/archive`)
+				const archived = yield* start({ environment_id: old })
+				expect(archived.status).toBe(409)
+				expect(yield* start({ eval_set_version: 9 })).toMatchObject({
+					status: 404,
+					body: { error: { message: `Eval set ${set} version 9 not found.` } },
+				})
+				yield* send("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+					admission: { new_work: "paused" },
+				})
+				expect(yield* start()).toMatchObject({
+					status: 409,
+					body: { error: { code: "workspace_paused" } },
+				})
+				expect(yield* send("GET", `/v1/eval_sets/${set}/runs`)).toMatchObject({
+					body: { data: [] },
+				})
+				expect(ran).toEqual([])
+			}),
+		),
+	)
+
+	it.each(["before", "after"] as const)(
+		"loses no paid case when the request dies just %s the run is stored",
+		async (cut) => {
+			const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+				ran.push(extractLastUserText(context))
+				return makeAssistantReply(model, null, "yes", 1, 1)
+			})
+			ran.length = 0
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const tenants = yield* TenantClient
+						const { fetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspace) => {
+									const client = tenants.forTenant(workspace)
+									return {
+										...client,
+										createEvalRun: (input) =>
+											Effect.andThen(
+												cut === "before" ? Effect.void : client.createEvalRun(input),
+												Effect.die(new Error("The Worker was stopped")),
+											),
+									}
+								},
+							}),
+						)
+						const send: Send = (method, path, payload) => call(fetch, method, path, payload)
+						const { set, start } = yield* prepare(send, [one("a", "yes"), one("b", "yes")])
+						expect((yield* start()).status).toBe(500)
+						yield* Effect.sleep("300 millis")
+						expect(ran).toEqual([])
+
+						const runs = () =>
+							call<{ readonly data: ReadonlyArray<EvalRun> }>(
+								fetch,
+								"GET",
+								`/v1/eval_sets/${set}/runs`,
+							)
+						if (cut === "before") {
+							expect((yield* runs()).body.data).toEqual([])
+							return
+						}
+						const [found] = (yield* runs()).body.data
+						const id = found?.id ?? "none"
+						// Reads at the same moment each find cases to send.
+						const [run] = yield* Effect.all([settledRun(fetch, id), settledRun(fetch, id)], {
+							concurrency: 2,
+						})
+						expect(run).toMatchObject({ status: "completed", summary: { cases: 2, passed: 2 } })
+						expect(ran.toSorted()).toEqual(["a", "b"])
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
+
+	it(
+		"answers 404 for the runs of a set that does not exist, and names a run deleted with its set",
+		inWorld((send) =>
+			Effect.gen(function* () {
+				const { set, start } = yield* prepare(send, [one("a", "yes")])
+				const { id } = (yield* start()).body
+				yield* send("DELETE", `/v1/eval_sets/${set}`)
+				expect(yield* send("GET", `/v1/eval_runs/${id}`)).toMatchObject({
+					status: 404,
+					body: { error: { message: `Eval run ${id} not found.` } },
+				})
+				expect(
+					(yield* send("GET", "/v1/eval_sets/evset_000000000000000000000000/runs")).status,
+				).toBe(404)
+			}),
+		),
+	)
 })

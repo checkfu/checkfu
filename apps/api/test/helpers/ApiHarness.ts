@@ -43,6 +43,8 @@ import { WorkflowHttp, WorkflowModel, SessionInputsUnresolved } from "@checkfu/d
 import { makeAutomationModelService } from "../../src/Workflow/AutomationModel.ts"
 import type { WorkflowModelDispatch } from "../../src/Workflow/AutomationModel.ts"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
+import { AutomationClient } from "../../src/Workflow/AutomationClient.ts"
+import type { AutomationClientService } from "../../src/Workflow/AutomationClient.ts"
 import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
 import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
 import { AutomationRunExecutorLive } from "../../src/Workflow/AutomationRunExecutor.ts"
@@ -445,6 +447,7 @@ export const makePiDurableTestLayer = (
 		executionEnv,
 		vaults,
 		wrapSessionClient,
+		wrapAutomationClient = (client) => client,
 		beforePrepare,
 		steer,
 		abortGrace = AbortGrace.defaultValue(),
@@ -466,6 +469,7 @@ export const makePiDurableTestLayer = (
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
+		readonly wrapAutomationClient?: (client: AutomationClientService) => AutomationClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		/** Answers for the harness when a message asks to steer the running turn; it refuses when omitted. */
 		readonly steer?: (text: string) => "steered" | "idle"
@@ -1197,7 +1201,13 @@ export const makePiDurableTestLayer = (
 		interruptTimeout,
 		settleMargin: "50 millis",
 	})
-	const automationClient = makeAutomationClientMemory(undefined, { tenants: tenantClient.service })
+	const automationMemory = makeAutomationClientMemory(undefined, { tenants: tenantClient.service })
+	const automationService = wrapAutomationClient(automationMemory.service)
+	const automationClient = {
+		...automationMemory,
+		service: automationService,
+		layer: Layer.succeed(AutomationClient, automationService),
+	}
 	const admission = lateAdmissionRunner()
 	let liveWebhookEvents: WebhookEvents["Service"] | undefined
 	const evalSettlement = makeEvalSettlement()

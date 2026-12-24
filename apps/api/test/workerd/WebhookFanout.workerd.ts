@@ -1293,6 +1293,41 @@ it(
 )
 
 it(
+	"restarts a failing workspace deletion once when two deletes arrive together",
+	{ timeout: 300_000 },
+	async () => {
+		const worker = await startDeletionWorker()
+		try {
+			const send = (path: string) => fetch(`${worker.baseUrl}${path}`, { method: "POST" })
+			const pages = async () => {
+				const res = await fetch(`${worker.baseUrl}/delete/waiting-attempts`)
+				const attempts = parseResponseJson<Array<string>>(
+					"GET",
+					"/delete/waiting-attempts",
+					res.status,
+					await res.text(),
+				)
+				return attempts.map((attempt) => {
+					const { phase, step } = JSON.parse(attempt) as { phase: string; step: number }
+					return `${phase} ${step}`
+				})
+			}
+			expect((await send("/delete/twice")).status).toBe(200)
+			// The failures wait 2, 4, 8 and then 16 seconds.
+			const failing = ["runs 0", "sessions 1", "sessions 1", "sessions 1", "sessions 1"]
+			await expect.poll(pages, { timeout: 30_000 }).toEqual(failing)
+			expect((await send("/delete/twice-repaired")).status).toBe(200)
+			const restarted = [...failing, "runs 2", "sessions 3"]
+			await expect.poll(pages, { timeout: 8000 }).toEqual(restarted)
+			await pauseMs(20_000)
+			expect(await pages()).toEqual(restarted)
+		} finally {
+			await worker.stop()
+		}
+	},
+)
+
+it(
 	"keeps healthy webhook delivery independent across pages and workspaces during retry bursts",
 	{ timeout: 360_000 },
 	async () => {

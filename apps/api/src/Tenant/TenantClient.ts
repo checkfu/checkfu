@@ -11,6 +11,7 @@ import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
+import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
 import { sha256Hex } from "./TenantStore.ts"
 import type {
 	TenantAgentRecord,
@@ -78,8 +79,9 @@ export interface TenantClientService {
 	readonly resolveSessionWorkspace: (sessionId: string) => Effect.Effect<string>
 	readonly resolveAutomationWorkspace: (automationId: string) => Effect.Effect<string>
 	/**
-	 * Whether the operator paused new work in the workspace. Every start of a turn, run, or machine
-	 * asks this first. A failed read fails the caller, so nothing starts on an unknown answer.
+	 * Whether the workspace starts no new work: the operator paused it or it is being deleted. Every
+	 * start of a turn, run, or machine asks this first. A failed read fails the caller, so nothing
+	 * starts on an unknown answer.
 	 */
 	readonly workspacePaused: (workspaceId: string) => Effect.Effect<boolean>
 	/**
@@ -101,6 +103,10 @@ export interface TenantWorkspaceAdmission {
 export class TenantClient extends Context.Service<TenantClient, TenantClientService>()(
 	"@checkfu/api/TenantClient",
 ) {}
+
+const startsNoWork = (workspace: TenantWorkspaceRecord | null): boolean =>
+	workspace !== null &&
+	(workspace.paused || workspace.status === "erasing" || workspace.status === "erased")
 
 const makeClientService = (
 	stub: (tenantId: string, role: TenantRpcRole) => TenantStub,
@@ -141,11 +147,10 @@ const makeClientService = (
 	return {
 		forTenant,
 		directory,
-		workspacePaused: (workspaceId) =>
-			Effect.map(directory.getWorkspace(workspaceId), (workspace) => workspace?.paused === true),
+		workspacePaused: (workspaceId) => Effect.map(directory.getWorkspace(workspaceId), startsNoWork),
 		workspaceAdmission: (workspaceId) =>
 			Effect.map(directory.getWorkspace(workspaceId), (workspace) => ({
-				paused: workspace?.paused === true,
+				paused: startsNoWork(workspace),
 				max_running_sessions:
 					workspace?.max_running_sessions ?? DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
 				event_archive_after_turns: workspace?.event_archive_after_turns ?? null,

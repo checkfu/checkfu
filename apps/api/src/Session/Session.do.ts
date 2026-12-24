@@ -301,6 +301,7 @@ export const makeSessionObjectController = (
 		(storeInstance ??= makeSessionStore(options.sql, {
 			...(options.spillover === undefined ? {} : { spillover: options.spillover }),
 			...(options.now === undefined ? {} : { now: options.now }),
+			awaitingAdmission,
 		}))
 
 	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))

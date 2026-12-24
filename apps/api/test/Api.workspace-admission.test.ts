@@ -1,4 +1,4 @@
-import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -6,6 +6,21 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import { SessionId } from "@checkfu/domain/Session"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { parseRunPosition } from "../src/Workflow/AutomationRunRecords.ts"
+import { fireScheduleTick } from "../src/Workflow/AutomationScheduleFiring.ts"
+import {
+	firstWorkspaceDeletionStep,
+	runWorkspaceDeletionStep,
+} from "../src/Workspaces/WorkspaceDeletion.ts"
+import type {
+	WorkspaceDeletionServices,
+	WorkspaceDeletionStep,
+} from "../src/Workspaces/WorkspaceDeletion.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
@@ -52,14 +67,17 @@ const tenantsOf = (admission: "readable" | "unreadable") =>
 	)
 
 const inWorld = async (
-	body: (call: Call) => Effect.Effect<void, never, TenantClient>,
+	body: (
+		call: Call,
+	) => Effect.Effect<void, never, AutomationClient | SessionClient | WorkspaceDeletionServices>,
 	admission: "readable" | "unreadable" = "readable",
 	beforeReply: () => Promise<void> = async () => {},
+	options?: Parameters<typeof makePiDurableTestLayer>[1],
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(async (model) => {
 		await beforeReply()
 		return makeAssistantReply(model, null, "ok", 1, 1)
-	})
+	}, options)
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -343,3 +361,188 @@ it(
 		)
 	},
 )
+
+const workspaceWith = (
+	call: Call,
+	graph: { readonly start: string; readonly nodes: Readonly<Record<string, Schema.JsonObject>> },
+) =>
+	Effect.gen(function* () {
+		const workspace = WorkspaceId.make(
+			idOf((yield* call("POST", "/v1/workspaces", { name: "Leaving" })).body),
+		)
+		const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+		const post = (path: string, payload?: unknown) => call("POST", path, payload, headers)
+		const agent = idOf((yield* post("/v1/agents", { name: "A", model: "gpt-4o-mini" })).body)
+		const environment_id = idOf((yield* post("/v1/environments", { name: "E" })).body)
+		const created = yield* post("/v1/automations", { name: "W", agent, environment_id, ...graph })
+		expect(created.status, JSON.stringify(created.body)).toBe(201)
+		return { workspace, headers, post, agent, environment_id, automation: idOf(created.body) }
+	})
+
+const finishDeletion = (workspace: WorkspaceId) =>
+	Effect.gen(function* () {
+		let step: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(workspace)
+		for (let pages = 0; step !== null && pages < 50; pages++) {
+			step = yield* runWorkspaceDeletionStep(step)
+		}
+		expect((yield* (yield* TenantClient).directory.getWorkspace(workspace))?.status).toBe("erased")
+	})
+
+it("starts no scheduled run in a workspace that is being deleted, and does not try it again", async () => {
+	await inWorld((call) =>
+		Effect.gen(function* () {
+			const { directory } = yield* TenantClient
+			const { startRun } = yield* AutomationRunExecutor
+			const { workspace, automation } = yield* workspaceWith(call, {
+				start: "done",
+				nodes: { done: { type: "end", result: "Done" } },
+			})
+			const at = yield* Clock.currentTimeMillis
+			const tick = (scheduledAt: number) =>
+				fireScheduleTick((input) =>
+					Effect.tap(startRun(input), ({ status }) =>
+						Effect.sync(() => {
+							started.push(status)
+						}),
+					),
+				)({
+					automationId: automation,
+					workspaceId: workspace,
+					status: "active",
+					scheduleJson: JSON.stringify({ type: "once", at: scheduledAt }),
+					scheduledAt,
+				})
+			const started: Array<string> = []
+			yield* tick(at - 1)
+			yield* directory.beginWorkspaceErasure(workspace, false)
+			expect(yield* tick(at)).toEqual({ type: "stop" })
+			expect(started).toEqual(["started", "workspace_paused"])
+			yield* finishDeletion(workspace)
+		}),
+	)
+})
+
+it("ends the running turn of a workspace that is being deleted without starting its queued message", async () => {
+	let release = () => {}
+	const held = new Promise<void>((resolve) => {
+		release = resolve
+	})
+	let replies = 0
+	const published: Array<string> = []
+	try {
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					const { workspace, post, agent, environment_id } = yield* workspaceWith(call, {
+						start: "done",
+						nodes: { done: { type: "end", result: "Done" } },
+					})
+					const session = SessionId.make(
+						idOf((yield* post("/v1/sessions", { agent, environment_id })).body),
+					)
+					const runner = yield* SessionRunner
+					const ids = { session_id: session, workspace_id: workspace }
+					yield* runner.sendUserMessage({ ...ids, text: "One" })
+					yield* Effect.suspend(() => Effect.succeed(replies)).pipe(
+						Effect.repeat({ until: (seen) => seen === 1, schedule: Schedule.spaced("5 millis") }),
+					)
+					yield* runner.sendUserMessage({ ...ids, text: "Two" })
+					const request = { ...ids, request_id: "req_1", model: "gpt-4o-mini" }
+					expect(
+						yield* runner.beginModelUsage({ ...request, turn: 1, provider: "openai" }),
+					).toMatchObject({ allowed: true })
+					yield* tenants.directory.beginWorkspaceErasure(workspace, false)
+					yield* runner.settleModelUsage({
+						...request,
+						agent_id: agent,
+						status: "settled",
+						input_tokens: 1,
+						output_tokens: 1,
+						total_tokens: 2,
+						cost_micro_usd: 10,
+						priced: true,
+					})
+					release()
+					expect(yield* runner.waitForTurnSettlement(session, 1, "10 seconds")).toMatchObject({
+						settled: true,
+						snapshot: { status: "idle", turn: 1, usage: { input_tokens: 1, output_tokens: 1 } },
+					})
+					yield* Effect.sleep("100 millis")
+					yield* (yield* SessionClient).forSession(session).flushTenantOutbox()
+					expect(replies).toBe(1)
+					expect(yield* runner.getSession(session, workspace)).toMatchObject({ turn: 1 })
+					expect(
+						(yield* tenants.forTenant(workspace).listUsageLedgerRows({ workspace_id: workspace }))
+							.totals.requests,
+					).toBe(1)
+					expect(published).toContain("session.status_idled")
+					yield* finishDeletion(workspace)
+				}),
+			"readable",
+			async () => {
+				replies += 1
+				await held
+			},
+			{ webhookPublicationCompleted: ({ event_type }) => published.push(event_type) },
+		)
+	} finally {
+		release()
+	}
+})
+
+it("opens no session for a run whose wait ends in a workspace that is being deleted", async () => {
+	let replies = 0
+	await inWorld(
+		(call) =>
+			Effect.gen(function* () {
+				const { directory } = yield* TenantClient
+				const automations = yield* AutomationClient
+				const executor = yield* AutomationRunExecutor
+				const { workspace, post, automation } = yield* workspaceWith(call, {
+					start: "hold",
+					nodes: {
+						hold: { type: "wait", for: 600, then: { out: "ask" } },
+						ask: {
+							type: "agent",
+							prompt: "Hi",
+							then: { done: "done", needs_action: "done", error: "done" },
+						},
+						done: { type: "end", result: "Done" },
+					},
+				})
+				const run = automations.forRun(
+					idOf((yield* post(`/v1/automations/${automation}/run`)).body),
+				)
+				const waiting = yield* run.getDetails().pipe(
+					Effect.map((details) => parseRunPosition(details.position_json).active_wait),
+					Effect.repeat({
+						until: (wait) => wait !== null && wait !== undefined,
+						schedule: Schedule.spaced("5 millis"),
+					}),
+				)
+				yield* directory.beginWorkspaceErasure(workspace, false)
+				yield* executor.resumeAfterWait({
+					runId: (yield* run.getRun())?.runId ?? "",
+					waitId: waiting?.wait_id ?? "",
+					resolution: "elapsed",
+					timedOut: false,
+				})
+				const ended = yield* run.getRun().pipe(
+					Effect.repeat({
+						until: (meta) => meta?.status !== "running" && meta?.status !== "waiting",
+						times: 400,
+						schedule: Schedule.spaced("5 millis"),
+					}),
+				)
+				expect(ended?.status).toBe("completed")
+				expect((yield* run.getDetails()).progress_json).toContain("workspace_paused")
+				expect(replies).toBe(0)
+				yield* finishDeletion(workspace)
+			}),
+		"readable",
+		async () => {
+			replies += 1
+		},
+	)
+})

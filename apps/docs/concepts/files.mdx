@@ -70,6 +70,23 @@ checkfu files upload ./report.pdf --expires-in-seconds 86400
 
 Session output Files never expire automatically.
 
+## Share a File with a link
+
+`POST /v1/files/{file_id}/links` answers a `url` that downloads the File without an API key, and its `expires_at`. Set `expires_in_seconds` between `900` (15 minutes) and `86,400` (24 hours):
+
+```ts
+const link = await client.files.createLink(file.id, { expires_in_seconds: 3600 })
+console.log(link.url, link.expires_at)
+```
+
+```sh
+checkfu files create-link --file-id "$FILE_ID" --expires-in-seconds 3600
+```
+
+Anyone who has the URL can download the File, so treat it as a secret. A link cannot be revoked on its own. It stops working when it expires, when the File is deleted, or when its workspace is deleted. A paused or archived workspace still serves its links.
+
+To share one file of an Artifact, see [Share a file of a version](/concepts/artifacts#share-a-file-of-a-version).
+
 ## Attach a File to a Session
 
 Mount a File on creation (or add/remove mounts anytime while the Session is open):
