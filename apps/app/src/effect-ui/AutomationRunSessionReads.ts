@@ -27,7 +27,7 @@ export const RunSessionActivity = Schema.Struct({
 export const runSessionStopIssue = {
 	end_turn: null,
 	interrupted: "Interrupted",
-	retries_exhausted: "Failed after retries",
+	retries_exhausted: "Failed",
 	budget_reached: "Model budget limit reached",
 	budget_unavailable: "Model spend could not be confirmed",
 	refusal: "Reply refused",
