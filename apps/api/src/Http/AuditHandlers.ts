@@ -12,8 +12,9 @@ import {
 	AuditStore,
 	makeWorkspaceAuditVerifier,
 } from "../Audit/AuditStore.ts"
-import type { AuditFilter, StoredAuditRow } from "../Audit/AuditStore.ts"
+import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { AuditFilter } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"

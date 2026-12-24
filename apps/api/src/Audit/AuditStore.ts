@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { randomId } from "../Http/HttpHelpers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { AuditFilter } from "../Tenant/TenantStore.ts"
 
 const utf8 = new TextEncoder()
 
@@ -38,15 +39,6 @@ export interface StoredAuditRow {
 export interface AuditChronologicalPage {
 	readonly records: ReadonlyArray<StoredAuditRow>
 	readonly next_after_sequence: number | null
-}
-
-/** Which records of a workspace to read; `to_ms` is exclusive. */
-export interface AuditFilter {
-	readonly action?: string
-	readonly actor_id?: string
-	readonly resource_id?: string
-	readonly from_ms?: number
-	readonly to_ms?: number
 }
 
 const matches = (row: StoredAuditRow, filter: AuditFilter = {}): boolean =>

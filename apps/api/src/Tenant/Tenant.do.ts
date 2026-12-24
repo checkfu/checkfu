@@ -1,7 +1,6 @@
 import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
-import type { AuditFilter } from "../Audit/AuditStore.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
@@ -36,6 +35,7 @@ import {
 } from "./TenantStore.ts"
 import type { TenantEvalStore } from "./TenantEvalStore.ts"
 import type {
+	AuditFilter,
 	ApiKeyRecord,
 	TenantAgentCreateResult,
 	TenantAgentMutationResult,

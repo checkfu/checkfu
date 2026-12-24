@@ -3,7 +3,6 @@ import { makeAgentProfiles } from "./TenantAgentProfiles.ts"
 import { makeExperiments } from "./TenantExperiments.ts"
 import { makeTenantGoals } from "./TenantGoals.ts"
 import { makeTenantHistoryStores } from "./TenantHistoryStores.ts"
-import type { AuditFilter } from "../Audit/AuditStore.ts"
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import {
@@ -360,6 +359,15 @@ export interface TenantAuditChainPage {
 export interface TenantAuditChainChronologicalPage {
 	readonly records: ReadonlyArray<TenantAuditChainRow>
 	readonly next_after_sequence: number | null
+}
+
+/** Which records of a workspace to read; `to_ms` is exclusive. */
+export interface AuditFilter {
+	readonly action?: string
+	readonly actor_id?: string
+	readonly resource_id?: string
+	readonly from_ms?: number
+	readonly to_ms?: number
 }
 
 /** Options for keyset-paginated chronological audit chain reads inside `TenantDO`. */
