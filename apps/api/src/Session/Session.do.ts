@@ -46,7 +46,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
-import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import {
 	TurnTelemetryCaller,
@@ -681,10 +681,8 @@ export const makeSessionObjectController = (
 		return run
 	}
 
-	const pendingCreation = () => {
-		const job = alarms()
-			.list()
-			.find((candidate) => candidate.jobId === CREATION_JOB_ID)
+	const pendingCreation = (jobs = alarms().list()) => {
+		const job = jobs.find(({ jobId }) => jobId === CREATION_JOB_ID)
 		return job === undefined ? undefined : decodeCreationPayload(job.payloadJson)
 	}
 
@@ -2350,25 +2348,22 @@ export const makeSessionObjectController = (
 	return {
 		...shape,
 		resume: async (nowMs) => {
-			const next = store().nextOutboxAttemptAt()
+			const jobs = alarms().list()
 			// A session is opened inside its own object, so what opened this one ended with the last start.
-			if (pendingCreation()?.mode === "open") {
+			if (pendingCreation(jobs)?.mode === "open") {
 				await eraseObject()
 				return
 			}
+			const next = store().nextOutboxAttemptAt()
 			if (next !== null) {
-				const job = sqlOne(
-					options.sql,
-					"SELECT due_at FROM alarm_jobs WHERE job_id = ?",
-					OUTBOX_FLUSH_JOB_ID,
-				)
+				const job = jobs.find(({ jobId }) => jobId === OUTBOX_FLUSH_JOB_ID)
 				const dueAt = Math.max(next, nowMs + OUTBOX_INITIAL_DELAY_MS)
-				if (job === undefined || rowNumber(job, "due_at") > dueAt) {
+				if (job === undefined || job.dueAt > dueAt) {
 					await alarms().schedule(outboxJob(dueAt))
 					outboxDueAt = dueAt
 					return
 				}
-				outboxDueAt = rowNumber(job, "due_at")
+				outboxDueAt = job.dueAt
 			}
 			await alarms().resume(nowMs)
 		},
