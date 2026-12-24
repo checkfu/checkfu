@@ -75,8 +75,6 @@ jobs:
         run: bun run test:hooks
       - if: ${{ !cancelled() }}
         run: bun run knip
-        env:
-          CHECKFU_PROVE: "1"
       - if: ${{ !cancelled() }}
         name: Fail if a check changed any tracked file
         run: git diff --exit-code
