@@ -76,7 +76,6 @@ import {
 	PayloadTooLargeError,
 	PermissionDeniedError,
 	RateLimitError,
-	SDK_OPERATION_BINDINGS,
 	ServiceUnavailableError,
 	UnexpectedStatusError,
 	UnprocessableEntityError,
@@ -85,6 +84,7 @@ import {
 	isAPIStatusError,
 	resumeToolCalls,
 } from "../src/index.ts"
+import { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
 import {
 	CheckfuApi,
 	CheckfuClient,
