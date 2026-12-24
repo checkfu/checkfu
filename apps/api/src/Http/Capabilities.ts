@@ -14,6 +14,7 @@ const RELEASE_CAPABILITIES = [
 	"history_stores",
 	"mcp_elicitation",
 	"self_hosted_runners",
+	"session_connect",
 	"session_effort",
 	"session_runtime",
 	"stateless_runs",

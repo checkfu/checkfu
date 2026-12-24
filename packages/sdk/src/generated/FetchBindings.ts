@@ -9384,6 +9384,9 @@ export type JsonCreateSessionBodyInput = {
 	readonly environment_id?: string | undefined
 	readonly title?: string | null | undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
+	readonly connect?:
+		| { readonly vault_id: string; readonly return_url?: string | undefined }
+		| undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
 		| undefined
