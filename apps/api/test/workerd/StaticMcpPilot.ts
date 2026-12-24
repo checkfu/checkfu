@@ -70,7 +70,6 @@ try {
 			try {
 				const agent = await client.agents.create({
 					name: "Synthetic reading echo",
-					harness: "pi",
 					model: "gpt-4o-mini",
 					mcp_servers: [{ type: "url", name: "reading", url: upstream.url }],
 					tools: [

@@ -98,7 +98,6 @@ export const startToolPauseFixture = async (signal: AbortSignal, config?: string
 		})
 		const agent = await helpers.createResource("/v1/agents", {
 			name: "Reading list helper",
-			harness: "pi",
 			model: "gpt-4o-mini",
 			tools: [
 				{

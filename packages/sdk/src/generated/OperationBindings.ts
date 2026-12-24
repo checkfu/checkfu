@@ -3125,7 +3125,7 @@ export const SDK_OPERATION_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/models",
 		pathParams: [],
-		queryParams: ["harness", "page", "limit", "search", "include_unusable"],
+		queryParams: ["page", "limit", "search", "include_unusable"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		retrySafety: "idempotent",

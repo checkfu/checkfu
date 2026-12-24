@@ -1,11 +1,8 @@
-import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { allProviders, resolveModelSpecifier } from "@checkfu/pi/providers"
 import { catalogModelFacts } from "@checkfu/pi/usage"
 import {
@@ -29,17 +26,10 @@ const decodeCursor = Schema.decodeUnknownResult(
 	Schema.fromJsonString(Schema.Struct({ search: Schema.String, after: Schema.String })),
 )
 
-export const ModelCatalogHarnessPolicy = Context.Reference<(harness: AgentHarness) => boolean>(
-	"@checkfu/api/ModelCatalogHarnessPolicy",
-	{ defaultValue: () => () => true },
-)
-
 export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) =>
 	Effect.gen(function* () {
 		const providers = yield* configuredApiCustomProviders
-		const allowsHarness = yield* ModelCatalogHarnessPolicy
-		const ids = suggestedCatalogModelIds(providers)
-		const byHarness: Record<AgentHarness, ReadonlyArray<string>> = { pi: ids }
+		const suggested = suggestedCatalogModelIds(providers)
 		const providerOf = (id: string) =>
 			resolveModelSpecifier(id, { customProviders: providers })?.provider
 		const configured = yield* configuredProviderIds
@@ -63,20 +53,13 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 			}
 			return { providerIds, listed }
 		})
-		const runnable = (
-			harness: AgentHarness,
-			{ providerIds, listed }: Effect.Success<typeof available>,
-		) => {
-			if (!allowsHarness(harness)) {
-				return []
-			}
-			const catalog = byHarness[harness].filter((id) => {
+		const runnable = ({ providerIds, listed }: Effect.Success<typeof available>) => {
+			const catalog = suggested.filter((id) => {
 				const provider = providerOf(id)
 				return provider !== undefined && providerIds.has(provider)
 			})
 			return listed.size === 0 ? catalog : [...new Set([...catalog, ...listed])].sort()
 		}
-		const suggested = (harness: AgentHarness) => (allowsHarness(harness) ? byHarness[harness] : [])
 		// A built-in catalog lists its models bare; anthropic/<id> names the same entry.
 		const catalogId = (id: string) => {
 			const resolved = resolveModelSpecifier(id, { customProviders: providers })
@@ -119,8 +102,8 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 						}
 					}
 					const found = yield* available
-					const runs = AGENT_HARNESSES.some((harness) => runnable(harness, found).includes(id))
-					return runs || AGENT_HARNESSES.some((harness) => suggested(harness).includes(id))
+					const runs = runnable(found).includes(id)
+					return runs || suggested.includes(id)
 						? describe(id, runs)
 						: yield* reject(404, `Model ${params.model_id} not found.`, {
 								resource_id: params.model_id,
@@ -132,7 +115,6 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					const found = yield* available
 					const search = query.search?.trim().toLowerCase() ?? ""
 					const key = JSON.stringify([
-						query.harness ?? null,
 						search,
 						[...found.providerIds].sort(),
 						...(query.include_unusable === true ? ["include_unusable"] : []),
@@ -156,10 +138,10 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 						}
 						after = cursor.success.after
 					}
-					const usable = new Set(runnable(query.harness ?? "pi", found))
+					const usable = new Set(runnable(found))
 					const listed =
 						query.include_unusable === true
-							? [...new Set([...usable, ...suggested(query.harness ?? "pi")])].sort()
+							? [...new Set([...usable, ...suggested])].sort()
 							: [...usable]
 					const matches = listed
 						.filter(

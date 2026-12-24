@@ -517,7 +517,6 @@ const pinnedAgent = ({
 	type,
 	version,
 	name,
-	harness,
 	model,
 	system,
 	description,
@@ -528,7 +527,6 @@ const pinnedAgent = ({
 	type,
 	version,
 	name,
-	harness,
 	model: {
 		id: model.id,
 		...(model.provider_credential_id === ""
@@ -3614,7 +3612,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const model = normalizeAgentModel(payload.model)
-					const selectedHarness = payload.harness ?? DEFAULT_AGENT_HARNESS
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					if (current.status === "terminated") {
@@ -3628,18 +3625,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						current.agent_version,
 						workspaceId,
 					)
-					if (agent.subagents !== null && selectedHarness !== "pi") {
-						return yield* reject(409, "This Session uses subagents, which require the Pi harness.")
-					}
-					yield* checkRuntime(selectedHarness, model.id, agent, workspaceId)
-					if (
-						current.runtime?.harness === selectedHarness &&
-						current.runtime.model.id === model.id
-					) {
+					yield* checkRuntime(DEFAULT_AGENT_HARNESS, model.id, agent, workspaceId)
+					if (current.runtime?.model.id === model.id) {
 						return yield* sessionView(current, agent)
 					}
 					const nextRuntime: SessionRuntime = {
-						harness: selectedHarness,
+						harness: DEFAULT_AGENT_HARNESS,
 						model,
 						generation: (current.runtime?.generation ?? 0) + 1,
 					}

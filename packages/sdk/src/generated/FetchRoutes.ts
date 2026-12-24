@@ -340,7 +340,7 @@ export const memoryStoresMemoriesVersionsList =
 export const memoryStoresMemoriesVersionsRetrieve =
 	"memoryStores.memories.versions.retrieve GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id} 0" as SdkFetchRoute<"memoryStores.memories.versions.retrieve">
 export const modelsList =
-	"models.list GET /v1/models 0 harness page limit search include_unusable" as SdkFetchRoute<"models.list">
+	"models.list GET /v1/models 0 page limit search include_unusable" as SdkFetchRoute<"models.list">
 export const modelsRetrieve =
 	"models.retrieve GET /v1/models/{model_id} 0" as SdkFetchRoute<"models.retrieve">
 export const oauthClientsCreate =

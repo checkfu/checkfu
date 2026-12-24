@@ -39,7 +39,6 @@ import {
 } from "@checkfu/pi/providers"
 import {
 	DEFAULT_AGENT_HARNESS,
-	isAgentHarness,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
@@ -53,12 +52,7 @@ import {
 	BROWSER_TOOL_NAMES,
 	ProviderCredentialId,
 } from "@checkfu/sdk/Schemas"
-import type {
-	AgentHarness,
-	AgentMemoryStores,
-	AgentModelWithCredential,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import type { AgentMemoryStores, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -283,7 +277,6 @@ type AgentUpdate = Omit<UpdateAgentBody, "target">
 
 /** What an update sends to leave a field as a new agent has it. */
 const NEW_AGENT = {
-	harness: DEFAULT_AGENT_HARNESS,
 	replies_only: false,
 	system: null,
 	description: null,
@@ -332,7 +325,6 @@ const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 	type: "agent" as const,
 	version: record.version,
 	name: record.name,
-	harness: record.harness,
 	replies_only: record.replies_only,
 	model: publicModel({
 		id: record.model_id,
@@ -377,7 +369,6 @@ const agentVersionResource =
 		type: "agent" as const,
 		version: snapshot.version,
 		name: snapshot.name,
-		harness: snapshot.harness,
 		replies_only: snapshot.replies_only,
 		model: publicModel({
 			id: snapshot.model_id,
@@ -572,7 +563,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const declaredSubagents = Effect.fnUntraced(function* (
 			subagents: AgentSubagents | null,
 			coordinator: {
-				readonly harness: AgentHarness
 				readonly repliesOnly: boolean | undefined
 				readonly model: AgentModelWithCredential
 			},
@@ -580,9 +570,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		) {
 			if (subagents === null) {
 				return NO_AGENT_SUBAGENTS
-			}
-			if (coordinator.harness !== "pi") {
-				return yield* reject(400, "Subagents run only on the pi harness.")
 			}
 			if (coordinator.repliesOnly === true) {
 				return yield* reject(400, "A replies_only agent cannot run subagents.")
@@ -812,16 +799,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				(server) => server.name,
 			)
 			const savedTools = decodeAgentTools(head.tools)
-			const harness = named.harness ?? head.harness
 			const repliesOnly = named.replies_only ?? head.replies_only
-			if (!isAgentHarness(harness)) {
-				return yield* reject(400, "Choose an available harness to update this agent.")
-			}
 			const submittedModel =
 				modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
 			const providerChanged =
 				modelInput !== undefined &&
-				isAgentHarness(head.harness) &&
 				(yield* providerForModel(head.model_id, workspaceId)) !==
 					(yield* providerForModel(submittedModel.id, workspaceId))
 			const credentialId =
@@ -842,12 +824,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				...(effort === undefined ? {} : { effort }),
 			}
 			let resolvedModel: AgentModelWithCredential = model
-			if (
-				named.harness !== undefined ||
-				modelInput !== undefined ||
-				declared !== undefined ||
-				toolsInput !== undefined
-			) {
+			if (modelInput !== undefined || declared !== undefined || toolsInput !== undefined) {
 				if (toolsInput === undefined) {
 					yield* toolsetsNameServers(savedTools, serverNames)
 				}
@@ -880,14 +857,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const keptSubagents = decodeAgentSubagents(head.subagents)
 			const nextSubagents =
 				subagentsInput === undefined &&
-				named.harness === undefined &&
 				named.replies_only === undefined &&
 				modelInput === undefined &&
 				(keptSubagents?.agents ?? []).length === 0
 					? head.subagents
 					: yield* declaredSubagents(
 							subagentsInput === undefined ? keptSubagents : subagentsInput,
-							{ harness, repliesOnly, model: resolvedModel },
+							{ repliesOnly, model: resolvedModel },
 							workspaceId,
 						)
 			const nextActionTimeout =
@@ -936,7 +912,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						)
 			const unchanged =
 				nextName === head.name &&
-				harness === head.harness &&
+				head.harness === DEFAULT_AGENT_HARNESS &&
 				repliesOnly === head.replies_only &&
 				nextModel.id === head.model_id &&
 				nextModel.provider_credential_id === head.provider_credential_id &&
@@ -975,7 +951,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return yield* publish(workspaceId, id, head, {
 				name: nextName,
-				harness,
+				harness: DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly,
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,
@@ -1046,7 +1022,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const tenant = tenants.forTenant(workspaceId)
 			const {
 				name,
-				harness,
 				replies_only: repliesOnly,
 				model,
 				system,
@@ -1074,7 +1049,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				scope: workspaceScope,
 				body: {
 					name,
-					harness,
+					// Keys already claimed hash the body with this value.
+					harness: DEFAULT_AGENT_HARNESS,
 					...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
 					model,
 					system,
@@ -1142,7 +1118,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				subagentsText = yield* declaredSubagents(
 					subagents ?? null,
 					{
-						harness,
 						repliesOnly,
 						model: resolvedModel,
 					},
@@ -1157,7 +1132,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				workspace_id: workspaceId,
 				version_id: versionId,
 				name,
-				harness,
+				harness: DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly === true,
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,

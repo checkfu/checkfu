@@ -10670,7 +10670,7 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"models", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -10692,7 +10692,6 @@ export class EffectModelsResource {
 				executeWithRetries(this.#runtime, "checkfu.models.list", "idempotent", options, () =>
 					this.#runtime.raw.models.list({
 						query: {
-							...(params?.["harness"] === undefined ? {} : { harness: params["harness"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["search"] === undefined ? {} : { search: params["search"] }),
@@ -10708,7 +10707,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -10723,7 +10722,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -10738,7 +10737,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID. */
+	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed. */
 	retrieve(
 		modelId: PathParam<"models", "get", "model_id">,
 		options: WithResponseRequestOptions<never>,

@@ -2948,7 +2948,6 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("starts two subagent sessions, reads one, messages the other, and waits for both", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Subagent sessions agent",
-			harness: "pi",
 			model: "gpt-4o-mini",
 			system: "You follow scripted test instructions concisely.",
 			subagents: { max_concurrent: 2 },

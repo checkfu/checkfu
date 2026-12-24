@@ -105,7 +105,6 @@ import {
 	HistoryStoreConfig,
 	TraceParent,
 	AgentId,
-	AgentHarness,
 	AgentModel,
 	AgentModelWithCredential,
 	AgentName,
@@ -1071,9 +1070,6 @@ export const CreateAgentBody = Schema.Struct({
 		description: "Human-readable agent name",
 	}),
 	replies_only: RepliesOnlyInput,
-	harness: Schema.optionalKey(
-		AgentHarness.annotate({ description: "Agent harness. Defaults to pi." }),
-	),
 	model: ModelInput.annotate({
 		description: "Model ID string or an object with an ID and optional provider credential",
 	}),
@@ -1106,7 +1102,7 @@ export const CreateAgentBody = Schema.Struct({
 	subagents: Schema.optionalKey(
 		Schema.NullOr(AgentSubagents).annotate({
 			description:
-				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off).",
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off).",
 		}),
 	),
 	requires_action_timeout_seconds: Schema.optionalKey(
@@ -1146,9 +1142,6 @@ export const UpdateAgentBody = Schema.Struct({
 		AgentName.check(isNotBlank("Agent name")).annotate({ description: "Updated agent name" }),
 	),
 	replies_only: RepliesOnlyInput,
-	harness: Schema.optionalKey(
-		AgentHarness.annotate({ description: "Agent harness for the new version" }),
-	),
 	model: Schema.optionalKey(
 		ModelInput.annotate({
 			description:
@@ -1555,7 +1548,7 @@ const SessionAgentOverridesInput = Schema.Struct({
 	model: Schema.optionalKey(
 		Schema.Union([NonEmptyString, AgentModel]).annotate({
 			description:
-				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+				"Model to run instead of the Agent version's. It must use the Agent's provider credential when the Agent has one.",
 		}),
 	),
 	effort: Schema.optionalKey(
@@ -3997,7 +3990,6 @@ export const SessionResource = Schema.Struct({
 			"type",
 			"version",
 			"name",
-			"harness",
 			"model",
 			"system",
 			"description",
@@ -5616,16 +5608,13 @@ const ModelListPage = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9_-]+$/u, { expected: "a page token from next_page" }),
 ).annotate({
 	description:
-		"Page token returned by a previous list request with the same harness, model search, and available providers.",
+		"Page token returned by a previous list request with the same model search and available providers.",
 })
 
 const Models = HttpApiGroup.make("models")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/models", {
 			query: {
-				harness: Schema.optionalKey(
-					AgentHarness.annotate({ description: "Only models this harness can run (default pi)." }),
-				),
 				page: Schema.optionalKey(ModelListPage),
 				limit: Schema.optionalKey(ListLimitFromString),
 				search: Schema.optionalKey(
@@ -5646,7 +5635,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "List suggested models")
 			.annotate(
 				OpenApi.Description,
-				"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+				"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",
@@ -5668,7 +5657,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "Retrieve a model")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
+				"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",
@@ -8834,9 +8823,6 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("selectRuntime", "/v1/sessions/:session_id/runtime", {
 			params: sessionParams,
 			payload: Schema.Struct({
-				harness: Schema.optionalKey(
-					AgentHarness.annotate({ description: "Only pi, which it is when left out." }),
-				),
 				model: Schema.Union([NonEmptyString, AgentModel]).annotate({
 					description: "Model for future turns: a model ID string or an object with an ID.",
 				}),
