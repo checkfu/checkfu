@@ -111,8 +111,10 @@ jobs:
             filter: --filter=@checkfu/cli
           - name: release
             filter: --filter=@checkfu/release
+          - name: app
+            filter: --filter=@checkfu/app
           - name: rest
-            filter: --filter=!@checkfu/api --filter=!@checkfu/cli --filter=!@checkfu/release
+            filter: --filter=!@checkfu/api --filter=!@checkfu/app --filter=!@checkfu/cli --filter=!@checkfu/release
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
