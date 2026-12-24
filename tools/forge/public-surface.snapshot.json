@@ -34321,12 +34321,6 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
-				},
-				{
-					"name": "unrestricted-egress",
-					"aliases": [],
-					"required": false,
-					"type": "boolean"
 				}
 			]
 		},
