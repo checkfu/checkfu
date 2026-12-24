@@ -472,6 +472,7 @@ const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
 	occurred_at: rowNumber(row, "occurred_at"),
 })
 
+/** The budget window named by a stored value. Anything but `daily` or `lifetime` is `monthly`. */
 export const decodeWindowKind = (raw: string): TenantWorkspaceBudgetWindowKind =>
 	raw === "daily" || raw === "lifetime" ? raw : "monthly"
 
@@ -595,6 +596,7 @@ const parseSavedRotation = (
 	}
 }
 
+/** SQL condition for the budgets of the workspace, one agent and one session. Binds the agent id, then the session id. */
 export const APPLIES_TO_SCOPE =
 	"AND (scope_kind = 'workspace' OR (scope_kind = 'agent' AND scope_resource_id = ?) OR (scope_kind = 'session' AND scope_resource_id = ?))"
 
