@@ -753,7 +753,7 @@ export class AuditResource {
 				method: "GET",
 				path: "/v1/audit/export",
 				safety: "idempotent",
-				query: ["action"],
+				query: ["action", "actor_id", "resource_id", "from", "to"],
 			},
 			{ query: params },
 			options,
@@ -775,7 +775,7 @@ export class AuditResource {
 				method: "GET",
 				path: "/v1/audit",
 				safety: "idempotent",
-				query: ["action", "limit", "page"],
+				query: ["action", "actor_id", "resource_id", "from", "to", "limit", "page"],
 			},
 			{ query: params },
 			options,
@@ -10960,7 +10960,13 @@ export interface PromiseOperationTypes {
 	}
 	"audit.export": {
 		readonly path: never
-		readonly query: { readonly action?: string | undefined }
+		readonly query: {
+			readonly action?: string | undefined
+			readonly actor_id?: string | undefined
+			readonly resource_id?: string | undefined
+			readonly from?: string | undefined
+			readonly to?: string | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly workspace_id: string
@@ -10987,6 +10993,10 @@ export interface PromiseOperationTypes {
 		readonly path: never
 		readonly query: {
 			readonly action?: string | undefined
+			readonly actor_id?: string | undefined
+			readonly resource_id?: string | undefined
+			readonly from?: string | undefined
+			readonly to?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 		}

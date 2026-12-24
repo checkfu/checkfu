@@ -8,6 +8,7 @@ import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
 /** What this release can do on every deployment. A name is never removed or renamed. */
 const RELEASE_CAPABILITIES = [
 	"agent_keys",
+	"audit_filters",
 	"checkout_pull_request",
 	"decisions",
 	"history_stores",

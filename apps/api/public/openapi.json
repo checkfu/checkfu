@@ -20754,7 +20754,43 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Filter by action name."
+							"description": "Only this action."
+						},
+						"required": false
+					},
+					{
+						"name": "actor_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only changes made by this actor: an API key ID, `root` or a session ID."
+						},
+						"required": false
+					},
+					{
+						"name": "resource_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only changes to this resource."
+						},
+						"required": false
+					},
+					{
+						"name": "from",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only records from this RFC 3339 UTC time on."
+						},
+						"required": false
+					},
+					{
+						"name": "to",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only records before this RFC 3339 UTC time."
 						},
 						"required": false
 					},
@@ -21797,7 +21833,43 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Optional action filter."
+							"description": "Only this action."
+						},
+						"required": false
+					},
+					{
+						"name": "actor_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only changes made by this actor: an API key ID, `root` or a session ID."
+						},
+						"required": false
+					},
+					{
+						"name": "resource_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only changes to this resource."
+						},
+						"required": false
+					},
+					{
+						"name": "from",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only records from this RFC 3339 UTC time on."
+						},
+						"required": false
+					},
+					{
+						"name": "to",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only records before this RFC 3339 UTC time."
 						},
 						"required": false
 					}
