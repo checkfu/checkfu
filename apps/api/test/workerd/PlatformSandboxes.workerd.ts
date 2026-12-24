@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { layerPlatform } from "../../src/Sandbox/PlatformSandboxes.ts"
 import { Sandboxes } from "../../src/Sandbox/Sandboxes.ts"
 import { TestRuntimeContext } from "../helpers/ApiHarness.ts"
-import { sandboxesContract } from "../SandboxesContract.ts"
+import { sandboxesContract } from "./SandboxesContract.ts"
 import { buildImage, dockerSandboxPlatform, removeContainers } from "./DockerSandboxPlatform.ts"
 import { waitForDocker } from "./WorkerdStack.ts"
 
