@@ -434,6 +434,28 @@ describe("Session agent overrides", () => {
 						system: "Session system.",
 					})
 
+					const turnWith = (effort: unknown, turn: number) =>
+						Effect.gen(function* () {
+							const updated = yield* post(`/v1/sessions/${startedBody.id}`, { effort })
+							expect(updated.status).toBe(200)
+							yield* post(`/v1/sessions/${startedBody.id}/events`, {
+								events: [{ type: "user.message", content: messageContent("Once more") }],
+							})
+							expect(
+								(yield* post(`/v1/sessions/${startedBody.id}`, { effort: "max" })).status,
+							).toBe(409)
+							yield* waitForSession(
+								apiFetch,
+								startedBody.id,
+								(session) => session.status === "idle" && session.turn === turn,
+							)
+							return (yield* json(updated)) as SessionBody
+						})
+					expect((yield* turnWith("xhigh", 3)).overrides).toMatchObject({ effort: "xhigh" })
+					expect(requests.at(-1)).toMatchObject({ effort: "xhigh", system: "Session system." })
+					expect((yield* turnWith(null, 4)).overrides).not.toHaveProperty("effort")
+					expect(requests.at(-1)).toMatchObject({ effort: "high", system: "Session system." })
+
 					const idle = yield* create({ system: null }, false)
 					expect(idle.status).toBe(201)
 					const idleBody = (yield* json(idle)) as SessionBody & { readonly id: string }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { createHash } from "node:crypto"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -109,6 +110,7 @@ describe("Session workspace files", () => {
 						type: "session_workspace_file",
 						path: "/workspace/notes.txt",
 						size: 18,
+						sha256: createHash("sha256").update("alpha\nneedle here\n").digest("hex"),
 						encoding: "utf8",
 						content: "alpha\nneedle here\n",
 					})

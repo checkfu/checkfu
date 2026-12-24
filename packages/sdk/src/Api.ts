@@ -246,6 +246,8 @@ import {
 	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
+	TurnContext,
+	TurnCost,
 	SessionId,
 	SessionResourceId,
 	SessionSnapshot,
@@ -1547,6 +1549,37 @@ const automationSessionFields = {
 	}),
 }
 
+const SessionAgentOverridesInput = Schema.Struct({
+	model: Schema.optionalKey(
+		Schema.Union([NonEmptyString, AgentModel]).annotate({
+			description:
+				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+		}),
+	),
+	effort: Schema.optionalKey(
+		AgentEffort.annotate({
+			description: "Reasoning effort to use instead of the Agent version's.",
+		}),
+	),
+	system: Schema.optionalKey(
+		Schema.NullOr(AgentSystem).annotate({
+			description: "System prompt to use instead of the Agent version's. Null runs without one.",
+		}),
+	),
+	mcp_servers: Schema.optionalKey(
+		McpServersInput.annotate({
+			description:
+				"MCP servers to use instead of the Agent version's, as a whole list. Each tool is offered as mcp__<server>__<tool>.",
+		}),
+	),
+	tools: Schema.optionalKey(
+		AgentToolsInput.annotate({
+			description:
+				"Tool declarations to use instead of the Agent version's, as a whole list, in the form an Agent takes.",
+		}),
+	),
+})
+
 const SessionAgentReference = Schema.Union([
 	ResourceId,
 	Schema.Struct({
@@ -1555,37 +1588,7 @@ const SessionAgentReference = Schema.Union([
 		id: ResourceId,
 		version: Schema.optionalKey(PositiveInt),
 		overrides: Schema.optionalKey(
-			Schema.Struct({
-				model: Schema.optionalKey(
-					Schema.Union([NonEmptyString, AgentModel]).annotate({
-						description:
-							"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
-					}),
-				),
-				effort: Schema.optionalKey(
-					AgentEffort.annotate({
-						description: "Reasoning effort to use instead of the Agent version's.",
-					}),
-				),
-				system: Schema.optionalKey(
-					Schema.NullOr(AgentSystem).annotate({
-						description:
-							"System prompt to use instead of the Agent version's. Null runs without one.",
-					}),
-				),
-				mcp_servers: Schema.optionalKey(
-					McpServersInput.annotate({
-						description:
-							"MCP servers to use instead of the Agent version's, as a whole list. Each tool is offered as mcp__<server>__<tool>.",
-					}),
-				),
-				tools: Schema.optionalKey(
-					AgentToolsInput.annotate({
-						description:
-							"Tool declarations to use instead of the Agent version's, as a whole list, in the form an Agent takes.",
-					}),
-				),
-			}).annotate({
+			SessionAgentOverridesInput.annotate({
 				description:
 					"Settings for this session only. The Agent and its versions stay unchanged. mcp_servers and tools each replace the Agent version's whole list, and can be changed later with an update while no turn runs.",
 			}),
@@ -2002,6 +2005,12 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Tokens the run's model requests used. A requires_action run reports the turn so far. Null while it is queued or running.",
 	}),
+	cost: Schema.optionalKey(
+		Schema.NullOr(TurnCost).annotate({
+			description:
+				"What the run has cost, as on its session.status_idle event. Null while it is queued or running.",
+		}),
+	),
 	tool_calls: Schema.Array(SessionRunToolCall).annotate({
 		description: `The tool calls the run made, oldest first, up to ${MAX_SESSION_RUN_TOOL_CALLS}. tool_call_count counts them all.`,
 	}),
@@ -2767,6 +2776,9 @@ export const SessionWorkspaceFile = Schema.Struct({
 	type: Schema.Literal("session_workspace_file"),
 	path: WorkspacePath,
 	size: NonNegativeInt,
+	sha256: Schema.String.annotate({
+		description: "The file's sha256. Send it as expected_sha256 to change only the file you read.",
+	}),
 	encoding: Schema.Literals(["utf8", "base64"]).annotate({
 		description: "How content holds the file's bytes: utf8 for text, base64 for anything else",
 	}),
@@ -2808,6 +2820,15 @@ export type SessionWorkspaceCommit = typeof SessionWorkspaceCommit.Type
 /** Largest file one request writes into a session's workspace. */
 export const MAX_WORKSPACE_WRITE_BYTES = 1024 * 1024
 
+const ExpectedCommit = Schema.String.annotate({
+	description:
+		"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+})
+const ExpectedSha256 = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)).annotate({
+	description:
+		"The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has.",
+})
+
 /** Request body schema for writing one file into a session's workspace. */
 export const WriteWorkspaceFileBody = Schema.Struct({
 	path: WorkspacePath.annotate({
@@ -2821,27 +2842,64 @@ export const WriteWorkspaceFileBody = Schema.Struct({
 			description: "How content is written: utf8 (default) or base64 for binary files.",
 		}),
 	),
-	expected_commit: Schema.optionalKey(
-		Schema.String.annotate({
+	expected_commit: Schema.optionalKey(ExpectedCommit),
+	expected_sha256: Schema.optionalKey(
+		Schema.NullOr(ExpectedSha256).annotate({
 			description:
-				"The workspace commit the caller last read. The write is refused with 409 when the workspace has moved on.",
+				"The sha256 the caller last read the file with, or null to write only a new file. Refused with 409 when the file has changed, whatever else has.",
 		}),
 	),
 })
 /** Decoded request body type for writing one file into a session's workspace. */
 export type WriteWorkspaceFileBody = typeof WriteWorkspaceFileBody.Type
 
+/** Request body schema for moving one file of a session's workspace. */
+export const MoveWorkspaceFileBody = Schema.Struct({
+	from: WorkspacePath.annotate({ description: "Absolute path of the file, under /workspace" }),
+	to: WorkspacePath.annotate({
+		description: "Absolute path under /workspace to move it to, where nothing is yet",
+	}),
+	expected_commit: Schema.optionalKey(ExpectedCommit),
+	expected_sha256: Schema.optionalKey(ExpectedSha256),
+})
+/** Decoded request body type for moving one file of a session's workspace. */
+export type MoveWorkspaceFileBody = typeof MoveWorkspaceFileBody.Type
+
 /** Response schema for a file written into a session's workspace. */
 export const SessionWorkspaceFileWritten = Schema.Struct({
 	type: Schema.Literal("session_workspace_file_written"),
 	path: Schema.String,
 	bytes: Schema.Int,
+	sha256: Schema.String,
 	commit: Schema.NullOr(SessionWorkspaceCommit).annotate({
 		description: "The workspace commit that holds the file.",
 	}),
 })
 /** Decoded response type for a file written into a session's workspace. */
 export type SessionWorkspaceFileWritten = typeof SessionWorkspaceFileWritten.Type
+
+/** Response schema for a file deleted from a session's workspace. */
+export const SessionWorkspaceFileDeleted = Schema.Struct({
+	type: Schema.Literal("session_workspace_file_deleted"),
+	path: Schema.String,
+	commit: Schema.NullOr(SessionWorkspaceCommit).annotate({
+		description: "The workspace commit without the file.",
+	}),
+})
+/** Decoded response type for a file deleted from a session's workspace. */
+export type SessionWorkspaceFileDeleted = typeof SessionWorkspaceFileDeleted.Type
+
+/** Response schema for a file moved in a session's workspace. */
+export const SessionWorkspaceFileMoved = Schema.Struct({
+	type: Schema.Literal("session_workspace_file_moved"),
+	from: Schema.String,
+	to: Schema.String,
+	commit: Schema.NullOr(SessionWorkspaceCommit).annotate({
+		description: "The workspace commit that holds the file at its new path.",
+	}),
+})
+/** Decoded response type for a file moved in a session's workspace. */
+export type SessionWorkspaceFileMoved = typeof SessionWorkspaceFileMoved.Type
 
 /** Request body schema for restoring a session's workspace to an earlier commit. */
 export const RestoreSessionWorkspaceBody = Schema.Struct({
@@ -2862,6 +2920,18 @@ export const ForkSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle.check(isNotBlank("Session title"))).annotate({
 			description: "Optional title for the forked session.",
+		}),
+	),
+	overrides: Schema.optionalKey(
+		SessionAgentOverridesInput.annotate({
+			description:
+				"What the fork runs instead of its source: model, reasoning effort, system prompt, MCP servers or tools, as on session create. Anything left out stays as the source has it. The source does not change.",
+		}),
+	),
+	model_spend_limit_micro_usd: Schema.optionalKey(
+		Schema.NullOr(SessionModelSpendLimit).annotate({
+			description:
+				"The fork's own model spend limit in micro-USD. Defaults to the source's; null for none.",
 		}),
 	),
 })
@@ -2909,6 +2979,12 @@ export const UpdateSessionBody = Schema.Struct({
 		Schema.NullOr(SessionModelSpendLimit).annotate({
 			description:
 				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
+		}),
+	),
+	effort: Schema.optionalKey(
+		Schema.NullOr(AgentEffort).annotate({
+			description:
+				"How hard the model thinks from the next turn, or null to use the Agent version's level again. The conversation continues. A model without the level uses the nearest one it has.",
 		}),
 	),
 })
@@ -4799,6 +4875,18 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 				"Tokens this turn's model requests used up to this event, summed over every span.model_request_end in the turn. A requires_action pause reports the turn so far; the idle event that ends the turn carries its total. Older servers may omit this field.",
 		}),
 	),
+	cost: Schema.optionalKey(
+		TurnCost.annotate({
+			description:
+				"What this turn has cost up to this event. The usage routes stay the source of truth.",
+		}),
+	),
+	context: Schema.optionalKey(
+		TurnContext.annotate({
+			description:
+				"How full the conversation's context is after this turn. Absent when no model request of the turn reported its tokens.",
+		}),
+	),
 }).annotate({
 	description:
 		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action.",
@@ -4876,6 +4964,13 @@ export type SessionEventPreview = typeof SessionEventPreview.Type
 export const SessionStreamEvent = Schema.Union([SessionEvent, SessionEventPreview])
 /** Decoded union type of items emitted by a session event stream. */
 export type SessionStreamEvent = typeof SessionStreamEvent.Type
+
+const SessionEventInclude = Schema.optionalKey(
+	Schema.Literal("thinking").annotate({
+		description:
+			"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+	}),
+)
 
 const SessionPreviewTypes = Schema.Array(SessionPreviewType)
 	.check(Schema.isMaxLength(100))
@@ -5311,6 +5406,21 @@ const ToolCallbacks = HttpApiGroup.make("tool_callbacks").add(
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 )
 
+const Capabilities = Schema.Struct({
+	type: Schema.Literal("capabilities"),
+	revision: Schema.NullOr(Schema.String).annotate({
+		description: "The commit the deployment was built from, or null when it was not recorded.",
+	}),
+	capabilities: Schema.Array(Schema.String).annotate({
+		description:
+			"The name of each thing this deployment can do. A deployment that has a feature switched off leaves its name out. Names are never removed or renamed; ignore the ones you do not know.",
+	}),
+	limits: Schema.Record(Schema.String, NonNegativeInt).annotate({
+		description:
+			"The limits a client must keep to, by name: events_per_request, file_bytes, message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn.",
+	}),
+}).annotate({ identifier: "Capabilities" })
+
 const Auth = HttpApiGroup.make("auth")
 	.add(
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
@@ -5322,6 +5432,21 @@ const Auth = HttpApiGroup.make("auth")
 				"Succeeds when the request's API key is accepted. Reads no stored data.",
 			)
 			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.get("capabilities", "/v1/capabilities", { success: Capabilities })
+			.annotate(OpenApi.Summary, "Retrieve capabilities")
+			.annotate(
+				OpenApi.Description,
+				"What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "capabilities",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "auth", endpoint: "capabilities" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": { groupDescription: "Show what this deployment can do" },
+			}),
 	)
 	.annotate(OpenApi.Description, "Check a credential")
 	.middleware(WorkspaceScope)
@@ -5364,6 +5489,12 @@ const ModelResource = Schema.Struct({
 	max_output_tokens: Schema.optionalKey(
 		Schema.NullOr(PositiveInt).annotate({
 			description: "Tokens the model writes in one reply, or null when it is not known.",
+		}),
+	),
+	efforts: Schema.optionalKey(
+		Schema.Array(AgentEffort).annotate({
+			description:
+				"The effort levels the model tells apart. Another level uses the nearest of these. Empty for a model that does not reason.",
 		}),
 	),
 	pricing: Schema.optionalKey(
@@ -9319,6 +9450,50 @@ const Sessions = HttpApiGroup.make("sessions")
 			.middleware(SessionBodyLimit),
 	)
 	.add(
+		HttpApiEndpoint.delete("deleteWorkspaceFile", "/v1/sessions/:session_id/workspace/files", {
+			params: sessionParams,
+			query: {
+				path: WorkspacePath.annotate({
+					description: "Absolute path of the file, under /workspace",
+				}),
+				expected_commit: Schema.optionalKey(ExpectedCommit),
+				expected_sha256: Schema.optionalKey(ExpectedSha256),
+			},
+			success: SessionWorkspaceFileDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete a file from a session's workspace")
+			.annotate(
+				OpenApi.Description,
+				"Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "deleteFile",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "deleteWorkspaceFile" },
+				"x-checkfu-mcp": { name: "sessions_deleteWorkspaceFile" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("moveWorkspaceFile", "/v1/sessions/:session_id/workspace/files/move", {
+			params: sessionParams,
+			payload: MoveWorkspaceFileBody,
+			success: SessionWorkspaceFileMoved,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Move a file in a session's workspace")
+			.annotate(
+				OpenApi.Description,
+				"Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "moveFile",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "moveWorkspaceFile" },
+				"x-checkfu-mcp": { name: "sessions_moveWorkspaceFile", destructive: true },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("downloadWorkspaceFile", "/v1/sessions/:session_id/workspace/files/raw", {
 			params: sessionParams,
 			query: {
@@ -9587,6 +9762,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				types: Schema.optionalKey(
 					SessionEventTypes.annotate({ description: "Return events with one of these types." }),
 				),
+				include: SessionEventInclude,
 				"created_at[gt]": EventTimestampBound,
 				"created_at[gte]": EventTimestampBound,
 				"created_at[lt]": EventTimestampBound,
@@ -9624,6 +9800,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			params: sessionParams,
 			query: {
 				"event_deltas[]": Schema.optionalKey(SessionPreviewTypes),
+				include: SessionEventInclude,
 				after: Schema.optionalKey(
 					Schema.String.annotate({
 						description: "Resume stream strictly after this sequence number",

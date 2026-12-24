@@ -1926,7 +1926,14 @@ export const SessionEventFields = {
 		),
 		subagent_id: SubagentId,
 	},
-	"agent.thinking": {},
+	"agent.thinking": {
+		content: Schema.optionalKey(
+			TextBlocks.annotate({
+				description:
+					"What the agent thought, when the request asked for it with include=thinking. Cut at 16,384 characters. Absent when the provider returned no readable reasoning.",
+			}),
+		),
+	},
 	"agent.message": {
 		content: TextBlocks,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
@@ -1953,6 +1960,33 @@ export const SessionEventFields = {
 } as const
 
 export type SessionEventType = keyof typeof SessionEventFields
+
+export const TurnCost = Schema.Struct({
+	micro_usd: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price.",
+	}),
+	unpriced_requests: NonNegativeInt.annotate({
+		description: "The turn's model requests with no known price.",
+	}),
+	settled: Schema.Boolean.annotate({
+		description:
+			"False when a request had not settled when this was written, so micro_usd is a lower bound.",
+	}),
+})
+export type TurnCost = typeof TurnCost.Type
+
+export const TurnContext = Schema.Struct({
+	used_tokens: NonNegativeInt.annotate({
+		description:
+			"The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models.",
+	}),
+	compacted: Schema.Boolean.annotate({
+		description:
+			"True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full.",
+	}),
+})
+export type TurnContext = typeof TurnContext.Type
 
 export const MAX_SESSION_REPOSITORIES = 8
 export const MAX_BRANCH_NAME_LENGTH = branchNameLimit

@@ -1668,6 +1668,31 @@ export class BudgetsResource {
 	}
 }
 
+export class CapabilitiesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have. */
+	retrieve(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["capabilities.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "capabilities.retrieve",
+				method: "GET",
+				path: "/v1/capabilities",
+				safety: "idempotent",
+			},
+			{},
+			options,
+		)
+	}
+}
+
 export class CatalogEntriesOpenapiDocumentResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -3989,6 +4014,7 @@ export class SessionsEventsResource {
 					"page",
 					"limit",
 					"types",
+					"include",
 					"created_at[gt]",
 					"created_at[gte]",
 					"created_at[lt]",
@@ -5819,6 +5845,7 @@ export class PromiseResources {
 	readonly automationRuns: AutomationRunsResource
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
+	readonly capabilities: CapabilitiesResource
 	readonly catalogEntries: CatalogEntriesResource
 	readonly codingTasks: CodingTasksResource
 	readonly custody: CustodyResource
@@ -5853,6 +5880,7 @@ export class PromiseResources {
 		this.automationRuns = new AutomationRunsResource(runtime)
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
+		this.capabilities = new CapabilitiesResource(runtime)
 		this.catalogEntries = new CatalogEntriesResource(runtime)
 		this.codingTasks = new CodingTasksResource(runtime)
 		this.custody = new CustodyResource(runtime)
@@ -9086,6 +9114,11 @@ export type JsonRequiresActionStopReason = {
 	readonly type: "requires_action"
 	readonly event_ids: ReadonlyArray<string>
 }
+export type JsonTurnCost = {
+	readonly micro_usd: number | null
+	readonly unpriced_requests: number
+	readonly settled: boolean
+}
 export type JsonSessionRunToolCall = {
 	readonly id: string
 	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
@@ -9127,6 +9160,7 @@ export type JsonUpdateMemoryBodyInput = {
 		| { readonly type: "content_sha256"; readonly content_sha256: string }
 		| undefined
 }
+export type JsonAgentEffort = "low" | "medium" | "high" | "xhigh" | "max"
 export type JsonOAuthClientDeleted = { readonly id: string; readonly type: "oauth_client_deleted" }
 export type JsonOAuthClient = {
 	readonly id: string
@@ -9357,6 +9391,7 @@ export type JsonUpdateSessionBodyInput = {
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
 		| undefined
 	readonly model_spend_limit_micro_usd?: number | null | undefined
+	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 }
 export type JsonSessionBrowserLiveViewResource = {
 	readonly type: "session_browser_live_view"
@@ -9885,6 +9920,7 @@ export type JsonAgentThinkingSessionEvent = {
 	readonly type: "agent.thinking"
 	readonly created_at: string
 	readonly processed_at: string | null
+	readonly content?: ReadonlyArray<JsonTextBlock>
 }
 export type JsonAgentMessageSessionEvent = {
 	readonly id: string
@@ -9939,6 +9975,12 @@ export type JsonSessionStatusIdleEvent = {
 			readonly ephemeral_1h_input_tokens: number
 		}
 	}
+	readonly cost?: {
+		readonly micro_usd: number | null
+		readonly unpriced_requests: number
+		readonly settled: boolean
+	}
+	readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
 }
 export type JsonSessionErrorSessionEvent = {
 	readonly id: string
@@ -12398,6 +12440,17 @@ export interface PromiseOperationTypes {
 			readonly archived_at: string | null
 		}
 	}
+	"capabilities.retrieve": {
+		readonly path: never
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "capabilities"
+			readonly revision: string | null
+			readonly capabilities: ReadonlyArray<string>
+			readonly limits: { readonly [key: string]: number }
+		}
+	}
 	"catalogEntries.list": {
 		readonly path: never
 		readonly query: {
@@ -13682,6 +13735,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -14103,6 +14157,7 @@ export interface PromiseOperationTypes {
 				readonly replaced_by?: string
 				readonly context_window?: number | null
 				readonly max_output_tokens?: number | null
+				readonly efforts?: ReadonlyArray<JsonAgentEffort>
 				readonly pricing?:
 					| {
 							readonly type: "catalog"
@@ -14146,6 +14201,7 @@ export interface PromiseOperationTypes {
 			readonly replaced_by?: string
 			readonly context_window?: number | null
 			readonly max_output_tokens?: number | null
+			readonly efforts?: ReadonlyArray<JsonAgentEffort>
 			readonly pricing?:
 				| {
 						readonly type: "catalog"
@@ -14409,6 +14465,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -15583,6 +15640,7 @@ export interface PromiseOperationTypes {
 						| "session.archived"
 				  >
 				| undefined
+			readonly include?: "thinking" | undefined
 			readonly "created_at[gt]"?: string | undefined
 			readonly "created_at[gte]"?: string | undefined
 			readonly "created_at[lt]"?: string | undefined
@@ -15761,6 +15819,7 @@ export interface PromiseOperationTypes {
 						readonly type: "agent.thinking"
 						readonly created_at: string
 						readonly processed_at: string | null
+						readonly content?: ReadonlyArray<JsonTextBlock>
 				  }
 				| {
 						readonly id: string
@@ -15815,6 +15874,12 @@ export interface PromiseOperationTypes {
 								readonly ephemeral_1h_input_tokens: number
 							}
 						}
+						readonly cost?: {
+							readonly micro_usd: number | null
+							readonly unpriced_requests: number
+							readonly settled: boolean
+						}
+						readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
 				  }
 				| {
 						readonly id: string
@@ -15893,6 +15958,7 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly session_id: string }
 		readonly query: {
 			readonly "event_deltas[]"?: ReadonlyArray<"agent.message" | "agent.thinking"> | undefined
+			readonly include?: "thinking" | undefined
 			readonly after?: string | undefined
 		}
 		readonly body: never
@@ -16289,6 +16355,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -16337,6 +16404,7 @@ export interface PromiseOperationTypes {
 				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
+				readonly cost?: JsonTurnCost | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 				readonly tool_call_count: number
 				readonly handed_off: boolean
@@ -16375,6 +16443,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
+			readonly cost?: JsonTurnCost | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean

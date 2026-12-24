@@ -1,0 +1,54 @@
+import * as Limits from "@checkfu/sdk/Limits"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import { INBOUND_REGISTRATION_ORIGIN_ENV } from "../Incoming/Inbound.ts"
+import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
+
+/** What this release can do on every deployment. A name is never removed or renamed. */
+const RELEASE_CAPABILITIES = [
+	"context_report",
+	"decisions",
+	"fork_overrides",
+	"history_stores",
+	"mcp_elicitation",
+	"self_hosted_runners",
+	"session_effort",
+	"session_runtime",
+	"stateless_runs",
+	"thinking_text",
+	"turn_cost",
+	"workspace_edit",
+	"workspace_write",
+]
+
+/** What a deployment turns on in its configuration. */
+const deploymentCapabilities = Effect.gen(function* () {
+	const inbound = yield* Config.option(Config.String(INBOUND_REGISTRATION_ORIGIN_ENV)).pipe(
+		Effect.orDie,
+	)
+	return [
+		...((yield* browserEnabled) ? ["browser"] : []),
+		...(Option.isSome(inbound) ? ["channels", "mcp_events"] : []),
+	]
+})
+
+export const capabilities = Effect.gen(function* () {
+	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION")).pipe(
+		Effect.orDie,
+	)
+	return {
+		type: "capabilities" as const,
+		revision: Option.getOrNull(revision),
+		capabilities: [...RELEASE_CAPABILITIES, ...(yield* deploymentCapabilities)].sort(),
+		limits: {
+			events_per_request: Limits.MAX_SESSION_EVENTS_PER_BATCH,
+			file_bytes: Limits.MAX_FILE_BYTES,
+			message_images: Limits.MAX_MESSAGE_IMAGES,
+			message_text_length: Limits.MAX_MESSAGE_TEXT_LENGTH,
+			queued_messages: Limits.MAX_PENDING_USER_MESSAGES,
+			scheduled_messages: Limits.MAX_SCHEDULED_USER_MESSAGES,
+			tool_calls_per_turn: Limits.MAX_TOOL_CALLS_PER_TURN,
+		},
+	}
+})

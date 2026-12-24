@@ -196,6 +196,28 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						{ type: "text", text: "Echo: Hello Checkfu!" },
 					])
 
+					expect(
+						turn1Frames.find((frame) => frame.event === "agent.thinking")?.data,
+					).not.toHaveProperty("content")
+					const thinkingOf = (query: string) =>
+						sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events${query}`,
+							headers: AUTH_HEADERS,
+						})
+					const listed = yield* thinkingOf("?types=agent.thinking&include=thinking")
+					expect(yield* Effect.promise(() => listed.json())).toMatchObject({
+						data: [{ type: "agent.thinking", content: [{ type: "text", text: "Planning reply" }] }],
+					})
+					expect((yield* thinkingOf("?include=reasoning")).status).toBe(400)
+					const replayed = yield* thinkingOf("/stream?after=0&include=thinking")
+					const replayedFrames = yield* Effect.promise(() =>
+						readSseUntil(replayed, (evt) => evt.type === "session.status_idle"),
+					)
+					expect(
+						replayedFrames.find((frame) => frame.event === "agent.thinking")?.data.content,
+					).toEqual([{ type: "text", text: "Planning reply" }])
+
 					const lastTurn1Seq = turn1Frames.at(-1)!.id
 					const turn2Stream = yield* sendRequest(apiFetch, {
 						method: "GET",
@@ -914,6 +936,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/budgets/{budget_id}/archive",
 						"/v1/budgets/{budget_id}/pause",
 						"/v1/budgets/{budget_id}/resume",
+						"/v1/capabilities",
 						"/v1/catalog_entries",
 						"/v1/catalog_entries/{catalog_entry_id}",
 						"/v1/catalog_entries/{catalog_entry_id}/openapi_document",
@@ -1027,6 +1050,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/workspace/commits",
 						"/v1/sessions/{session_id}/workspace/files",
 						"/v1/sessions/{session_id}/workspace/files/content",
+						"/v1/sessions/{session_id}/workspace/files/move",
 						"/v1/sessions/{session_id}/workspace/files/raw",
 						"/v1/sessions/{session_id}/workspace/restore",
 						"/v1/sessions/{session_id}/workspace/search",
@@ -1226,7 +1250,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			],
 			"agent.custom_tool_use": ["tool_use_id", "name", "input", "mcp_server_name", "subagent_id"],
 			"agent.message": ["content", "truncated", "imported"],
-			"agent.thinking": [],
+			"agent.thinking": ["content"],
 			"span.model_request_start": ["model_request_start_id"],
 			"span.model_request_end": [
 				"is_error",
@@ -1238,6 +1262,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_idle": [
 				"budget_stop",
 				"cancelled_event_ids",
+				"context",
+				"cost",
 				"stop_details",
 				"stop_reason",
 				"turn",

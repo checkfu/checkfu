@@ -492,6 +492,7 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/budgets/{budget_id}",
 			},
+			{ group: "capabilities", name: "retrieve", httpMethod: "GET", path: "/v1/capabilities" },
 			{
 				group: "catalog-entries",
 				name: "list",
@@ -1235,6 +1236,18 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "read-file",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/workspace/files/content",
+			},
+			{
+				group: "sessions:workspace",
+				name: "delete-file",
+				httpMethod: "DELETE",
+				path: "/v1/sessions/{session_id}/workspace/files",
+			},
+			{
+				group: "sessions:workspace",
+				name: "move-file",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/workspace/files/move",
 			},
 			{
 				group: "sessions:workspace",
