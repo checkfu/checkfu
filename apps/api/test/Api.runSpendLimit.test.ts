@@ -126,6 +126,93 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 	}
 })
 
+type SessionRunAnswer = {
+	readonly status?: string
+	readonly data?: ReadonlyArray<{ readonly status: string; readonly held_by?: unknown }>
+}
+
+it("answers a waiting message at once when the turn before it stops at a spend limit, and starts it with the next message", async () => {
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const read: Array<string> = []
+	const world = makePiDurableTestLayer(async (model, context) => {
+		entered.resolve()
+		await resume.promise
+		read.push(JSON.stringify(context.messages))
+		return makeAssistantReply(model, null, "Done", 1, 1)
+	})
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session_id = SessionId.make((yield* createIdleSession(fetch)).id)
+				const runner = yield* SessionRunner
+				const request = (method: string, path: string, body?: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method,
+							path: `/v1/sessions/${session_id}${path}`,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+						return yield* Effect.promise(() => response.json() as Promise<SessionRunAnswer>)
+					})
+				const usage = {
+					session_id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					request_id: "r1",
+					model: "gpt-4o-mini",
+				}
+				yield* request("POST", "", { model_spend_limit_micro_usd: 100 })
+				yield* request("POST", "/runs", { prompt: "First" })
+				yield* Effect.promise(() => entered.promise)
+				yield* runner.beginModelUsage({
+					...usage,
+					turn: 1,
+					provider: "openai",
+					pricing_json: '{"type":"unknown"}',
+				})
+				const second = Effect.map(request("GET", "/runs?order=desc&limit=1"), ({ data }) => data[0])
+				const waiting = yield* Effect.forkChild(
+					request("POST", "/runs", { prompt: "Second", wait: true, timeout_ms: 20_000 }),
+				)
+				yield* second.pipe(
+					Effect.repeat({
+						until: (run) => run?.status === "queued",
+						schedule: Schedule.spaced("5 millis"),
+					}),
+				)
+				expect(yield* second).toMatchObject({ held_by: null })
+				yield* runner.settleModelUsage({
+					...usage,
+					agent_id: "agnt_test",
+					status: "settled",
+					input_tokens: 0,
+					output_tokens: 0,
+					total_tokens: 0,
+					cost_micro_usd: 500,
+					priced: true,
+				})
+				resume.resolve()
+				const held = { turn: 2, status: "queued", held_by: { type: "budget_reached" } }
+				expect(yield* Fiber.join(waiting)).toMatchObject(held)
+				expect(yield* second).toMatchObject(held)
+				yield* request("POST", "", { model_spend_limit_micro_usd: 1000 })
+				expect(yield* request("POST", "/runs", { prompt: "Third", wait: true })).toMatchObject({
+					turn: 2,
+					status: "completed",
+					text: "Done",
+					held_by: null,
+				})
+				expect(read.at(-1)).toMatch(/Second.*Third/)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		resume.resolve()
+		await world.closeAll()
+	}
+})
+
 it("holds a stateless run's model requests under its spend limit as the run's cap", async () => {
 	const entered = Promise.withResolvers<void>()
 	const resume = Promise.withResolvers<void>()

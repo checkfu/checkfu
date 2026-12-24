@@ -2033,6 +2033,12 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
 	}),
+	held_by: Schema.optionalKey(
+		Schema.NullOr(StopReason).annotate({
+			description:
+				"Why a queued run does not start by itself: the stop reason of the run before it. It starts when the session gets another message; after a spend stop, raise the limit first. Null for every other run.",
+		}),
+	),
 	text: Schema.NullOr(Schema.String).annotate({
 		description:
 			"The text of the last message the agent wrote in the run. Null while it is queued or running, or when the agent wrote none.",

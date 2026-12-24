@@ -242732,6 +242732,33 @@
 						],
 						"description": "Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated."
 					},
+					"held_by": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": [
+											"end_turn",
+											"interrupted",
+											"retries_exhausted",
+											"budget_reached",
+											"budget_unavailable",
+											"refusal",
+											"tool_limit"
+										]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Why a queued run does not start by itself: the stop reason of the run before it. It starts when the session gets another message; after a spend stop, raise the limit first. Null for every other run."
+					},
 					"text": {
 						"anyOf": [
 							{
