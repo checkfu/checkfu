@@ -472,7 +472,7 @@ const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
 	occurred_at: rowNumber(row, "occurred_at"),
 })
 
-const decodeWindowKind = (raw: string): TenantWorkspaceBudgetWindowKind =>
+export const decodeWindowKind = (raw: string): TenantWorkspaceBudgetWindowKind =>
 	raw === "daily" || raw === "lifetime" ? raw : "monthly"
 
 /** What one settled request, tool call or turn adds to a budget of each metric. */
@@ -595,7 +595,7 @@ const parseSavedRotation = (
 	}
 }
 
-const APPLIES_TO_SCOPE =
+export const APPLIES_TO_SCOPE =
 	"AND (scope_kind = 'workspace' OR (scope_kind = 'agent' AND scope_resource_id = ?) OR (scope_kind = 'session' AND scope_resource_id = ?))"
 
 const shouldAbortRunaway = (settled: number, limit: number): boolean =>

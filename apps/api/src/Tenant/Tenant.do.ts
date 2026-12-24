@@ -1,3 +1,4 @@
+import { previousReleaseCalls } from "./PreviousRelease.ts"
 import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
@@ -1891,6 +1892,10 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
 					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
+				...previousReleaseCalls(() => {
+					store()
+					return sql
+				}),
 			}).pipe(withObjectLogs(() => ({ workspace_id: state.raw.id.name })))
 		},
 	),

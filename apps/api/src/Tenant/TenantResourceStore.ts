@@ -618,7 +618,7 @@ const decodeMemoryStoreRow = (row: SqlRow): TenantMemoryStoreRecord => {
 	}
 }
 
-const decodeMemoryRow = (row: SqlRow): TenantMemoryRecord => ({
+export const decodeMemoryRow = (row: SqlRow): TenantMemoryRecord => ({
 	id: rowString(row, "id"),
 	workspace_id: rowString(row, "workspace_id"),
 	memory_store_id: rowString(row, "memory_store_id"),
