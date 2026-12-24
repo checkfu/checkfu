@@ -82,10 +82,10 @@ const SYMLINK_MODE = 0o12_0000
 const DIRECTORY_MODE = 0o4_0000
 const ROOT_MARKER_PERMISSIONS = 0o755
 
-const bytesOf = async (body: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>> =>
+export const bytesOf = async (body: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>> =>
 	new Uint8Array(await new Response(body).arrayBuffer())
 
-const sha256Of = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+export const sha256Of = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
 	Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) =>
 		byte.toString(16).padStart(2, "0"),
 	).join("")

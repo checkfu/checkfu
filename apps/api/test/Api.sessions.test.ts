@@ -350,9 +350,11 @@ type SessionBody = { readonly overrides?: object; readonly runtime?: object }
 
 describe("Session agent overrides", () => {
 	it("runs the model, effort and system prompt chosen at create and reports them", async () => {
-		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
+		let held = Promise.resolve()
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) => {
+			await held
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -433,6 +435,31 @@ describe("Session agent overrides", () => {
 						effort: "low",
 						system: "Session system.",
 					})
+
+					const turnWith = (effort: unknown, turn: number) =>
+						Effect.gen(function* () {
+							const updated = yield* post(`/v1/sessions/${startedBody.id}`, { effort })
+							expect(updated.status).toBe(200)
+							const { promise, resolve } = Promise.withResolvers<void>()
+							held = promise
+							yield* post(`/v1/sessions/${startedBody.id}/events`, {
+								events: [{ type: "user.message", content: messageContent("Once more") }],
+							})
+							expect(
+								(yield* post(`/v1/sessions/${startedBody.id}`, { effort: "max" })).status,
+							).toBe(409)
+							resolve()
+							yield* waitForSession(
+								apiFetch,
+								startedBody.id,
+								(session) => session.status === "idle" && session.turn === turn,
+							)
+							return (yield* json(updated)) as SessionBody
+						})
+					expect((yield* turnWith("xhigh", 3)).overrides).toMatchObject({ effort: "xhigh" })
+					expect(requests.at(-1)).toMatchObject({ effort: "xhigh", system: "Session system." })
+					expect((yield* turnWith(null, 4)).overrides).not.toHaveProperty("effort")
+					expect(requests.at(-1)).toMatchObject({ effort: "high", system: "Session system." })
 
 					const idle = yield* create({ system: null }, false)
 					expect(idle.status).toBe(201)
@@ -1100,11 +1127,14 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						Effect.sync(() => body.getReader()),
 						(reader) => Effect.promise(() => reader.cancel()),
 					)
-					const first = yield* Effect.promise(() => reader.read()).pipe(
-						Effect.timeout("10 seconds"),
-					)
-					expect(first.done).toBe(false)
-					expect(new TextDecoder().decode(first.value)).toContain("event: session.error")
+					let received = ""
+					while (!received.includes("event: session.error")) {
+						const next = yield* Effect.promise(() => reader.read()).pipe(
+							Effect.timeout("10 seconds"),
+						)
+						expect(next.done).toBe(false)
+						received += new TextDecoder().decode(next.value)
+					}
 					yield* Deferred.await(waiting).pipe(Effect.timeout("10 seconds"))
 					expect(Deferred.isDoneUnsafe(subscribed)).toBe(false)
 					delayed = false
@@ -2283,7 +2313,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("sends SSE keepalive comments while idle and ends the stream once the session is archived", async () => {
+	it("opens an idle stream at once with a keepalive comment and ends it once the session is archived", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
@@ -2353,7 +2383,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(
-						Layer.succeed(SseKeepaliveInterval, "20 millis").pipe(Layer.provideMerge(layer)),
+						Layer.succeed(SseKeepaliveInterval, "1 hour").pipe(Layer.provideMerge(layer)),
 					),
 				),
 			)
@@ -4019,6 +4049,26 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						budget: { id: "bdg_team", name: "Team spend", scope_kind: "agent" },
 					},
 					usage: { input_tokens: 0, output_tokens: 0 },
+				},
+			},
+			{
+				event: {
+					_tag: "session.subagent_idle",
+					subagent_session_id: "sess_child",
+					subagent_turn: 2,
+					subagent_stop_reason: { type: "end_turn" },
+					subagent_usage: { input_tokens: 3, output_tokens: 4 },
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_24`,
+					seq: 24,
+					type: "session.subagent_idle",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					subagent_session_id: "sess_child",
+					subagent_turn: 2,
+					subagent_stop_reason: { type: "end_turn" },
+					subagent_usage: { input_tokens: 3, output_tokens: 4 },
 				},
 			},
 		]

@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import hmac
 import json
 import unittest
@@ -283,3 +284,112 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
     def test_default_timeout_outlasts_a_held_message(self):
         with Checkfu(base_url="https://example.test", api_key="test") as client:
             self.assertEqual(client._http.timeout, httpx.Timeout(600))
+
+
+class Calls(unittest.IsolatedAsyncioTestCase):
+    """Each case runs on both clients: `calls` maps a client to what it does, `answers` are the responses."""
+
+    async def both(self, answers, call, **config):
+        config = dict(base_url="https://example.test", api_key="test", **config)
+        runs = []
+        for client in (Checkfu, AsyncCheckfu):
+            sent, waits, queue = [], [], list(answers)
+
+            def respond(request):
+                sent.append(request)
+                answer = queue.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return httpx.Response(**answer)
+
+            async def pause(seconds):
+                waits.append(seconds)
+
+            transport = partial(client._transport, transport=httpx.MockTransport(respond))
+            with (
+                patch.object(client, "_transport", staticmethod(transport)),
+                patch("checkfu.time.sleep", waits.append),
+                patch("checkfu.asyncio.sleep", pause),
+            ):
+                api = client(**config)
+                try:
+                    result = call(api)
+                    if hasattr(result, "__aiter__"):
+                        result = [item async for item in result]
+                    elif hasattr(result, "__await__"):
+                        result = await result
+                    elif hasattr(result, "__next__"):
+                        result = list(result)
+                except (APIError, httpx.TransportError) as error:
+                    result = error
+                runs.append((result, sent, waits))
+        return runs
+
+    async def test_repeats_a_safe_call_and_waits_as_told(self):
+        answers = [
+            dict(status_code=429, headers={"Retry-After": "7"}),
+            httpx.ConnectError("refused"),
+            dict(status_code=200, json={"id": "agent_1"}),
+        ]
+        for result, sent, waits in await self.both(answers, lambda api: api.agents.retrieve("agent_1")):
+            self.assertEqual(result, {"id": "agent_1"})
+            self.assertEqual(len(sent), 3)
+            self.assertEqual(waits[0], 7)
+            self.assertTrue(0.75 <= waits[1] <= 1)
+
+    async def test_gives_up_after_max_retries(self):
+        answers = [dict(status_code=503, headers={"Retry-After": "900"})] * 2
+        for result, sent, waits in await self.both(answers, lambda api: api.agents.list(), max_retries=1):
+            self.assertEqual((result.status, len(sent), waits), (503, 2, [60]))
+
+    async def test_repeats_a_write_only_with_an_idempotency_key(self):
+        created = dict(status_code=201, json={"id": "agent_1"})
+        for result, sent, _ in await self.both([dict(status_code=500), created], lambda api: api.agents.create(body={})):
+            self.assertEqual((result.status, len(sent)), (500, 1))
+        keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
+        for result, sent, _ in await self.both([dict(status_code=500), created], keyed):
+            self.assertEqual(result, {"id": "agent_1"})
+            self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+
+    async def test_does_not_repeat_what_will_not_change(self):
+        for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):
+            answers = [dict(status_code=status, headers=headers)]
+            for result, sent, _ in await self.both(answers, lambda api: api.agents.list()):
+                self.assertEqual((result.status, len(sent)), (status, 1))
+
+    async def test_walks_every_page(self):
+        answers = [
+            dict(status_code=200, json={"data": [{"id": "e1"}, {"id": "e2"}], "next_page": "p2"}),
+            dict(status_code=200, json={"data": [], "next_page": "p3"}),
+            dict(status_code=200, json={"data": [{"id": "e3"}], "next_page": None}),
+        ]
+        walk = lambda api: api.pages(api.sessions.events.list, "sess_1", params={"limit": 2})
+        for result, sent, _ in await self.both(answers, walk):
+            self.assertEqual([item["id"] for item in result], ["e1", "e2", "e3"])
+            self.assertEqual([request.url.params.get("page") for request in sent], [None, "p2", "p3"])
+            self.assertEqual({request.url.params["limit"] for request in sent}, {"2"})
+
+    async def test_uploads_in_parts_and_downloads(self):
+        content = b"abcdefgh"
+        answers = [
+            dict(status_code=201, json={"id": "file_1", "part_size": 3}),
+            dict(status_code=503),
+            *[dict(status_code=200, json={})] * 3,
+            dict(status_code=201, json={"id": "file_1", "size": 8}),
+        ]
+        upload = lambda api: api.files.upload(content, filename="a.txt")
+        for result, sent, _ in await self.both(answers, upload):
+            self.assertEqual(result["id"], "file_1")
+            self.assertEqual(json.loads(sent[0].content), {"filename": "a.txt", "size": 8})
+            self.assertEqual(
+                [(r.method, r.url.path, r.content) for r in sent[1:-1]],
+                [
+                    ("PUT", "/v1/files/file_1/parts/1", b"abc"),
+                    ("PUT", "/v1/files/file_1/parts/1", b"abc"),
+                    ("PUT", "/v1/files/file_1/parts/2", b"def"),
+                    ("PUT", "/v1/files/file_1/parts/3", b"gh"),
+                ],
+            )
+            self.assertEqual(json.loads(sent[-1].content), {"sha256": hashlib.sha256(content).hexdigest()})
+        for result, _, _ in await self.both([dict(status_code=200, content=content)], lambda api: api.files.download("file_1")):
+            self.assertEqual(result, content)

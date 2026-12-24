@@ -204,6 +204,39 @@ export const Issues = Html.component({
 				search.status !== undefined ||
 				search.agent_id !== undefined ||
 				search.agent_version !== undefined
+			const issueActions = (issue: IssueRow) => {
+				const { id } = issue
+				const draft = drafts[id]
+				const editLabel = issue.resolution_note === null ? "Add note" : "Edit note"
+				const suffix = `${issue.error_type} in version ${issue.agent_version}`
+				return h.div.attrs(sx(styles.actions)).children(
+					...moves[issue.status].map(([status, label]) => {
+						const action =
+							draft === undefined
+								? label
+								: draft.original !== "" && draft.text === ""
+									? label + " and clear note"
+									: label + " and save note"
+						return Button(h, { variant: "outline", size: "sm" })
+							.disabled(saving || (draft !== undefined && !validEdit(draft)))
+							.attr("aria-label", action + " " + suffix)
+							.on("click", Message.ClickedStatus({ id, status }))
+							.children(action)
+					}),
+					draft === undefined
+						? Button(h, { variant: "outline", size: "sm" })
+								.ref(NoteButton.at(id))
+								.disabled(saving)
+								.attr("aria-label", `${editLabel} for ${suffix}`)
+								.on("click", Message.EditNote({ id }))
+								.children(editLabel)
+						: Button(h, { variant: "ghost", size: "sm" })
+								.disabled(saving)
+								.on("click", Message.CancelNote({ id }))
+								.children("Cancel"),
+				)
+			}
+
 			return h.div.attrs(sx(styles.page)).children(
 				PageHeader(h, {
 					title: "Issues",
@@ -325,82 +358,54 @@ export const Issues = Html.component({
 									key: "note",
 									heading: "Note",
 									style: [ui.muted, styles.wrap],
-									cell: (issue) => {
-										const draft = drafts[issue.id]
-										if (draft === undefined) {
-											return issue.resolution_note ?? "—"
-										}
-										const tooLong = draft.text.length > MAX_ISSUE_NOTE_LENGTH
-										return h.div.attrs(sx(styles.page)).children(
-											Textarea(h, { invalid: tooLong })
-												.ref(NoteInput.at(issue.id))
-												.attr("aria-label", "Resolution note")
-												.disabled(saving)
-												.value(draft.text)
-												.on("input", ({ value }) => Message.SetNote({ id: issue.id, text: value })),
-											tooLong
-												? h.span
-														.attr("role", "alert")
-														.children(
-															`Use at most ${MAX_ISSUE_NOTE_LENGTH.toLocaleString()} characters.`,
-														)
-												: null,
-											draft.original !== (issue.resolution_note ?? "")
-												? h.span
-														.attr("role", "status")
-														.children(
-															issue.resolution_note === null
-																? "Someone cleared the note. Saving will add your draft."
-																: `Saving will replace the updated note “${issue.resolution_note}”`,
-														)
-												: null,
-											draft.status !== issue.status
-												? h.span
-														.attr("role", "status")
-														.children(
-															`Status changed to ${statuses.get(issue.status)?.[0] ?? issue.status}. Choose a new action.`,
-														)
-												: null,
-										)
-									},
+									cell: (issue) => issue.resolution_note ?? "—",
 								},
 								{
 									key: "actions",
 									heading: "Actions",
-									cell: (issue) => {
-										const { id } = issue
-										const draft = drafts[id]
-										const editLabel = issue.resolution_note === null ? "Add note" : "Edit note"
-										const suffix = `${issue.error_type} in version ${issue.agent_version}`
-										return h.div.attrs(sx(styles.actions)).children(
-											...moves[issue.status].map(([status, label]) => {
-												const action =
-													draft === undefined
-														? label
-														: draft.original !== "" && draft.text === ""
-															? label + " and clear note"
-															: label + " and save note"
-												return Button(h, { variant: "outline", size: "sm" })
-													.disabled(saving || (draft !== undefined && !validEdit(draft)))
-													.attr("aria-label", action + " " + suffix)
-													.on("click", Message.ClickedStatus({ id, status }))
-													.children(action)
-											}),
-											draft === undefined
-												? Button(h, { variant: "outline", size: "sm" })
-														.ref(NoteButton.at(id))
-														.disabled(saving)
-														.attr("aria-label", `${editLabel} for ${suffix}`)
-														.on("click", Message.EditNote({ id }))
-														.children(editLabel)
-												: Button(h, { variant: "ghost", size: "sm" })
-														.disabled(saving)
-														.on("click", Message.CancelNote({ id }))
-														.children("Cancel"),
-										)
-									},
+									cell: (issue) => (drafts[issue.id] === undefined ? issueActions(issue) : null),
 								},
 							],
+							rowDetail: (issue) => {
+								const draft = drafts[issue.id]
+								if (draft === undefined) {
+									return undefined
+								}
+								const tooLong = draft.text.length > MAX_ISSUE_NOTE_LENGTH
+								const content = h.div.attrs(sx(styles.page)).children(
+									Textarea(h, { invalid: tooLong })
+										.ref(NoteInput.at(issue.id))
+										.attr("aria-label", "Resolution note")
+										.disabled(saving)
+										.value(draft.text)
+										.on("input", ({ value }) => Message.SetNote({ id: issue.id, text: value })),
+									tooLong
+										? h.span
+												.attr("role", "alert")
+												.children(
+													`Use at most ${MAX_ISSUE_NOTE_LENGTH.toLocaleString()} characters.`,
+												)
+										: null,
+									draft.original !== (issue.resolution_note ?? "")
+										? h.span
+												.attr("role", "status")
+												.children(
+													issue.resolution_note === null
+														? "Someone cleared the note. Saving will add your draft."
+														: "Someone changed the note. Saving will replace it.",
+												)
+										: null,
+									draft.status !== issue.status
+										? h.span
+												.attr("role", "status")
+												.children(
+													`Status changed to ${statuses.get(issue.status)?.[0] ?? issue.status}. Choose a new action.`,
+												)
+										: null,
+									issueActions(issue),
+								)
+								return { content, hidden: false }
+							},
 						}),
 				result?.more._tag === "Failed" ? Callout(h, "error", [result.more.error.message]) : null,
 				result === undefined || result.more._tag === "End"

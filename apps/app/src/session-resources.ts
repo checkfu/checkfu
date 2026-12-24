@@ -1,9 +1,10 @@
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
 import { REPOSITORY_COMMIT, isRepositoryBranch } from "@checkfu/sdk/Repository"
+import type { RepositoryCheckout } from "@checkfu/sdk/Schemas"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 
-type CheckoutKind = "default" | "branch" | "commit"
+type CheckoutKind = "default" | RepositoryCheckout["type"]
 
 export type ResourceDraft =
 	| {
@@ -57,6 +58,24 @@ export const checkoutOf = (kind: CheckoutKind, text: string): CheckoutDraft => {
 				? { checkout }
 				: { error: "Enter the full 40-character commit ID." }
 		}
+		case "pull_request": {
+			const number = Number(trimmed)
+			return Number.isSafeInteger(number) && number > 0
+				? { checkout: { type: "pull_request", number } }
+				: { error: "Enter the pull request's number." }
+		}
+	}
+}
+
+/** The branch, commit or pull request number a checkout names, as its form field holds it. */
+export const checkoutText = (checkout: RepositoryCheckout): string => {
+	switch (checkout.type) {
+		case "branch":
+			return checkout.name
+		case "commit":
+			return checkout.sha
+		case "pull_request":
+			return String(checkout.number)
 	}
 }
 

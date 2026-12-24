@@ -39,7 +39,7 @@ import {
 } from "./SessionTypes.ts"
 import type { ModelReplyBlockLengths } from "./SessionTypes.ts"
 
-export const DEFAULT_TURN_TIMEOUT_MS = 600_000
+export const DEFAULT_TURN_TIMEOUT_MS = 3_600_000
 
 export const TurnPaused = Schema.TaggedStruct("TurnPaused", {
 	model_usage: ModelUsage,

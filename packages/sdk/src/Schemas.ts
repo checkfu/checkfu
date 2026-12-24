@@ -870,7 +870,7 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 )
 
 export const MIN_AGENT_TURN_TIMEOUT_SECONDS = 30
-export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 3600
+export const MAX_AGENT_TURN_TIMEOUT_SECONDS = 43_200
 
 export const AgentTurnTimeoutSeconds = Schema.Int.check(
 	Schema.isBetween({
@@ -878,7 +878,7 @@ export const AgentTurnTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_TURN_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit. Pinned into each agent version.`,
+	description: `How long each turn of the agent's sessions may run, in seconds (${MIN_AGENT_TURN_TIMEOUT_SECONDS} to ${MAX_AGENT_TURN_TIMEOUT_SECONDS}). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS = 5
@@ -890,7 +890,7 @@ export const AgentStreamIdleTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.`,
+	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_IDENTICAL_TOOL_CALLS = 2
@@ -1606,6 +1606,7 @@ export const StopReason = Schema.Struct({
 		"budget_reached",
 		"budget_unavailable",
 		"refusal",
+		"tool_limit",
 	]),
 })
 export type StopReason = typeof StopReason.Type
@@ -1877,6 +1878,12 @@ export const SessionEventFields = {
 					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
 		),
+		subagent_session_id: Schema.optionalKey(
+			ResourceId.annotate({
+				description:
+					"Set on the result of a subagent_start call that started a subagent: the session it runs in.",
+			}),
+		),
 		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_use": {
@@ -1956,9 +1963,47 @@ export const SessionEventFields = {
 	},
 	"session.status_terminated": {},
 	"session.archived": {},
+	"session.subagent_idle": {
+		subagent_session_id: ResourceId,
+		subagent_turn: PositiveInt.annotate({
+			description: "The turn of the subagent's session that ended",
+		}),
+		subagent_stop_reason: Schema.NullOr(Schema.Struct({ type: Schema.String })).annotate({
+			description:
+				"Why the subagent stopped, as its own session.status_idle says; null when its session was ended.",
+		}),
+		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
+	},
 } as const
 
 export type SessionEventType = keyof typeof SessionEventFields
+
+export const TurnCost = Schema.Struct({
+	micro_usd: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price.",
+	}),
+	unpriced_requests: NonNegativeInt.annotate({
+		description: "The turn's model requests with no known price.",
+	}),
+	settled: Schema.Boolean.annotate({
+		description:
+			"False when a request had not settled when this was written, so micro_usd is a lower bound.",
+	}),
+})
+export type TurnCost = typeof TurnCost.Type
+
+export const TurnContext = Schema.Struct({
+	used_tokens: NonNegativeInt.annotate({
+		description:
+			"The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models.",
+	}),
+	compacted: Schema.Boolean.annotate({
+		description:
+			"True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full.",
+	}),
+})
+export type TurnContext = typeof TurnContext.Type
 
 export const MAX_SESSION_REPOSITORIES = 8
 export const MAX_BRANCH_NAME_LENGTH = branchNameLimit
@@ -2027,6 +2072,13 @@ export const RepositoryCheckout = Schema.Union([
 		sha: Schema.String.check(
 			Schema.isPattern(REPOSITORY_COMMIT, { expected: "a 40-character commit SHA" }),
 		),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("pull_request"),
+		number: PositiveInt.annotate({
+			description:
+				"The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork.",
+		}),
 	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type
@@ -3379,7 +3431,7 @@ export const GitHubRepositoryParams = Schema.Struct({
 	),
 	checkout: Schema.optionalKey(
 		Schema.NullOr(RepositoryCheckout).annotate({
-			description: "Branch or commit to check out. Defaults to the default branch.",
+			description: "Branch, commit or pull request to check out. Defaults to the default branch.",
 		}),
 	),
 	depth: Schema.optionalKey(RepositoryCloneDepth),

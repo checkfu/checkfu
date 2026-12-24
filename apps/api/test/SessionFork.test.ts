@@ -25,6 +25,7 @@ import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
+	extractSystemText,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendAndSettle,
@@ -678,6 +679,108 @@ describe("Session fork conversation", () => {
 						"assistant: Reply to The hill is Schiehallion",
 						"user: And the loch?",
 					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("runs a fork with what it was given over its source's own, and leaves the source alone", async () => {
+		const systems: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
+			systems.push(extractSystemText(context))
+			return Promise.resolve(makeAssistantReply(model, null, "ok", 1, 1))
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post, lastSeq } = yield* calls
+					const created = yield* post("/v1/agents", {
+						name: "Forked",
+						model: "claude-sonnet-4-6",
+						system: "Do the work.",
+						tools: [{ type: "agent_toolset" }],
+					})
+					const agent = (yield* Effect.promise(() => created.json())) as { readonly id: string }
+					const opened = yield* post("/v1/sessions", {
+						agent: { type: "agent", id: agent.id, overrides: { effort: "low" } },
+						model_spend_limit_micro_usd: 900_000,
+					})
+					const source = (yield* Effect.promise(() => opened.json())) as ForkedSession
+					yield* sendAndSettle(fetch, source.id, ["One"], 1)
+					const afterFirst = yield* lastSeq(source.id)
+					yield* sendAndSettle(fetch, source.id, ["Two"], 2)
+					const parent = systems.at(-1)
+					expect(parent).toContain("Do the work.")
+
+					const overrides = { system: "Answer briefly.", tools: [] }
+					const key = { ...AUTH_HEADERS, "idempotency-key": "fork-side" }
+					const fork = (body: unknown) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${source.id}/fork`,
+								headers: key,
+								body,
+							})
+							return {
+								status: res.status,
+								body: (yield* Effect.promise(() => res.json())) as never,
+							}
+						})
+					const asked = { at_seq: afterFirst, overrides, model_spend_limit_micro_usd: 50_000 }
+					const side = yield* fork(asked)
+					expect(side.status).toBe(201)
+					expect(side.body).toMatchObject({
+						overrides: { effort: "low", system: "Answer briefly.", tools: [] },
+						model_spend_limit_micro_usd: 50_000,
+						turn: 1,
+					})
+					expect((yield* fork(asked)).body).toMatchObject({ id: (side.body as ForkedSession).id })
+					expect((yield* fork({ ...asked, overrides: { tools: [] } })).status).toBe(409)
+
+					yield* sendAndSettle(fetch, (side.body as ForkedSession).id, ["Quick question"], 2)
+					expect(systems.at(-1)).toContain("Answer briefly.")
+					expect(systems.at(-1)).not.toContain("Do the work.")
+
+					yield* sendAndSettle(fetch, source.id, ["Three"], 3)
+					expect(systems.at(-1)).toEqual(parent)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("runs a fork on the model it was given, whatever runtime its source chose", async () => {
+		const models: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer((model) => {
+			models.push(model.id)
+			return Promise.resolve(makeAssistantReply(model, null, "ok", 1, 1))
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post } = yield* calls
+					const source = yield* createIdleSession(fetch)
+					yield* sendAndSettle(fetch, source.id, ["One"], 1)
+					const chosen = yield* post(`/v1/sessions/${source.id}/runtime`, {
+						harness: "pi",
+						model: "claude-opus-4-8",
+					})
+					expect(chosen.status).toBe(200)
+					const res = yield* post(`/v1/sessions/${source.id}/fork`, {
+						overrides: { model: "claude-haiku-4-5" },
+					})
+					expect(res.status).toBe(201)
+					const side = (yield* Effect.promise(() => res.json())) as ForkedSession
+					yield* sendAndSettle(fetch, side.id, ["Two"], 2)
+					expect(models.at(-1)).toBe("claude-haiku-4-5")
+					expect(
+						(yield* post(`/v1/sessions/${source.id}/fork`, { overrides: { model: "nobody/none" } }))
+							.status,
+					).toBe(400)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

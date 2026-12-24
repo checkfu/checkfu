@@ -102,6 +102,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 				unusable_reason: usable ? null : ("provider_not_configured" as const),
 				context_window: facts?.context_window ?? null,
 				max_output_tokens: facts?.max_output_tokens ?? null,
+				...(facts === null ? {} : { efforts: facts.efforts }),
 				pricing: facts?.pricing ?? { type: "unknown" as const, reason: "custom_provider" as const },
 			}
 		}

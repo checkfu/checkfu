@@ -58,7 +58,7 @@ checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 
 ## Sessions
 
-`checkfu run "<prompt>"` starts a run on a new Session (or `--session ID`) with `POST /v1/sessions/{id}/runs`, waits for it to settle, and prints the reply. Its JSON output is that `session_run`. Flags: `--agent ID|NAME` (an existing Agent; a name that matches none exits `4`, one that matches several exits `2`; without it, reuses or creates an Agent named `default`), `--environment ID`, `--session ID`, `--harness pi`, `--model MODEL`, `--timeout SECONDS` (default `60`). Exits with code `3` if the turn pauses for a tool answer or approval. A turn that ends any other way than a reply or a refusal (an error, a spend limit, a terminated Session) prints why on `stderr` and exits non-zero: `6` when the model provider rejected its key, `1` otherwise. The run's `error` holds the error that ended a failed run (`type`, `message`); with `--transform` or raw output, such a turn prints nothing on `stdout`.
+`checkfu run "<prompt>"` starts a run on a new Session (or `--session ID`) with `POST /v1/sessions/{id}/runs`, waits for it to settle, and prints the reply. Its JSON output is that `session_run`. Flags: `--agent ID|NAME` (an existing Agent; a name that matches none exits `4`, one that matches several exits `2`; without it, reuses or creates an Agent named `default`), `--environment ID`, `--session ID`, `--model MODEL`, `--timeout SECONDS` (default `60`). Exits with code `3` if the turn pauses for a tool answer or approval. A turn that ends any other way than a reply or a refusal (an error, a spend limit, a terminated Session) prints why on `stderr` and exits non-zero: `6` when the model provider rejected its key, `1` otherwise. The run's `error` holds the error that ended a failed run (`type`, `message`); with `--transform` or raw output, such a turn prints nothing on `stdout`.
 
 If the Agent search repeats a page token or still has more results after 20 pages, `checkfu run` exits with code `2` before choosing or creating an Agent. This also applies to the default Agent. Pass `--agent ID` to skip the name search.
 
@@ -98,14 +98,14 @@ Downloads refuse to overwrite existing files and verify byte length and SHA-256 
 
 ## Diagnostics (`doctor`)
 
-`checkfu doctor` verifies the API URL and key, prints the CLI's release and the release the server reports (`cli_version`, `server_version`), says whether the deployment's sessions get a browser (`browser`: `enabled`, `disabled`, or `unknown` from an older server, with a `browser_note` naming `CHECKFU_BROWSER_ENABLED` when disabled), lists saved provider credentials and expected deployment config, and reports model readiness:
+`checkfu doctor` verifies the API URL and key, prints the CLI's release and the release the server reports (`cli_version`, `server_version`), says whether the deployment's sessions get a browser (`browser`: `enabled`, `disabled`, or `unknown` from an older server, with a `browser_note` naming `CHECKFU_BROWSER_ENABLED` when disabled), lists saved provider credentials and expected deployment config, and reports whether a model can run (`models`):
 
 ```sh
 checkfu doctor
-checkfu doctor --probe --harness pi --model "$MODEL_ID" --timeout 120
+checkfu doctor --probe --model "$MODEL_ID" --timeout 120
 ```
 
-`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). Any failed or timed-out probe exits with code `1`. With `--workspace`, each probe session also writes a file, and the probe fails unless the session's workspace saved a commit.
+`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). A failed or timed-out probe exits with code `1`. With `--workspace`, the probe session also writes a file, and the probe fails unless the session's workspace saved a commit.
 
 ## Projects, channels, deploy, and runners
 

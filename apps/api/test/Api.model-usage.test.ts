@@ -17,6 +17,7 @@ import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
 
 it("accepts portable session names in harness model receipts", () => {
@@ -127,6 +128,11 @@ it(
 						for (const request_id of ["priced", "reported", "unpriced", "unfinished"]) {
 							yield* recordRequest(request_id)
 						}
+						const cachedUsage = {
+							cache_read_input_tokens: 6,
+							cache_creation_input_tokens: 3,
+							cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 },
+						}
 						const priced = {
 							session_id,
 							workspace_id: DEFAULT_WORKSPACE_ID,
@@ -145,6 +151,11 @@ it(
 						yield* runner.settleModelUsage({
 							...priced,
 							request_id: "reported",
+							cached: {
+								cache_read_tokens: 6,
+								cache_write_5m_tokens: 1,
+								cache_write_1h_tokens: 2,
+							},
 							cost_micro_usd: 40,
 							cost_reported: true,
 						})
@@ -168,7 +179,7 @@ it(
 							unpriced_requests: 1,
 							unreported_usage_requests: 1,
 							known_cost_micro_usd: 76,
-							recorded_usage: { input_tokens: 20, output_tokens: 4 },
+							recorded_usage: { input_tokens: 20, output_tokens: 4, ...cachedUsage },
 						})
 						expect(summary.recorded_since).not.toBeNull()
 						yield* (yield* SessionClient).forSession(session_id).flushTenantOutbox()
@@ -197,6 +208,7 @@ it(
 									expect(item.cost).toEqual({ type: "catalog_estimate", micro_usd: 36 })
 								} else if (item.id === "reported") {
 									expect(item.cost).toEqual({ type: "provider_reported", micro_usd: 40 })
+									expect(item.usage).toEqual({ input_tokens: 10, output_tokens: 2, ...cachedUsage })
 								} else {
 									expect(item.cost).toEqual({ type: "unknown", micro_usd: null })
 								}
@@ -598,6 +610,79 @@ it("stops every session a blocking budget covers after one of them makes a reque
 		)
 	} finally {
 		resume.resolve()
+		await world.closeAll()
+	}
+})
+
+it("puts what a turn cost, and how full its context is, on its idle event", async () => {
+	const recorded = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{ beforePrepare: () => Effect.promise(() => recorded.promise) },
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(fetch)
+				const session_id = SessionId.make(session.id)
+				const runner = yield* SessionRunner
+				const get = <A>(path: string) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session_id}/${path}`,
+							headers: AUTH_HEADERS,
+						})
+						return (yield* Effect.promise(() => response.json())) as A
+					})
+				yield* sendRequest(fetch, {
+					method: "POST",
+					path: `/v1/sessions/${session_id}/events`,
+					headers: AUTH_HEADERS,
+					body: { events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }] },
+				})
+				for (const [index, request_id] of ["first", "compact_1", "second", "open"].entries()) {
+					yield* runner.beginModelUsage({
+						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id,
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: "{}",
+					})
+					if (request_id !== "open") {
+						yield* runner.settleModelUsage({
+							session_id,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							agent_id: "agnt_test",
+							request_id,
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 10 + index,
+							output_tokens: 2,
+							total_tokens: 12 + index,
+							cost_micro_usd: 36,
+							priced: true,
+						})
+					}
+				}
+				recorded.resolve()
+				yield* waitForSession(fetch, session.id, (view) => view.status === "idle")
+				const cost = { micro_usd: 108, unpriced_requests: 0, settled: false }
+				expect(
+					(yield* get<{ readonly data: ReadonlyArray<unknown> }>(
+						"events?types=session.status_idle",
+					)).data,
+				).toMatchObject([{ cost, context: { used_tokens: 14, compacted: true } }])
+				expect((yield* get<{ readonly data: ReadonlyArray<unknown> }>("runs")).data).toMatchObject([
+					{ cost },
+				])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		recorded.resolve()
 		await world.closeAll()
 	}
 })

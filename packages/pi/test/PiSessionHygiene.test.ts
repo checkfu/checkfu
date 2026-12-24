@@ -1,5 +1,3 @@
-import { DatabaseSync } from "node:sqlite"
-import type { SQLInputValue } from "node:sqlite"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
 import type {
@@ -178,6 +176,7 @@ vi.mock("agents/harness/pi", () => {
 })
 
 import { makePiSession } from "../src/Pi/Session.ts"
+import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import {
 	extractSystemText,
@@ -185,175 +184,9 @@ import {
 	makeScriptedPiModels,
 } from "../src/Testing/PiModels.ts"
 
-const bindSqliteValue = (value: unknown): SQLInputValue => {
-	if (ArrayBuffer.isView(value)) {
-		return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-	}
-	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
-		return new Uint8Array(value as ArrayBuffer)
-	}
-	return value as SQLInputValue
-}
-
-const createMinimalDoState = (name: string) => {
-	const db = new DatabaseSync(":memory:")
-	const kvStore = new Map<string, unknown>()
-	let txDepth = 0
-
-	const execSql = <T extends Record<string, unknown>>(
-		query: string,
-		...bindings: Array<unknown>
-	) => {
-		let rows: Array<T> = []
-		if (bindings.length === 0 && query.trim().includes(";")) {
-			db.exec(query)
-		} else {
-			const statement = db.prepare(query)
-			const params = bindings.map(bindSqliteValue)
-			if (statement.columns().length > 0) {
-				rows = statement.all(...params) as Array<T>
-			} else {
-				statement.run(...params)
-			}
-		}
-		let index = 0
-		const cursor = {
-			columnNames: [] as Array<string>,
-			rowsRead: rows.length,
-			rowsWritten: 0,
-			next: (): IteratorResult<T, undefined> => {
-				const value = rows[index]
-				if (value !== undefined) {
-					index += 1
-					return { done: false, value }
-				}
-				return { done: true, value: undefined }
-			},
-			toArray: () => rows.slice(index),
-			one: () => {
-				const value = rows[index]
-				if (value === undefined) {
-					throw new Error("Expected one SQLite row")
-				}
-				index += 1
-				return value
-			},
-			close: () => {
-				index = rows.length
-			},
-			raw: () => {
-				let rawIndex = index
-				const iter = {
-					next: (): IteratorResult<Array<unknown>, undefined> => {
-						const row = rows[rawIndex]
-						if (row !== undefined) {
-							rawIndex += 1
-							return { done: false, value: Object.values(row) }
-						}
-						return { done: true, value: undefined }
-					},
-					[Symbol.iterator]() {
-						return iter
-					},
-				}
-				return iter
-			},
-			[Symbol.iterator]() {
-				return cursor
-			},
-		}
-		return cursor
-	}
-
-	const storage = {
-		sql: { exec: execSql, databaseSize: 0 },
-		kv: {
-			get: <T = unknown>(key: string): T | undefined => {
-				const found = kvStore.get(key)
-				return found === undefined ? undefined : (structuredClone(found) as T)
-			},
-			put: <T = unknown>(key: string, value: T): void => {
-				kvStore.set(key, structuredClone(value))
-			},
-			delete: (key: string): boolean => kvStore.delete(key),
-			list: <T = unknown>(options?: { readonly prefix?: string }) => {
-				const prefix = options?.prefix ?? ""
-				const matched: Array<[string, T]> = []
-				for (const [key, value] of kvStore.entries()) {
-					if (key.startsWith(prefix)) {
-						matched.push([key, structuredClone(value) as T])
-					}
-				}
-				return matched[Symbol.iterator]()
-			},
-		},
-		get: async () => undefined,
-		put: async () => undefined,
-		delete: async () => false,
-		list: async () => new Map(),
-		deleteAll: async () => {
-			kvStore.clear()
-			const tables = db
-				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-				.all() as Array<{ readonly name: string }>
-			for (const table of tables) {
-				db.exec(`DROP TABLE IF EXISTS "${table.name.replaceAll('"', '""')}"`)
-			}
-		},
-		transaction: async <T>(closure: () => Promise<T>): Promise<T> => {
-			const savepoint = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-			try {
-				const result = await closure()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
-				return result
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		transactionSync: <T>(closure: () => T): T => {
-			const savepoint = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-			try {
-				const result = closure()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
-				return result
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		getAlarm: async () => null,
-		setAlarm: async () => undefined,
-		deleteAlarm: async () => undefined,
-		sync: async () => undefined,
-	}
-
-	const state = {
-		id: { name },
-		storage,
-		waitUntil: (promise: Promise<unknown>) => {
-			void promise.catch(() => undefined)
-		},
-		blockConcurrencyWhile: <T>(callback: () => Promise<T>) => callback(),
-		abort: (reason?: string) => {
-			throw new Error(reason ?? "Durable Object aborted")
-		},
-	} as unknown as WorkerObjectState
-
-	return { state, close: () => db.close() }
-}
-
 describe("PiSession turn setup", () => {
 	it("offers a subagents turn the subagent session tools and their roster, and no in-turn subagent tool", async () => {
-		const fakeDo = createMinimalDoState("sess_subagent_tools")
+		const fakeDo = makeTestObjectState("sess_subagent_tools")
 		const offered: Array<ReadonlyArray<string>> = []
 		const prompts: Array<string> = []
 		const models = makeScriptedPiModels(async (model, context) => {
@@ -418,7 +251,7 @@ describe("PiSession turn setup", () => {
 	})
 
 	it("skips workspace.enter on repliesOnly turns while still recording ADMITTED_EXECUTION", async () => {
-		const fakeDo = createMinimalDoState("sess_replies_only_enter")
+		const fakeDo = makeTestObjectState("sess_replies_only_enter")
 		const models = makeScriptedPiModels(async (model) =>
 			makeAssistantReply(model, null, "ok", 4, 2),
 		)

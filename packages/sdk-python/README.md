@@ -2,7 +2,7 @@
 
 Pass `base_url` and `api_key` to either client or set `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`. Only omitted arguments and `None` read from the environment. Missing or blank settings raise `ValueError` at construction, even when an explicitly blank argument has an environment fallback.
 
-Use Python 3.10 or later. From the repository root, install with `python -m pip install ./packages/sdk-python` and follow the [quickstart](../../apps/docs/reference/python-sdk.mdx). This package is distributed from source.
+Use Python 3.12 or later. From the repository root, install with `python -m pip install ./packages/sdk-python` and follow the [quickstart](../../apps/docs/reference/python-sdk.mdx). This package is distributed from source.
 
 The SDK builds matching sync and async methods from the generated route table. Each entry names the HTTP verb, parameterized path, call style and whether the operation accepts `idempotency_key=`. Both clients raise `TypeError` before sending an unsupported key. Use path arguments in order, `params=` for query parameters and `body=` for JSON. For event streams, use `contextlib.closing` or `contextlib.aclosing` when stopping early.
 

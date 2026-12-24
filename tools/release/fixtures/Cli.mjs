@@ -515,7 +515,7 @@ assert.match(
 			"artifacts",
 			"create-link",
 			...artifactId,
-			"--current-version",
+			"--at-version",
 			"1",
 			"--file",
 			"notes.txt",
@@ -1023,6 +1023,12 @@ await assert.rejects(
 		"aGVsbG8=",
 	]),
 )
+for (const args of [
+	["delete-file", "--path", "/workspace/note.txt"],
+	["move-file", "--from", "/workspace/note.txt", "--to", "/workspace/moved.txt"],
+]) {
+	await assert.rejects(run(["sessions:workspace", ...args, ...sessionId]))
+}
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data

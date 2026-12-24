@@ -68,6 +68,8 @@ import {
 	TextBlock as TextBlockSchema,
 	ToolRejection,
 	WorkspaceId,
+	TurnContext,
+	TurnCost,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -77,6 +79,7 @@ import type {
 	TextBlock,
 } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
@@ -181,6 +184,8 @@ import {
 	encodeEvalSetBody,
 } from "../Evals/EvalStorage.ts"
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
+import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
+import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
@@ -188,6 +193,7 @@ import {
 	listWorkspaceFiles,
 	downloadWorkspaceFile,
 	readWorkspaceFile,
+	requireSavedFile,
 	searchWorkspace,
 } from "./SessionWorkspaceFiles.ts"
 import { diffOfCommits } from "../Repo/CommitDiff.ts"
@@ -365,14 +371,13 @@ type PreparedEvent =
 
 const decodeAskUserInput = Schema.decodeUnknownOption(Schema.fromJsonString(AskUserInput))
 
-// A normalized absolute path inside the workspace, or undefined for one that leaves it.
-const workspaceWritePath = (path: string): string | undefined => {
+const workspaceEditPath = (field: string, path: string) => {
 	const segments = path.split("/").slice(1)
 	return path.startsWith("/workspace/") &&
 		segments.length >= 2 &&
 		segments.every((segment) => segment !== "" && segment !== "." && segment !== "..")
-		? path
-		: undefined
+		? Effect.succeed(path)
+		: reject(400, `${field} must be an absolute path under /workspace, without . or .. segments.`)
 }
 
 const readToolUseId = (sessionId: string, eventId: string) =>
@@ -626,13 +631,15 @@ const normalizeIdleStopType = (
 	| "retries_exhausted"
 	| "budget_reached"
 	| "budget_unavailable"
-	| "refusal" => {
+	| "refusal"
+	| "tool_limit" => {
 	switch (value) {
 		case "interrupted":
 		case "retries_exhausted":
 		case "budget_reached":
 		case "budget_unavailable":
 		case "refusal":
+		case "tool_limit":
 			return value
 		default:
 			return "end_turn"
@@ -734,6 +741,10 @@ export type DomainSessionEvent = {
 	readonly rejected?: unknown
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
+	readonly subagent_session_id?: unknown
+	readonly subagent_turn?: unknown
+	readonly subagent_stop_reason?: unknown
+	readonly subagent_usage?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
@@ -995,6 +1006,9 @@ export const serializeSessionEvent = (
 	}
 }
 
+const decodeTurnCost = Schema.decodeUnknownOption(TurnCost)
+const decodeTurnContext = Schema.decodeUnknownOption(TurnContext)
+
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
 const serializeStoredEventRow = (
@@ -1170,6 +1184,8 @@ const storedEventOf = (
 		case "session.status_idle": {
 			const stopType = extractStopReasonType(parsed.stop_reason)
 			const usage = extractModelUsage(parsed.usage)
+			const cost = Option.getOrUndefined(decodeTurnCost(parsed.cost))
+			const context = Option.getOrUndefined(decodeTurnContext(parsed.context))
 			const rawIds = Array.isArray(parsed.event_ids)
 				? parsed.event_ids.filter((item): item is string => typeof item === "string")
 				: typeof parsed.event_ids === "string"
@@ -1187,6 +1203,8 @@ const storedEventOf = (
 					turn,
 					stop_details: null,
 					usage,
+					...(cost === undefined ? {} : { cost }),
+					...(context === undefined ? {} : { context }),
 				}
 			}
 			return {
@@ -1200,6 +1218,8 @@ const storedEventOf = (
 				...budgetStopField(parsed.budget_stop),
 				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
 				usage,
+				...(cost === undefined ? {} : { cost }),
+				...(context === undefined ? {} : { context }),
 			}
 		}
 		case "session.status_terminated": {
@@ -1219,6 +1239,19 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.subagent_idle":
+			return {
+				...base,
+				type,
+				subagent_session_id:
+					typeof parsed.subagent_session_id === "string" ? parsed.subagent_session_id : "",
+				subagent_turn: typeof parsed.subagent_turn === "number" ? parsed.subagent_turn : 1,
+				subagent_stop_reason:
+					parsed.subagent_stop_reason === null
+						? null
+						: { type: normalizeIdleStopType(extractStopReasonType(parsed.subagent_stop_reason)) },
+				subagent_usage: extractModelUsage(parsed.subagent_usage),
+			}
 		case "session.error": {
 			const errVal = parsed.error
 			const errorType =
@@ -1306,6 +1339,9 @@ const storedEventOf = (
 				...(parsed.rejected === undefined ? {} : { rejected: parsed.rejected }),
 				...(parsed.unconfirmed === undefined ? {} : { unconfirmed: parsed.unconfirmed }),
 				...machineTime(parsed.machine),
+				...(parsed.subagent_session_id === undefined
+					? {}
+					: { subagent_session_id: parsed.subagent_session_id }),
 				...(parsed.mcp_server_name === undefined
 					? {}
 					: { mcp_server_name: parsed.mcp_server_name }),
@@ -1377,6 +1413,7 @@ const serializeSessionRun = (
 				? message.content.map((block) => block.text).join("")
 				: null,
 		usage: idle?.usage ?? null,
+		cost: idle?.cost ?? null,
 		tool_calls: run.toolCalls.map((call) => ({
 			id: call.toolUseId.startsWith("sevt_")
 				? call.toolUseId
@@ -1802,6 +1839,66 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { repo: repos.forLineage(meta.lineageId), refName: meta.refName }
 			})
 
+		/** Changes one file once no run is going, and names the commit that saved the change. */
+		const editWorkspaceFile = (
+			id: SessionId,
+			expectedCommit: string | undefined,
+			edit: WorkspaceEdit,
+		) =>
+			Effect.gen(function* () {
+				let session = yield* existing(id)
+				if (session.status === "running") {
+					const waited = yield* runner.waitForTurnSettlement(id, session.turn, "30 seconds")
+					if (!waited.settled) {
+						return yield* reject(
+							409,
+							`Session ${id} has a run going. Change its workspace once the run stops.`,
+						)
+					}
+					session = yield* existing(id)
+				}
+				if (Option.isNone(workspaces)) {
+					return yield* reject(503, "The session's workspace cannot be reached here.")
+				}
+				const saved = yield* savedWorkspace(id)
+				const head = () =>
+					Effect.map(saved.repo.listCommitHistory(saved.refName, 1), (commits) => commits[0])
+				if (expectedCommit !== undefined) {
+					const current = yield* head()
+					if (current?.commitId !== expectedCommit) {
+						return yield* reject(
+							409,
+							`The workspace of session ${id} has moved on from commit ${expectedCommit}${current === undefined ? "" : `; it is at ${current.commitId}`}.`,
+						)
+					}
+				}
+				if (edit.type !== "write") {
+					yield* requireSavedFile(saved, edit.path)
+				}
+				const refused = yield* workspaces.value
+					.editWorkspaceFile(id, { turn: session.turn }, edit)
+					.pipe(
+						Effect.catchTag("HarnessCallFailed", () =>
+							reject(503, "The session's workspace could not be reached. Try again."),
+						),
+					)
+				if (refused !== undefined) {
+					return yield* reject(409, refused)
+				}
+				const commit = yield* head()
+				return {
+					commit:
+						commit === undefined
+							? null
+							: {
+									type: "session_workspace_commit" as const,
+									id: commit.commitId,
+									message: commit.message,
+									created_at: DateTime.makeUnsafe(commit.createdAt),
+								},
+				}
+			})
+
 		const existingWithDetails = (id: SessionId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -1970,49 +2067,62 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const reconfigure = (
+		/** A session's overrides with what is asked put over them, key by key, and checked. */
+		const mergeOverrides = (
 			session: SessionViewSnapshot,
 			asked: {
+				readonly model?: Parameters<typeof normalizeAgentModel>[0]
+				readonly system?: string | null
 				readonly mcp_servers?: ReadonlyArray<McpServer> | null
 				readonly tools?: ReadonlyArray<AgentToolInput> | null
 				readonly mcp_server_credentials?: ReadonlyArray<{
 					readonly mcp_server_name: string
 					readonly credential_id: string
 				}>
+				readonly effort?: AgentEffort | null
 			},
 		) =>
 			Effect.gen(function* () {
-				if (
-					asked.mcp_servers === undefined &&
-					asked.tools === undefined &&
-					asked.mcp_server_credentials === undefined
-				) {
-					return undefined
+				const toolsAsked =
+					asked.mcp_servers !== undefined ||
+					asked.tools !== undefined ||
+					asked.mcp_server_credentials !== undefined
+				const model = asked.model === undefined ? undefined : normalizeAgentModel(asked.model)
+				const before = decodeSessionOverrides(session.overrides)
+				const { effort: _effort, ...rest } = before ?? {}
+				const effort = asked.effort === undefined ? before?.effort : asked.effort
+				const withChoices = {
+					...rest,
+					...(effort === undefined || effort === null ? {} : { effort }),
+					...(model === undefined ? {} : { model: { id: model.id } }),
+					...(asked.system === undefined ? {} : { system: asked.system }),
 				}
-				if (session.status === "terminated") {
-					return yield* reject(409, `Session ${session.id} is terminated.`)
-				}
-				if (session.status === "running") {
-					return yield* reject(409, `Session ${session.id} cannot change tools while running.`)
+				if (!toolsAsked && model === undefined) {
+					return { overrides: encodeSessionOverrides(withChoices) ?? null }
 				}
 				const agent = yield* resolvePinnedAgent(
 					session.agent_id,
 					session.agent_version,
 					session.workspace_id,
 				)
-				const before = decodeSessionOverrides(session.overrides)
 				const selectedHarness = session.runtime?.harness ?? agent.harness
 				if (!isAgentHarness(selectedHarness)) {
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
+				}
+				if (model !== undefined) {
+					yield* checkRuntime(selectedHarness, model.id, agent, session.workspace_id)
+				}
+				if (!toolsAsked) {
+					return { overrides: encodeSessionOverrides(withChoices) ?? null, model }
 				}
 				const configured = yield* declareSessionTools(
 					asked,
 					before,
 					agent,
 					selectedHarness,
-					session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
+					model?.id ?? session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
 				)
-				const { mcp_servers: _servers, tools: _tools, ...kept } = before ?? {}
+				const { mcp_servers: _servers, tools: _tools, ...kept } = withChoices
 				const effective = sessionToolConfiguration(agent, configured)
 				const was = serverUrls(sessionToolConfiguration(agent, before))
 				const now = serverUrls(effective)
@@ -2040,7 +2150,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (overrides === undefined && Object.keys(next).length > 0) {
 					return yield* reject(400, "The session's overrides could not be stored.")
 				}
-				return { overrides: overrides ?? null, mcp_server_credentials }
+				return { overrides: overrides ?? null, mcp_server_credentials, model }
+			})
+
+		const reconfigure = (
+			session: SessionViewSnapshot,
+			asked: Parameters<typeof mergeOverrides>[1],
+		) =>
+			Effect.gen(function* () {
+				if (
+					asked.mcp_servers === undefined &&
+					asked.tools === undefined &&
+					asked.mcp_server_credentials === undefined &&
+					asked.effort === undefined
+				) {
+					return undefined
+				}
+				if (session.status === "terminated") {
+					return yield* reject(409, `Session ${session.id} is terminated.`)
+				}
+				if (session.status === "running") {
+					return yield* reject(
+						409,
+						`Session ${session.id} cannot change its configuration while running.`,
+					)
+				}
+				return yield* mergeOverrides(session, asked)
 			})
 
 		const slotOf = (id: SessionId) => sessions.forSession(id).slot()
@@ -2261,6 +2396,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				.forkRef({ sourceCommitId: cloneCommitId, newRefName: ref, ifMissing: true })
 			return { lineage_id: lineageId, ref_name: ref, head_commit_id: cloneCommitId }
 		})
+		const connectOf = Effect.fnUntraced(function* (
+			{ vault_id: vault, return_url: url }: NonNullable<CreateSessionBody["connect"]>,
+			vaultIds: ReadonlyArray<string>,
+		) {
+			if (!vaultIds.includes(vault)) {
+				return yield* reject(400, "connect.vault_id must be one of vault_ids.")
+			}
+			const returnUrl = url === undefined ? null : parsePublicHttpsWebhookUrl(url)
+			if (url !== undefined && returnUrl === null) {
+				return yield* reject(400, "connect.return_url must be an HTTPS URL on a public host.")
+			}
+			const request = yield* HttpServerRequest.HttpServerRequest
+			const at =
+				URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+			if (at === null) {
+				return yield* reject(400, "Invalid request URL.")
+			}
+			return { connect_vault: vault, connect_link: { origin: at.origin, return_url: returnUrl } }
+		})
 		const createSession = (
 			payload: CreateSessionBody,
 			idempotencyKey: string | undefined,
@@ -2380,6 +2534,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								),
 							}),
 					...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
+					...(payload.connect === undefined ? {} : { connect: payload.connect }),
 					...((payload.mcp_server_credentials?.length ?? 0) === 0
 						? {}
 						: { mcp_server_credentials: payload.mcp_server_credentials }),
@@ -2530,6 +2685,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 
 				const vaultIds = [...new Set(payload.vault_ids)]
+				const connect =
+					payload.connect === undefined ? {} : yield* connectOf(payload.connect, vaultIds)
 				const given = yield* credentialsFor(
 					agentId,
 					profile === undefined
@@ -2653,6 +2810,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					machine_credentials:
 						given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
 					vault_ids: vaultIds,
+					...connect,
 					...(key === undefined ? {} : { key }),
 					...(spendLimit.model_spend_limit_micro_usd === undefined
 						? {}
@@ -2753,7 +2911,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				readonly environmentId: string | undefined
 				readonly system: string | undefined
 			},
-		): Effect.Effect<EvalCaseLaunch> =>
+		): Effect.Effect<EvalCaseLaunch, never, HttpServerRequest.HttpServerRequest> =>
 			Effect.gen(function* () {
 				const refused = (sessionId: string | null, reason: string): EvalCaseLaunch => ({
 					_tag: "Refused",
@@ -3373,7 +3531,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const nextExt = {
 						...ext,
-						...(configuration === undefined
+						...(configuration?.mcp_server_credentials === undefined
 							? {}
 							: {
 									mcp_server_credentials: decodeMcpServerCredentials(
@@ -4403,6 +4561,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						type: "session_browser_live_view" as const,
 						url: tab.url,
 						expires_at: DateTime.makeUnsafe(nowMs + view.expires_in_ms),
+						tabs: view.tabs.map(({ id, url, page_url, title }) => ({
+							id,
+							url,
+							page_url: page_url ?? null,
+							title: title ?? null,
+						})),
 					}
 				}).pipe(handled),
 			)
@@ -5157,75 +5321,60 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("writeWorkspaceFile", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const id = params.session_id
-					const path = workspaceWritePath(payload.path)
-					if (path === undefined) {
-						return yield* reject(
-							400,
-							"path must be an absolute path under /workspace, without . or .. segments.",
-						)
-					}
-					const bytes =
+					const path = yield* workspaceEditPath("path", payload.path)
+					const content =
 						payload.encoding === "base64"
 							? yield* Effect.try({
 									try: () => Uint8Array.from(atob(payload.content), (c) => c.charCodeAt(0)),
 									catch: () => "invalid",
 								}).pipe(Effect.catch(() => reject(400, "content is not valid base64.")))
 							: new TextEncoder().encode(payload.content)
-					if (bytes.byteLength > MAX_WORKSPACE_WRITE_BYTES) {
+					if (content.byteLength > MAX_WORKSPACE_WRITE_BYTES) {
 						return yield* reject(400, `content is more than ${MAX_WORKSPACE_WRITE_BYTES} bytes.`)
 					}
-					let session = yield* existing(id)
-					if (session.status === "running") {
-						const waited = yield* runner.waitForTurnSettlement(id, session.turn, "30 seconds")
-						if (!waited.settled) {
-							return yield* reject(
-								409,
-								`Session ${id} has a run going. Write into its workspace once the run stops.`,
-							)
-						}
-						session = yield* existing(id)
-					}
-					if (Option.isNone(workspaces)) {
-						return yield* reject(503, "The session's workspace cannot be reached here.")
-					}
-					const saved = yield* savedWorkspace(id)
-					const head = () =>
-						Effect.map(saved.repo.listCommitHistory(saved.refName, 1), (commits) => commits[0])
-					if (payload.expected_commit !== undefined) {
-						const current = yield* head()
-						if (current?.commitId !== payload.expected_commit) {
-							return yield* reject(
-								409,
-								`The workspace of session ${id} has moved on from commit ${payload.expected_commit}${current === undefined ? "" : `; it is at ${current.commitId}`}.`,
-							)
-						}
-					}
-					const refused = yield* workspaces.value
-						.writeWorkspaceFile(id, { turn: session.turn }, path, bytes)
-						.pipe(
-							Effect.catchTag("HarnessCallFailed", () =>
-								reject(503, "The session's workspace could not be reached. Try again."),
-							),
-						)
-					if (refused !== undefined) {
-						return yield* reject(409, refused)
-					}
-					const commit = yield* head()
+					const { commit } = yield* editWorkspaceFile(params.session_id, payload.expected_commit, {
+						type: "write",
+						path,
+						content,
+						...(payload.expected_sha256 === undefined
+							? {}
+							: { expectedSha256: payload.expected_sha256 }),
+					})
 					return {
 						type: "session_workspace_file_written" as const,
 						path,
-						bytes: bytes.byteLength,
-						commit:
-							commit === undefined
-								? null
-								: {
-										type: "session_workspace_commit" as const,
-										id: commit.commitId,
-										message: commit.message,
-										created_at: DateTime.makeUnsafe(commit.createdAt),
-									},
+						bytes: content.byteLength,
+						sha256: yield* Effect.promise(() => sha256Of(content)),
+						commit,
 					}
+				}).pipe(handled),
+			)
+			.handle("deleteWorkspaceFile", ({ params, query }) =>
+				Effect.gen(function* () {
+					const path = yield* workspaceEditPath("path", query.path)
+					const { commit } = yield* editWorkspaceFile(params.session_id, query.expected_commit, {
+						type: "delete",
+						path,
+						...(query.expected_sha256 === undefined
+							? {}
+							: { expectedSha256: query.expected_sha256 }),
+					})
+					return { type: "session_workspace_file_deleted" as const, path, commit }
+				}).pipe(handled),
+			)
+			.handle("moveWorkspaceFile", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const from = yield* workspaceEditPath("from", payload.from)
+					const to = yield* workspaceEditPath("to", payload.to)
+					const { commit } = yield* editWorkspaceFile(params.session_id, payload.expected_commit, {
+						type: "move",
+						path: from,
+						to,
+						...(payload.expected_sha256 === undefined
+							? {}
+							: { expectedSha256: payload.expected_sha256 }),
+					})
+					return { type: "session_workspace_file_moved" as const, from, to, commit }
 				}).pipe(handled),
 			)
 			.handle("restoreWorkspace", ({ params, payload }) =>
@@ -5287,7 +5436,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						fork_source: source.id,
 						at_seq: payload.at_seq ?? null,
 						...(payload.title === undefined ? {} : { title: payload.title }),
+						...(payload.overrides === undefined ? {} : { overrides: payload.overrides }),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 					}
+					const configuration =
+						payload.overrides === undefined
+							? undefined
+							: yield* mergeOverrides(source, payload.overrides)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
 						key: idempotencyKey,
@@ -5304,6 +5461,24 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
 						title,
 						metadata_json: forkedMetadata,
+						...(configuration === undefined
+							? {}
+							: {
+									configuration: {
+										overrides_json: configuration.overrides ?? "{}",
+										...(configuration.mcp_server_credentials === undefined
+											? {}
+											: {
+													mcp_server_credentials: decodeMcpServerCredentials(
+														configuration.mcp_server_credentials,
+													),
+												}),
+										...(configuration.model === undefined ? {} : { model: configuration.model }),
+									},
+								}),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 						...(idempotencyKey === undefined || bodyFingerprint === undefined
 							? {}
 							: {
@@ -5642,8 +5817,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										}),
 										Stream.flattenIterable,
 									)
+									// The first goes out at once: a proxy may hold the response's headers until its body starts.
 									const keepalive = Stream.tick(sseKeepaliveInterval).pipe(
-										Stream.drop(1),
 										Stream.as(SSE_KEEPALIVE_FRAME),
 									)
 									const response = HttpServerResponse.stream(

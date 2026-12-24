@@ -1,10 +1,14 @@
+import * as Schema from "effect/Schema"
 import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
+import { apiBreaks } from "./ApiBreaks.ts"
 
 export const NOTES_DIRECTORY = "release-notes"
 export const SURFACE_SNAPSHOT = "tools/forge/public-surface.snapshot.json"
 export const RELEASE_NOTES = "release-notes.md"
+export const OPENAPI = "openapi.json"
+export const BREAKING = "Breaking:"
 const CONFIG = "Config changes:"
 
 export const TEMPLATE = `# One line that says what changed for a user
@@ -92,8 +96,19 @@ const addedNotes = (changes: ReadonlyArray<Change>): ReadonlyArray<string> =>
 export const needsNote = (changes: ReadonlyArray<Change>): boolean =>
 	changes.some((change) => change.path === SURFACE_SNAPSHOT) && addedNotes(changes).length === 0
 
+const readDocument = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+
+/** Whether one of the notes tells a caller what to change. */
+export const saysBreaking = (notes: ReadonlyArray<Note>): boolean =>
+	notes.some((note) => note.body.split("\n").some((line) => line.startsWith(BREAKING)))
+
 const git = (root: string, args: ReadonlyArray<string>): string =>
-	execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+	execFileSync("git", args, {
+		cwd: root,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "pipe"],
+		maxBuffer: 64 * 1024 * 1024,
+	})
 
 const readNote = (root: string, path: string): Note =>
 	parseNote(basename(path), readFileSync(join(root, path), "utf8"))
@@ -143,6 +158,18 @@ if (import.meta.main) {
 				`This pull request changes the public surface (${SURFACE_SNAPSHOT}) and adds no release note.\nAdd ${NOTES_DIRECTORY}/<short-name>.md:\n\n${TEMPLATE}`,
 			)
 			process.exit(1)
+		}
+		if (changes.some((change) => change.path === OPENAPI)) {
+			const fork = git(root, ["merge-base", base, head]).trim()
+			const documentAt = (commit: string) =>
+				readDocument(git(root, ["show", `${commit}:${OPENAPI}`]))
+			const breaks = apiBreaks(documentAt(fork), documentAt(head))
+			if (breaks.length > 0 && !saysBreaking(addedNotes(changes).map((p) => readNote(root, p)))) {
+				process.stderr.write(
+					`This pull request breaks callers of the API:\n${breaks.map((line) => `  ${line}\n`).join("")}Add a line to its release note that starts with "${BREAKING}" and says what a caller must change.\n`,
+				)
+				process.exit(1)
+			}
 		}
 	}
 	process.stdout.write(`release notes: ok (${names.length})\n`)

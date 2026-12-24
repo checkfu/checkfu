@@ -1,5 +1,4 @@
-import { DatabaseSync } from "node:sqlite"
-import type { SQLInputValue } from "node:sqlite"
+import { makeTestObjectState } from "@checkfu/pi/testing/durable-object-state"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as PiMcpModule from "@checkfu/pi/mcp"
 import type { PiHarnessSession } from "@checkfu/pi/pi"
@@ -383,154 +382,12 @@ const piWorkerExport = getWorkerExport<TypedPiExport>(
 	},
 )
 
-const bindSqliteValue = (value: unknown): SQLInputValue => {
-	if (ArrayBuffer.isView(value)) {
-		return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-	}
-	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
-		return new Uint8Array(value as ArrayBuffer)
-	}
-	return value as SQLInputValue
-}
-
 const bootPiSession = async (sessionId: string) => {
-	const db = new DatabaseSync(":memory:")
-	const kv = new Map<string, unknown>()
-	const asyncStore = new Map<string, unknown>()
-	let txDepth = 0
-	let deleteAlarmCalls = 0
-	let deleteAllCalls = 0
-
-	const execSql = <T extends Record<string, unknown>>(
-		query: string,
-		...bindings: ReadonlyArray<unknown>
-	) => {
-		let rows: Array<T> = []
-		if (bindings.length === 0 && query.trim().includes(";")) {
-			db.exec(query)
-		} else {
-			const statement = db.prepare(query)
-			const params = bindings.map(bindSqliteValue)
-			if (statement.columns().length > 0) {
-				rows = statement.all(...params) as Array<T>
-			} else {
-				statement.run(...params)
-			}
-		}
-		let index = 0
-		const cursor = {
-			columnNames: [] as Array<string>,
-			rowsRead: rows.length,
-			rowsWritten: 0,
-			next: (): IteratorResult<T, undefined> => {
-				const value = rows[index]
-				if (value !== undefined) {
-					index += 1
-					return { done: false, value }
-				}
-				return { done: true, value: undefined }
-			},
-			toArray: () => rows.slice(index),
-			one: () => {
-				const value = rows[index]
-				if (value === undefined) {
-					throw new Error("Expected one SQLite row")
-				}
-				index += 1
-				return value
-			},
-			close: () => {
-				index = rows.length
-			},
-			[Symbol.iterator]() {
-				return cursor
-			},
-		}
-		return cursor
-	}
-
-	const storage = {
-		sql: { exec: execSql, databaseSize: 0 },
-		kv: {
-			get: <T = unknown>(k: string): T | undefined =>
-				kv.has(k) ? (structuredClone(kv.get(k)) as T) : undefined,
-			put: (k: string, v: unknown): void => {
-				kv.set(k, structuredClone(v))
-			},
-			delete: (k: string): boolean => kv.delete(k),
-			list: <T = unknown>(opts?: { readonly prefix?: string }) => {
-				const prefix = opts?.prefix ?? ""
-				const entries: Array<[string, T]> = []
-				for (const [k, v] of kv.entries()) {
-					if (k.startsWith(prefix)) {
-						entries.push([k, structuredClone(v) as T])
-					}
-				}
-				return entries[Symbol.iterator]()
-			},
-		},
-		get: async <T = unknown>(k: string): Promise<T | undefined> =>
-			asyncStore.has(k) ? (structuredClone(asyncStore.get(k)) as T) : undefined,
-		put: async (k: string, v: unknown) => {
-			asyncStore.set(k, structuredClone(v))
-		},
-		delete: async (k: string) => asyncStore.delete(k),
-		list: async () => new Map(asyncStore),
-		deleteAll: async () => {
-			deleteAllCalls += 1
-			kv.clear()
-			asyncStore.clear()
-			const tables = db
-				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-				.all() as Array<{ readonly name: string }>
-			for (const table of tables) {
-				db.exec(`DROP TABLE IF EXISTS "${table.name.replaceAll('"', '""')}"`)
-			}
-		},
-		transaction: async <T>(fn: () => Promise<T>): Promise<T> => {
-			const sp = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${sp}`)
-			try {
-				const res = await fn()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${sp}`)
-				return res
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${sp}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		transactionSync: <T>(fn: () => T): T => {
-			const sp = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${sp}`)
-			try {
-				const res = fn()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${sp}`)
-				return res
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${sp}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		getAlarm: async () => null,
-		setAlarm: async () => undefined,
-		deleteAlarm: async () => {
-			deleteAlarmCalls += 1
-		},
-		sync: async () => undefined,
-	}
-
+	const { state, kvStore, deleteAlarmCalls, deleteAllCalls, close } = makeTestObjectState(sessionId)
 	const built = await piWorkerExport.build(() => undefined)
 	const rawState = {
+		...state,
 		id: { name: sessionId, toString: () => sessionId },
-		storage,
-		waitUntil: () => undefined,
-		blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
 		exports: {},
 	} as unknown as Parameters<typeof initializeAlarmCallbacks>[0]
 	const closeCallbacks = initializeAlarmCallbacks(rawState)
@@ -550,10 +407,10 @@ const bootPiSession = async (sessionId: string) => {
 		const instance = await runWith(await runWith(built.export.constructor))
 		return {
 			instance,
-			kv,
-			deleteAlarmCalls: () => deleteAlarmCalls,
-			deleteAllCalls: () => deleteAllCalls,
-			close: () => db.close(),
+			kvStore,
+			deleteAlarmCalls,
+			deleteAllCalls,
+			close,
 		}
 	} finally {
 		closeCallbacks()
@@ -587,7 +444,7 @@ describe("PiSession.do.ts eraseConversation delegation", () => {
 				}),
 			)
 			expect(turn.ok).toBe(true)
-			expect(host.kv.get("agent-tools")).toContain("browser_toolset")
+			expect(host.kvStore.get("agent-tools")).toContain("browser_toolset")
 
 			// Simulate browser.close() rejecting — eraseConversation must still wipe alarms, storage, MCP, and KV caches.
 			mockState.browserCloseError = new Error("upstream browser close failure")
@@ -598,7 +455,7 @@ describe("PiSession.do.ts eraseConversation delegation", () => {
 			expect(mockState.mcpDisposeCalls).toBe(1)
 			expect(host.deleteAlarmCalls()).toBe(1)
 			expect(host.deleteAllCalls()).toBe(1)
-			expect(host.kv.size).toBe(0)
+			expect(host.kvStore.size).toBe(0)
 
 			// Verify in-memory agent-tools cache was invalidated so a fresh turn persists new tools.
 			const freshTools = JSON.stringify([
@@ -623,7 +480,7 @@ describe("PiSession.do.ts eraseConversation delegation", () => {
 				}),
 			)
 			expect(afterErase.ok).toBe(true)
-			expect(host.kv.get("agent-tools")).toContain("post_erase_tool")
+			expect(host.kvStore.get("agent-tools")).toContain("post_erase_tool")
 		} finally {
 			host.close()
 		}

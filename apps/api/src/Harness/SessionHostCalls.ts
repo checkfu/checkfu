@@ -24,6 +24,7 @@ import {
 	ToolEvent,
 } from "@checkfu/pi/session-protocol"
 import * as Schema from "effect/Schema"
+import { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
 import { SuppliedOAuthGrant, SuppliedOAuthSummary } from "../Connection/SuppliedOAuth.ts"
@@ -176,8 +177,8 @@ export const SessionHostCalls = {
 		args: Schema.Tuple([Schema.String, TurnToken, RunVerifyStep]),
 		result: RunVerification,
 	},
-	writeWorkspaceFile: {
-		args: Schema.Tuple([Schema.String, TurnToken, Schema.String, Schema.Uint8Array]),
+	editWorkspaceFile: {
+		args: Schema.Tuple([Schema.String, TurnToken, WorkspaceEdit]),
 		result: Schema.UndefinedOr(Schema.String),
 	},
 	restoreWorkspace: {

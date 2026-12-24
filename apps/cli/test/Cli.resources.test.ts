@@ -65,7 +65,7 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(stdout).toMatch(/--memory-id ID +Required\./u)
 				const task = (yield* cli.run(["coding-tasks", "delegate-task", "--help"])).stdout
 				expect(task).toMatch(/--budget-micro-usd INT +Required\./u)
-				expect(task).toMatch(/--checkout JSON\|YAML\|@FILE +Branch or commit/u)
+				expect(task).toMatch(/--checkout JSON\|YAML\|@FILE +Branch, commit or pull request/u)
 			}),
 		),
 	)

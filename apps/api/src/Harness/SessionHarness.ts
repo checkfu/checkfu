@@ -61,6 +61,7 @@ import type {
 	SkillMount,
 } from "@checkfu/domain/Session"
 import {
+	MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	AgentEffort,
 	DEFAULT_WORKSPACE_ID,
 	MAX_MEMORIES_PER_STORE,
@@ -367,7 +368,9 @@ const checkoutLabel = ({ checkout }: RepositoryMount): string =>
 		? "default branch"
 		: checkout.type === "branch"
 			? `branch ${checkout.name}`
-			: `commit ${checkout.sha}`
+			: checkout.type === "commit"
+				? `commit ${checkout.sha}`
+				: `pull request #${checkout.number}, on the local branch pull/${checkout.number}`
 
 const describeStore = (store: MemoryStoreResource): string =>
 	[
@@ -1522,9 +1525,8 @@ export const SessionHarnessLive = boundedHarness(
 						...(connectionRequests ? { connectionRequests: true as const } : {}),
 						...(args.output === undefined ? {} : { output: args.output }),
 						...(args.replay === undefined ? {} : { replay: args.replay }),
-						...(version.stream_idle_timeout_seconds === undefined
-							? {}
-							: { streamIdleTimeoutSeconds: version.stream_idle_timeout_seconds }),
+						streamIdleTimeoutSeconds:
+							version.stream_idle_timeout_seconds ?? MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 						...(gracefulBudgetMs === null ? {} : { scriptsEndAtMs: startedAt + gracefulBudgetMs }),
 						...(version.max_identical_tool_calls === undefined
 							? {}

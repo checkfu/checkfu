@@ -126,6 +126,7 @@ describe("MCP tool projection", () => {
 			"sessions_archiveSession",
 			"sessions_cancelInput",
 			"sessions_deleteSession",
+			"sessions_deleteWorkspaceFile",
 			"vaults_archiveCredential",
 			"vaults_archiveVault",
 			"vaults_createConnectSession",

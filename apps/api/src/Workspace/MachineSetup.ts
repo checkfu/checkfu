@@ -19,6 +19,8 @@ import { runMachineCommand } from "./MachineCommand.ts"
 export const AGENT_PACKAGE_ENV = {
 	PATH: "/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 	NPM_CONFIG_PREFIX: "/home/agent/.local",
+	/** Bytecode caches stay out of the workspace, where every command would commit them. */
+	PYTHONPYCACHEPREFIX: "/home/agent/.cache/pycache",
 }
 export const SETUP_TIMEOUT_SECONDS = 300
 export const SETUP_STATE = "/var/lib/checkfu-setup"

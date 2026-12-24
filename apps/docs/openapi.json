@@ -27006,14 +27006,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -29043,14 +29043,14 @@
 									"turn_timeout_seconds": {
 										"type": "integer",
 										"minimum": 30,
-										"maximum": 3600,
-										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										"maximum": 43200,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 									},
 									"stream_idle_timeout_seconds": {
 										"type": "integer",
 										"minimum": 5,
 										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 									},
 									"max_identical_tool_calls": {
 										"type": "integer",
@@ -30330,14 +30330,14 @@
 													"turn_timeout_seconds": {
 														"type": "integer",
 														"minimum": 30,
-														"maximum": 3600,
-														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+														"maximum": 43200,
+														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 													},
 													"stream_idle_timeout_seconds": {
 														"type": "integer",
 														"minimum": 5,
 														"maximum": 600,
-														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 													},
 													"max_identical_tool_calls": {
 														"type": "integer",
@@ -32036,14 +32036,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -33713,14 +33713,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -35800,8 +35800,8 @@
 											{
 												"type": "integer",
 												"minimum": 30,
-												"maximum": 3600,
-												"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+												"maximum": 43200,
+												"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 											},
 											{
 												"type": "null"
@@ -35815,7 +35815,7 @@
 												"type": "integer",
 												"minimum": 5,
 												"maximum": 600,
-												"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+												"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 											},
 											{
 												"type": "null"
@@ -37078,14 +37078,14 @@
 													"turn_timeout_seconds": {
 														"type": "integer",
 														"minimum": 30,
-														"maximum": 3600,
-														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+														"maximum": 43200,
+														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 													},
 													"stream_idle_timeout_seconds": {
 														"type": "integer",
 														"minimum": 5,
 														"maximum": 600,
-														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 													},
 													"max_identical_tool_calls": {
 														"type": "integer",
@@ -38777,14 +38777,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -40563,14 +40563,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -42367,14 +42367,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -43095,6 +43095,14 @@
 														],
 														"description": "Tokens the model writes in one reply, or null when it is not known."
 													},
+													"efforts": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"enum": ["low", "medium", "high", "xhigh", "max"]
+														},
+														"description": "The effort levels the model tells apart. Another level uses the nearest of these. Empty for a model that does not reason."
+													},
 													"pricing": {
 														"anyOf": [
 															{
@@ -43764,6 +43772,14 @@
 												}
 											],
 											"description": "Tokens the model writes in one reply, or null when it is not known."
+										},
+										"efforts": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"enum": ["low", "medium", "high", "xhigh", "max"]
+											},
+											"description": "The effort levels the model tells apart. Another level uses the nearest of these. Empty for a model that does not reason."
 										},
 										"pricing": {
 											"anyOf": [
@@ -60785,10 +60801,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -79111,10 +79144,27 @@
 												"additionalProperties": false
 											},
 											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["pull_request"]
+													},
+													"number": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991,
+														"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+													}
+												},
+												"required": ["type", "number"],
+												"additionalProperties": false
+											},
+											{
 												"type": "null"
 											}
 										],
-										"description": "Branch or commit to check out. Defaults to the default branch."
+										"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 									},
 									"task": {
 										"type": "string",
@@ -82668,6 +82718,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -84938,6 +85005,24 @@
 										"maxItems": 20,
 										"description": "Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one."
 									},
+									"connect": {
+										"type": "object",
+										"properties": {
+											"vault_id": {
+												"type": "string",
+												"minLength": 1,
+												"description": "The vault an account is saved in: one of the session's vault_ids."
+											},
+											"return_url": {
+												"type": "string",
+												"maxLength": 2048,
+												"description": "Public HTTPS URL the browser is sent to after an account is saved, with status=connected, service, vault_id and credential_id added to its query."
+											}
+										},
+										"required": ["vault_id"],
+										"additionalProperties": false,
+										"description": "Let the agent offer to connect an account. Its request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person."
+									},
 									"mcp_server_credentials": {
 										"type": "array",
 										"items": {
@@ -85048,10 +85133,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -87832,6 +87934,23 @@
 																						}
 																					},
 																					"required": ["type", "sha"],
+																					"additionalProperties": false
+																				},
+																				{
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["pull_request"]
+																						},
+																						"number": {
+																							"type": "integer",
+																							"minimum": 1,
+																							"maximum": 9007199254740991,
+																							"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																						}
+																					},
+																					"required": ["type", "number"],
 																					"additionalProperties": false
 																				},
 																				{
@@ -90965,6 +91084,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -94043,6 +94179,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -96155,6 +96308,18 @@
 											}
 										],
 										"description": "New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn."
+									},
+									"effort": {
+										"anyOf": [
+											{
+												"type": "string",
+												"enum": ["low", "medium", "high", "xhigh", "max"]
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "How hard the model thinks from the next turn, or null to use the Agent version's level again. The conversation continues. A model without the level uses the nearest one it has."
 									}
 								},
 								"additionalProperties": false
@@ -98990,6 +99155,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -100952,6 +101134,45 @@
 										},
 										"expires_at": {
 											"type": "string"
+										},
+										"tabs": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"url": {
+														"type": "string",
+														"description": "This tab's own live view, a bearer credential like the first."
+													},
+													"page_url": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The address of the page the tab shows."
+													},
+													"title": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The page's title."
+													}
+												},
+												"required": ["id", "url", "page_url", "title"],
+												"additionalProperties": false
+											}
 										}
 									},
 									"required": ["type", "url", "expires_at"],
@@ -119112,6 +119333,9 @@
 											"minimum": -9007199254740991,
 											"maximum": 9007199254740991
 										},
+										"sha256": {
+											"type": "string"
+										},
 										"commit": {
 											"anyOf": [
 												{
@@ -119124,7 +119348,7 @@
 											"description": "The workspace commit that holds the file."
 										}
 									},
-									"required": ["type", "path", "bytes", "commit"],
+									"required": ["type", "path", "bytes", "sha256", "commit"],
 									"additionalProperties": false
 								}
 							}
@@ -119642,7 +119866,21 @@
 									},
 									"expected_commit": {
 										"type": "string",
-										"description": "The workspace commit the caller last read. The write is refused with 409 when the workspace has moved on."
+										"description": "The workspace commit the caller last read. Refused with 409 when the workspace has moved on."
+									},
+									"expected_sha256": {
+										"anyOf": [
+											{
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 64,
+												"description": "The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has."
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The sha256 the caller last read the file with, or null to write only a new file. Refused with 409 when the file has changed, whatever else has."
 									}
 								},
 								"required": ["path", "content"],
@@ -119661,6 +119899,501 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_writeWorkspaceFile",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
+				}
+			},
+			"delete": {
+				"tags": ["sessions"],
+				"operationId": "sessions.deleteWorkspaceFile",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					},
+					{
+						"name": "path",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Absolute path of the file, under /workspace"
+						},
+						"required": true
+					},
+					{
+						"name": "expected_commit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "The workspace commit the caller last read. Refused with 409 when the workspace has moved on."
+						},
+						"required": false
+					},
+					{
+						"name": "expected_sha256",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has."
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["session_workspace_file_deleted"]
+										},
+										"path": {
+											"type": "string"
+										},
+										"commit": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/SessionWorkspaceCommit"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The workspace commit without the file."
+										}
+									},
+									"required": ["type", "path", "commit"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+				"summary": "Delete a file from a session's workspace",
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "deleteFile",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "deleteWorkspaceFile"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_deleteWorkspaceFile"
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
@@ -120131,6 +120864,606 @@
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
 					"key_scope": "sessions:read"
+				}
+			}
+		},
+		"/v1/sessions/{session_id}/workspace/files/move": {
+			"post": {
+				"tags": ["sessions"],
+				"operationId": "sessions.moveWorkspaceFile",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["session_workspace_file_moved"]
+										},
+										"from": {
+											"type": "string"
+										},
+										"to": {
+											"type": "string"
+										},
+										"commit": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/SessionWorkspaceCommit"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The workspace commit that holds the file at its new path."
+										}
+									},
+									"required": ["type", "from", "to", "commit"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+				"summary": "Move a file in a session's workspace",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"from": {
+										"type": "string",
+										"description": "Absolute path of the file, under /workspace"
+									},
+									"to": {
+										"type": "string",
+										"description": "Absolute path under /workspace to move it to, where nothing is yet"
+									},
+									"expected_commit": {
+										"type": "string",
+										"description": "The workspace commit the caller last read. Refused with 409 when the workspace has moved on."
+									},
+									"expected_sha256": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has."
+									}
+								},
+								"required": ["from", "to"],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "moveFile",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "moveWorkspaceFile"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_moveWorkspaceFile",
+					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -124537,6 +125870,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -125364,6 +126714,1278 @@
 											}
 										],
 										"description": "Optional title for the forked session."
+									},
+									"overrides": {
+										"type": "object",
+										"properties": {
+											"model": {
+												"anyOf": [
+													{
+														"type": "string",
+														"minLength": 1
+													},
+													{
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													}
+												],
+												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+											},
+											"effort": {
+												"type": "string",
+												"enum": ["low", "medium", "high", "xhigh", "max"],
+												"description": "Reasoning effort to use instead of the Agent version's."
+											},
+											"system": {
+												"anyOf": [
+													{
+														"type": "string",
+														"maxLength": 100000
+													},
+													{
+														"type": "null"
+													}
+												],
+												"description": "System prompt to use instead of the Agent version's. Null runs without one."
+											},
+											"mcp_servers": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["url"]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 32,
+															"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+														},
+														"url": {
+															"type": "string",
+															"maxLength": 2048,
+															"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+														},
+														"send_caller_token": {
+															"type": "boolean",
+															"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
+														}
+													},
+													"required": ["type", "name", "url"],
+													"additionalProperties": false
+												},
+												"maxItems": 20,
+												"description": "MCP servers to use instead of the Agent version's, as a whole list. Each tool is offered as mcp__<server>__<tool>."
+											},
+											"tools": {
+												"type": "array",
+												"items": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["mcp_toolset"]
+																},
+																"mcp_server_name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask", "allow_read_only"],
+																					"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		"idempotent": {
+																			"type": "boolean",
+																			"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": [
+																							"always_allow",
+																							"always_ask",
+																							"allow_read_only"
+																						],
+																						"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			},
+																			"idempotent": {
+																				"type": "boolean",
+																				"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["type", "mcp_server_name"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["custom"]
+																},
+																"name": {
+																	"type": "string",
+																	"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																},
+																"description": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 4096
+																},
+																"input_schema": {
+																	"type": "object"
+																},
+																"url": {
+																	"type": "string",
+																	"maxLength": 2048
+																}
+															},
+															"required": ["type", "name", "description", "input_schema"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"operations": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"description": {
+																				"type": "string",
+																				"maxLength": 1024
+																			},
+																			"method": {
+																				"type": "string",
+																				"enum": [
+																					"get",
+																					"put",
+																					"post",
+																					"delete",
+																					"options",
+																					"head",
+																					"patch"
+																				]
+																			},
+																			"path": {
+																				"type": "string",
+																				"maxLength": 2048,
+																				"pattern": "^\\/[^?#]*$"
+																			},
+																			"parameters": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"name": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"in": {
+																							"type": "string",
+																							"enum": ["path", "query", "header"]
+																						},
+																						"required": {
+																							"type": "boolean"
+																						},
+																						"style": {
+																							"type": "string",
+																							"enum": [
+																								"simple",
+																								"form",
+																								"spaceDelimited",
+																								"pipeDelimited",
+																								"deepObject",
+																								"json"
+																							]
+																						},
+																						"explode": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": [
+																						"name",
+																						"in",
+																						"required",
+																						"style",
+																						"explode"
+																					],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 64
+																			},
+																			"body": {
+																				"type": "object",
+																				"properties": {
+																					"content_type": {
+																						"type": "string",
+																						"minLength": 1,
+																						"maxLength": 256
+																					},
+																					"required": {
+																						"type": "boolean"
+																					}
+																				},
+																				"required": ["content_type", "required"],
+																				"additionalProperties": false
+																			},
+																			"input_schema": {
+																				"type": "object",
+																				"description": "Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here."
+																			},
+																			"output_schema": {
+																				"type": "object"
+																			},
+																			"effect": {
+																				"type": "string",
+																				"enum": ["read", "write", "destructive"],
+																				"description": "What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking."
+																			}
+																		},
+																		"required": [
+																			"name",
+																			"description",
+																			"method",
+																			"path",
+																			"parameters"
+																		],
+																		"additionalProperties": false
+																	},
+																	"minItems": 1,
+																	"maxItems": 256
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["openapi_toolset"]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"source": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"document_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"include": {
+																					"type": "object",
+																					"properties": {
+																						"path_item": {
+																							"type": "object",
+																							"properties": {
+																								"path": {
+																									"type": "string",
+																									"maxLength": 2048,
+																									"pattern": "^\\/[^?#]*$"
+																								},
+																								"openapi": {
+																									"type": "string",
+																									"pattern": "^3\\.[01]\\.\\d+$"
+																								}
+																							},
+																							"required": ["path", "openapi"],
+																							"additionalProperties": false,
+																							"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																						},
+																						"omit_query_parameters": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"maxItems": 64,
+																							"description": "Optional query parameters to omit from the selected request schema."
+																						},
+																						"response_schemas": {
+																							"type": "boolean",
+																							"description": "Set to false to omit response schema annotations while keeping request validation."
+																						},
+																						"operations": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"maxItems": 256
+																						},
+																						"tags": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"maxItems": 64
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				}
+																			},
+																			"required": ["document_url"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"document_sha256": {
+																					"type": "string",
+																					"pattern": "^[0-9a-f]{64}$"
+																				},
+																				"include": {
+																					"type": "object",
+																					"properties": {
+																						"path_item": {
+																							"type": "object",
+																							"properties": {
+																								"path": {
+																									"type": "string",
+																									"maxLength": 2048,
+																									"pattern": "^\\/[^?#]*$"
+																								},
+																								"openapi": {
+																									"type": "string",
+																									"pattern": "^3\\.[01]\\.\\d+$"
+																								}
+																							},
+																							"required": ["path", "openapi"],
+																							"additionalProperties": false,
+																							"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																						},
+																						"omit_query_parameters": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"maxItems": 64,
+																							"description": "Optional query parameters to omit from the selected request schema."
+																						},
+																						"response_schemas": {
+																							"type": "boolean",
+																							"description": "Set to false to omit response schema annotations while keeping request validation."
+																						},
+																						"operations": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"maxItems": 256
+																						},
+																						"tags": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"maxItems": 64
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				}
+																			},
+																			"required": ["document_sha256"],
+																			"additionalProperties": false
+																		}
+																	],
+																	"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																},
+																"sign_in": {
+																	"type": "object",
+																	"properties": {
+																		"base_url": {
+																			"type": "string",
+																			"maxLength": 2048
+																		},
+																		"credentials": {
+																			"type": "array",
+																			"items": {
+																				"type": "object",
+																				"properties": {
+																					"id": {
+																						"type": "string",
+																						"minLength": 1,
+																						"maxLength": 128,
+																						"description": "The security scheme's name in the document, as a credential ID"
+																					},
+																					"label": {
+																						"type": "string",
+																						"maxLength": 128
+																					},
+																					"credential": {
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["static_secret"]
+																							},
+																							"scope": {
+																								"type": "object",
+																								"properties": {
+																									"match": {
+																										"type": "string",
+																										"enum": ["prefix"]
+																									},
+																									"targets": {
+																										"type": "array",
+																										"items": {
+																											"type": "string",
+																											"minLength": 1,
+																											"maxLength": 2048
+																										},
+																										"minItems": 1,
+																										"maxItems": 8,
+																										"description": "The HTTPS URL prefixes the token may be sent to. A request matches when it has the same host and its path is the prefix or continues it after a slash."
+																									}
+																								},
+																								"required": ["match", "targets"],
+																								"additionalProperties": false
+																							},
+																							"send": {
+																								"anyOf": [
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["header"]
+																											},
+																											"name": {
+																												"type": "string",
+																												"minLength": 1,
+																												"maxLength": 128,
+																												"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+																												"description": "The request header the credential is sent in"
+																											},
+																											"value": {
+																												"type": "string",
+																												"maxLength": 512,
+																												"pattern": "^[ -~]*$",
+																												"description": "The header's value. {token} is replaced with the credential's token."
+																											}
+																										},
+																										"required": ["type", "name", "value"],
+																										"additionalProperties": false
+																									},
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["basic"]
+																											},
+																											"username": {
+																												"type": "string",
+																												"maxLength": 512,
+																												"pattern": "^[ -~]*$",
+																												"allOf": [
+																													{
+																														"pattern": "^[^:]*$",
+																														"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																													}
+																												]
+																											},
+																											"password": {
+																												"type": "string",
+																												"maxLength": 512,
+																												"pattern": "^[ -~]*$",
+																												"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																											}
+																										},
+																										"required": ["type", "username", "password"],
+																										"additionalProperties": false
+																									},
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["path_prefix"]
+																											},
+																											"prefix": {
+																												"type": "string",
+																												"maxLength": 512,
+																												"pattern": "^[ -~]*$",
+																												"allOf": [
+																													{
+																														"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+																														"description": "One path segment prepended after the request matches the credential scope."
+																													}
+																												]
+																											}
+																										},
+																										"required": ["type", "prefix"],
+																										"additionalProperties": false
+																									},
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["query"]
+																											},
+																											"name": {
+																												"type": "string",
+																												"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+																												"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+																											}
+																										},
+																										"required": ["type", "name"],
+																										"additionalProperties": false
+																									},
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["jwt_bearer"]
+																											},
+																											"token_url": {
+																												"type": "string",
+																												"maxLength": 2048
+																											},
+																											"scopes": {
+																												"type": "array",
+																												"items": {
+																													"type": "string",
+																													"pattern": "^[!#-[\\]-~]{1,256}$"
+																												},
+																												"maxItems": 32,
+																												"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
+																											}
+																										},
+																										"required": ["type"],
+																										"additionalProperties": false,
+																										"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
+																									},
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["client_credentials"]
+																											},
+																											"token_url": {
+																												"type": "string",
+																												"maxLength": 2048
+																											},
+																											"scopes": {
+																												"type": "array",
+																												"items": {
+																													"type": "string",
+																													"pattern": "^[!#-[\\]-~]{1,256}$"
+																												},
+																												"maxItems": 32,
+																												"description": "Up to 32 OAuth scopes the access token is requested with."
+																											},
+																											"audience": {
+																												"type": "string",
+																												"pattern": "^[!-~]{1,512}$",
+																												"description": "The audience the access token is requested for."
+																											},
+																											"client_auth": {
+																												"type": "string",
+																												"enum": ["basic", "body"],
+																												"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
+																											}
+																										},
+																										"required": ["type", "token_url"],
+																										"additionalProperties": false,
+																										"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																									}
+																								],
+																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							}
+																						},
+																						"required": ["type", "scope", "send"],
+																						"additionalProperties": false,
+																						"description": "The auth of the vault credential to create for this sign-in: add token and send it as written. For HTTP Basic the username is empty; set it to the account's user name."
+																					},
+																					"supported": {
+																						"type": "boolean",
+																						"description": "Whether a vault credential can send this sign-in. When true, credential is present."
+																					},
+																					"reason": {
+																						"type": "string",
+																						"maxLength": 256,
+																						"description": "What the document asks for that a vault credential cannot send"
+																					}
+																				},
+																				"required": ["id", "label", "supported"],
+																				"additionalProperties": false
+																			},
+																			"maxItems": 32
+																		}
+																	},
+																	"required": ["base_url", "credentials"],
+																	"additionalProperties": false,
+																	"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																},
+																"send_caller_token": {
+																	"type": "boolean",
+																	"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask", "allow_read_only"],
+																					"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		"idempotent": {
+																			"type": "boolean",
+																			"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": [
+																							"always_allow",
+																							"always_ask",
+																							"allow_read_only"
+																						],
+																						"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			},
+																			"idempotent": {
+																				"type": "boolean",
+																				"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["operations", "type", "name", "base_url"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"document": {
+																	"type": "object",
+																	"description": "The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created."
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["openapi_toolset"]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"include": {
+																	"type": "object",
+																	"properties": {
+																		"path_item": {
+																			"type": "object",
+																			"properties": {
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"openapi": {
+																					"type": "string",
+																					"pattern": "^3\\.[01]\\.\\d+$"
+																				}
+																			},
+																			"required": ["path", "openapi"],
+																			"additionalProperties": false,
+																			"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																		},
+																		"omit_query_parameters": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 256
+																			},
+																			"maxItems": 64,
+																			"description": "Optional query parameters to omit from the selected request schema."
+																		},
+																		"response_schemas": {
+																			"type": "boolean",
+																			"description": "Set to false to omit response schema annotations while keeping request validation."
+																		},
+																		"operations": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"maxItems": 256
+																		},
+																		"tags": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"maxItems": 64
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask", "allow_read_only"],
+																					"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		"idempotent": {
+																			"type": "boolean",
+																			"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": [
+																							"always_allow",
+																							"always_ask",
+																							"allow_read_only"
+																						],
+																						"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			},
+																			"idempotent": {
+																				"type": "boolean",
+																				"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["document", "type", "name"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"document_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["openapi_toolset"]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"include": {
+																	"type": "object",
+																	"properties": {
+																		"path_item": {
+																			"type": "object",
+																			"properties": {
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"openapi": {
+																					"type": "string",
+																					"pattern": "^3\\.[01]\\.\\d+$"
+																				}
+																			},
+																			"required": ["path", "openapi"],
+																			"additionalProperties": false,
+																			"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																		},
+																		"omit_query_parameters": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 256
+																			},
+																			"maxItems": 64,
+																			"description": "Optional query parameters to omit from the selected request schema."
+																		},
+																		"response_schemas": {
+																			"type": "boolean",
+																			"description": "Set to false to omit response schema annotations while keeping request validation."
+																		},
+																		"operations": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"maxItems": 256
+																		},
+																		"tags": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"maxItems": 64
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask", "allow_read_only"],
+																					"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		"idempotent": {
+																			"type": "boolean",
+																			"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": [
+																							"always_allow",
+																							"always_ask",
+																							"allow_read_only"
+																						],
+																						"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			},
+																			"idempotent": {
+																				"type": "boolean",
+																				"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["document_url", "type", "name"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["agent_toolset"]
+																},
+																"prewarm": {
+																	"type": "string",
+																	"enum": ["never", "on_tool_call", "at_turn_start"],
+																	"description": "Start a cloud machine when a command begins streaming (on_tool_call, the default), at turn start if the previous turn ran a command (at_turn_start), or only on demand (never). Setup still waits for use."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"enum": [
+																					"read",
+																					"ls",
+																					"find",
+																					"grep",
+																					"write",
+																					"edit",
+																					"delete",
+																					"bash",
+																					"process_start",
+																					"process_read",
+																					"process_write",
+																					"process_stop",
+																					"process_list",
+																					"process_watch",
+																					"copy_file",
+																					"save_artifact",
+																					"workspace_history",
+																					"workspace_diff",
+																					"workspace_restore",
+																					"send_channel_message",
+																					"codemode",
+																					"web_fetch",
+																					"web_extract",
+																					"web_search",
+																					"web_screenshot",
+																					"history_search",
+																					"history_read",
+																					"search_history",
+																					"read_history",
+																					"ask_user"
+																				]
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 30,
+																	"description": "Per-tool overrides. web_fetch, web_extract, web_screenshot and web_search are off unless a config names them with enabled: true. web_fetch, web_extract and web_screenshot reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["browser_toolset"]
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for the browser tools. Named configs can override enabled and permission_policy independently. The browser tool is enabled and runs without confirmation by default. request_browser_handoff always waits for the person, whatever its permission_policy."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"enum": ["browser", "request_browser_handoff"]
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 2
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														}
+													]
+												},
+												"maxItems": 106,
+												"description": "Tool declarations to use instead of the Agent version's, as a whole list, in the form an Agent takes."
+											}
+										},
+										"additionalProperties": false,
+										"description": "What the fork runs instead of its source: model, reasoning effort, system prompt, MCP servers or tools, as on session create. Anything left out stays as the source has it. The source does not change."
+									},
+									"model_spend_limit_micro_usd": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 999999999999999,
+												"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The fork's own model spend limit in micro-USD. Defaults to the source's; null for none."
 									}
 								},
 								"additionalProperties": false
@@ -127742,6 +130364,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -132104,6 +134743,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -133871,7 +136527,8 @@
 									"session.status_idle",
 									"session.error",
 									"session.status_terminated",
-									"session.archived"
+									"session.archived",
+									"session.subagent_idle"
 								]
 							},
 							"description": "Return events with one of these types."
@@ -135758,7 +138415,8 @@
 												}
 											},
 											"required": ["input_tokens", "output_tokens"],
-											"additionalProperties": false
+											"additionalProperties": false,
+											"description": "input_tokens counts every input token; cache_read_input_tokens and cache_creation_input_tokens say how many of them the provider read from or wrote to its cache. Both are 0 for requests recorded before these counts were kept."
 										},
 										"recorded_since": {
 											"anyOf": [
@@ -136491,7 +139149,8 @@
 																	}
 																},
 																"required": ["input_tokens", "output_tokens"],
-																"additionalProperties": false
+																"additionalProperties": false,
+																"description": "input_tokens counts every input token; cache_read_input_tokens and cache_creation_input_tokens say how many of them the provider read from or wrote to its cache. Both are 0 for requests recorded before these counts were kept."
 															},
 															{
 																"type": "null"
@@ -138495,6 +141154,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -139325,6 +142001,23 @@
 																}
 															},
 															"required": ["type", "sha"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
 															"additionalProperties": false
 														},
 														{
@@ -140763,6 +143456,23 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													]
@@ -141585,6 +144295,23 @@
 																}
 															},
 															"required": ["type", "sha"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
 															"additionalProperties": false
 														},
 														{
@@ -143929,10 +146656,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -145202,10 +147946,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -146003,10 +148764,27 @@
 																					"additionalProperties": false
 																				},
 																				{
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["pull_request"]
+																						},
+																						"number": {
+																							"type": "integer",
+																							"minimum": 1,
+																							"maximum": 9007199254740991,
+																							"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																						}
+																					},
+																					"required": ["type", "number"],
+																					"additionalProperties": false
+																				},
+																				{
 																					"type": "null"
 																				}
 																			],
-																			"description": "Branch or commit to check out. Defaults to the default branch."
+																			"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 																		},
 																		"depth": {
 																			"type": "integer",
@@ -147325,10 +150103,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -148614,10 +151409,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -149909,10 +152721,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -155787,10 +158616,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -157078,10 +159924,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -158379,10 +161242,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -161048,6 +163928,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -161981,6 +164862,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -162888,6 +165770,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -170491,6 +173374,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -171540,6 +174424,9 @@
 				"x-checkfu-mcp": false,
 				"x-forge-group-name": "artifacts",
 				"x-forge-method-name": "createLink",
+				"x-checkfu-cli": {
+					"versionFlag": "at-version"
+				},
 				"x-checkfu-endpoint": {
 					"group": "artifacts",
 					"endpoint": "createLink"
@@ -221440,10 +224327,27 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													],
-													"description": "Branch or commit to check out. Defaults to the default branch."
+													"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 												},
 												"depth": {
 													"type": "integer",
@@ -224903,10 +227807,27 @@
 													"additionalProperties": false
 												},
 												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["pull_request"]
+														},
+														"number": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+														}
+													},
+													"required": ["type", "number"],
+													"additionalProperties": false
+												},
+												{
 													"type": "null"
 												}
 											],
-											"description": "Branch or commit to check out. Defaults to the default branch."
+											"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 										},
 										"depth": {
 											"type": "integer",
@@ -225394,10 +228315,27 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													],
-													"description": "Branch or commit to check out. Defaults to the default branch."
+													"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 												},
 												"depth": {
 													"type": "integer",
@@ -228665,10 +231603,27 @@
 													"additionalProperties": false
 												},
 												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["pull_request"]
+														},
+														"number": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+														}
+													},
+													"required": ["type", "number"],
+													"additionalProperties": false
+												},
+												{
 													"type": "null"
 												}
 											],
-											"description": "Branch or commit to check out. Defaults to the default branch."
+											"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 										},
 										"depth": {
 											"type": "integer",
@@ -229773,6 +232728,12 @@
 								"additionalProperties": false,
 								"description": "Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine."
 							},
+							"subagent_session_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on the result of a subagent_start call that started a subagent: the session it runs in."
+							},
 							"subagent_id": {
 								"type": "string",
 								"minLength": 1,
@@ -230330,7 +233291,8 @@
 													"retries_exhausted",
 													"budget_reached",
 													"budget_unavailable",
-													"refusal"
+													"refusal",
+													"tool_limit"
 												]
 											}
 										},
@@ -230493,6 +233455,55 @@
 								"required": ["input_tokens", "output_tokens"],
 								"additionalProperties": false,
 								"description": "Tokens this turn's model requests used up to this event, summed over every span.model_request_end in the turn. A requires_action pause reports the turn so far; the idle event that ends the turn carries its total. Older servers may omit this field."
+							},
+							"cost": {
+								"type": "object",
+								"properties": {
+									"micro_usd": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price."
+									},
+									"unpriced_requests": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991,
+										"description": "The turn's model requests with no known price."
+									},
+									"settled": {
+										"type": "boolean",
+										"description": "False when a request had not settled when this was written, so micro_usd is a lower bound."
+									}
+								},
+								"required": ["micro_usd", "unpriced_requests", "settled"],
+								"additionalProperties": false,
+								"description": "What this turn has cost up to this event. The usage routes stay the source of truth."
+							},
+							"context": {
+								"type": "object",
+								"properties": {
+									"used_tokens": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991,
+										"description": "The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models."
+									},
+									"compacted": {
+										"type": "boolean",
+										"description": "True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full."
+									}
+								},
+								"required": ["used_tokens", "compacted"],
+								"additionalProperties": false,
+								"description": "How full the conversation's context is after this turn. Absent when no model request of the turn reported its tokens."
 							}
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at", "stop_reason", "turn"],
@@ -230637,6 +233648,95 @@
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at"],
 						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
+								"enum": ["session.subagent_idle"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"subagent_session_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"subagent_turn": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "The turn of the subagent's session that ended"
+							},
+							"subagent_stop_reason": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string"
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Why the subagent stopped, as its own session.status_idle says; null when its session was ended."
+							},
+							"subagent_usage": {
+								"type": "object",
+								"properties": {
+									"input_tokens": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"output_tokens": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["input_tokens", "output_tokens"],
+								"additionalProperties": false
+							}
+						},
+						"required": [
+							"id",
+							"seq",
+							"type",
+							"created_at",
+							"processed_at",
+							"subagent_session_id",
+							"subagent_turn",
+							"subagent_stop_reason",
+							"subagent_usage"
+						],
+						"additionalProperties": false,
+						"description": "A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session."
 					}
 				]
 			},
@@ -230988,6 +234088,10 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"sha256": {
+						"type": "string",
+						"description": "The file's sha256. Send it as expected_sha256 to change only the file you read."
+					},
 					"encoding": {
 						"type": "string",
 						"enum": ["utf8", "base64"],
@@ -230997,7 +234101,7 @@
 						"type": "string"
 					}
 				},
-				"required": ["type", "path", "size", "encoding", "content"],
+				"required": ["type", "path", "size", "sha256", "encoding", "content"],
 				"additionalProperties": false
 			},
 			"SessionWorkspaceEntry": {
@@ -231192,7 +234296,8 @@
 											"retries_exhausted",
 											"budget_reached",
 											"budget_unavailable",
-											"refusal"
+											"refusal",
+											"tool_limit"
 										]
 									}
 								},
@@ -231285,6 +234390,44 @@
 							}
 						],
 						"description": "Tokens the run's model requests used. A requires_action run reports the turn so far. Null while it is queued or running."
+					},
+					"cost": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"micro_usd": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price."
+									},
+									"unpriced_requests": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991,
+										"description": "The turn's model requests with no known price."
+									},
+									"settled": {
+										"type": "boolean",
+										"description": "False when a request had not settled when this was written, so micro_usd is a lower bound."
+									}
+								},
+								"required": ["micro_usd", "unpriced_requests", "settled"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "What the run has cost, as on its session.status_idle event. Null while it is queued or running."
 					},
 					"tool_calls": {
 						"type": "array",
@@ -233982,8 +237125,8 @@
 									{
 										"type": "integer",
 										"minimum": 30,
-										"maximum": 3600,
-										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										"maximum": 43200,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 									},
 									{
 										"type": "null"
@@ -233997,7 +237140,7 @@
 										"type": "integer",
 										"minimum": 5,
 										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 									},
 									{
 										"type": "null"
