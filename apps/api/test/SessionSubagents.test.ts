@@ -161,6 +161,7 @@ describe("subagent_start", () => {
 			harness: "pi",
 			model: "openrouter/review",
 			environment_id: "env_1",
+			mcp_server_credentials: [],
 		})
 		const unknown = await startSubagent([], { task: "Review it.", agent: "nobody" }, tenant)
 		expect(unknown.reply).toEqual({

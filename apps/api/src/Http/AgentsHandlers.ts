@@ -22,7 +22,7 @@ import type {
 } from "@checkfu/domain/Agent"
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
-import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp"
+import { decodeAgentTools, decodeMcpServers } from "@checkfu/domain/Mcp"
 import type { AgentTool } from "@checkfu/domain/Mcp"
 import {
 	EMPTY_RESOURCE_METADATA,
@@ -561,10 +561,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (listed.replies_only === true) {
 					return yield* reject(400, `${named} is replies_only and cannot work as a subagent.`)
 				}
-				if (listed.mcp_servers.length > 0 || harnessTools(listed.tools).length > 0) {
+				const answered = listed.tools.find(
+					(tool) => tool.type === "custom" && tool.url === undefined,
+				)
+				if (answered !== undefined) {
 					return yield* reject(
 						400,
-						`${named} declares MCP, OpenAPI or custom tools. Listed subagents can use only built-in tools for now.`,
+						`${named} declares a custom tool with no url. Nobody reads a subagent's session to answer it: give the tool a url.`,
 					)
 				}
 				if (listed.name.length > MAX_SUBAGENT_NAME_LENGTH) {
