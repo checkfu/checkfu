@@ -1,4 +1,6 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
+import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
+
 export type LocalToolJsonPrimitive = string | number | boolean | null
 export type LocalToolJsonValue =
 	| LocalToolJsonPrimitive
@@ -163,6 +165,14 @@ export interface RunWithLocalToolsResult {
 	readonly stopReason: string
 	readonly toolRuns: ReadonlyArray<LocalToolRunRecord>
 	readonly events: ReadonlyArray<LocalToolEvent>
+}
+
+const clipToolResult = (text: string): string => {
+	if (text.length <= MAX_CUSTOM_TOOL_RESULT_LENGTH) {
+		return text
+	}
+	const marker = `\n[Cut: the tool returned ${text.length} characters]`
+	return text.slice(0, MAX_CUSTOM_TOOL_RESULT_LENGTH - marker.length).toWellFormed() + marker
 }
 
 const stringifyToolResult = (value: LocalToolJsonValue | undefined): string => {
@@ -398,7 +408,7 @@ export const runWithLocalTools = async (
 				type: "user.custom_tool_result",
 				custom_tool_use_id: call.callId,
 				is_error: isError,
-				content: [{ type: "text", text: output }],
+				content: [{ type: "text", text: clipToolResult(output) }],
 			} as const
 			if (options.transport === "websocket") {
 				if (!channel) {

@@ -26857,7 +26857,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -30181,7 +30181,7 @@
 																}
 															]
 														},
-														"maxItems": 105
+														"maxItems": 106
 													},
 													"skills": {
 														"type": "array",
@@ -31887,7 +31887,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -33564,7 +33564,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -36929,7 +36929,7 @@
 																}
 															]
 														},
-														"maxItems": 105
+														"maxItems": 106
 													},
 													"skills": {
 														"type": "array",
@@ -38628,7 +38628,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -40414,7 +40414,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -42218,7 +42218,7 @@
 													}
 												]
 											},
-											"maxItems": 105
+											"maxItems": 106
 										},
 										"skills": {
 											"type": "array",
@@ -81413,7 +81413,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -82610,7 +82610,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -86629,7 +86629,7 @@
 																		}
 																	]
 																},
-																"maxItems": 105
+																"maxItems": 106
 															}
 														},
 														"additionalProperties": false,
@@ -87833,7 +87833,7 @@
 																		}
 																	]
 																},
-																"maxItems": 105
+																"maxItems": 106
 															}
 														},
 														"required": [
@@ -89794,7 +89794,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -90991,7 +90991,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -92900,7 +92900,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -94097,7 +94097,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -97875,7 +97875,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -99072,7 +99072,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -123450,7 +123450,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -124647,7 +124647,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -126686,7 +126686,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -127883,7 +127883,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -131073,7 +131073,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"additionalProperties": false,
@@ -132270,7 +132270,7 @@
 															}
 														]
 													},
-													"maxItems": 105
+													"maxItems": 106
 												}
 											},
 											"required": [
@@ -134176,6 +134176,16 @@
 						"required": false
 					},
 					{
+						"name": "include",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["thinking"],
+							"description": "More to return with the events. thinking: the text of each finished agent.thinking event, in its content."
+						},
+						"required": false
+					},
+					{
 						"name": "created_at[gt]",
 						"in": "query",
 						"schema": {
@@ -134713,6 +134723,16 @@
 							},
 							"maxItems": 100,
 							"description": "Event types to preview on this connection."
+						},
+						"required": false
+					},
+					{
+						"name": "include",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["thinking"],
+							"description": "More to return with the events. thinking: the text of each finished agent.thinking event, in its content."
 						},
 						"required": false
 					},
@@ -230213,6 +230233,25 @@
 										"type": "null"
 									}
 								]
+							},
+							"content": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["text"]
+										},
+										"text": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "text"],
+									"additionalProperties": false
+								},
+								"minItems": 1,
+								"description": "What the agent thought, when the request asked for it with include=thinking. Cut at 16,384 characters. Absent when the provider returned no readable reasoning."
 							}
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at"],

@@ -28,6 +28,7 @@ import { makeAutomationModelService } from "../src/Workflow/AutomationModel.ts"
 import {
 	ARCHIVE_JOB,
 	makeAutomationRunStore,
+	ADMISSION_KEPT_MS,
 	makeAutomationStore,
 } from "../src/Workflow/AutomationStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
@@ -129,31 +130,19 @@ describe("AutomationDO and AutomationRunDO", () => {
 				scheduleCron: "0 9 * * *",
 			})
 
-			// Deterministic schedule slot claiming prevents double-fires.
-			const firstClaim = auto.claimScheduledSlot({
-				scheduledForMs: 1_700_000_000_000,
-				runId: "run_1",
-			})
-			const dupClaim = auto.claimScheduledSlot({
-				scheduledForMs: 1_700_000_000_000,
-				runId: "run_dup",
-			})
-			expect(firstClaim.claimed).toBe(true)
-			expect(dupClaim).toEqual({ claimed: false, slotId: firstClaim.slotId, runId: "run_1" })
-
 			// Durable polling cursors outlive runs.
 			expect(auto.getPollingCursor("github:issues")).toBeNull()
 			auto.setPollingCursor("github:issues", "cursor_42")
 			expect(auto.getPollingCursor("github:issues")).toBe("cursor_42")
 
 			// Admission concurrency cap (max 2) + release.
-			expect(auto.admitRun({ runId: "run_1", slotId: firstClaim.slotId })).toEqual({
+			expect(auto.admitRun({ runId: "run_1", slotId: "slot_1" })).toEqual({
 				admitted: true,
 				activeCount: 1,
 				runId: "run_1",
 			})
 			// A second start for the same slot, such as a repeated webhook delivery, names the first run.
-			expect(auto.admitRun({ runId: "run_dup", slotId: firstClaim.slotId })).toEqual({
+			expect(auto.admitRun({ runId: "run_dup", slotId: "slot_1" })).toEqual({
 				admitted: false,
 				reason: "duplicate",
 				runId: "run_1",
@@ -167,6 +156,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				admitted: false,
 				reason: "at_capacity",
 				activeCount: 2,
+				unchecked: [],
 			})
 			auto.releaseRun("run_1", "completed")
 			expect(auto.admitRun({ runId: "run_3" })).toEqual({
@@ -209,6 +199,38 @@ describe("AutomationDO and AutomationRunDO", () => {
 			expect(run.isDispatchClaimed("run_1/other/script-writes")).toBe(false)
 			run.eraseAll()
 			expect(run.isDispatchClaimed("run_1/write/script-writes")).toBe(false)
+		} finally {
+			close()
+		}
+	})
+
+	it("forgets a finished run's slot after its window, and never a running one", () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1_700_000_000_000
+		try {
+			const auto = makeAutomationStore(sql, () => clock)
+			auto.upsertConfig({
+				automationId: "auto_1",
+				tenantId: "ws_1",
+				name: "Minutely",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 3,
+			})
+			const slots = () =>
+				Array.from(sql.exec("SELECT slot_id FROM admission_runs ORDER BY slot_id"), (row) =>
+					String(row["slot_id"]),
+				)
+			auto.admitRun({ runId: "running", slotId: "a" })
+			auto.admitRun({ runId: "done", slotId: "b", platformAttempt: "attempt" })
+			auto.releaseRun("done", "completed")
+			clock += ADMISSION_KEPT_MS
+			auto.admitRun({ runId: "last_in_window", slotId: "c" })
+			expect(slots()).toEqual(["a", "b", "c"])
+			clock += 1
+			auto.admitRun({ runId: "next", slotId: "d" })
+			expect(slots()).toEqual(["a", "c", "d"])
+			expect(auto.getPollingCursor("b")).toBeNull()
 		} finally {
 			close()
 		}

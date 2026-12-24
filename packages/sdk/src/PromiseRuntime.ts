@@ -1108,6 +1108,7 @@ export const streamSessionEventsPromise = <Event>(
 					...(params.event_deltas === undefined
 						? {}
 						: { event_deltas: params.event_deltas.slice() }),
+					...(params.include === undefined ? {} : { include: params.include }),
 				}
 	const options: PromiseStreamOptions | undefined =
 		streamOptions === undefined
