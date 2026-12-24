@@ -32,7 +32,22 @@ export const HistoryStoresLive = HttpApiBuilder.group(CheckfuApi, "history_store
 					if (snapshot?.meta.tenantId !== workspace) {
 						return yield* reject(404, "Reader session not found.")
 					}
-					yield* tenants.forTenant(workspace).writeHistoryStore(workspace, id, payload)
+					const tenant = tenants.forTenant(workspace)
+					// A search lists the member sessions it could not read; an unknown agent would only find nothing.
+					yield* Effect.forEach(
+						payload.members.filter(({ type }) => type === "agent"),
+						(member) =>
+							Effect.gen(function* () {
+								const agent = yield* tenant.getAgentV2(member.id)
+								if (agent?.workspace_id !== workspace) {
+									return yield* reject(404, `Agent ${member.id} not found.`, {
+										resource_id: member.id,
+									})
+								}
+							}),
+						{ concurrency: 8, discard: true },
+					)
+					yield* tenant.writeHistoryStore(workspace, id, payload)
 					return { type: "history_store" as const, id, ...payload }
 				}).pipe(handled),
 			)
