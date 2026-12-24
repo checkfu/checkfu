@@ -1384,7 +1384,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
+	/** Trigger a run with no input, including while paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PromiseOperationTypes["automations.run"]["path"]["automation_id"],
 		options?: PromiseRequestOptions,

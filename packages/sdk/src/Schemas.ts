@@ -668,7 +668,7 @@ export const AgentToolset = Schema.Struct({
 	),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on.",
+			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
