@@ -17,6 +17,8 @@ import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
+const defaultSoftLimit = (hardLimit: number): number => Math.max(1, Math.floor(hardLimit * 0.8))
+
 const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
 	const currentPeriod = budgetPeriodKey(state.window_kind, nowMs)
 	const spent =
@@ -134,7 +136,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							)
 						}
 						const hardLimit = payload.hard_limit
-						const softLimit = payload.soft_limit ?? Math.max(1, Math.floor(hardLimit * 0.8))
+						const softLimit = payload.soft_limit ?? defaultSoftLimit(hardLimit)
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}
@@ -233,7 +235,11 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							)
 						}
 						const hardLimit = payload.hard_limit ?? current.hard_limit
-						const softLimit = payload.soft_limit ?? Math.min(current.soft_limit, hardLimit)
+						const softLimit =
+							payload.soft_limit ??
+							(current.soft_limit === defaultSoftLimit(current.hard_limit)
+								? defaultSoftLimit(hardLimit)
+								: Math.min(current.soft_limit, hardLimit))
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}

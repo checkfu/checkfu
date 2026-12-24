@@ -73,7 +73,7 @@ Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 mi
 
 A run's cap is checked before each model request: what the run has spent, its requests in flight at the most they may cost, and the new request at its most (its input plus its largest output at the saved price) must fit under the cap, or the request is not sent and the run ends with stop reason `budget_reached`. A request with no price is not sent under a run cap (`budget_unavailable`). The next run on the Session starts without the cap. A Session's own cap keeps its rule above: confirmed spend is checked, and a request already in flight may pass it.
 
-Update a budget with `POST /v1/budgets/{id}`; pause/resume with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`.
+Update a budget with `POST /v1/budgets/{id}`. A new `hard_limit` moves a `soft_limit` that is 80% of the old one to 80% of the new one; any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`.
 
 ## Read usage
 
