@@ -22,6 +22,9 @@ export const releaseRoot = join(repoRoot, "dist", "npm")
 export const BUILD_CREDENTIAL_SENTINEL = "ck_packaging_must_never_embed_credentials"
 const CANDIDATE_RECORD = "candidates.json"
 export const QUALIFIED_RECORD = "qualified.json"
+
+/** The oldest Node.js the published packages run on; npm-packages.yml tests them there. */
+export const NODE_FLOOR = "22.0.0"
 const CANDIDATE_ENV = "CHECKFU_RELEASE_CANDIDATES"
 const CANDIDATE_INTEGRITY_ENV = "CHECKFU_RELEASE_CANDIDATES_INTEGRITY"
 const PACKAGE_IDENTITIES = ["checkfu", "@checkfu/sdk"] as const
@@ -78,7 +81,7 @@ const metadata = (name: string, version: string, directory: string) => ({
 	type: "module",
 	repository: { type: "git", url: "git+https://github.com/checkfu/checkfu.git", directory },
 	bugs: { url: "https://github.com/checkfu/checkfu/issues" },
-	engines: { node: ">=22.0.0" },
+	engines: { node: `>=${NODE_FLOOR}` },
 	publishConfig: { access: "public" },
 })
 

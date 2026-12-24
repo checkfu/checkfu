@@ -29,7 +29,7 @@
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/ui": "workspace:*",
 		"@fontsource-variable/inter": "5.3.1",
-		"@stylexjs/stylex": "0.19.2",
+		"@stylexjs/stylex": "catalog:",
 		"effect": "catalog:",
 		"fflate": "0.8.3"
 	},
@@ -43,7 +43,7 @@
 		"happy-dom": "21.0.4",
 		"terser": "5.51.4",
 		"undici": "8.13.0",
-		"vite": "8.3.8",
+		"vite": "catalog:",
 		"vitest": "catalog:"
 	}
 }
