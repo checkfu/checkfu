@@ -5,7 +5,7 @@ import {
 	SINGLE_PATH_SEGMENT_MESSAGE,
 	isPathParameterValue,
 	pathParameterMessage,
-} from "./PathSegment.ts"
+} from "./PathParameter.ts"
 
 export const DEFAULT_API_URL = "http://localhost:1337"
 export const DEFAULT_MAX_RETRIES = 2

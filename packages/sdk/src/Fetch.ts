@@ -8,7 +8,7 @@ import { SdkFetchFlags } from "./generated/FetchBindings.ts"
 import type { SdkFetchRoute } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
-import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathSegment.ts"
+import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathParameter.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
 export type { SdkFetchRoute } from "./generated/FetchBindings.ts"
