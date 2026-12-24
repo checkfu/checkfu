@@ -160,6 +160,8 @@ const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
+/** Well inside the outbox claim, so a send that hangs is over before another one starts. */
+const IDLE_WEBHOOK_TIMEOUT = "10 seconds"
 
 const outboxJob = (dueAt: number) => ({
 	jobId: OUTBOX_FLUSH_JOB_ID,
@@ -1336,9 +1338,11 @@ export const makeSessionObjectController = (
 	const publishIdleWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
 		if (options.webhookEvents !== undefined) {
 			await runEffect(
-				options.webhookEvents.publish(
-					sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
-				),
+				options.webhookEvents
+					.publish(
+						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
+					)
+					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
 			)
 		}
 	}
@@ -1876,8 +1880,8 @@ export const makeSessionObjectController = (
 					await Promise.all([
 						scheduleOutboxFlush(nowMs, expedite ? "immediate" : "enqueue"),
 						archiving === null ? undefined : scheduleArchiveTeardown(archiving, nowMs),
+						syncRecoveryAlarm(nowMs, result.state),
 					])
-					await syncRecoveryAlarm(nowMs, currentStore.getState())
 					if (result.webhook !== null) {
 						sendIdleWebhook(result.webhook)
 					}

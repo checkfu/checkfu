@@ -2540,7 +2540,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						yield* endSegment(input.session_id, input.workspace_id, {
 							turn: state.turn,
 							segment: details.model_requests_started,
-							openRequestId: null,
+							// An object that an older release left between storing the pause and closing the request has one.
+							openRequestId: details.open_model_request_id,
 							usage: EMPTY_MODEL_USAGE,
 							ending: { type: "dismissed" },
 						})

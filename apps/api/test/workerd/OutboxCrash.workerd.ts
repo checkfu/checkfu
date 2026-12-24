@@ -231,16 +231,18 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 					expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=2`)).toBe(true)
 					expect((await read(kind)).webhooks).toEqual([])
 				}
-				const { attempts } = await read("fails")
-				await expect
-					.poll(async () => (await read("fails")).attempts, { timeout: 30_000 })
-					.toBeGreaterThan(attempts + 1)
-				await readJson(worker, "/delivery/repair?kind=fails")
-				await expect.poll(async () => (await read("fails")).pending, { timeout: 30_000 }).toBe(0)
-				const { webhooks, traces } = await read("fails")
-				expect(new Set(webhooks).size).toBe(2)
-				expect(webhooks).toHaveLength(2)
-				expect(traces).toEqual(["collector", "collector"])
+				for (const kind of ["hangs", "fails"]) {
+					// A send that hangs is given up, so the alarm comes back to both webhooks.
+					await expect
+						.poll(async () => (await read(kind)).attempts, { timeout: 60_000 })
+						.toBeGreaterThan(4)
+					await readJson(worker, `/delivery/repair?kind=${kind}`)
+					await expect.poll(async () => (await read(kind)).pending, { timeout: 60_000 }).toBe(0)
+					const { webhooks, traces } = await read(kind)
+					expect(new Set(webhooks).size).toBe(2)
+					expect(webhooks).toHaveLength(2)
+					expect(traces).toEqual(["collector", "collector"])
+				}
 			} finally {
 				await worker.stop()
 			}

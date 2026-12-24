@@ -314,11 +314,13 @@ export type EndTurnSegmentResult =
 	| {
 			readonly type: "ended"
 			readonly stopReason: StopReason
+			readonly state: SessionCoreState
 			readonly events: ReadonlyArray<SessionEventRow>
 			readonly webhook: StoredIdleWebhook | null
 	  }
 	| {
 			readonly type: "paused" | "continues"
+			readonly state: SessionCoreState
 			readonly events: ReadonlyArray<SessionEventRow>
 			readonly webhook: StoredIdleWebhook | null
 	  }
@@ -3323,9 +3325,8 @@ FROM session_meta WHERE id=1`,
 
 			if (ending.type === "parked" && !stopped && !interrupted) {
 				const callIds = runtimeStore.listPendingToolConfirmations(turn).map((c) => c.tool_use_id)
-				if (callIds.length > 0) {
-					apply({ type: "pause_for_action", callIds })
-				}
+				const parked =
+					callIds.length === 0 ? state : apply({ type: "pause_for_action", callIds }).state
 				const closed = closeSegmentInTx(
 					snapshot,
 					input,
@@ -3343,7 +3344,7 @@ FROM session_meta WHERE id=1`,
 					},
 					atMs,
 				)
-				return { type: callIds.length === 0 ? "continues" : "paused", ...closed }
+				return { type: callIds.length === 0 ? "continues" : "paused", state: parked, ...closed }
 			}
 
 			const admission = checkSpendAdmission(state.spend)
@@ -3379,7 +3380,7 @@ FROM session_meta WHERE id=1`,
 							: replied.stopReason),
 			}
 			const cancelledIds = replied === undefined ? cancelPendingCalls(turn) : []
-			apply(
+			const { state: next } = apply(
 				terminal
 					? { type: "archive" }
 					: {
@@ -3440,7 +3441,7 @@ FROM session_meta WHERE id=1`,
 				},
 				atMs,
 			)
-			return { type: "ended", stopReason, ...closed }
+			return { type: "ended", stopReason, state: next, ...closed }
 		})
 
 	const failRunningTurn = (
