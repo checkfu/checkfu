@@ -6,7 +6,7 @@ import type { JsonSessionOutputs } from "../session-details-api.ts"
 import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
-import { SessionKey, SessionsChanged } from "./SessionCache.ts"
+import { SessionKey, SessionQueueChanged, SessionsChanged } from "./SessionCache.ts"
 
 export { SessionKey } from "./SessionCache.ts"
 export const SessionOutputsChanged = Query.Tag("dashboard/SessionOutputsChanged")
@@ -133,7 +133,12 @@ export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory
 
 export class RefreshSession extends Command.Service<RefreshSession>()("dashboard/RefreshSession", {
 	args: SessionKey,
-	invalidates: (args) => [ReadSession.entry(args), SessionsChanged, SessionUsageChanged],
+	invalidates: (args) => [
+		ReadSession.entry(args),
+		SessionsChanged,
+		SessionUsageChanged,
+		SessionQueueChanged,
+	],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

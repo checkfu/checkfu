@@ -28,6 +28,7 @@ export const McpServerBinding = Schema.Struct({
 export type McpServerBinding = typeof McpServerBinding.Type
 
 const readTools = Schema.decodeOption(Schema.fromJsonString(AgentTools))
+export const canReadAgentTools = (text: string): boolean => Option.isSome(readTools(text))
 export const decodeAgentTools = (text: string): ReadonlyArray<AgentTool> =>
 	Option.getOrElse(readTools(text), () => [])
 

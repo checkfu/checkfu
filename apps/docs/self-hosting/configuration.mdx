@@ -64,16 +64,17 @@ To rotate keys explicitly:
 
    Checkfu encrypts new writes with the first key and tries remaining keys (then `VaultEncryptionSecret`) when decrypting.
 
-2. Re-encrypt all stored secrets under the newest key by paging `POST /v1/custody/rewrap` (root key only) until `next_cursor` is `null` and `locked` is `0`:
+2. Re-encrypt all stored secrets under the newest key, with the root key:
 
    ```sh
    checkfu custody rewrap --direction rotate
-   # Pass --cursor <next_cursor> on subsequent calls until next_cursor is null.
    ```
+
+   The command sweeps every stored secret and prints the totals. It fails when `locked` is above `0`: no configured key opens those secrets, so add the key that sealed them, deploy and run it again. If it stops halfway, it prints the `--cursor` to continue from. Over HTTP, call `POST /v1/custody/rewrap` with each `next_cursor` until it is `null`, and add up `locked` yourself.
 
    Use `--direction seal` to encrypt any legacy plaintext rows without rotating already-sealed keys.
 
-3. Remove the retired key from `CHECKFU_VAULT_ENCRYPTION_KEYS` and redeploy.
+3. Once a whole sweep reports `0` locked, remove the retired key from `CHECKFU_VAULT_ENCRYPTION_KEYS` and redeploy.
 
 <Warning>
 	Losing the active encryption key locks stored credentials. Checkfu fails closed rather than
