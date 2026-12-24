@@ -98,6 +98,7 @@ import type {
 	ApplicationToolStore,
 	ApplicationToolRecord,
 	JsonSessionEvent,
+	UnknownSessionEventJson,
 	ParamsByOperation,
 	SessionEventsListParams,
 	SessionEventsStreamParams,
@@ -2051,7 +2052,10 @@ describe("@checkfu/sdk", () => {
 						)
 						const list = Array.from(events)
 						expect(list.map((e) => e.seq)).toEqual([1, 2, 3])
-						expect(DateTime.isDateTime(list[0]?.created_at)).toBe(true)
+						const [first] = list
+						expect(first?.type === "user.message" && DateTime.isDateTime(first.created_at)).toBe(
+							true,
+						)
 						expect(lastEventIds).toEqual([null, "1"])
 
 						const empty = yield* Stream.runCollect(client.sessions.events.stream("sess_204"))
@@ -2560,12 +2564,12 @@ describe("@checkfu/sdk", () => {
 			try {
 				await expect(client.sessions.events.stream("sess_missing")).rejects.toThrow(NotFoundError)
 
-				const directEvents: Array<JsonSessionEvent> = []
+				const directEvents: Array<JsonSessionEvent | UnknownSessionEventJson> = []
 				for await (const ev of client.sessions.events.stream("sess_ok")) {
 					directEvents.push(ev)
 				}
 				expect(directEvents.map((e) => e.seq)).toEqual([1, 2])
-				expect(typeof directEvents[0]?.created_at).toBe("string")
+				expect(directEvents[0]).toMatchObject({ created_at: expect.any(String) })
 
 				const liveStream = await client.sessions.events.stream("sess_tee")
 				const [leftStream, rightStream] = liveStream.tee()
@@ -2613,7 +2617,7 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
-		it("retains future Session events on demand and reconnects using their sequence", async () => {
+		it("retains future Session events and reconnects using their sequence", async () => {
 			const future = {
 				type: "agent.future_update",
 				seq: 2,
@@ -2640,9 +2644,6 @@ describe("@checkfu/sdk", () => {
 					if (request.url.includes("sess_malformed")) {
 						return reply(sseFrame({ ...future, type: "user.message" }))
 					}
-					if (request.url.includes("sess_strict")) {
-						return reply(sseFrame(future))
-					}
 					const cursor = request.headers.get("last-event-id")
 					cursors.push(cursor)
 					return cursor === null
@@ -2653,7 +2654,6 @@ describe("@checkfu/sdk", () => {
 			try {
 				const received = await collect(
 					client.sessions.events.stream("sess_1", undefined, {
-						allowUnknownEventTypes: true,
 						baseReconnectDelayMs: 1,
 					}),
 				)
@@ -2670,16 +2670,9 @@ describe("@checkfu/sdk", () => {
 					raw: future,
 				})
 				expect(cursors).toEqual([null, "2"])
-				await expect(collect(client.sessions.events.stream("sess_strict"))).rejects.toThrow(
+				await expect(collect(client.sessions.events.stream("sess_malformed"))).rejects.toThrow(
 					/Invalid SSE event payload/,
 				)
-				await expect(
-					collect(
-						client.sessions.events.stream("sess_malformed", undefined, {
-							allowUnknownEventTypes: true,
-						}),
-					),
-				).rejects.toThrow(/Invalid SSE event payload/)
 			} finally {
 				await client.close()
 			}

@@ -42,23 +42,12 @@ export type { PromiseRequestOptions, PromiseSdkRuntime }
 
 /** Options for a session event stream. */
 export interface PromiseStreamOptions extends SseStreamOptions, SessionTransportOptions {
-	readonly allowUnknownEventTypes?: false | undefined
 	readonly signal?: AbortSignal | undefined
 	/** Called once when the stream first opens, before any event is read. */
 	readonly onOpen?:
 		| ((status: 200 | 204, response: Response) => void | PromiseLike<void>)
 		| undefined
 }
-
-type StreamOptionsSnapshot = Omit<PromiseStreamOptions, "allowUnknownEventTypes"> & {
-	readonly allowUnknownEventTypes?: boolean | undefined
-}
-
-export type AnyPromiseStreamOptions =
-	| PromiseStreamOptions
-	| (Omit<PromiseStreamOptions, "allowUnknownEventTypes"> & {
-			readonly allowUnknownEventTypes: true
-	  })
 
 export interface PromiseWithResponse<T> {
 	readonly data: T
@@ -1102,7 +1091,7 @@ export const streamSessionEventsPromise = <Event>(
 	runtime: PromiseSdkRuntime,
 	sessionId: string,
 	params: StreamSessionEventsParams | undefined,
-	streamOptions: AnyPromiseStreamOptions | undefined,
+	streamOptions: PromiseStreamOptions | undefined,
 ): EventStreamPromise<Event> => {
 	let cancelledBeforeStart = false
 	const opening: StreamOpening = {
@@ -1120,16 +1109,13 @@ export const streamSessionEventsPromise = <Event>(
 						? {}
 						: { event_deltas: params.event_deltas.slice() }),
 				}
-	const options: StreamOptionsSnapshot | undefined =
+	const options: PromiseStreamOptions | undefined =
 		streamOptions === undefined
 			? undefined
 			: {
 					transport: streamOptions.transport,
 					onToolChannel: streamOptions.onToolChannel,
 					idempotencyKey: streamOptions.idempotencyKey,
-					...(streamOptions.allowUnknownEventTypes === true
-						? { allowUnknownEventTypes: true }
-						: {}),
 					maxReconnectAttempts: streamOptions.maxReconnectAttempts,
 					baseReconnectDelayMs: streamOptions.baseReconnectDelayMs,
 					errorBodyTimeoutMs: streamOptions.errorBodyTimeoutMs,
