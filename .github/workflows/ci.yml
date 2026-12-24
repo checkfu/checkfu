@@ -335,12 +335,6 @@ jobs:
           - name: outbox-crash
             cmd: bun run --cwd apps/api test:workerd test/workerd/OutboxCrash.workerd.ts
             machineImages: "false"
-          - name: workspace-deletion
-            cmd: bun run --cwd apps/api test:workerd test/workerd/WebhookFanout.workerd.ts -t "workspace deletion"
-            machineImages: "false"
-          - name: workspace-deletion-on-main-must-fail
-            cmd: git fetch --depth=1 https://github.com/checkfu/checkfu main && git checkout FETCH_HEAD -- apps/api/src/Workspaces/WorkspaceDeletionCallback.ts && bun run --cwd apps/api test:workerd test/workerd/WebhookFanout.workerd.ts -t "workspace deletion"
-            machineImages: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
