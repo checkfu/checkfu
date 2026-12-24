@@ -106,16 +106,20 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 
 		const perform = (item: RunnerWorkItem): Effect.Effect<RunnerWorkResult> =>
 			Effect.gen(function* () {
-				if (item.op === "remove") {
-					options.allowlists?.forget(item.session_id)
-				} else if (item.allowed_hosts !== undefined) {
+				if (item.op !== "remove" && item.allowed_hosts !== undefined) {
 					options.allowlists?.set(item.session_id, item.allowed_hosts)
 				}
 				const ran =
 					item.op === "start"
 						? yield* machines.start(item.session_id)
 						: item.op === "remove"
-							? yield* machines.remove(item.session_id)
+							? yield* machines
+									.remove(item.session_id)
+									.pipe(
+										Effect.tap(() =>
+											Effect.sync(() => options.allowlists?.forget(item.session_id)),
+										),
+									)
 							: yield* machines.exec(item.session_id, {
 									argv: item.argv,
 									cwd: item.cwd,
