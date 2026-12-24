@@ -23,6 +23,8 @@ const prefixes = {
 	automation: "auto_",
 	memory_store: "memstore_",
 	vault: "vlt_",
+	webhook: "whe_",
+	budget: "bdg_",
 } as const
 const word = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,8}$/u)))
 const hash = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)))

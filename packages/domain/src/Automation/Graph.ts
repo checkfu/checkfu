@@ -44,7 +44,6 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { isInlineWorkflowRunId } from "./Automation.id.ts"
 import type { AutomationStepStart, AutomationWaitResolution } from "./AutomationTypes.ts"
 import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
@@ -563,68 +562,6 @@ export function workflowRecoveryPoint(
 	return hasUnconfirmedAction(steps) || !recoveryCanContinue(graph, steps.slice(0, -1), failed.node)
 		? undefined
 		: { node: failed.node, position: steps.length }
-}
-
-export function workflowFailedInlineFork(
-	graph: AutomationGraph,
-	steps: ReadonlyArray<AutomationRunStep>,
-) {
-	const failed = steps.at(-1)
-	if (
-		failed?.type !== "parallel" ||
-		failed.exit !== "error" ||
-		(failed.visit ?? 1) !== 1 ||
-		failed.branch_exits === undefined ||
-		(failed.output === undefined && failed.stored_output === undefined)
-	) {
-		return undefined
-	}
-	const node = Object.hasOwn(graph.nodes, failed.node) ? graph.nodes[failed.node] : undefined
-	if (
-		node?.type !== "parallel" ||
-		node.then.error !== null ||
-		hasUnconfirmedAction(steps) ||
-		!recoveryCanContinue(graph, steps, node.then.out)
-	) {
-		return undefined
-	}
-	const declared = Object.entries(node.branches)
-	const exits = failed.branch_exits
-	if (Object.keys(exits).length !== declared.length) {
-		return undefined
-	}
-	const index = declared.findIndex(([name, branch]) => "start" in branch && exits[name] === "error")
-	const entry = declared[index]
-	if (entry === undefined) {
-		return undefined
-	}
-	const [branch] = entry
-	const branch_id = failed.branch_runs?.[branch]
-	const completed = declared.filter(([name]) => name !== branch).map(([name]) => name)
-	if (
-		branch_id === undefined ||
-		!isInlineWorkflowRunId(branch_id) ||
-		!completed.every((name) => exits[name] === "out")
-	) {
-		return undefined
-	}
-	const output = failed.output
-	if (
-		output !== undefined &&
-		(!isRecord(output) ||
-			Object.keys(output).length !== completed.length ||
-			!completed.every((name) => Object.hasOwn(output, name)))
-	) {
-		return undefined
-	}
-	return {
-		node: failed.node,
-		position: steps.length,
-		branch,
-		index: index + 1,
-		branch_id,
-		completed,
-	}
 }
 
 const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> => {
@@ -1319,16 +1256,6 @@ export const decodeGraph = (text: string | undefined): Option.Option<AutomationG
 
 export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 	Option.getOrUndefined(Option.filter(encodeGraphJson(graph), fitsGraphText))
-
-export const isUsableGraphText = (
-	text: string | undefined,
-	startingMessage?: string | null,
-	defaults?: DefaultResources,
-): boolean =>
-	Option.match(decodeGraph(text), {
-		onNone: () => false,
-		onSome: (graph) => graphProblems(graph, startingMessage ?? undefined, defaults).length === 0,
-	})
 
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)

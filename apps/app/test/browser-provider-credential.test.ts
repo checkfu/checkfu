@@ -66,7 +66,6 @@ it.skipIf(!required && !chrome)(
 				if (
 					request.method === "GET" &&
 					url.pathname === "/v1/models" &&
-					url.searchParams.get("harness") === "pi" &&
 					url.searchParams.get("search") === modelSearch
 				) {
 					expect(response.status).toBe(200)
@@ -247,7 +246,7 @@ it.skipIf(!required && !chrome)(
 						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe(modelSearch)
 						const catalog = await apiJson<{
 							readonly data: ReadonlyArray<{ readonly id: string }>
-						}>(`/v1/models?harness=pi&search=${encodeURIComponent(modelSearch)}`)
+						}>(`/v1/models?search=${encodeURIComponent(modelSearch)}`)
 						expect(catalog.status).toBe(200)
 						expect(catalog.body.data.map(({ id }) => id)).toContain(selectedModel)
 						await until(
@@ -433,7 +432,6 @@ it.skipIf(!required && !chrome)(
 							body: {
 								version: 1,
 								name: agentName,
-								harness: "pi",
 								system: agentInstructions,
 								model: { id: "gpt-5.4", provider_credential_id: editorCredential },
 							},
@@ -449,7 +447,6 @@ it.skipIf(!required && !chrome)(
 								agent: {
 									id: testAgent,
 									version: 1,
-									harness: "pi",
 									model: { id: "gpt-5.4", provider_credential_id: editorCredential },
 								},
 							},

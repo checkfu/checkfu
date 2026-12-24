@@ -6,6 +6,7 @@ import {
 	isTransientHttpStatus,
 } from "@checkfu/sdk/Errors"
 import type { ApiErrorEnvelope } from "@checkfu/sdk/Errors"
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import * as Data from "effect/Data"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -162,8 +163,8 @@ export const formatClientError = (
 	if (Schema.isSchemaError(error)) {
 		return failure(
 			baseUrl === undefined
-				? `Response validation failed: ${error.message}`
-				: `${baseUrl} did not answer like a Checkfu API (${error.message}). Check the URL, including its path, and that this CLI is as new as the deployment.`,
+				? `Response validation failed: ${requestSchemaMessage(error)}`
+				: `${baseUrl} did not answer like a Checkfu API (${requestSchemaMessage(error)}). Check the URL, including its path, and that this CLI is as new as the deployment.`,
 		)
 	}
 	if ("_tag" in error && error._tag === "SseError") {

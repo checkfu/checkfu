@@ -27,7 +27,7 @@ it.skipIf(!required && !chrome)(
 					})
 					try {
 						const endpoint = "https://reading-room.example/mcp"
-						const [model] = (await owner.models.list({ harness: "pi", limit: 1 })).data
+						const [model] = (await owner.models.list({ limit: 1 })).data
 						assert.ok(model)
 						const agent = await owner.agents.create({
 							name: "Reading room reviewer",

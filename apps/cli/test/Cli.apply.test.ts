@@ -1333,9 +1333,11 @@ describe("YAML projects", () => {
 					const help = yield* cli.run(["apply", "--help"], { env: {} })
 					expect(help.exitCode).toBe(0)
 					expect(help.stdout).toContain("Memory Store")
-					expect(help.stdout).toContain("Vault, and Channel definitions")
+					expect(help.stdout).toContain("Vault, Webhook, Budget, and Channel definitions")
 					expect(help.stdout).toContain("checkfu apply . --dry-run")
-					expect(help.stdout).toContain("Archive tracked Agents, Environments, and Automations")
+					expect(help.stdout).toContain(
+						"Archive tracked Agents, Environments, Automations, and Budgets, delete tracked Webhooks",
+					)
 					const savedWrites: Array<string> = []
 					const apply = (...flags: ReadonlyArray<string>) =>
 						cli.run(["apply", "--lock-file", lockFile, ...flags, root], {
@@ -1638,12 +1640,8 @@ describe("YAML projects", () => {
 						throw new Error("The imported Agent is missing.")
 					}
 					const exported = yield* fs.makeTempDirectoryScoped()
-					const { harness } = saved
-					if (harness !== "pi") {
-						throw new Error("Expected the imported Agent to use its default harness.")
-					}
 					const project = yield* Effect.promise(() =>
-						agentProjectFiles({ ...saved, harness }, "http://localhost:1337"),
+						agentProjectFiles(saved, "http://localhost:1337"),
 					)
 					for (const [file, text] of Object.entries(project.files)) {
 						const dest = path.join(exported, file)

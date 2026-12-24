@@ -2,7 +2,6 @@ import { sessionsEventsList } from "@checkfu/sdk/fetch"
 import { SessionEventFields } from "@checkfu/sdk/Schemas"
 import type { SessionEventType } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
-import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -97,9 +96,8 @@ const styles = stylex.create({
 	},
 })
 
-const Harness = Schema.Literals(AGENT_HARNESSES)
-const Runtime = { harness: Harness, model: Schema.String }
-const Suggestions = { value: Schema.String, harness: Harness }
+const Runtime = { model: Schema.String }
+const Suggestions = { value: Schema.String }
 class FindModels extends Query.InfiniteService<FindModels>()("dashboard/FindSessionModels", {
 	args: Suggestions,
 	page: Schema.Struct({
@@ -121,10 +119,10 @@ class FindModels extends Query.InfiniteService<FindModels>()("dashboard/FindSess
 	error: CollectionError,
 	staleTime: "30 seconds",
 }) {
-	static readonly layer = this.toLayer(({ value, harness }, cursor) =>
+	static readonly layer = this.toLayer(({ value }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => ({
-				...(await listModels(value, harness, Option.getOrUndefined(cursor), signal)),
+				...(await listModels(value, Option.getOrUndefined(cursor), signal)),
 				cursor: Option.getOrNull(cursor),
 			}),
 			catch: collectionError,
@@ -136,10 +134,10 @@ class ChangeRuntime extends Command.Service<ChangeRuntime>()("dashboard/ChangeSe
 	success: Schema.NullOr(Schema.String),
 	invalidates: ({ sessionId }) => [ReadSession.entry({ sessionId })],
 }) {
-	static readonly layer = this.toLayer(({ sessionId, harness, model }) =>
+	static readonly layer = this.toLayer(({ sessionId, model }) =>
 		Effect.promise(async () => {
 			try {
-				await sessionDetails.selectRuntime(sessionId, { harness, model })
+				await sessionDetails.selectRuntime(sessionId, { model })
 				return null
 			} catch (error) {
 				return errorMessage(error)
@@ -178,8 +176,7 @@ const RuntimeSettings = Html.component({
 	queries: {
 		models: {
 			query: FindModels,
-			args: ({ model, props }) =>
-				model.active ? { value: model.model.trim(), harness: props.harness } : undefined,
+			args: ({ model, props }) => (model.active ? { value: model.model.trim() } : undefined),
 			dropPrevious: true,
 			restore: false,
 		},
@@ -208,9 +205,8 @@ const RuntimeSettings = Html.component({
 					return model
 				}
 				return $.evolve({ pending: true, error: null }).run(
-					Command.map(
-						ChangeRuntime.make({ sessionId: props.sessionId, harness: props.harness, model: id }),
-						(error) => RuntimeMessage.Changed({ error }),
+					Command.map(ChangeRuntime.make({ sessionId: props.sessionId, model: id }), (error) =>
+						RuntimeMessage.Changed({ error }),
 					),
 				)
 			},
@@ -589,8 +585,6 @@ export const SessionDiagnostics = Html.component({
 			const requests = modelRequestsOf(events)
 			const session = h.props.session
 			const usage = session.usage
-			const runtime = session.runtime ?? session.agent
-			const harness = runtime.harness
 			const model = sessionModelId(session)
 			const { effort, system } = session.overrides ?? {}
 			const recordedEvents = h.section
@@ -762,13 +756,12 @@ export const SessionDiagnostics = Html.component({
 									.attrs(sx(styles.eventPanel, ui.body, ui.preserveLines, styles.instructions))
 									.children(system),
 							),
-				session.archived_at !== null || session.status === "terminated" || !isAgentHarness(harness)
+				session.archived_at !== null || session.status === "terminated"
 					? null
 					: RuntimeSettings(h, {
-							key: `${harness}/${model}`,
+							key: model,
 							props: {
 								sessionId: session.id,
-								harness,
 								model,
 								available: h.props.canChange,
 								usesSavedCredential: (session.agent.model.provider_credential_id ?? "") !== "",

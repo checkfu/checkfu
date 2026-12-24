@@ -15,7 +15,6 @@ import {
 } from "@checkfu/sdk/fetch"
 import type { SendSessionEventsBody } from "@checkfu/sdk/Api"
 import type { FetchResult } from "@checkfu/sdk/fetch"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { apiRequest as request, withSignal } from "./api.ts"
 
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
@@ -74,10 +73,8 @@ export const sessionDetails = {
 			path: { session_id },
 			query: { after, ...(preview ? { "event_deltas[]": ["agent.message"] } : {}) },
 		}),
-	selectRuntime: (
-		session_id: string,
-		body: { readonly harness: AgentHarness; readonly model: string },
-	) => request(sessionsSelectRuntime, { path: { session_id }, body }),
+	selectRuntime: (session_id: string, body: { readonly model: string }) =>
+		request(sessionsSelectRuntime, { path: { session_id }, body }),
 	rotateToken: (session_id: string, resource_id: string, token: string) =>
 		request(sessionsResourcesUpdate, {
 			path: { session_id, resource_id },
