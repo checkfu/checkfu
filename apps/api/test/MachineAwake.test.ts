@@ -38,6 +38,7 @@ const awakeSession = async (sessionId: string) => {
 	}
 	const api = { paused: false, reportsToFail: 0 }
 	const uses: Array<MachineUse> = []
+	const wakes: Array<string> = []
 	const ago = (at: number) => Math.round((Date.now() - at) / 1000)
 	const answer = (script: string): string => {
 		if (script === PROCESS_TIMES_SCRIPT) {
@@ -59,7 +60,8 @@ const awakeSession = async (sessionId: string) => {
 			return "started"
 		}
 		if (script.includes("offset=$2")) {
-			return "running 0 0\n"
+			const [last] = machine.processes.slice(-1)
+			return last?.to !== undefined && last.to <= Date.now() ? "exited 3 0 0\n" : "running 0 0\n"
 		}
 		return script.includes("kill -KILL") ? "missing" : script.includes("tar -c") ? "1\n" : ""
 	}
@@ -89,7 +91,10 @@ const awakeSession = async (sessionId: string) => {
 			artifactMounts: async () => [],
 			memoryMounts: async () => [],
 			newWorkPaused: async () => api.paused,
-			wakeSession: async () => true,
+			wakeSession: async (_: string, wake: { readonly text: string }) => {
+				wakes.push(wake.text)
+				return true
+			},
 			reportMachineTime: async (_: string, use: MachineUse) => {
 				if (api.reportsToFail > 0) {
 					api.reportsToFail -= 1
@@ -112,6 +117,7 @@ const awakeSession = async (sessionId: string) => {
 		machine,
 		api,
 		uses,
+		wakes,
 		workspace,
 		/** A command that takes `ms` in the machine. */
 		command: async (ms: number) => {
@@ -149,6 +155,8 @@ const awakeSession = async (sessionId: string) => {
 			}
 			vi.setSystemTime(Math.max(Date.now(), at))
 		},
+		/** The state a deploy finds when the last release kept no record of an awake machine. */
+		forgetRecord: () => harness.kv.delete("awake-machine"),
 		/** Milliseconds reported for `reason`. */
 		reported: (reason: MachineUse["reason"]) =>
 			uses.reduce((sum, use) => sum + (use.reason === reason ? use.machine.duration_ms : 0), 0),
@@ -181,6 +189,18 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await session.until(BEGAN + HOUR)
 		expect(session.machine.up).toBe(false)
 		expect(session.reported("background_process")).toBe(30 * MINUTE)
+	})
+
+	it("tells the session how a process ended before it stops the machine", async () => {
+		using session = await awakeSession("sess_told_first")
+		// It ends between the last look at it, at 10:00, and the idle check at 10:08.
+		session.machine.runsFor = 10 * MINUTE + 5000
+		await session.tool("process_start", { command: "build", wake_on_exit: true })
+		await session.command(8000)
+		await session.until(BEGAN + HOUR)
+		expect(session.wakes).toHaveLength(1)
+		expect(session.wakes[0]).toContain("exited with code 3.")
+		expect(session.machine.up).toBe(false)
 	})
 
 	it("sleeps on time however often it is only looked at, and does not lose the time between looks", async () => {
@@ -218,6 +238,42 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(inCommand).toBeGreaterThanOrEqual(5 * MINUTE)
 		await session.until(BEGAN + HOUR + inCommand)
 		expect(session.reported("background_process")).toBe(HOUR)
+	})
+
+	it("reports the whole time between two looks that both saw one running, whatever start time it shows", async () => {
+		using session = await awakeSession("sess_moving_start")
+		await session.tool("process_start", { command: "serve" })
+		await session.until(BEGAN + 11 * MINUTE)
+		expect(session.reported("background_process")).toBe(10 * MINUTE)
+		session.machine.processes = [
+			{
+				get from() {
+					return Date.now()
+				},
+			},
+		]
+		await session.until(BEGAN + 2 * HOUR)
+		expect(session.reported("background_process")).toBe(2 * HOUR)
+	})
+
+	it("looks again after a minute when the machine does not answer once", async () => {
+		using session = await awakeSession("sess_silent_once")
+		await session.tool("process_start", { command: "serve" })
+		await session.until(BEGAN + 11 * MINUTE)
+		session.machine.answers = false
+		await session.until(BEGAN + 20 * MINUTE)
+		session.machine.answers = true
+		await session.until(BEGAN + 21 * MINUTE)
+		expect(session.reported("background_process")).toBe(21 * MINUTE)
+	})
+
+	it("keeps a machine it has no record of awake while a process runs in it", async () => {
+		using session = await awakeSession("sess_no_record")
+		await session.tool("process_start", { command: "serve" })
+		session.forgetRecord()
+		await session.until(BEGAN + HOUR)
+		expect(session.machine.up).toBe(true)
+		expect(session.reported("background_process")).toBe(50 * MINUTE)
 	})
 
 	it("reports nothing for a machine that does not answer, and lets it sleep", async () => {
