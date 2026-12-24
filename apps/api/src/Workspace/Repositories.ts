@@ -392,12 +392,18 @@ else
 			fi
 			git checkout -q -b "$ref" --track "origin/$ref"
 		else
+			from=$ref
+			[ "$kind" = commit ] || from="refs/pull/$ref/head"
 			if [ "$depth" = full ]; then
-				git fetch -q origin "$ref"
+				git fetch -q origin "$from"
 			else
-				git fetch -q --depth "$depth" origin "$ref"
+				git fetch -q --depth "$depth" origin "$from"
 			fi
-			git checkout -q --detach FETCH_HEAD
+			if [ "$kind" = commit ]; then
+				git checkout -q --detach FETCH_HEAD
+			else
+				git checkout -q -b "pull/$ref" FETCH_HEAD
+			fi
 		fi
 	)
 fi
@@ -435,7 +441,9 @@ export const cloneCommand = (
 			? ["default", ""]
 			: checkout.type === "branch"
 				? ["branch", checkout.name]
-				: ["commit", checkout.sha]
+				: checkout.type === "commit"
+					? ["commit", checkout.sha]
+					: ["pull_request", String(checkout.number)]
 	return [
 		"sh",
 		"-c",

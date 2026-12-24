@@ -3,7 +3,7 @@ import type { Automation } from "./effect-ui/AutomationData.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { MachineChoices } from "./pages/session-machine-choices.ts"
 import type { ResourceDraftRow } from "./pages/resource-mount-errors.ts"
-import { resourceBody } from "./session-resources.ts"
+import { checkoutText, resourceBody } from "./session-resources.ts"
 import type { ResourceDraft } from "./session-resources.ts"
 
 type ResourceInput = NonNullable<CreateAutomationBody["resources"]>[number]
@@ -47,9 +47,7 @@ const draftFor = (resource: ResourceInput): ResourceDraft => {
 				checkout:
 					resource.checkout === undefined || resource.checkout === null
 						? ""
-						: resource.checkout.type === "branch"
-							? resource.checkout.name
-							: resource.checkout.sha,
+						: checkoutText(resource.checkout),
 			}
 		case "memory_store":
 			return {

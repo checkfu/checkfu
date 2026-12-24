@@ -60785,10 +60785,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -79111,10 +79128,27 @@
 												"additionalProperties": false
 											},
 											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["pull_request"]
+													},
+													"number": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991,
+														"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+													}
+												},
+												"required": ["type", "number"],
+												"additionalProperties": false
+											},
+											{
 												"type": "null"
 											}
 										],
-										"description": "Branch or commit to check out. Defaults to the default branch."
+										"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 									},
 									"task": {
 										"type": "string",
@@ -82668,6 +82702,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -85048,10 +85099,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -87832,6 +87900,23 @@
 																						}
 																					},
 																					"required": ["type", "sha"],
+																					"additionalProperties": false
+																				},
+																				{
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["pull_request"]
+																						},
+																						"number": {
+																							"type": "integer",
+																							"minimum": 1,
+																							"maximum": 9007199254740991,
+																							"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																						}
+																					},
+																					"required": ["type", "number"],
 																					"additionalProperties": false
 																				},
 																				{
@@ -90965,6 +91050,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -94040,6 +94142,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -98987,6 +99106,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -124537,6 +124673,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -127742,6 +127895,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -132101,6 +132271,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -138475,6 +138662,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -139305,6 +139509,23 @@
 																}
 															},
 															"required": ["type", "sha"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
 															"additionalProperties": false
 														},
 														{
@@ -140743,6 +140964,23 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													]
@@ -141565,6 +141803,23 @@
 																}
 															},
 															"required": ["type", "sha"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
 															"additionalProperties": false
 														},
 														{
@@ -143909,10 +144164,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -145182,10 +145454,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -145983,10 +146272,27 @@
 																					"additionalProperties": false
 																				},
 																				{
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["pull_request"]
+																						},
+																						"number": {
+																							"type": "integer",
+																							"minimum": 1,
+																							"maximum": 9007199254740991,
+																							"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																						}
+																					},
+																					"required": ["type", "number"],
+																					"additionalProperties": false
+																				},
+																				{
 																					"type": "null"
 																				}
 																			],
-																			"description": "Branch or commit to check out. Defaults to the default branch."
+																			"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 																		},
 																		"depth": {
 																			"type": "integer",
@@ -147305,10 +147611,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -148594,10 +148917,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -149889,10 +150229,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -155767,10 +156124,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -157058,10 +157432,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -158359,10 +158750,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -220780,10 +221188,27 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													],
-													"description": "Branch or commit to check out. Defaults to the default branch."
+													"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 												},
 												"depth": {
 													"type": "integer",
@@ -224243,10 +224668,27 @@
 													"additionalProperties": false
 												},
 												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["pull_request"]
+														},
+														"number": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+														}
+													},
+													"required": ["type", "number"],
+													"additionalProperties": false
+												},
+												{
 													"type": "null"
 												}
 											],
-											"description": "Branch or commit to check out. Defaults to the default branch."
+											"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 										},
 										"depth": {
 											"type": "integer",
@@ -224734,10 +225176,27 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													],
-													"description": "Branch or commit to check out. Defaults to the default branch."
+													"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 												},
 												"depth": {
 													"type": "integer",
@@ -228005,10 +228464,27 @@
 													"additionalProperties": false
 												},
 												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["pull_request"]
+														},
+														"number": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+														}
+													},
+													"required": ["type", "number"],
+													"additionalProperties": false
+												},
+												{
 													"type": "null"
 												}
 											],
-											"description": "Branch or commit to check out. Defaults to the default branch."
+											"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 										},
 										"depth": {
 											"type": "integer",

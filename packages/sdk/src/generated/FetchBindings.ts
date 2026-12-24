@@ -7028,6 +7028,7 @@ export type JsonAutomationRepositoryParams = {
 	readonly checkout?:
 		| { readonly type: "branch"; readonly name: string }
 		| { readonly type: "commit"; readonly sha: string }
+		| { readonly type: "pull_request"; readonly number: number }
 		| null
 	readonly depth?: number
 	readonly mount_path?: string
@@ -7619,6 +7620,7 @@ export type JsonAutomationRepositoryParamsInput = {
 	readonly checkout?:
 		| { readonly type: "branch"; readonly name: string }
 		| { readonly type: "commit"; readonly sha: string }
+		| { readonly type: "pull_request"; readonly number: number }
 		| null
 		| undefined
 	readonly depth?: number | undefined
@@ -8549,6 +8551,7 @@ export type JsonCodingTaskInputInput = {
 	readonly checkout?:
 		| { readonly type: "branch"; readonly name: string }
 		| { readonly type: "commit"; readonly sha: string }
+		| { readonly type: "pull_request"; readonly number: number }
 		| null
 		| undefined
 	readonly task: string
@@ -9284,6 +9287,7 @@ export type JsonGitHubRepositoryParamsInput = {
 	readonly checkout?:
 		| { readonly type: "branch"; readonly name: string }
 		| { readonly type: "commit"; readonly sha: string }
+		| { readonly type: "pull_request"; readonly number: number }
 		| null
 		| undefined
 	readonly depth?: number | undefined
@@ -14591,6 +14595,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -14720,6 +14725,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -14861,6 +14867,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -15019,6 +15026,7 @@ export interface PromiseOperationTypes {
 							readonly checkout:
 								| { readonly type: "branch"; readonly name: string }
 								| { readonly type: "commit"; readonly sha: string }
+								| { readonly type: "pull_request"; readonly number: number }
 								| null
 							readonly access: JsonRepositoryAccess
 							readonly depth?: number
@@ -15145,6 +15153,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -15274,6 +15283,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -15403,6 +15413,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -15526,6 +15537,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -16032,6 +16044,7 @@ export interface PromiseOperationTypes {
 					readonly checkout:
 						| { readonly type: "branch"; readonly name: string }
 						| { readonly type: "commit"; readonly sha: string }
+						| { readonly type: "pull_request"; readonly number: number }
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
@@ -16110,6 +16123,7 @@ export interface PromiseOperationTypes {
 						readonly checkout:
 							| { readonly type: "branch"; readonly name: string }
 							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
@@ -16184,6 +16198,7 @@ export interface PromiseOperationTypes {
 					readonly checkout:
 						| { readonly type: "branch"; readonly name: string }
 						| { readonly type: "commit"; readonly sha: string }
+						| { readonly type: "pull_request"; readonly number: number }
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
@@ -16255,6 +16270,7 @@ export interface PromiseOperationTypes {
 					readonly checkout:
 						| { readonly type: "branch"; readonly name: string }
 						| { readonly type: "commit"; readonly sha: string }
+						| { readonly type: "pull_request"; readonly number: number }
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number

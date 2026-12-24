@@ -5847,7 +5847,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 		checkout: FlagString("checkout").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Branch or commit to check out. Defaults to the default branch. (JSON, YAML, or @file)",
+				"Branch, commit or pull request to check out. Defaults to the default branch. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
