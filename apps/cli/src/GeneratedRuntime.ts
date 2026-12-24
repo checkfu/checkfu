@@ -1,6 +1,6 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { CheckfuApi } from "@checkfu/sdk/Api"
-import type { ApiError } from "@checkfu/sdk/Api"
+import type { ApiError, RewrapCustodyBody } from "@checkfu/sdk/Api"
 import { APIConnectionError } from "@checkfu/sdk/Errors"
 import type { ApiSseError } from "@checkfu/sdk/Sse"
 import { validatePathSegment as sdkValidatePathSegment } from "@checkfu/sdk/Transport"
@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
+import { sweepCustody } from "./Commands/Custody.ts"
 import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "./Hooks.ts"
@@ -377,6 +378,10 @@ export const invokeGeneratedOperation = (
 		}
 
 		const client = yield* getClient
+
+		if (spec.apiGroup === "custody") {
+			return yield* sweepCustody(client, request.payload as RewrapCustodyBody)
+		}
 
 		if (endpoint.headers !== undefined) {
 			const effectiveHeaders =
