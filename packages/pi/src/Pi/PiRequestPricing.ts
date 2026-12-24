@@ -185,21 +185,36 @@ export const requestCost = (
 const wholeTokens = (value: number) => Math.max(0, Math.ceil(value))
 
 /**
- * The most a request can cost at its saved price: its whole input at the uncached rate, plus `maxOutputTokens` of
- * output. Unknown when the price is unknown.
+ * The most a request can cost at its saved price: its whole input at the dearest rate the provider can charge for
+ * it, which is a cache write's where those cost extra, plus `maxOutputTokens` of output. Unknown when the price is
+ * unknown.
  */
 export const possibleRequestCost = (
 	pricing: ModelPricingSnapshot,
 	inputTokens: number,
 	maxOutputTokens: number,
 ): number | undefined => {
-	const cost = requestCost(pricing, {
-		input: wholeTokens(inputTokens),
-		output: wholeTokens(maxOutputTokens),
+	if (pricing.type === "unknown") {
+		return undefined
+	}
+	const input = wholeTokens(inputTokens)
+	const output = wholeTokens(maxOutputTokens)
+	const uncached = {
+		input,
+		output,
 		cacheRead: 0,
 		cacheWrite: 0,
-		totalTokens: wholeTokens(inputTokens) + wholeTokens(maxOutputTokens),
+		totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-	})
-	return cost.micro_usd ?? undefined
+	}
+	const shapes: ReadonlyArray<Usage> =
+		pricing.per_million_tokens.cache_write === 0
+			? [uncached]
+			: [
+					uncached,
+					{ ...uncached, input: 0, cacheWrite: input },
+					{ ...uncached, input: 0, cacheWrite: input, cacheWrite1h: input },
+				]
+	const costs = shapes.map((usage) => requestCost(pricing, usage).micro_usd)
+	return costs.every((cost) => cost !== null) ? Math.max(...costs) : undefined
 }

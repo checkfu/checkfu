@@ -185,6 +185,10 @@ curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/strea
 - `: keepalive` comments arrive every 15 seconds; connections close after ~4 minutes so clients reconnect cleanly ([Resume a stream](/guides/resume-a-stream)).
 - Archived Sessions with no events after your cursor return `204`.
 
+### New event types and values
+
+Later releases add event types, stop reasons and error types. Skip an event type you do not handle, and treat a stop reason you do not know as the end of the turn. The TypeScript SDK gives an event type it does not know as `{ type: "unknown_event", id, seq, event_type, raw }`. The Python SDK gives each event as it was sent.
+
 ### Live previews
 
 Pass `event_deltas[]=agent.message` (and/or `agent.thinking`) to receive ephemeral `event_start` and `event_delta` frames while the model streams tokens. Previews have no `seq` and do not advance your cursor; replace them when the committed `agent.message` with the same `id` arrives. Use the SDK's `accumulateSessionEvent` helper to track live text cleanly:

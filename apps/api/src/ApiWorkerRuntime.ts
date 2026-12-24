@@ -105,6 +105,7 @@ import { ResizeMessageImage } from "./Http/MessageImages.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { dashboardSession } from "./Http/ApiKeyAuth.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
+import { FailedKeyLimiterLive } from "./Http/FailedAuthentication.ts"
 import { WorkspaceRateLimiterLive } from "./Http/WorkspaceRateLimit.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
@@ -214,7 +215,7 @@ const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 		Layer.mergeAll(
 			AutomationDOLive.pipe(Layer.provide(TenantClientLive)),
 			AutomationRunDOLive.pipe(Layer.provide([TenantClientLive, WebhookEventsRuntimeLive])),
-		).pipe(Layer.provide(PlacedObjectHost)),
+		).pipe(Layer.provide([PlacedObjectHost, MetricsLive])),
 	),
 )
 
@@ -440,6 +441,7 @@ const apiWorkerGraph = Layer.mergeAll(
 	WebhookFanoutRuntimeLive,
 	HarnessLive,
 	WorkspaceRateLimiterLive,
+	FailedKeyLimiterLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
 	Mac.layerWebCrypto,

@@ -13,7 +13,6 @@ export {
 	ModelUsage,
 	MessageText,
 	NonNegativeInt,
-	PositiveInt,
 	ResourceId,
 	ToolRejection,
 } from "./ProtocolSchemas.ts"

@@ -101,7 +101,7 @@ import { SqliteTurnFence } from "./TurnFence.ts"
 type RawDurableObjectState = WorkerObjectState
 
 /** Workspace host interface extended with script output file persistence for codemode runs. */
-export interface PiWorkspace extends HarnessWorkspace {
+interface PiWorkspace extends HarnessWorkspace {
 	readonly prewarm?: (turn: number, when: "on_tool_call" | "at_turn_start") => Promise<void>
 	readonly writeScriptOutput: (
 		turn: number,
@@ -113,7 +113,7 @@ export interface PiWorkspace extends HarnessWorkspace {
 }
 
 /** Session-scoped MCP and OpenAPI connector controller exposing discovery, extensions, and error tracking. */
-export interface PiConnectorSession {
+interface PiConnectorSession {
 	readonly publish: (turn: number, mcp: McpTurn) => boolean
 	readonly discover: (turn: number, signal?: AbortSignal) => Promise<void>
 	readonly undiscovered: () => boolean

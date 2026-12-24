@@ -47,6 +47,8 @@ export interface AlarmPlatformPort {
 	readonly getAlarm?: () => Promise<number | null> | number | null
 	readonly setAlarm: (atMs: number) => Promise<void> | void
 	readonly deleteAlarm?: () => Promise<void> | void
+	/** Hears about each failed job. `dropped` means that it will not be tried again. */
+	readonly onFailure?: (job: AlarmJobRecord, error: unknown, dropped: boolean) => void
 }
 
 /** Execution summary returned by `makeAlarmJobs(...).runDue()`. */
@@ -180,7 +182,6 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 		handlers: Readonly<Record<string, (job: AlarmJobRecord) => Promise<void> | void>>,
 		options?: {
 			readonly batchSize?: number
-			readonly onFailure?: (job: AlarmJobRecord, error: unknown, deadLettered: boolean) => void
 		},
 	): Promise<AlarmRunReport> => {
 		const batchSize = options?.batchSize ?? DEFAULT_DUE_BATCH
@@ -216,7 +217,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 					generation,
 				)
 				retried += 1
-				options?.onFailure?.(job, new Error(message), false)
+				platform.onFailure?.(job, new Error(message), false)
 				continue
 			}
 			try {
@@ -232,7 +233,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 				if (job.policy === "best_effort" && nextAttempt >= job.maxAttempts) {
 					sql.exec("DELETE FROM alarm_jobs WHERE rowid = ?", generation)
 					deadLettered += 1
-					options?.onFailure?.(job, error, true)
+					platform.onFailure?.(job, error, true)
 				} else {
 					const delay = Math.min(MAX_BACKOFF_MS, job.backoffMs * 2 ** Math.min(20, nextAttempt - 1))
 					sql.exec(
@@ -243,7 +244,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 						generation,
 					)
 					retried += 1
-					options?.onFailure?.(job, error, false)
+					platform.onFailure?.(job, error, false)
 				}
 			}
 		}

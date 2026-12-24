@@ -4,13 +4,14 @@ import type {
 	JsonToolAnnotations as ToolAnnotations,
 	JsonToolRejection as ToolRejection,
 } from "./generated/FetchBindings.ts"
+import type { UnknownSessionEventJson } from "./SseStream.ts"
 
 type Body<E> = E extends unknown
 	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details" | "machine"> &
 			Partial<Pick<E, Extract<keyof E, "stop_details">>> & { readonly seq?: number | undefined }
 	: never
 
-export type SessionFoldEvent = Body<SessionEvent>
+export type SessionFoldEvent = Body<SessionEvent> | UnknownSessionEventJson
 
 export const startsQueuedTurn = (stopReason: string | undefined): boolean =>
 	stopReason === "end_turn" || stopReason === "interrupted" || stopReason === "retries_exhausted"

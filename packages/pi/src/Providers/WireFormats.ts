@@ -45,7 +45,7 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 	},
 })
 
-export const createOpenAIResponsesWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
+const createOpenAIResponsesWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
 	stream: (model, context, options) => {
 		if (!hasApi(model, "openai-responses")) {
 			return mismatchedApiStream(model, "openai-responses")
@@ -84,7 +84,7 @@ export const createOpenAIResponsesWire = (wireOptions?: WireFormatOptions): Prov
 	},
 })
 
-export const createOpenAICompletionsWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
+const createOpenAICompletionsWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
 	stream: (model, context, options) => {
 		if (!hasApi(model, "openai-completions")) {
 			return mismatchedApiStream(model, "openai-completions")

@@ -178,6 +178,7 @@ it.effect("restores the same alarm identities in separate Worker graphs", () =>
 					resumeAfterWait: ({ waitId }) => record(waitId),
 					resumeInterruptedRun: ({ runId }) => record(runId),
 					settleExhaustedRun: ({ runId }) => record(runId),
+					settleRun: ({ runId }) => record(runId),
 					startRun: ({ scheduled_at }) =>
 						Effect.as(record(String(scheduled_at)), {
 							status: "started",

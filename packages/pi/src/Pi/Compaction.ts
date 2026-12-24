@@ -22,11 +22,11 @@ import { truncateText } from "../Protocol/TextBounds.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
 /** Default maximum character length kept for a single transcript item during compaction. */
-export const COMPACTION_DEFAULT_MAX_ITEM_CHARS = 8000
+const COMPACTION_DEFAULT_MAX_ITEM_CHARS = 8000
 /** Minimum character floor when iteratively halving an overflowing compaction item. */
-export const COMPACTION_MIN_ITEM_CHARS = 512
+const COMPACTION_MIN_ITEM_CHARS = 512
 /** Default fraction of the model context window reserved for the kept recent transcript tail. */
-export const COMPACTION_DEFAULT_TAIL_FRACTION = 0.3
+const COMPACTION_DEFAULT_TAIL_FRACTION = 0.3
 /** Hard upper bound on tokens retained in the recent transcript tail during compaction. */
 export const COMPACTION_MAX_TAIL_TOKENS = 20_000
 

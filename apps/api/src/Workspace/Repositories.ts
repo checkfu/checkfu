@@ -272,16 +272,17 @@ export const enforceRepositoryAccess =
 				)
 			}
 		}
-		if (isGitHubApiUser(request.url) && repositories.length > 0) {
-			const hasToken = options.hasToken ?? (() => false)
-			const resolved = singleTokenRepository(repositories, hasToken)
-			const enforceReadOnly =
-				resolved !== undefined
-					? resolved.access === "read_only"
-					: repositories.every((repository) => repository.access === "read_only")
-			if (enforceReadOnly && request.method !== "GET" && request.method !== "HEAD") {
-				return READ_ONLY_RESPONSE()
-			}
+		if (
+			isGitHubApiUser(request.url) &&
+			request.method !== "GET" &&
+			request.method !== "HEAD" &&
+			repositories.length > 0 &&
+			(singleTokenRepository(repositories, options.hasToken ?? (() => false)) !== undefined ||
+				repositories.every((repository) => repository.access === "read_only"))
+		) {
+			return new Response("A mounted repository's token cannot change the GitHub account.\n", {
+				status: 403,
+			})
 		}
 		return options.fetch(request)
 	}

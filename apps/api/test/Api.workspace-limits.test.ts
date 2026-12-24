@@ -6,11 +6,13 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { SessionId } from "@checkfu/domain/Session"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { FailedKeyLimiter } from "../src/Http/FailedAuthentication.ts"
 import { WorkspaceRateLimiter } from "../src/Http/WorkspaceRateLimit.ts"
 import type { WorkspaceRateLimiterService } from "../src/Http/WorkspaceRateLimit.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -47,6 +49,7 @@ const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
 	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionClient>,
 	limiter: WorkspaceRateLimiterService = WorkspaceRateLimiter.defaultValue(),
+	failedKeys: (address: string) => Effect.Effect<boolean> = FailedKeyLimiter.defaultValue(),
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(handler)
 	try {
@@ -54,6 +57,7 @@ const inWorld = async (
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(WorkspaceRateLimiter, limiter),
+					Effect.provideService(FailedKeyLimiter, failedKeys),
 				)
 				yield* body(
 					(method, path, payload, headers = AUTH_HEADERS) =>
@@ -112,6 +116,43 @@ it("lets only the root key change a workspace's limits", { timeout: 30_000 }, as
 				expect(
 					limitsOf((yield* call("POST", defaultPath, { limits })).body).max_running_sessions,
 				).toBe(1)
+			}),
+	)
+})
+
+it("refuses unseen keys from an address that keeps sending wrong ones, and no one else", async () => {
+	const failures = new Map<string, number>()
+	await inWorld(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		(call) =>
+			Effect.gen(function* () {
+				const as = (key: string, address: string) =>
+					Effect.map(
+						call("GET", "/v1/agents", undefined, {
+							...AUTH_HEADERS,
+							authorization: `Bearer ${key}`,
+							"cf-connecting-ip": address,
+						}),
+						({ status, retryAfter }) => ({ status, retryAfter }),
+					)
+				const wrong = (seed: string) => `cfk_${seed.repeat(43)}`
+				const flooder = "192.0.2.1"
+				expect((yield* as(TEST_API_KEY, flooder)).status).toBe(200)
+				for (const seed of ["a", "b"]) {
+					expect((yield* as(wrong(seed), flooder)).status).toBe(401)
+				}
+				expect((yield* as(wrong("c"), flooder)).status).toBe(429)
+				expect(yield* as(wrong("d"), flooder)).toEqual({ status: 429, retryAfter: "60" })
+				expect(failures.get(flooder)).toBe(3)
+				expect((yield* as(TEST_API_KEY, flooder)).status).toBe(200)
+				expect((yield* as(wrong("d"), "192.0.2.2")).status).toBe(401)
+			}),
+		undefined,
+		(address) =>
+			Effect.sync(() => {
+				const count = (failures.get(address) ?? 0) + 1
+				failures.set(address, count)
+				return count <= 2
 			}),
 	)
 })

@@ -51,7 +51,7 @@ const MCP_EXTENSION_PREFIX = "checkfu.mcp."
 export { MAX_TOOL_LIST_BYTES } from "./PiMcpTypes.ts"
 
 /** Maximum combined byte budget for rendered script-discoverable MCP tool declarations across servers. */
-export const MAX_TOOL_CATALOG_BYTES = 1024 * 1024
+const MAX_TOOL_CATALOG_BYTES = 1024 * 1024
 
 const MAX_UNAVAILABLE_REASON_LENGTH = 300
 
@@ -117,7 +117,7 @@ const UNCHECKED_INPUT =
 type McpServerKind = "MCP server" | "HTTP API"
 
 /** Builds a Pi tool declaration from an MCP descriptor, falling back to an open schema if invalid. */
-export const mcpToolDeclaration = (tool: McpToolDescriptor) => {
+const mcpToolDeclaration = (tool: McpToolDescriptor) => {
 	const checked = schemaFault(tool.inputSchema) === null
 	const outputSchema =
 		tool.outputSchema !== undefined && schemaFault(tool.outputSchema) === null
