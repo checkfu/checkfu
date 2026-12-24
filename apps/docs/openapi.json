@@ -27199,7 +27199,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -30554,7 +30553,6 @@
 													"type",
 													"version",
 													"name",
-													"harness",
 													"model",
 													"system",
 													"description",
@@ -32276,7 +32274,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -33969,7 +33966,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -37365,7 +37361,6 @@
 													"type",
 													"version",
 													"name",
-													"harness",
 													"model",
 													"system",
 													"description",
@@ -39082,7 +39077,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -42356,7 +42350,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -44043,7 +44036,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -45845,7 +45837,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -47665,7 +47656,6 @@
 										"type",
 										"version",
 										"name",
-										"harness",
 										"model",
 										"system",
 										"description",
@@ -85760,7 +85750,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -87942,7 +87932,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -91038,7 +91027,7 @@
 																"maximum": 9007199254740991
 															}
 														},
-														"required": ["harness", "model", "generation"],
+														"required": ["model", "generation"],
 														"additionalProperties": false
 													},
 													"overrides": {
@@ -93231,7 +93220,6 @@
 															"type",
 															"version",
 															"name",
-															"harness",
 															"model",
 															"system",
 															"description",
@@ -94239,7 +94227,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -96421,7 +96409,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -97377,7 +97364,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -99559,7 +99546,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -102396,7 +102382,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -104578,7 +104564,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -131693,7 +131678,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -133875,7 +133860,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -136249,7 +136233,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -138431,7 +138415,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",
@@ -140668,7 +140651,7 @@
 													"maximum": 9007199254740991
 												}
 											},
-											"required": ["harness", "model", "generation"],
+											"required": ["model", "generation"],
 											"additionalProperties": false
 										},
 										"overrides": {
@@ -142850,7 +142833,6 @@
 												"type",
 												"version",
 												"name",
-												"harness",
 												"model",
 												"system",
 												"description",

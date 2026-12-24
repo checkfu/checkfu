@@ -4,7 +4,7 @@ import { starterDefinitions } from "../src/generated/AgentStarters.ts"
 import { bodyOf, changesFromSource, editSourceBody } from "../src/agent-draft-write.ts"
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import * as codec from "@checkfu/authoring/document"
-import { agentProjectDefinition, canonicalProjectJson } from "@checkfu/authoring/project"
+import { agentProjectDefinition, lockedProjectJson } from "@checkfu/authoring/project"
 import { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import * as Schema from "effect/Schema"
@@ -15,11 +15,10 @@ import { draftOf } from "../src/agent-draft.ts"
 import { agentProjectArchive } from "../src/agent-export.ts"
 import { readAgentSource } from "../src/agent-source.ts"
 
-const agent: JsonAgent & { readonly harness: "pi" } = {
+const agent: JsonAgent = {
 	type: "agent",
 	metadata: {},
 	draft: null,
-	harness: "pi",
 	id: "agent_1",
 	name: " Padded ",
 	version: 3,
@@ -108,17 +107,15 @@ describe("dashboard agent definitions", () => {
 		})
 	})
 
-	it("round-trips a Pi harness and its model between an Agent, form and YAML", () => {
+	it("round-trips a model between an Agent, form and YAML", () => {
 		const saved = {
 			...agent,
-			harness: "pi" as const,
 			model: { id: "research-v1" },
 			mcp_servers: [],
 			tools: [],
 		}
 		const draft = draftOf(saved)
 		expect(bodyOf(draft)).toMatchObject({ model: "research-v1" })
-		expect(bodyOf(draft).harness).toBeUndefined()
 		const source = codec.parseAgentDefinition(codec.agentDefinitionYaml(editSourceBody(draft)))
 		expect(source).toMatchObject({ model: "research-v1" })
 		expect(changesFromSource(saved, source)).toEqual({})
@@ -267,7 +264,7 @@ describe("dashboard agent definitions", () => {
 		})
 		expect(source).toContain("https://api.checkfu.test/schemas/apply/agent.json")
 		const hash = createHash("sha256")
-			.update(canonicalProjectJson(agentProjectDefinition(parsed)))
+			.update(lockedProjectJson(agentProjectDefinition(parsed)))
 			.digest("hex")
 		const lock: unknown = JSON.parse(strFromU8(files["checkfu-lock.json"] ?? new Uint8Array()))
 		expect(lock).toMatchObject({

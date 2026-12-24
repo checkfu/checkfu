@@ -31,7 +31,6 @@ const session = {
 		id: "agent_1",
 		version: 1,
 		name: "Triage",
-		harness: "pi",
 		model: { id: "fixture-model" },
 		system: null,
 		description: null,

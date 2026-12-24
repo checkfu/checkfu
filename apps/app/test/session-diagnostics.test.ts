@@ -21,7 +21,6 @@ const session: JsonSession = {
 		id: "agent_1",
 		version: 2,
 		name: "Developer",
-		harness: "pi",
 		model: { id: "fixture" },
 		system: null,
 		description: null,
@@ -331,7 +330,7 @@ it("aborts a retried event read when the event filter changes", async () => {
 it("selects a new runtime for future turns from Session details", async () => {
 	const next = {
 		...session,
-		runtime: { harness: "pi", model: { id: "gpt-5.4" }, generation: 1 },
+		runtime: { model: { id: "gpt-5.4" }, generation: 1 },
 	} as const
 	const sent = stubApi(({ path, method }) => ({
 		body: path.includes("/events")
@@ -353,7 +352,7 @@ it("selects a new runtime for future turns from Session details", async () => {
 			expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
 				{
 					path: `/v1/sessions/${session.id}/runtime`,
-					body: { harness: "pi", model: "gpt-5.4" },
+					body: { model: "gpt-5.4" },
 				},
 			]),
 		)
@@ -371,7 +370,7 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 			...session.agent,
 			model: { id: "fixture", provider_credential_id: "credential-fixture" },
 		},
-		runtime: { harness: "pi", model: { id: "checkfu/provider-a/current" }, generation: 1 },
+		runtime: { model: { id: "checkfu/provider-a/current" }, generation: 1 },
 	}
 	const compatible = "checkfu/provider-a/suggested"
 	const incompatible = "checkfu/provider-b/suggested"
@@ -430,7 +429,7 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 		const search = calls.find(({ path }) => path.startsWith("/v1/models?"))
 		expect(
 			search && Array.from(new URL(search.path, "https://app.test").searchParams.keys()),
-		).toEqual(["harness", "search"])
+		).toEqual(["search"])
 		const submit = button(container, "Use for future turns")
 		fireEvent.input(field, { target: { value: incompatible } })
 		await waitFor(() => expect(submit.disabled).toBe(false))
@@ -442,8 +441,8 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 		submit.click()
 		await waitFor(() =>
 			expect(calls.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
-				{ harness: "pi", model: incompatible },
-				{ harness: "pi", model: manual },
+				{ model: incompatible },
+				{ model: manual },
 			]),
 		)
 		await waitFor(() => expect(view.queryByText(rejection)).toBeNull())

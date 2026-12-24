@@ -17,7 +17,6 @@ it("refreshes the Agent after a draft and publish without an uncovered query wri
 		type: "agent",
 		metadata: {},
 		draft: null,
-		harness: "pi",
 		name: "Reporter",
 		version: 1,
 		model: { id: "fixture-model" },

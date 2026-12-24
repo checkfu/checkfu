@@ -25,7 +25,6 @@ const session: JsonSession = {
 		id: "agent_reading",
 		version: 1,
 		name: "Reading list helper",
-		harness: "pi",
 		model: { id: "fixture" },
 		system: null,
 		description: null,
