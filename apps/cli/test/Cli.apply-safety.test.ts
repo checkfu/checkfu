@@ -43,6 +43,10 @@ const reportSource = (
 		"",
 	].join("\n")
 
+// Only the API can refuse this: the CLI does not compare a schedule with the clock.
+const pastSchedule = (source: string) =>
+	source.replace(/^schedule: .*$/mu, "schedule: {type: once, at: '2020-01-01T00:00:00Z'}")
+
 interface Row {
 	readonly file: string
 	readonly action: string
@@ -1237,13 +1241,41 @@ nodes:
 		),
 	))
 
+it("reports a schedule that cannot fire before writing anything", () =>
+	Effect.runPromise(
+		testProject(({ apply, write, run }) =>
+			Effect.gen(function* () {
+				yield* write("one.yaml", "type: agent\n" + agentSource("Valid"))
+				yield* write(
+					"flow.yaml",
+					`type: automation
+name: Flow
+schedule: { type: cron, expression: "61 * * * *", timezone: UTC }
+start: finish
+nodes:
+  finish: { type: end, result: Done }
+`,
+				)
+				for (const options of [["--dry-run"], []]) {
+					const refused = yield* apply(["."], options)
+					expect(refused.exitCode, refused.stderr).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain(
+						'./flow.yaml: The cron expression "61 * * * *" is unusable at "61"',
+					)
+				}
+				const agents = yield* run(["agents", "list"])
+				expect(JSON.parse(agents.stdout)).toMatchObject({ data: [] })
+			}),
+		),
+	))
+
 it("names the file the API refuses and the files applied before it", () =>
 	Effect.runPromise(
 		testProject((project) =>
 			Effect.gen(function* () {
 				const { apply, write } = project
 				yield* standardProject(project)
-				yield* write(report, reportSource("Morning report").replace("'0 9 * * *'", "'0 25 * * *'"))
+				yield* write(report, pastSchedule(reportSource("Morning report")))
 				const refused = yield* apply([cloud, reporter, report])
 				expect(refused.exitCode).not.toBe(0)
 				expect(refused.stderr).toContain(`./${report}: API error (400 invalid_request_error)`)
@@ -2483,7 +2515,7 @@ it("clears a pending create after replay definitively rejects its schedule", () 
 				const { apply, write, readLock } = project
 				yield* standardProject(project)
 				expect(rows(yield* apply([reporter, cloud]))).toHaveLength(2)
-				yield* write(report, reportSource("Report").replace("0 9 * * *", "* * * * *"))
+				yield* write(report, pastSchedule(reportSource("Report")))
 				const lost = yield* apply([report], ["--yes"], {
 					interceptFetch: async (next, request) => {
 						if (request.method !== "POST") {
@@ -2497,7 +2529,7 @@ it("clears a pending create after replay definitively rejects its schedule", () 
 				expect(yield* readLock).toHaveProperty("pending_creates")
 				const rejected = yield* apply([report])
 				expect(rejected.exitCode).toBe(1)
-				expect(rejected.stderr).toContain("at most once per clock hour")
+				expect(rejected.stderr).toContain("is in the past")
 				expect(yield* readLock).not.toHaveProperty("pending_creates")
 				yield* write(report, reportSource("Report"))
 				expect(rows(yield* apply([report])).at(-1)?.action).toBe("create")

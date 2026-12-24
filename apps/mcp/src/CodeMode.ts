@@ -78,7 +78,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "search",
 		title: "Search Checkfu API endpoints",
 		description:
-			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, and descriptions before calling execute_read or execute_write.",
+			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, and descriptions before calling execute_read or execute_write. An operation it does not list, such as adding a provider key, is not available over MCP; use the dashboard, CLI or HTTP API.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
