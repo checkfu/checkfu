@@ -108,6 +108,7 @@ describe("MCP tool projection", () => {
 			tools.filter((tool) => tool.idempotent && !tool.readOnly).map((tool) => tool.name),
 		).toEqual([
 			"agents_archiveAgent",
+			"agents_putAgentByKey",
 			"artifacts_deleteArtifact",
 			"automationRuns_deleteDelivery",
 			"automations_archiveAutomation",
@@ -152,6 +153,7 @@ describe("MCP tool projection", () => {
 		).toEqual([
 			"agents_createAgent",
 			"agents_message",
+			"agents_putAgentByKey",
 			"agents_testInstructionSuggestions",
 			"artifacts_createArtifact",
 			"artifacts_createArtifactVersion",

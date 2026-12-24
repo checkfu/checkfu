@@ -167,6 +167,24 @@ export class AgentsResource {
 		)
 	}
 
+	/** Get the active agent made with this key. */
+	getByKey(
+		keyParam: PromiseOperationTypes["agents.getByKey"]["path"]["key"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.getByKey"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.getByKey",
+				method: "GET",
+				path: "/v1/agents/by-key/{key}",
+				safety: "idempotent",
+			},
+			{ path: { key: keyParam } },
+			options,
+		)
+	}
+
 	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
 	getProfile(
 		agentId: PromiseOperationTypes["agents.getProfile"]["path"]["agent_id"],
@@ -280,6 +298,25 @@ export class AgentsResource {
 				safety: "pre-commit-only",
 			},
 			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
+	/** Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID. */
+	putByKey(
+		keyParam: PromiseOperationTypes["agents.putByKey"]["path"]["key"],
+		params: PromiseOperationTypes["agents.putByKey"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.putByKey"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.putByKey",
+				method: "PUT",
+				path: "/v1/agents/by-key/{key}",
+				safety: "idempotent",
+			},
+			{ path: { key: keyParam }, body: params },
 			options,
 		)
 	}
@@ -10331,6 +10368,40 @@ export interface PromiseOperationTypes {
 			}
 		}
 	}
+	"agents.getByKey": {
+		readonly path: { readonly key: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly type: "agent"
+			readonly version: number
+			readonly name: string
+			readonly harness: string
+			readonly replies_only?: boolean
+			readonly model: JsonAgentModelWithCredential
+			readonly system: string | null
+			readonly description: string | null
+			readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+			readonly tools: ReadonlyArray<JsonAgentTool>
+			readonly skills: ReadonlyArray<JsonSkillMountParams>
+			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
+			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
+			readonly handoff_tools?: ReadonlyArray<string>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
+		}
+	}
 	"agents.getProfile": {
 		readonly path: { readonly agent_id: string; readonly name: string }
 		readonly query: never
@@ -10423,6 +10494,40 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly agent_id: string }
 		readonly query: never
 		readonly body: JsonPublishAgentBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "agent"
+			readonly version: number
+			readonly name: string
+			readonly harness: string
+			readonly replies_only?: boolean
+			readonly model: JsonAgentModelWithCredential
+			readonly system: string | null
+			readonly description: string | null
+			readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+			readonly tools: ReadonlyArray<JsonAgentTool>
+			readonly skills: ReadonlyArray<JsonSkillMountParams>
+			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
+			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
+			readonly handoff_tools?: ReadonlyArray<string>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
+		}
+	}
+	"agents.putByKey": {
+		readonly path: { readonly key: string }
+		readonly query: never
+		readonly body: JsonCreateAgentBodyInput
 		readonly result: {
 			readonly id: string
 			readonly type: "agent"

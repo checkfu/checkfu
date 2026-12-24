@@ -38,13 +38,15 @@ import {
 	retiredModelMessage,
 } from "@checkfu/pi/providers"
 import {
+	DEFAULT_AGENT_HARNESS,
 	isAgentHarness,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AgentDraft as AgentDraftSchema, RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
-import type { AgentDraft, UpdateAgentBody } from "@checkfu/sdk/Api"
+import { keyedAgent } from "./KeyedAgent.ts"
+import type { AgentDraft, CreateAgentBody, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
 	AgentEffort,
 	AutomationId,
@@ -278,6 +280,41 @@ const gitIdentityField = (text: string) => {
 
 /** An update less where it goes: the fields to change, and the version it expects. */
 type AgentUpdate = Omit<UpdateAgentBody, "target">
+
+/** What an update sends to leave a field as a new agent has it. */
+const NEW_AGENT = {
+	harness: DEFAULT_AGENT_HARNESS,
+	replies_only: false,
+	system: null,
+	description: null,
+	mcp_servers: [],
+	tools: [],
+	skills: [],
+	subagents: null,
+	requires_action_timeout_seconds: null,
+	git_identity: null,
+	default_model_spend_limit_micro_usd: null,
+	memory_stores: [],
+	turn_timeout_seconds: null,
+	stream_idle_timeout_seconds: null,
+	max_identical_tool_calls: null,
+	handoff_tools: [],
+} satisfies Required<Omit<AgentUpdate, "version" | "name" | "model" | "metadata">>
+
+/** The update that makes an agent what the payload says, clearing what it leaves out. */
+const replacingAgent = (head: TenantAgentRecord, payload: CreateAgentBody): AgentUpdate => {
+	const model = normalizeAgentModel(payload.model)
+	const { metadata = {} } = resourceMetadataFields(StoredResourceMetadata.make(head.metadata_json))
+	return {
+		...NEW_AGENT,
+		...payload,
+		model: { ...model, effort: model.effort ?? null },
+		metadata: {
+			...Object.fromEntries(Object.keys(metadata).map((name) => [name, null])),
+			...payload.metadata,
+		},
+	}
+}
 
 const agentDraftJson = Schema.fromJsonString(Schema.toCodecJson(AgentDraftSchema))
 const decodeAgentDraftOption = Schema.decodeUnknownOption(agentDraftJson)
@@ -997,6 +1034,180 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return result.profile
 		})
+		const createAgent = Effect.fnUntraced(function* (
+			payload: CreateAgentBody,
+			idempotencyKey: string | undefined,
+			keyedId?: AgentId,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			const tenant = tenants.forTenant(workspaceId)
+			const {
+				name,
+				harness,
+				replies_only: repliesOnly,
+				model,
+				system,
+				description,
+				metadata,
+				mcp_servers,
+				tools: toolInput,
+				skills,
+				subagents,
+				requires_action_timeout_seconds: actionTimeout,
+				git_identity: gitIdentity,
+				default_model_spend_limit_micro_usd: defaultSpendLimit,
+				memory_stores: memoryStores,
+				turn_timeout_seconds: turnTimeout,
+				stream_idle_timeout_seconds: streamIdleTimeout,
+				max_identical_tool_calls: maxIdenticalToolCalls,
+				handoff_tools: handoffTools,
+			} = normalizeAgentCreateBody(payload)
+			const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
+			const serverNames = mcpServers.servers.map((server) => server.name)
+			const workspaceScope = workspaceCreationScope(workspaceId)
+			const identity = yield* createIdentity(digest, random, {
+				resource: "agent",
+				key: idempotencyKey,
+				scope: workspaceScope,
+				body: {
+					name,
+					harness,
+					...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
+					model,
+					system,
+					description,
+					mcp_servers: mcpServers.servers,
+					tools: toolInput ?? [],
+					...(skills === undefined ? {} : { skills }),
+					...(subagents === undefined ? {} : { subagents }),
+					...(actionTimeout === undefined
+						? {}
+						: { requires_action_timeout_seconds: actionTimeout }),
+					...(gitIdentity === undefined ? {} : { git_identity: gitIdentity }),
+					...(defaultSpendLimit === undefined
+						? {}
+						: { default_model_spend_limit_micro_usd: defaultSpendLimit }),
+					...(memoryStores === undefined ? {} : { memory_stores: memoryStores }),
+					...(turnTimeout === undefined ? {} : { turn_timeout_seconds: turnTimeout }),
+					...(streamIdleTimeout === undefined
+						? {}
+						: { stream_idle_timeout_seconds: streamIdleTimeout }),
+					...(maxIdenticalToolCalls === undefined
+						? {}
+						: { max_identical_tool_calls: maxIdenticalToolCalls }),
+					...(handoffTools === undefined ? {} : { handoff_tools: handoffTools }),
+					...(metadata === undefined ? {} : { metadata }),
+				},
+			})
+			const id = keyedId ?? AgentId.make(identity.id)
+			const versionId = AgentVersionId.make(
+				idempotencyKey === undefined
+					? yield* randomId(random, "aver")
+					: yield* idempotentId(digest, "aver", [
+							"create",
+							"agent",
+							"version",
+							...workspaceScope,
+							idempotencyKey,
+						]),
+			)
+			const existing = idempotencyKey === undefined ? null : yield* tenant.getAgentV2(id)
+			let resolvedModel = model
+			let toolsText: string
+			let skillsText: string
+			let subagentsText: string
+			let memoryStoresText: string
+			if (existing !== null) {
+				toolsText = existing.tools
+				skillsText = existing.skills
+				subagentsText = existing.subagents
+				memoryStoresText = existing.memory_stores
+			} else {
+				resolvedModel = yield* validateExecution(model, workspaceId, {
+					emptyCreate: idempotencyKey !== undefined,
+					autoResolveCredential: model.provider_credential_id === undefined,
+				})
+				const declared = yield* declaredTools(
+					yield* imported(toolInput ?? [], serverNames),
+					serverNames,
+				)
+				yield* validateBuiltinToolset(repliesOnly, declared.tools)
+				yield* refuseUnknownHandoffTools(handoffTools ?? [], declared.tools, serverNames.length)
+				toolsText = declared.text
+				skillsText = yield* declaredSkills(skills ?? [], workspaceId)
+				memoryStoresText = yield* declaredMemoryStores(memoryStores ?? [], workspaceId)
+				subagentsText = yield* declaredSubagents(
+					subagents ?? null,
+					{
+						harness,
+						repliesOnly,
+						model: resolvedModel,
+					},
+					workspaceId,
+				)
+			}
+			const nextModel = storedModel(resolvedModel)
+			const metadataJson =
+				metadata === undefined ? EMPTY_RESOURCE_METADATA : encodeResourceMetadata(metadata)
+			const created = yield* tenant.createAgentV2({
+				id,
+				workspace_id: workspaceId,
+				version_id: versionId,
+				name,
+				harness,
+				replies_only: repliesOnly === true,
+				model_id: nextModel.id,
+				provider_credential_id: nextModel.provider_credential_id,
+				model_effort: nextModel.effort,
+				has_system: system !== null,
+				system: system ?? "",
+				has_description: description !== null,
+				description: description ?? "",
+				mcp_servers: mcpServers.text,
+				tools: toolsText,
+				skills: skillsText,
+				skill_history: appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skillsText),
+				subagents: subagentsText,
+				requires_action_timeout_seconds: actionTimeout ?? 0,
+				git_identity: encodeAgentGitIdentity(gitIdentity),
+				default_model_spend_limit_micro_usd: defaultSpendLimit ?? null,
+				memory_stores: memoryStoresText,
+				turn_timeout_seconds: turnTimeout ?? null,
+				stream_idle_timeout_seconds: streamIdleTimeout ?? null,
+				max_identical_tool_calls: maxIdenticalToolCalls ?? null,
+				handoff_tools: encodeHandoffTools(handoffTools ?? []),
+				metadata_json: metadataJson,
+				...(identity.options === undefined
+					? {}
+					: {
+							idempotency_key_hash: identity.id,
+							idempotency_fingerprint: identity.options.commandId,
+						}),
+			})
+			if (created.status === "conflict" || created.status === "already_exists") {
+				return yield* reusedKey
+			}
+			yield* tenants.directory.registerAgentDirectory(created.agent.id, workspaceId)
+			if (created.status === "created") {
+				yield* tenant.recordListingRows([agentListingRow(created.agent, LISTED, true)], [])
+				yield* publishEvent({
+					event_type: "agent.created",
+					resource_id: created.agent.id,
+					change: created.agent.version,
+					workspace_id: workspaceId,
+					occurred_at: created.agent.created_at,
+				})
+				return render(created.agent)
+			}
+			const v1 = yield* tenant.getAgentVersionV2(created.agent.id, 1)
+			return v1 === null
+				? render(created.agent)
+				: { ...renderVersion(created.agent, v1), archived_at: null }
+		})
+		const agentOfKey = (key: string) =>
+			Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+				keyedAgent(digest, tenants.forTenant(workspaceId), key, workspaceId),
+			)
 		return handlers
 			.handle("createProfile", ({ params, payload }) =>
 				saveProfile(params.agent_id, payload.name, payload, null).pipe(handled),
@@ -1161,172 +1372,34 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>
+				createAgent(payload, headers["idempotency-key"]).pipe(handled),
+			)
+			.handle("putByKey", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const idempotencyKey = headers["idempotency-key"]
-					const {
-						name,
-						harness,
-						replies_only: repliesOnly,
-						model,
-						system,
-						description,
-						metadata,
-						mcp_servers,
-						tools: toolInput,
-						skills,
-						subagents,
-						requires_action_timeout_seconds: actionTimeout,
-						git_identity: gitIdentity,
-						default_model_spend_limit_micro_usd: defaultSpendLimit,
-						memory_stores: memoryStores,
-						turn_timeout_seconds: turnTimeout,
-						stream_idle_timeout_seconds: streamIdleTimeout,
-						max_identical_tool_calls: maxIdenticalToolCalls,
-						handoff_tools: handoffTools,
-					} = normalizeAgentCreateBody(payload)
-					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
-					const serverNames = mcpServers.servers.map((server) => server.name)
-					const workspaceScope = workspaceCreationScope(workspaceId)
-					const identity = yield* createIdentity(digest, random, {
-						resource: "agent",
-						key: idempotencyKey,
-						scope: workspaceScope,
-						body: {
-							name,
-							harness,
-							...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
-							model,
-							system,
-							description,
-							mcp_servers: mcpServers.servers,
-							tools: toolInput ?? [],
-							...(skills === undefined ? {} : { skills }),
-							...(subagents === undefined ? {} : { subagents }),
-							...(actionTimeout === undefined
-								? {}
-								: { requires_action_timeout_seconds: actionTimeout }),
-							...(gitIdentity === undefined ? {} : { git_identity: gitIdentity }),
-							...(defaultSpendLimit === undefined
-								? {}
-								: { default_model_spend_limit_micro_usd: defaultSpendLimit }),
-							...(memoryStores === undefined ? {} : { memory_stores: memoryStores }),
-							...(turnTimeout === undefined ? {} : { turn_timeout_seconds: turnTimeout }),
-							...(streamIdleTimeout === undefined
-								? {}
-								: { stream_idle_timeout_seconds: streamIdleTimeout }),
-							...(maxIdenticalToolCalls === undefined
-								? {}
-								: { max_identical_tool_calls: maxIdenticalToolCalls }),
-							...(handoffTools === undefined ? {} : { handoff_tools: handoffTools }),
-							...(metadata === undefined ? {} : { metadata }),
-						},
-					})
-					const id = AgentId.make(identity.id)
-					const versionId = AgentVersionId.make(
-						idempotencyKey === undefined
-							? yield* randomId(random, "aver")
-							: yield* idempotentId(digest, "aver", [
-									"create",
-									"agent",
-									"version",
-									...workspaceScope,
-									idempotencyKey,
-								]),
+					const { id, head } = yield* agentOfKey(params.key)
+					if (head === null) {
+						return yield* createAgent(payload, undefined, id)
+					}
+					return render(
+						yield* updateAgent(yield* CurrentWorkspace, id, replacingAgent(head, payload), {
+							type: "publish",
+							clearDraft: false,
+						}),
 					)
-					const existing = idempotencyKey === undefined ? null : yield* tenant.getAgentV2(id)
-					let resolvedModel = model
-					let toolsText: string
-					let skillsText: string
-					let subagentsText: string
-					let memoryStoresText: string
-					if (existing !== null) {
-						toolsText = existing.tools
-						skillsText = existing.skills
-						subagentsText = existing.subagents
-						memoryStoresText = existing.memory_stores
-					} else {
-						resolvedModel = yield* validateExecution(model, workspaceId, {
-							emptyCreate: idempotencyKey !== undefined,
-							autoResolveCredential: model.provider_credential_id === undefined,
-						})
-						const declared = yield* declaredTools(
-							yield* imported(toolInput ?? [], serverNames),
-							serverNames,
-						)
-						yield* validateBuiltinToolset(repliesOnly, declared.tools)
-						yield* refuseUnknownHandoffTools(handoffTools ?? [], declared.tools, serverNames.length)
-						toolsText = declared.text
-						skillsText = yield* declaredSkills(skills ?? [], workspaceId)
-						memoryStoresText = yield* declaredMemoryStores(memoryStores ?? [], workspaceId)
-						subagentsText = yield* declaredSubagents(
-							subagents ?? null,
-							{
-								harness,
-								repliesOnly,
-								model: resolvedModel,
-							},
-							workspaceId,
-						)
-					}
-					const nextModel = storedModel(resolvedModel)
-					const metadataJson =
-						metadata === undefined ? EMPTY_RESOURCE_METADATA : encodeResourceMetadata(metadata)
-					const created = yield* tenant.createAgentV2({
-						id,
-						workspace_id: workspaceId,
-						version_id: versionId,
-						name,
-						harness,
-						replies_only: repliesOnly === true,
-						model_id: nextModel.id,
-						provider_credential_id: nextModel.provider_credential_id,
-						model_effort: nextModel.effort,
-						has_system: system !== null,
-						system: system ?? "",
-						has_description: description !== null,
-						description: description ?? "",
-						mcp_servers: mcpServers.text,
-						tools: toolsText,
-						skills: skillsText,
-						skill_history: appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skillsText),
-						subagents: subagentsText,
-						requires_action_timeout_seconds: actionTimeout ?? 0,
-						git_identity: encodeAgentGitIdentity(gitIdentity),
-						default_model_spend_limit_micro_usd: defaultSpendLimit ?? null,
-						memory_stores: memoryStoresText,
-						turn_timeout_seconds: turnTimeout ?? null,
-						stream_idle_timeout_seconds: streamIdleTimeout ?? null,
-						max_identical_tool_calls: maxIdenticalToolCalls ?? null,
-						handoff_tools: encodeHandoffTools(handoffTools ?? []),
-						metadata_json: metadataJson,
-						...(identity.options === undefined
-							? {}
-							: {
-									idempotency_key_hash: identity.id,
-									idempotency_fingerprint: identity.options.commandId,
-								}),
-					})
-					if (created.status === "conflict" || created.status === "already_exists") {
-						return yield* reusedKey
-					}
-					yield* tenants.directory.registerAgentDirectory(created.agent.id, workspaceId)
-					if (created.status === "created") {
-						yield* tenant.recordListingRows([agentListingRow(created.agent, LISTED, true)], [])
-						yield* publishEvent({
-							event_type: "agent.created",
-							resource_id: created.agent.id,
-							change: created.agent.version,
-							workspace_id: workspaceId,
-							occurred_at: created.agent.created_at,
-						})
-						return render(created.agent)
-					}
-					const v1 = yield* tenant.getAgentVersionV2(created.agent.id, 1)
-					return v1 === null
-						? render(created.agent)
-						: { ...renderVersion(created.agent, v1), archived_at: null }
+				}).pipe(
+					Effect.retry({
+						times: 3,
+						while: (error) => "type" in error && error.error.type === "conflict_error",
+					}),
+					handled,
+				),
+			)
+			.handle("getByKey", ({ params }) =>
+				Effect.gen(function* () {
+					const { head } = yield* agentOfKey(params.key)
+					return head === null
+						? yield* reject(404, `No active agent has the key ${params.key}.`)
+						: render(head)
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>

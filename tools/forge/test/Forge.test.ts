@@ -114,6 +114,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "agents",
+				name: "get-by-key",
+				httpMethod: "GET",
+				path: "/v1/agents/by-key/{key}",
+			},
+			{
+				group: "agents",
 				name: "get-profile",
 				httpMethod: "GET",
 				path: "/v1/agents/{agent_id}/profiles/{name}",
@@ -142,6 +148,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "publish",
 				httpMethod: "POST",
 				path: "/v1/agents/{agent_id}/publish",
+			},
+			{
+				group: "agents",
+				name: "put-by-key",
+				httpMethod: "PUT",
+				path: "/v1/agents/by-key/{key}",
 			},
 			{ group: "agents", name: "retrieve", httpMethod: "GET", path: "/v1/agents/{agent_id}" },
 			{

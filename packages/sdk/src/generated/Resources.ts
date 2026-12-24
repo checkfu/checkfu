@@ -102,6 +102,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "experiment">,
 		EndpointJsonBody<"agents", "experiment">
 	>
+	readonly "agents.getByKey": OperationShape<
+		EndpointParams<"agents", "getByKey">,
+		EndpointQuery<"agents", "getByKey">,
+		RequestBody<"agents", "getByKey">,
+		EndpointSuccess<"agents", "getByKey">,
+		EndpointJsonSuccess<"agents", "getByKey">,
+		EndpointJsonBody<"agents", "getByKey">
+	>
 	readonly "agents.getProfile": OperationShape<
 		EndpointParams<"agents", "getProfile">,
 		EndpointQuery<"agents", "getProfile">,
@@ -149,6 +157,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"agents", "publish">,
 		EndpointJsonSuccess<"agents", "publish">,
 		EndpointJsonBody<"agents", "publish">
+	>
+	readonly "agents.putByKey": OperationShape<
+		EndpointParams<"agents", "putByKey">,
+		EndpointQuery<"agents", "putByKey">,
+		RequestBody<"agents", "putByKey">,
+		EndpointSuccess<"agents", "putByKey">,
+		EndpointJsonSuccess<"agents", "putByKey">,
+		EndpointJsonBody<"agents", "putByKey">
 	>
 	readonly "agents.retrieve": OperationShape<
 		EndpointParams<"agents", "get">,
@@ -2541,6 +2557,38 @@ export class EffectAgentsResource {
 		)
 	}
 
+	/** Get the active agent made with this key. */
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "getByKey">>, CheckfuSdkError>
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "getByKey">, CheckfuSdkError>
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "getByKey"> | WithResponse<EndpointSuccess<"agents", "getByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("agents", "getByKey", { key: keyParam }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("agents.getByKey", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.agents.getByKey", "idempotent", options, () =>
+						this.#runtime.raw.agents.getByKey({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
 	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
 	getProfile(
 		agentId: PathParam<"agents", "getProfile", "agent_id">,
@@ -2823,6 +2871,48 @@ export class EffectAgentsResource {
 							decodeResponse(CheckfuApi, { group: "agents", endpoint: "publish" }),
 						),
 					),
+			),
+			options,
+		)
+	}
+
+	/** Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID. */
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "putByKey">>, CheckfuSdkError>
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "putByKey">, CheckfuSdkError>
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "putByKey"> | WithResponse<EndpointSuccess<"agents", "putByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("agents", "putByKey", { key: keyParam }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("agents.putByKey", options), () =>
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.agents.putByKey",
+						"idempotent",
+						options,
+						() =>
+							this.#runtime.raw.agents.putByKey({
+								params: pathParams,
+								payload: requestPayload("agents", "putByKey", params),
+								responseMode: "decoded-and-response",
+							}),
+						decodeResponse(CheckfuApi, { group: "agents", endpoint: "putByKey" }),
+					),
+				),
 			),
 			options,
 		)

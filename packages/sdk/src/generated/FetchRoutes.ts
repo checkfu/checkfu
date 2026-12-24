@@ -11,6 +11,8 @@ export const agentsCreateProfile =
 	"agents.createProfile POST /v1/agents/{agent_id}/profiles 24" as SdkFetchRoute<"agents.createProfile">
 export const agentsExperiment =
 	"agents.experiment GET /v1/agents/{agent_id}/experiment 0 experiment_id" as SdkFetchRoute<"agents.experiment">
+export const agentsGetByKey =
+	"agents.getByKey GET /v1/agents/by-key/{key} 0" as SdkFetchRoute<"agents.getByKey">
 export const agentsGetProfile =
 	"agents.getProfile GET /v1/agents/{agent_id}/profiles/{name} 0" as SdkFetchRoute<"agents.getProfile">
 export const agentsList =
@@ -23,6 +25,8 @@ export const agentsMoveProfile =
 	"agents.moveProfile POST /v1/agents/{agent_id}/profiles/{name} 24" as SdkFetchRoute<"agents.moveProfile">
 export const agentsPublish =
 	"agents.publish POST /v1/agents/{agent_id}/publish 8" as SdkFetchRoute<"agents.publish">
+export const agentsPutByKey =
+	"agents.putByKey PUT /v1/agents/by-key/{key} 24" as SdkFetchRoute<"agents.putByKey">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
 export const agentsRollback =

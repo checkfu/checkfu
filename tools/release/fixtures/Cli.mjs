@@ -332,6 +332,19 @@ assert.deepEqual(
 	[2, 1],
 )
 await listed(["agents", "list", "--limit", "100"], agent.id)
+const supportAgent = [
+	"agents",
+	"put-by-key",
+	"--key",
+	"cli-support",
+	"--name",
+	"Keyed",
+	"--model",
+	"gpt-4o-mini",
+]
+const keyedAgent = await run(supportAgent)
+assert.deepEqual(await run(supportAgent), keyedAgent)
+assert.deepEqual(await run(["agents", "get-by-key", "--key", "cli-support"]), keyedAgent)
 const drafting = await run(["agents", "create", "--name", "CLI draft", "--model", "gpt-4o-mini"])
 const draftingId = ["--agent-id", drafting.id]
 await fails(["agents", "publish", ...draftingId], 5, /409/)

@@ -5184,6 +5184,9 @@ const sessionCreationBound = (description: string) =>
 	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
+const agentKeyParams = {
+	key: SessionKey.annotate({ description: "Your own name for the agent, up to 255 characters" }),
+}
 const environmentParams = {
 	environment_id: EnvironmentId.annotate({ description: "Environment ID" }),
 }
@@ -7763,6 +7766,45 @@ const Agents = HttpApiGroup.make("agents")
 					groupDescription: "List an agent's saved versions",
 					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.put("putByKey", "/v1/agents/by-key/:key", {
+			params: agentKeyParams,
+			payload: CreateAgentBody,
+			success: AgentResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create or update an agent by your own key")
+			.annotate(
+				OpenApi.Description,
+				"Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "putByKey",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "putByKey" },
+				"x-checkfu-mcp": { name: "agents_putAgentByKey", destructive: false },
+				"x-checkfu-cli": {
+					fileFields: ["system", "description"],
+					textOrObjectFields: ["model"],
+				},
+			})
+			.middleware(AgentBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("getByKey", "/v1/agents/by-key/:key", {
+			params: agentKeyParams,
+			success: AgentResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Get an agent by your own key")
+			.annotate(OpenApi.Description, "Get the active agent made with this key.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "getByKey",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "getByKey" },
+				"x-checkfu-mcp": { name: "agents_getAgentByKey" },
 			}),
 	)
 	.add(
