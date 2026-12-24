@@ -46,3 +46,6 @@ export const MAX_OUTPUT_FILE_BYTES = 100 * MEBIBYTE
 export const MAX_OUTPUT_ENTRIES = 8 * MAX_OUTPUT_FILES
 
 export const WORKSPACE_PROMPT = `Use the read, ls, find, grep, write, edit and delete tools with absolute paths in the durable /workspace and shared /mnt mounts. Run commands with bash. Files in ${SESSION_OUTPUTS_PATH} are saved for the user after each completed turn. Removing a file unlists it. A file over ${MAX_OUTPUT_FILE_BYTES / MEBIBYTE} MiB is not saved. Only the first ${MAX_OUTPUT_FILES} files in path order are saved, out of the first ${MAX_OUTPUT_ENTRIES} files and folders counted together.`
+
+/** The most processes of one session that may wait to wake it. */
+export const MAX_WAKING_PROCESSES = 8
