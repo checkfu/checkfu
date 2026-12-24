@@ -822,6 +822,86 @@ describe("sending a message from a session's page", () => {
 		}
 	})
 
+	it("lists the messages that wait behind a turn and takes one back", async () => {
+		const input = (id: string, text: string) => ({
+			type: "session_input",
+			id,
+			turn: 2,
+			queued_at: AT,
+			content: [{ type: "text", text }],
+			scheduled_for: null,
+		})
+		const message = (seq: number, text: string, actor?: string) => ({
+			...envelope(seq),
+			processed_at: null,
+			type: "user.message" as const,
+			content: [{ type: "text" as const, text }],
+			...(actor === undefined ? {} : { actor }),
+		})
+		const queue = [input("evt_3", "Then label it.")]
+		let refusal: string | undefined = "It joined a turn."
+		const page = await open(
+			[
+				message(3, "Then label it.", "ada"),
+				{ ...envelope(2), type: "session.status_running", turn: 1 },
+				{ ...envelope(1), type: "user.message", content: [{ type: "text", text: "File it." }] },
+			],
+			undefined,
+			{
+				reply: ({ method, path }) => {
+					if (!path.includes("/inputs")) {
+						return undefined
+					}
+					if (method === "DELETE") {
+						if (refusal !== undefined) {
+							const body = { error: { type: "not_found_error", message: refusal } }
+							refusal = undefined
+							return { status: 404, body }
+						}
+						queue.splice(0, 1)
+						return { body: { type: "session_input_cancelled", id: "evt_3" } }
+					}
+					return { body: { data: queue, next_page: null } }
+				},
+			},
+		)
+		try {
+			const waiting = () =>
+				within(page.container).findByRole("region", { name: "Waiting messages" })
+			expect((await waiting()).textContent).toContain("Then label it.Sent by ada")
+			queue.push(input("evt_4", "Close the old one."))
+			await page.sendEvent(message(4, "Close the old one."))
+			await waitFor(async () => {
+				expect((await waiting()).textContent).toContain("Close the old one.")
+			})
+
+			const takeBack = { name: "Take back: Then label it." }
+			within(await waiting())
+				.getByRole("button", takeBack)
+				.click()
+			await within(page.container).findByText("It joined a turn.")
+			within(await waiting())
+				.getByRole("button", takeBack)
+				.click()
+			await waitFor(async () => {
+				expect((await waiting()).textContent).not.toContain("Then label it.")
+			})
+			expect((await waiting()).textContent).toContain("Close the old one.")
+			expect(
+				page.requests.filter(({ method }) => method === "DELETE").map(({ path }) => path),
+			).toEqual(Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_3`))
+		} finally {
+			await page.unmount()
+		}
+	})
+	it("asks for no waiting messages when a turn has taken every message", async () => {
+		const page = await open(settled)
+		try {
+			expect(page.requests.some(({ path }) => path.includes("/inputs"))).toBe(false)
+		} finally {
+			await page.unmount()
+		}
+	})
 	it("locks an accepted approval and keeps its recorded answer in view", async () => {
 		const page = await open(waitingOnACall)
 		try {
