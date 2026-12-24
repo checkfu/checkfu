@@ -4120,8 +4120,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					machine: { started_at: at, duration_ms: 1200 },
 				},
 				expectedJson: {
-					id: `sevt_${sessionId}_25`,
-					seq: 25,
+					id: `sevt_${sessionId}_26`,
+					seq: 26,
 					type: "session.machine_used",
 					created_at: "2026-01-01T00:00:00.000Z",
 					processed_at: "2026-01-01T00:00:00.000Z",

@@ -69,7 +69,7 @@ it("selects the last fifty distinct member sessions and visits at most eight at 
 		expect(result.skipped).toEqual(["session_5"])
 		expect(result.matches.map((match) => match.session_id)).toEqual(grant.ids.slice(0, 10))
 		expect(tenant.getHistoryStore("different", "reader")).toBeNull()
-		tenant.deleteUsageLedgerRowsByWorkspace("ws")
+		tenant.eraseWorkspaceRecords("ws")
 		expect(tenant.getHistoryStore("ws", "reader")).toBeNull()
 	} finally {
 		close()

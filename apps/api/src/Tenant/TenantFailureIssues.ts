@@ -221,15 +221,10 @@ SELECT 'iss_'||lower(hex(randomblob(12))),?,?,?,?,'open',?,max(finished_at),? ${
 		return issue === null ? { type: "not_found" } : { type: "updated", issue }
 	}
 
-	const deleteWorkspaceIssues = (workspaceId: string): void => {
-		sql.exec("DELETE FROM failure_issues WHERE workspace_id = ?", workspaceId)
-	}
-
 	return {
 		noteFailedRun: noteRun,
 		listFailureIssues: listIssues,
 		getFailureIssue: getIssue,
 		updateFailureIssue: updateIssue,
-		deleteWorkspaceFailureIssues: deleteWorkspaceIssues,
 	}
 }
