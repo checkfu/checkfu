@@ -9,10 +9,9 @@ import {
 	HEADER_NAME,
 	OpenApiRequestError,
 	TRANSPORT_HEADERS,
-	isJsonArray,
-	isJsonObject,
 } from "./OpenApiTypes.ts"
 import { isOpenApiBaseUrl, openApiBasePath } from "./OpenApiUrl.ts"
+import { isJsonArray, isJsonObject } from "../Protocol/Json.ts"
 
 export interface OpenApiHttpRequest {
 	readonly method: string

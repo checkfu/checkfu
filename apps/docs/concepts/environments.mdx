@@ -184,6 +184,8 @@ On `cloud` environments, pick container resources with `config.machine.instance_
 
 `config.machine.idle_timeout_seconds` (`60` to `3600`) sets how long a container stays warm after its last command (default `CHECKFU_MACHINE_IDLE`, 10 minutes). A new `instance_type` applies the next time a container starts; a new idle timeout applies on the next turn.
 
+A background process keeps the machine awake while it runs, for at most `config.machine.max_awake_seconds` (`60` to `86400`, default 6 hours) after the last work in it. Listing, reading or stopping processes is not work. The workspace is then saved and the machine sleeps, which ends its processes. Pausing new work in the workspace does the same at the next idle check.
+
 ## Browser
 
 An Agent with the [browser toolset](/concepts/tools#browser-tools) needs a browser on its Environment.

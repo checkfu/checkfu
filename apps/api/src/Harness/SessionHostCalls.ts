@@ -99,12 +99,7 @@ export const SessionHostCalls = {
 		result: Schema.NullOr(Schema.Array(OutputBytes)),
 	},
 	pauseUsage: {
-		args: Schema.Tuple([
-			Schema.String,
-			Schema.String,
-			Schema.String,
-			Schema.optionalKey(PositiveInt),
-		]),
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, PositiveInt]),
 		result: ModelUsage,
 	},
 	toolEvents: {

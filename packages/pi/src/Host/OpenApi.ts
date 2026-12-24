@@ -20,8 +20,6 @@ export {
 	OpenApiImportOptions,
 	OpenApiImportOutcome,
 	TRANSPORT_HEADERS,
-	isJsonArray,
-	isJsonObject,
 	isSchemaObject,
 } from "../OpenApi/OpenApiTypes.ts"
 export type { OpenApiImported, OpenApiLimits } from "../OpenApi/OpenApiTypes.ts"
@@ -29,3 +27,4 @@ export { openApiBasePath, publicDocumentHost } from "../OpenApi/OpenApiUrl.ts"
 export { schemaFault } from "../Pi/PiSchemaFault.ts"
 export { gradeReply } from "../Pi/ReplyGrade.ts"
 export { customToolFaults } from "../Pi/PiToolSchema.ts"
+export { isJsonArray, isJsonObject } from "../Protocol/Json.ts"

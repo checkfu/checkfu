@@ -45,6 +45,7 @@ import {
 	MemoryStoreId,
 	VaultId,
 	WebhookId,
+	defaultBudgetSoftLimit,
 } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import type {
@@ -108,7 +109,7 @@ const budgetDefinition = (body: CreateBudgetBody) => ({
 		scope_resource_id: body.scope_resource_id ?? null,
 		metric: body.metric ?? "total_spend_micro_usd",
 		window_kind: body.window_kind ?? "monthly",
-		soft_limit: body.soft_limit ?? Math.floor(body.hard_limit * 0.8),
+		soft_limit: body.soft_limit ?? defaultBudgetSoftLimit(body.hard_limit),
 		hard_limit: body.hard_limit,
 		action: body.action ?? "alert",
 	},

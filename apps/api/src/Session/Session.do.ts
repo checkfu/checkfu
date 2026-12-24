@@ -207,8 +207,8 @@ const ArchiveTeardownPayload = Schema.Struct({
 const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(ArchiveTeardownPayload),
 )
-// A fork is undone until its events are in; a session past that point is published.
-const CreationPayload = Schema.Struct({ mode: Schema.Literals(["fork", "publish"]) })
+// A new session is erased until all of it is written. A fork is undone until its events are in; a session past that point is published.
+const CreationPayload = Schema.Struct({ mode: Schema.Literals(["open", "fork", "publish"]) })
 const decodeCreationPayload = Schema.decodeUnknownSync(Schema.fromJsonString(CreationPayload))
 // A session waiting for a running slot asks the workspace again this often until its wait ends.
 const ADMISSION_POLL_MS = 2000
@@ -688,11 +688,26 @@ export const makeSessionObjectController = (
 		return job === undefined ? undefined : decodeCreationPayload(job.payloadJson)
 	}
 
+	const eraseObject = async () => {
+		outboxDueAt = null
+		recoveryAlarmArmed = false
+		store().eraseAll()
+		if (options.alarmPlatform.deleteAlarm !== undefined) {
+			await options.alarmPlatform.deleteAlarm()
+		}
+	}
+
 	const runCreation = async (nowMs: number): Promise<boolean> => {
 		const payload = pendingCreation()
 		const snapshot = store().getSnapshot()
 		if (payload === undefined || snapshot === null || store().getDeletionMarker() !== null) {
 			return false
+		}
+		if (payload.mode === "open") {
+			// Nothing outside this object knows the session yet, so its id stays free for a retry.
+			inlineHolds.delete(CREATION_JOB_ID)
+			await eraseObject()
+			return true
 		}
 		if (
 			payload.mode === "publish" &&
@@ -728,7 +743,7 @@ export const makeSessionObjectController = (
 		return run
 	}
 
-	const scheduleCreation = async (mode: "fork" | "publish", nowMs: number) => {
+	const scheduleCreation = async (mode: "open" | "fork" | "publish", nowMs: number) => {
 		holdForInline(CREATION_JOB_ID, nowMs)
 		await alarms().schedule({
 			jobId: CREATION_JOB_ID,
@@ -738,6 +753,17 @@ export const makeSessionObjectController = (
 			policy: "retry",
 		})
 	}
+
+	const abandonCreation = (mode: "open" | "fork") =>
+		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+			Effect.promise(async () => {
+				if (pendingCreation()?.mode !== mode) {
+					return false
+				}
+				inlineHolds.delete(CREATION_JOB_ID)
+				return executeCreation(nowMs)
+			}),
+		)
 
 	const scheduleOutboxFlush = async (
 		nowMs: number,
@@ -1770,7 +1796,7 @@ export const makeSessionObjectController = (
 		)
 
 	const shape: SessionObjectShape = {
-		init: ({ pendingFork, ...input }) =>
+		init: ({ pendingFork, opening, ...input }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					localSessionId = input.sessionId
@@ -1780,6 +1806,8 @@ export const makeSessionObjectController = (
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
 						await scheduleCreation("fork", nowMs)
+					} else if (opening === true && (fresh || pendingCreation()?.mode === "open")) {
+						await scheduleCreation("open", nowMs)
 					}
 					return result
 				}),
@@ -2197,25 +2225,9 @@ export const makeSessionObjectController = (
 					await alarms().cancel(CREATION_JOB_ID)
 				}
 			}),
-		abandonFork: () =>
-			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
-				Effect.promise(async () => {
-					if (pendingCreation()?.mode !== "fork") {
-						return false
-					}
-					inlineHolds.delete(CREATION_JOB_ID)
-					return executeCreation(nowMs)
-				}),
-			),
-		erase: () =>
-			Effect.promise(async () => {
-				outboxDueAt = null
-				recoveryAlarmArmed = false
-				store().eraseAll()
-				if (options.alarmPlatform.deleteAlarm !== undefined) {
-					await options.alarmPlatform.deleteAlarm()
-				}
-			}),
+		abandonFork: () => abandonCreation("fork"),
+		abandonOpen: () => abandonCreation("open"),
+		erase: () => Effect.promise(eraseObject),
 		runnerOpenSession: (input) =>
 			withInDoRunner((runner) =>
 				Effect.gen(function* () {
@@ -2339,6 +2351,11 @@ export const makeSessionObjectController = (
 		...shape,
 		resume: async (nowMs) => {
 			const next = store().nextOutboxAttemptAt()
+			// A session is opened inside its own object, so what opened this one ended with the last start.
+			if (pendingCreation()?.mode === "open") {
+				await eraseObject()
+				return
+			}
 			if (next !== null) {
 				const job = sqlOne(
 					options.sql,
@@ -2607,6 +2624,7 @@ export const SessionDOLive = SessionDO.make(
 					beginPublish: controller.beginPublish,
 					finishPublish: controller.finishPublish,
 					abandonFork: controller.abandonFork,
+					abandonOpen: controller.abandonOpen,
 					settleArchiveWebhook: controller.settleArchiveWebhook,
 					driveArchiveTeardown: controller.driveArchiveTeardown,
 					erase: controller.erase,

@@ -1171,12 +1171,12 @@ export const pausePiDurableTurn = (
 	backend: PiDurableBackend,
 	operationId: string,
 	pause: string,
-	segment?: number,
+	segment: number,
 ): Effect.Effect<ModelUsage> =>
 	backend.withLock(
 		Effect.promise(async () => {
 			const pi = await backend.pi()
-			return pauseTurnUsage(pi, operationId, pause, segment, async () => {
+			return pauseTurnUsage(pi, operationId, segment, async () => {
 				const turn = await operationTurn(pi, operationId)
 				if (turn === undefined) {
 					return

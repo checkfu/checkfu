@@ -23,7 +23,7 @@ export interface HarnessSession {
 	readonly pauseUsage: (
 		operationId: string,
 		pause: string,
-		segment?: number,
+		segment: number,
 	) => Effect.Effect<ModelUsage>
 	/** The tool calls of turn `operationId` that have ended, not counting those an earlier segment already reported. */
 	readonly toolEvents: (

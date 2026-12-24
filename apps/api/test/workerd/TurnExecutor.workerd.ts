@@ -216,7 +216,7 @@ const executor: TurnExecutorService = {
 				operation,
 				pause,
 				harness,
-				...(segment === undefined ? {} : { segment }),
+				segment,
 			},
 			decodeUsage,
 		),

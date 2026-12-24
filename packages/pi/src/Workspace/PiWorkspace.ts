@@ -47,11 +47,20 @@ export const totalMachineTime = (times: ReadonlyArray<MachineTime>): MachineTime
 		return undefined
 	}
 	const setup = times.reduce((total, { setup_ms }) => total + (setup_ms ?? 0), 0)
+	const startedAt = Math.min(...times.map(({ started_at }) => Date.parse(started_at)))
+	const endedAt = Math.max(
+		...times.map(
+			({ started_at, duration_ms, setup_ms = 0 }) =>
+				Date.parse(started_at) + setup_ms + duration_ms,
+		),
+	)
 	return {
-		started_at: new Date(
-			Math.min(...times.map(({ started_at }) => Date.parse(started_at))),
-		).toISOString(),
-		duration_ms: times.reduce((total, { duration_ms }) => total + duration_ms, 0),
+		started_at: new Date(startedAt).toISOString(),
+		// Operations may run side by side: together they use no more time than passed.
+		duration_ms: Math.min(
+			times.reduce((total, { duration_ms }) => total + duration_ms, 0),
+			endedAt - startedAt,
+		),
 		...(setup > 0 ? { setup_ms: setup } : {}),
 	}
 }
