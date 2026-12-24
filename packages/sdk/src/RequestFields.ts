@@ -67,13 +67,17 @@ const discriminator = (ast: SchemaAST.AST) => {
 
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
 
+const at = (message: string, path: ReadonlyArray<PropertyKey>) =>
+	path.length === 0 ? message : `${message}\n  at ${fieldPath(path)}`
+
 /** Describe each failure of a schema issue, with the path of the field it is about. */
 export const formatIssue = (issue: SchemaIssue.Issue): string =>
 	issuesOf(issue)
 		.issues.map(({ message, path = [] }) =>
-			path.length === 0
-				? message
-				: `${message}\n  at ${fieldPath(path.map((part) => (typeof part === "object" ? part.key : part)))}`,
+			at(
+				message,
+				path.map((part) => (typeof part === "object" ? part.key : part)),
+			),
 		)
 		.join("\n")
 
@@ -83,9 +87,7 @@ const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => st
 		return undefined
 	}
 	const message = describe(key)
-	return path.length === 1
-		? message
-		: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
+	return path.length === 1 ? message : at(message, path)
 }
 
 const messageAt = (issue: SchemaIssue.Issue, path: ReadonlyArray<PropertyKey>): string =>
@@ -106,10 +108,10 @@ const fieldMessage = (
 			const tag =
 				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
 			if (tag !== undefined) {
-				const message = `Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.`
-				return path.length === 0
-					? message
-					: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
+				return at(
+					`Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.`,
+					path,
+				)
 			}
 			const [first, ...others] = issue.issues
 			if (first === undefined) {
@@ -125,10 +127,15 @@ const fieldMessage = (
 			return issue.annotations?.messageMissingKey === undefined
 				? atField(path, (key) => `Missing field ${JSON.stringify(key)}.`)
 				: undefined
-		case "UnexpectedKey":
+		case "UnexpectedKey": {
+			const extra = path.at(-1)
+			if (typeof extra === "number") {
+				return at(`Expected at most ${extra} item${extra === 1 ? "" : "s"}.`, path.slice(0, -1))
+			}
 			return issue.ast.annotations?.messageUnexpectedKey === undefined
 				? atField(path, (key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`)
 				: undefined
+		}
 		default:
 			return undefined
 	}

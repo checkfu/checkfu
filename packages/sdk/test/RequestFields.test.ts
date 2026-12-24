@@ -31,6 +31,15 @@ it("names a missing field, with its path only when it is nested", () => {
 	expect(message({ name: "n", model: {} })).toBe('Missing field "id".\n  at model.id')
 })
 
+it("says how many items a list takes when it has too many", () => {
+	const decode = Schema.decodeUnknownEffect(
+		Schema.Struct({ scope: Schema.Struct({ targets: Schema.Tuple([Schema.String]) }) }),
+		{ onExcessProperty: "error" },
+	)
+	const issue = Effect.runSync(Effect.flip(decode({ scope: { targets: ["a", "b"] } })))
+	expect(requestSchemaMessage(issue)).toBe("Expected at most 1 item.\n  at scope.targets")
+})
+
 it("lists the values that select a union member when none matches", () => {
 	const decode = Schema.decodeUnknownEffect(
 		Schema.Struct({
