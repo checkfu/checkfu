@@ -3,6 +3,10 @@ import { outboxCrashFixture, parseResponseJson, startAlchemyDev } from "./Worker
 
 const UNUSED_UPSTREAM = "http://127.0.0.1:1"
 const CRASH_TEST_TIMEOUT = 180_000
+const pauseMs = (ms: number) =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, ms)
+	})
 
 const startOutboxWorker = (stage?: string) =>
 	startAlchemyDev(UNUSED_UPSTREAM, UNUSED_UPSTREAM, stage, {
@@ -134,6 +138,38 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				expect(replayRes.status).toBe(200)
 				const afterReplay = await readStatus()
 				expect(afterReplay.ledgerRows).toHaveLength(1)
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it(
+		"sends an ended turn's webhook once from its alarm when the object dies right after the commit",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			let worker = await startOutboxWorker()
+			try {
+				const cut = await fetch(`${worker.baseUrl}/ending/cut`, { method: "POST" })
+				const cutRaw = await cut.text()
+				expect(cut.status, cutRaw).toBe(200)
+				expect(JSON.parse(cutRaw)).toEqual({ alarmBefore: null, died: true })
+
+				const { stage } = worker
+				await worker.crash()
+				worker = await startOutboxWorker(stage)
+
+				// Reading wakes the object but arms nothing: only an alarm stored with the ending can send.
+				const webhooks = async () => {
+					const response = await fetch(`${worker.baseUrl}/ending/webhooks`)
+					const raw = await response.text()
+					expect(response.status, raw).toBe(200)
+					return parseResponseJson<Array<string>>("GET", "/ending/webhooks", response.status, raw)
+				}
+				const once = [expect.stringMatching(/^evt_session_sess_ending_\d+$/u)]
+				await expect.poll(webhooks, { timeout: 20_000 }).toEqual(once)
+				await pauseMs(8000)
+				expect(await webhooks()).toEqual(once)
 			} finally {
 				await worker.stop()
 			}

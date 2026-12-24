@@ -5,11 +5,13 @@ import { fileContentKey } from "../../src/Files/FileStore.ts"
 import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
 import { storageScope, placedStub, placement } from "../../src/Placement.ts"
-import { wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
+import { rowString, sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
+import type { DoSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
@@ -76,6 +78,12 @@ type ProbeShape = {
 		readonly original: number | null
 		readonly restored: number | null
 	}>
+	/** Ends a turn in an object that dies as soon as the step which commits the ending is over. */
+	readonly cutEnding: () => Effect.Effect<{
+		readonly alarmBefore: number | null
+		readonly died: boolean
+	}>
+	readonly publishedWebhooks: () => Effect.Effect<ReadonlyArray<string>>
 }
 class OutboxWakeProbe extends Cloudflare.DurableObject<OutboxWakeProbe, ProbeShape>()(
 	"OutboxWakeProbe",
@@ -87,20 +95,53 @@ const probeLive = OutboxWakeProbe.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const tenants = yield* TenantClient
 			const { storage } = state.raw
-			const sql = wrapDurableObjectSql(storage)
+			const inner = wrapDurableObjectSql(storage)
+			inner.exec("CREATE TABLE IF NOT EXISTS published (event_id TEXT NOT NULL)")
+			let life: "uncut" | "armed" | "dead" = "uncut"
+			const alive = () => {
+				if (life === "dead") {
+					throw new Error("The object was killed")
+				}
+				return storage
+			}
+			const sql: DoSql = {
+				exec: (query, ...bindings) => {
+					alive()
+					return inner.exec(query, ...bindings)
+				},
+				transaction: (run) => {
+					alive()
+					const result = inner.transaction(run)
+					if (life === "armed") {
+						queueMicrotask(() => {
+							life = "dead"
+						})
+					}
+					return result
+				},
+			}
 			const open = () =>
 				makeSessionObjectController({
 					sql,
 					tenants,
 					alarmPlatform: {
-						getAlarm: () => storage.getAlarm(),
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
+						getAlarm: () => alive().getAlarm(),
+						setAlarm: (at) => alive().setAlarm(at),
+						deleteAlarm: () => alive().deleteAlarm(),
+					},
+					webhookEvents: {
+						publish: ({ event_id }) =>
+							Effect.sync(() => {
+								sql.exec("INSERT INTO published (event_id) VALUES (?)", event_id)
+							}),
 					},
 				})
-			return { open, storage }
+			const arm = () => {
+				life = "armed"
+			}
+			return { arm, inner, open, storage }
 		}),
-		({ open, storage }) =>
+		({ arm, inner, open, storage }) =>
 			Effect.succeed<ProbeShape & Cloudflare.DurableObjectShape>({
 				alarm: () => Effect.promise(() => open().fireAlarm()),
 				reconstruct: () =>
@@ -125,6 +166,42 @@ const probeLive = OutboxWakeProbe.make(
 							return { original, restored: await storage.getAlarm() }
 						})
 					}),
+				cutEnding: () =>
+					Effect.gen(function* () {
+						const controller = open()
+						const { store } = controller
+						// The store arms nothing, so only the ending can leave an alarm behind.
+						store.initSession({
+							sessionId: "sess_ending",
+							tenantId: "ws_ending",
+							agentId: "agnt_ending",
+							agentVersion: 1,
+							environmentId: "env_ending",
+							harness: "pi",
+							model: "openai/gpt-5.4-mini",
+						})
+						store.applyAction({ type: "start_turn", runId: "run_ending" })
+						store.patchDetails({ open_model_request_id: "req_ending", model_requests_started: 1 })
+						const alarmBefore = yield* Effect.promise(() => storage.getAlarm())
+						arm()
+						const ending = yield* Effect.exit(
+							controller.endTurnSegment({
+								turn: 1,
+								segment: 1,
+								openRequestId: "req_ending",
+								usage: { input_tokens: 1, output_tokens: 1 },
+								ending: { type: "replied", stopReason: "end_turn", input: ["Hello"], text: "Hi" },
+							}),
+						)
+						yield* Effect.promise(() => storage.sync())
+						return { alarmBefore, died: Exit.isFailure(ending) }
+					}),
+				publishedWebhooks: () =>
+					Effect.sync(() =>
+						sqlAll(inner, "SELECT event_id FROM published").map((row) =>
+							rowString(row, "event_id"),
+						),
+					),
 			}),
 	),
 ).pipe(Layer.provide(TenantLocalRuntimeLive), Layer.provide(PlacedObjectHost))
@@ -263,6 +340,12 @@ export default OutboxCrashWorker.make(
 
 				if (url.pathname === "/early/reconstruct" && request.method === "POST") {
 					return HttpServerResponse.jsonUnsafe(yield* probes("early").reconstruct())
+				}
+				if (url.pathname === "/ending/cut" && request.method === "POST") {
+					return HttpServerResponse.jsonUnsafe(yield* probes("ending").cutEnding())
+				}
+				if (url.pathname === "/ending/webhooks") {
+					return HttpServerResponse.jsonUnsafe(yield* probes("ending").publishedWebhooks())
 				}
 				if (url.pathname === "/early/status") {
 					const rows = yield* tenants.forTenant("ws_early").pageListingRows(
