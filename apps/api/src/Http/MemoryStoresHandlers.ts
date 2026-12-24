@@ -18,9 +18,10 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { makeMemoryStoreEvents, memoryStoreListingRow } from "../Memory/MemoryStoreRecords.ts"
-import { MemoryAccess } from "../MemoryAccess.ts"
+import { MemoryAccess, eraseMemoryVersions } from "../MemoryAccess.ts"
 import type { MemoryVersionSummary } from "../Memory/VersionedMemoryStore.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
+import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -82,6 +83,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const random = yield* SecureRandom.SecureRandom
 		const publishMemoryStoreEvent = yield* makeMemoryStoreEvents
 
+		const repos = yield* RepoClient
 		const requireStore = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				const committed = yield* tenants.forTenant(workspaceId).getMemoryStoreV2(id)
@@ -218,6 +220,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (created.status === "conflict" || created.status === "already_exists") {
 						return yield* reusedKey
 					}
+					if (created.status === "erasing") {
+						return yield* reject(409, `Workspace ${workspaceId} is being erased.`)
+					}
 					yield* tenants.directory.registerMemoryStoreDirectory(created.store.id, workspaceId)
 					if (created.status === "reused") {
 						return {
@@ -343,11 +348,18 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
-					yield* requireStore(id, workspaceId)
+					const store = yield* requireStore(id, workspaceId)
 					const tenant = tenants.forTenant(workspaceId)
+					const eraseVersions = eraseMemoryVersions(store).pipe(
+						Effect.provideService(RepoClient, repos),
+					)
+					// The versions go first: a failure here leaves a store that a repeated request finds.
+					yield* eraseVersions
 					const deleted = yield* tenant.deleteMemoryStoreV2(id)
 					if (deleted !== null) {
 						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
+						// A write that began before the store was marked may have saved one more.
+						yield* eraseVersions
 						yield* publishMemoryStoreEvent({
 							event_id: `evt_memory_store_${deleted.id}_deleted`,
 							event_type: "memory_store.deleted",

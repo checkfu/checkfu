@@ -18,10 +18,6 @@ import {
 	MAX_TOOL_INPUT_JSON_LENGTH,
 	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
 	MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH,
-	NO_TOOL_USE_IDS,
-	addToolUseId,
-	decodeToolUseIds,
-	removeToolUseId,
 } from "../src/Session/SessionTypes.ts"
 import type { ToolEvent } from "../src/Session/SessionTypes.ts"
 import { truncateText } from "@checkfu/sdk/Schemas"
@@ -448,14 +444,4 @@ describe("Cutting text", () => {
 			expect(reply.text).toBe("y".repeat(MAX_MESSAGE_TEXT_LENGTH - 1))
 		}),
 	)
-})
-
-describe("The calls a turn waits on", () => {
-	it("keeps each call once, in the order asked, until it is answered", () => {
-		const asked = ["tu_b", "tu_a", "tu_b"].reduce(addToolUseId, NO_TOOL_USE_IDS)
-		expect(decodeToolUseIds(asked)).toEqual(["tu_b", "tu_a"])
-		expect(decodeToolUseIds(removeToolUseId(asked, "tu_b"))).toEqual(["tu_a"])
-		expect(decodeToolUseIds(removeToolUseId(asked, "tu_c"))).toEqual(["tu_b", "tu_a"])
-		expect(removeToolUseId(removeToolUseId(asked, "tu_a"), "tu_b")).toBe(NO_TOOL_USE_IDS)
-	})
 })

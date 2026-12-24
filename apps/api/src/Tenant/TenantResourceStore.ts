@@ -159,6 +159,7 @@ export interface TenantAgentRecord {
 	readonly model_id: string
 	readonly provider_credential_id: string
 	readonly model_effort: string
+	readonly model_fallbacks: string
 	readonly has_system: boolean
 	readonly system: string
 	readonly has_description: boolean
@@ -197,6 +198,7 @@ export interface TenantAgentVersionRecord {
 	readonly model_id: string
 	readonly provider_credential_id: string
 	readonly model_effort: string
+	readonly model_fallbacks: string
 	readonly has_system: boolean
 	readonly system: string
 	readonly has_description: boolean
@@ -373,6 +375,7 @@ export type TenantMemoryStoreCreateResult =
 	| { readonly status: "reused"; readonly store: TenantMemoryStoreRecord }
 	| { readonly status: "conflict" }
 	| { readonly status: "already_exists" }
+	| { readonly status: "erasing" }
 
 /** Outcome of updating, archiving, or deleting a tenant memory store. */
 export type TenantMemoryStoreMutationResult =
@@ -509,6 +512,7 @@ const decodeAgentFields = (row: SqlRow) => ({
 	model_id: rowString(row, "model_id"),
 	provider_credential_id: rowString(row, "provider_credential_id"),
 	model_effort: rowString(row, "model_effort"),
+	model_fallbacks: rowString(row, "model_fallbacks"),
 	has_system: rowNumber(row, "has_system") !== 0,
 	system: rowString(row, "system"),
 	has_description: rowNumber(row, "has_description") !== 0,
@@ -755,6 +759,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 
 	// ─── Files ───────────────────────────────────────────────────────────────
 
+	const isErasing = (workspaceId: string): boolean =>
+		sqlOne(sql, "SELECT 1 FROM workspace_byte_erasure WHERE workspace_id = ?", workspaceId) !==
+		undefined
+
 	const getFile = (id: string): TenantFileRecord | null => {
 		const row = sqlOne(sql, "SELECT * FROM files_v2 WHERE id = ?", id)
 		return row === undefined ? null : decodeFileRow(row)
@@ -766,13 +774,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantFileReserveResult =>
 		sql.transaction(() => {
-			if (
-				sqlOne(
-					sql,
-					"SELECT 1 AS erasing FROM workspace_byte_erasure WHERE workspace_id = ?",
-					input.workspace_id,
-				) !== undefined
-			) {
+			if (isErasing(input.workspace_id)) {
 				return { status: "erasing" as const }
 			}
 			const ts = input.now_ms ?? now()
@@ -1265,7 +1267,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	// ─── Agents ──────────────────────────────────────────────────────────────
 
 	const versionFields =
-		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
+		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
 	const recordAgentVersion = (id: string) =>
 		sql.exec(
 			`INSERT INTO agent_versions_v2 (agent_id, version, version_id, ${versionFields}, created_at)
@@ -1314,6 +1316,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1358,7 +1361,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "already_exists" as const }
 			}
 			sql.exec(
-				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
 				input.id,
 				input.workspace_id,
 				input.version_id,
@@ -1369,6 +1372,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.model_id,
 				input.provider_credential_id,
 				input.model_effort,
+				input.model_fallbacks ?? "[]",
 				input.has_system ? 1 : 0,
 				input.system,
 				input.has_description ? 1 : 0,
@@ -1415,6 +1419,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1463,7 +1468,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.id,
 			)
 			sql.exec(
-				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, model_fallbacks = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
 				nextVersion,
 				input.version_id,
 				input.name,
@@ -1473,6 +1478,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.model_id,
 				input.provider_credential_id,
 				input.model_effort,
+				input.model_fallbacks ?? "[]",
 				input.has_system ? 1 : 0,
 				input.system,
 				input.has_description ? 1 : 0,
@@ -1687,13 +1693,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantArtifactReserveResult =>
 		sql.transaction(() => {
-			if (
-				sqlOne(
-					sql,
-					"SELECT 1 AS erasing FROM workspace_byte_erasure WHERE workspace_id = ?",
-					input.workspace_id,
-				) !== undefined
-			) {
+			if (isErasing(input.workspace_id)) {
 				return { status: "erasing" as const }
 			}
 			const ts = input.now_ms ?? now()
@@ -1973,8 +1973,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return { kind, id, deletedAt: row.updated_at }
 	}
 
+	/**
+	 * From here the workspace takes no new session, file, artifact or memory store. True for the call
+	 * that began it.
+	 */
+	const beginRecordErasure = (workspaceId: string): boolean =>
+		sqlOne(
+			sql,
+			"INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?) RETURNING 1",
+			workspaceId,
+		) !== undefined
+
 	const eraseWorkspaceBytePage = (workspaceId: string, at: number) => {
-		sql.exec("INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?)", workspaceId)
 		const pending = () =>
 			sqlAll(
 				sql,
@@ -2100,6 +2110,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantMemoryStoreCreateResult =>
 		sql.transaction(() => {
+			if (isErasing(input.workspace_id)) {
+				return { status: "erasing" as const }
+			}
 			const ts = input.now_ms ?? now()
 			const scope = `memory_store:create:${input.workspace_id}`
 			const idem = checkIdempotency(
@@ -2237,6 +2250,30 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			sql.exec("DELETE FROM memory_consolidation_marks WHERE memory_store_id = ?", id)
 			return getMemoryStoreV2(id)
 		})
+
+	/**
+	 * Deletes a page of a workspace's memory stores and returns them, those deleted before included:
+	 * their saved versions may still have to be erased.
+	 */
+	const deleteMemoryStorePage = (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+		nowMs?: number,
+	): ReadonlyArray<TenantMemoryStoreRecord> => {
+		const page = sqlAll(
+			sql,
+			"SELECT * FROM memory_stores_v2 WHERE workspace_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?",
+			workspaceId,
+			after?.created_at ?? -1,
+			after?.id ?? "",
+			limit,
+		).map(decodeMemoryStoreRow)
+		for (const store of page) {
+			deleteMemoryStoreV2(store.id, nowMs)
+		}
+		return page
+	}
 
 	const listMemoryStoresV2 = (options: {
 		readonly workspace_id: string
@@ -2662,6 +2699,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		deleteFile,
 		confirmBytePurge,
 		ownedBytePurge,
+		beginRecordErasure,
 		eraseWorkspaceBytePage,
 		listFiles,
 		listExpiredFiles,
@@ -2700,6 +2738,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		updateMemoryStoreV2,
 		archiveMemoryStoreV2,
 		deleteMemoryStoreV2,
+		deleteMemoryStorePage,
 		listMemoryStoresV2,
 		getMemoryV2,
 		getMemoryByPathV2,

@@ -107,7 +107,7 @@ const trial = await client.sessions.create({
 })
 ```
 
-`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`).
+`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`). `effort` changes the same way, so one hard question does not need a new Session.
 
 ### Title and metadata
 
@@ -122,12 +122,12 @@ await client.sessions.update(session.id, {
 
 ### Switch models mid-Session
 
-Switch the model on an idle Session (returns `409` while running or waiting on `requires_action`). `"pi"` is the only harness:
+Switch the model on an idle Session (returns `409` while running or waiting on `requires_action`):
 
 <CodeGroup>
 
 ```ts TypeScript
-await client.sessions.selectRuntime(session.id, { harness: "pi", model: "openai/gpt-5.4" })
+await client.sessions.selectRuntime(session.id, { model: "openai/gpt-5.4" })
 ```
 
 ```sh CLI

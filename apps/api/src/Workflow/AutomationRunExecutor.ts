@@ -4208,7 +4208,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
 			const { session_cursors: _settled, ...settledPos } = pos
-			yield* runStub.finishRun({
+			const ended = yield* runStub.finishRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
 				error,
@@ -4222,7 +4222,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				} satisfies StoredRunPosition),
 				settlement,
 			})
-			yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
+			if (ended) {
+				yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
+			}
+			return ended
 		})
 
 	interface EndedRun {
@@ -4265,8 +4268,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							: { workflow_usage: addRunUsage(cur.workflow_usage, usage) }),
 					}))
 				}
-				if (pauseReason !== undefined) {
-					yield* pauseAfterRun(run, pauseReason)
+				if (pauseReason !== undefined && (yield* autoStub.pauseAfterRun(run.runId, pauseReason))) {
+					yield* publishWebhook({
+						event_id: `evt_automation_${run.automationId}_paused_${run.runId}`,
+						event_type: "automation.paused",
+						resource_type: "automation",
+						resource_id: run.automationId,
+						workspace_id: run.workspaceId,
+						automation_id: run.automationId,
+					})
 				}
 				yield* recordRunListing(
 					run.workspaceId,
@@ -4313,38 +4323,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? { error_type: outcome.error.type }
 					: {}),
 				...(run.isInlineBranch && pauseReason !== undefined ? { unrecoverable: true } : {}),
-			})
-		})
-
-	const pauseAfterRun = (run: EndedRun, reason: string) =>
-		Effect.gen(function* () {
-			const autoStub = automations.forAutomation(run.automationId)
-			const config = yield* autoStub.getConfig()
-			if (config === null) {
-				return
-			}
-			if (config.status === "active") {
-				yield* autoStub.patchDetails({ pause_reason: reason })
-				yield* autoStub.upsertConfig({
-					automationId: config.automationId,
-					tenantId: config.tenantId,
-					name: config.name,
-					status: "paused",
-					graphJson: config.graphJson,
-					maxConcurrency: config.maxConcurrency,
-					reuseKey: config.reuseKey,
-					scheduleCron: config.scheduleCron,
-				})
-			} else if ((yield* autoStub.getDetails()).pause_reason !== reason) {
-				return
-			}
-			yield* publishWebhook({
-				event_id: `evt_automation_${config.automationId}_paused_${run.runId}`,
-				event_type: "automation.paused",
-				resource_type: "automation",
-				resource_id: config.automationId,
-				workspace_id: run.workspaceId,
-				automation_id: config.automationId,
 			})
 		})
 
@@ -5211,7 +5189,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
-			if (trigger === null || config === null) {
+			if (config === null) {
+				// The run was admitted just before its automation was erased, after the runs were walked.
+				yield* eraseRun(runId)
+				return undefined
+			}
+			if (trigger === null) {
 				return undefined
 			}
 			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
@@ -5302,6 +5285,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			return { resolved: true }
 		})
 
+	const eraseAutomation: AutomationRunExecutorService["eraseAutomation"] = Effect.fnUntraced(
+		function* (automationId, workspaceId) {
+			const outputs = Option.getOrUndefined(outputsOpt)
+			if (outputs !== undefined) {
+				yield* Effect.orDie(
+					withRuntime(
+						outputs.eraseAutomation({
+							workspace_id: workspaceId,
+							automation_id: AutomationId.make(automationId),
+						}),
+					),
+				)
+			}
+			yield* automations.forAutomation(automationId).erase()
+		},
+	)
+
+	const eraseRun: AutomationRunExecutorService["eraseRun"] = Effect.fnUntraced(function* (runId) {
+		yield* Effect.forEach(yield* automations.forRun(runId).erase(), eraseRun, { discard: true })
+	})
+
 	const requestCancel: AutomationRunExecutorService["requestCancel"] = (runId) =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(runId)
@@ -5379,7 +5383,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return { cancelled: false }
 			}
-			yield* settleRunOutcome(
+			const cancelled = yield* settleRunOutcome(
 				{
 					runId,
 					automationId: AutomationId.make(meta.automationId),
@@ -5393,6 +5397,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				{ public_status: "cancelled" },
 				null,
 			)
+			if (!cancelled) {
+				return { cancelled: false }
+			}
 			for (const childId of childIds) {
 				yield* requestCancel(childId).pipe(Effect.ignore)
 			}
@@ -5756,6 +5763,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		settleRun,
 		drivePiece,
 		requestCancel,
+		eraseAutomation,
+		eraseRun,
 		recoverRun,
 		findRecoverableStep,
 		dispatchPlatformPage,

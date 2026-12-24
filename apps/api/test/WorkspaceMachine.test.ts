@@ -880,7 +880,7 @@ describe("workspace machine", () => {
 		second.release()
 		await b
 		expect(restored.busy()).toBe(false)
-		state.answer = async () => ({ exitCode: 0, stdout: "0", stderr: "" })
+		state.answer = async () => ({ exitCode: 0, stdout: "ended 30 10\n", stderr: "" })
 		expect(await restored.shouldStayAwake()).toBe(false)
 		expect(await restored.sleep()).toBe(true)
 		expect(savedContent()).toContain("result 2")
@@ -934,15 +934,16 @@ describe("workspace machine", () => {
 		state.answer = async () => {
 			throw new Error("probe failed")
 		}
-		expect(await machine.shouldStayAwake()).toBe(true)
+		expect(await machine.shouldStayAwake()).toBe("unanswered")
 		state.answer = async () => ({ exitCode: 1, stdout: "0", stderr: "" })
-		expect(await again().shouldStayAwake()).toBe(true)
+		now = 179_999
+		expect(await again().shouldStayAwake()).toBe("unanswered")
 		state.answer = async () => ({ exitCode: 0, stdout: "invalid", stderr: "" })
-		now = 60_000
+		now = 180_000
 		expect(await again().shouldStayAwake()).toBe(false)
-		state.answer = async () => ({ exitCode: 0, stdout: "1", stderr: "" })
+		state.answer = async () => ({ exitCode: 0, stdout: "running 30 0\n", stderr: "" })
 		expect(await again().shouldStayAwake()).toBe(true)
-		state.answer = async () => ({ exitCode: 0, stdout: "0", stderr: "" })
+		state.answer = async () => ({ exitCode: 0, stdout: "ended 30 10\n", stderr: "" })
 		expect(await again().shouldStayAwake()).toBe(false)
 	})
 
@@ -952,7 +953,7 @@ describe("workspace machine", () => {
 		const reply = deferred()
 		state.answer = async () => {
 			await reply.held
-			return { exitCode: 0, stdout: "0", stderr: "" }
+			return { exitCode: 0, stdout: "", stderr: "" }
 		}
 		const idle = machine.shouldStayAwake()
 		await expect.poll(() => state.commands.length).toBe(1)

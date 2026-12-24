@@ -18,6 +18,18 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
+const WORKSPACE_COLUMNS =
+	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at"
+const API_KEY_COLUMNS =
+	"id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes, member_id, created_by_member"
+const BUDGET_COLUMNS =
+	"id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind, soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at, unpriced_period_key"
+const WEBHOOK_COLUMNS =
+	"id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision, secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at, failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at"
+/** The columns of an audit record, in the order they are written. */
+export const AUDIT_RECORD_COLUMNS =
+	"id, workspace_id, sequence, action, actor_id, resource_id, detail_json, previous_head_hash, content_hash, head_hash, redaction_target_record_id, redaction_original_hash, redaction_replacement_hash, occurred_at_ms"
+
 /** Default workspace identifier used as the directory `TenantDO` key. */
 export const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
 /** Display name assigned to the auto-provisioned default workspace. */
@@ -260,6 +272,11 @@ export type TenantWorkspaceBudgetPage = {
 export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
+
+/** Outcome of creating a workspace budget; `created` is false when the same key made it before. */
+export type TenantBudgetCreateResult =
+	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord; readonly created: boolean }
+	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
 
 /** Operational status of a workspace webhook endpoint. */
 export type TenantWebhookStatus =
@@ -590,11 +607,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	// 1. Workspaces (stored in directory TenantDO(ws_default))
 	// =========================================================================
 	const getWorkspace = (id: string): TenantWorkspaceRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
-			id,
-		)
+		const row = sqlOne(sql, `SELECT ${WORKSPACE_COLUMNS} FROM workspaces WHERE id = ?`, id)
 		return row === undefined ? null : decodeWorkspace(row)
 	}
 
@@ -1010,8 +1023,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at
-			 FROM workspaces WHERE ${clauses.join(" AND ")}
+			`SELECT ${WORKSPACE_COLUMNS} FROM workspaces WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
@@ -1064,18 +1076,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}
 
 	const getNamedApiKey = (id: string): TenantNamedApiKeyRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes,member_id,created_by_member FROM named_api_keys WHERE id = ?",
-			id,
-		)
+		const row = sqlOne(sql, `SELECT ${API_KEY_COLUMNS} FROM named_api_keys WHERE id = ?`, id)
 		return row === undefined ? null : decodeNamedApiKey(row)
 	}
 
 	const getNamedApiKeyByHash = (secretHash: string): TenantNamedApiKeyRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes,member_id,created_by_member FROM named_api_keys WHERE secret_hash = ?",
+			`SELECT ${API_KEY_COLUMNS} FROM named_api_keys WHERE secret_hash = ?`,
 			secretHash,
 		)
 		return row === undefined ? null : decodeNamedApiKey(row)
@@ -1132,8 +1140,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes,member_id,created_by_member
-			 FROM named_api_keys ${where}
+			`SELECT ${API_KEY_COLUMNS} FROM named_api_keys ${where}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
@@ -1188,12 +1195,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const nextSequence = head.sequence + 1
 			sql.exec(
-				`INSERT INTO audit_records (
-					id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-					previous_head_hash, content_hash, head_hash,
-					redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-					occurred_at_ms
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO audit_records (${AUDIT_RECORD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				input.id,
 				input.workspace_id,
 				nextSequence,
@@ -1230,14 +1232,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	// 4. Workspace Budgets (per workspace TenantDO)
 	// =========================================================================
 	const getWorkspaceBudget = (id: string): TenantWorkspaceBudgetRecord | null => {
-		const row = sqlOne(
-			sql,
-			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-			        unpriced_period_key
-			 FROM workspace_budgets WHERE id = ?`,
-			id,
-		)
+		const row = sqlOne(sql, `SELECT ${BUDGET_COLUMNS} FROM workspace_budgets WHERE id = ?`, id)
 		return row === undefined ? null : decodeWorkspaceBudget(row)
 	}
 
@@ -1263,10 +1258,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		sql.transaction(() => {
 			const rows = sqlAll(
 				sql,
-				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-				        unpriced_period_key
-				 FROM workspace_budgets
+				`SELECT ${BUDGET_COLUMNS} FROM workspace_budgets
 				 WHERE workspace_id = ? AND status = 'active' AND scope_kind = 'workspace' AND metric = 'storage_bytes'
 				 ORDER BY created_at ASC, id ASC`,
 				input.workspace_id,
@@ -1321,9 +1313,24 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
 		readonly period_key: string
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
 		readonly now_ms?: number
-	}): TenantBudgetMutationResult =>
+	}): TenantBudgetCreateResult =>
 		sql.transaction(() => {
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				const claim = sqlOne(
+					sql,
+					"SELECT fingerprint, resource_id FROM idempotency_keys WHERE scope = 'budget.create' AND key_hash = ?",
+					input.idempotency_key_hash,
+				)
+				if (claim !== undefined) {
+					const found = getWorkspaceBudget(rowString(claim, "resource_id"))
+					return rowString(claim, "fingerprint") !== input.fingerprint || found === null
+						? { ok: false as const, error: "idempotency_reused" as const }
+						: { ok: true as const, budget: found, created: false }
+				}
+			}
 			if (getWorkspaceBudget(input.id) !== null) {
 				return { ok: false as const, error: "already_exists" as const }
 			}
@@ -1364,8 +1371,18 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				ts,
 			)
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('budget.create', ?, ?, ?, '{}', ?)",
+					input.idempotency_key_hash,
+					input.fingerprint,
+					input.id,
+					ts,
+				)
+			}
 			return {
 				ok: true as const,
+				created: true,
 				budget: {
 					id: input.id,
 					workspace_id: input.workspace_id,
@@ -1547,10 +1564,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-			        unpriced_period_key
-			 FROM workspace_budgets WHERE ${clauses.join(" AND ")}
+			`SELECT ${BUDGET_COLUMNS} FROM workspace_budgets WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
@@ -1599,10 +1613,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		const ts = input.now_ms ?? now()
 		const rows = sqlAll(
 			sql,
-			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-			        unpriced_period_key
-			 FROM workspace_budgets
+			`SELECT ${BUDGET_COLUMNS} FROM workspace_budgets
 			 WHERE workspace_id = ? AND status = 'active' AND action = 'block' ${APPLIES_TO_SCOPE}
 			 ORDER BY created_at ASC, id ASC`,
 			input.workspace_id,
@@ -1645,10 +1656,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		for (;;) {
 			const rows: Array<SqlRow> = sqlAll(
 				sql,
-				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-				        active_since, unpriced_since, unpriced_period_key
-				 FROM workspace_budgets
+				`SELECT ${BUDGET_COLUMNS}, active_since, unpriced_since FROM workspace_budgets
 				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
 				 ${cursor === undefined ? "" : "AND (created_at, id) > (?, ?)"}
 				 ORDER BY created_at ASC, id ASC LIMIT ?`,
@@ -1829,14 +1837,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}
 
 	const getWebhookEndpointRaw = (id: string): TenantWebhookEndpointRecord | null => {
-		const row = sqlOne(
-			sql,
-			`SELECT id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision,
-			        secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
-			        failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
-			 FROM webhook_endpoints WHERE id = ?`,
-			id,
-		)
+		const row = sqlOne(sql, `SELECT ${WEBHOOK_COLUMNS} FROM webhook_endpoints WHERE id = ?`, id)
 		return row === undefined ? null : decodeWebhookEndpoint(row)
 	}
 
@@ -1931,11 +1932,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				return { ok: false as const, error: "invalid_url" as const }
 			}
 			sql.exec(
-				`INSERT INTO webhook_endpoints (
-					id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision,
-					secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
-					failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
-				) VALUES (?, ?, 'active', ?, ?, ?, ?, 1, 1, ?, 0, '', 0, 0, 0, 0, ?, ?)`,
+				`INSERT INTO webhook_endpoints (${WEBHOOK_COLUMNS}) VALUES (?, ?, 'active', ?, ?, ?, ?, 1, 1, ?, 0, '', 0, 0, 0, 0, ?, ?)`,
 				input.id,
 				input.workspace_id,
 				input.url,
@@ -2546,10 +2543,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision,
-			        secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
-			        failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
-			 FROM webhook_endpoints WHERE ${clauses.join(" AND ")}
+			`SELECT ${WEBHOOK_COLUMNS} FROM webhook_endpoints WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)

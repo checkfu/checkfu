@@ -18,7 +18,7 @@ import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { PlanRow } from "./Plan.ts"
-import { fingerprint, remoteChanged } from "./Resources.ts"
+import { hashJson, remoteChanged } from "./Resources.ts"
 import type { ProjectChannel } from "./Source.ts"
 
 type Api = CheckfuClient["api"]
@@ -69,7 +69,7 @@ const channelState = (channel: InboundChannel) => ({
 	),
 })
 
-export const channelHash = (channel: InboundChannel): string => fingerprint(channelState(channel))
+export const channelHash = (channel: InboundChannel): string => hashJson(channelState(channel))
 
 const same = (left: unknown, right: unknown) =>
 	canonicalProjectJson(left) === canonicalProjectJson(right)

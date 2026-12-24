@@ -415,10 +415,8 @@ describe("Session agent overrides", () => {
 					})
 
 					expect(
-						(yield* post(`/v1/sessions/${startedBody.id}/runtime`, {
-							harness: "pi",
-							model: "gpt-4o-mini",
-						})).status,
+						(yield* post(`/v1/sessions/${startedBody.id}/runtime`, { model: "gpt-4o-mini" }))
+							.status,
 					).toBe(200)
 					expect(
 						(yield* post(`/v1/sessions/${startedBody.id}/events`, {
@@ -481,6 +479,30 @@ describe("Session agent overrides", () => {
 						effort: "high",
 						system: null,
 					})
+
+					const backedUp = yield* create(
+						{ model: { id: "gpt-4o-mini", fallbacks: [{ id: "claude-sonnet-5-5" }] } },
+						true,
+					)
+					const backedUpBody = (yield* json(backedUp)) as SessionBody & { readonly id: string }
+					expect(backedUpBody.overrides).toEqual({
+						model: { id: "gpt-4o-mini", fallbacks: [{ id: "claude-sonnet-5-5" }] },
+					})
+					yield* waitForSession(
+						apiFetch,
+						backedUpBody.id,
+						(session) => session.status === "idle" && session.turn === 1,
+					)
+					expect(requests.at(-1)).toMatchObject({
+						modelId: "gpt-4o-mini",
+						fallbacks: [{ provider: "anthropic", modelId: "claude-sonnet-5-5" }],
+					})
+					expect(
+						(yield* create(
+							{ model: { id: "gpt-4o-mini", fallbacks: [{ id: "not-a-model" }] } },
+							false,
+						)).status,
+					).toBe(400)
 
 					const unsupported = yield* create({ model: "not-a-model" }, false)
 					expect(unsupported.status).toBe(400)
@@ -1032,7 +1054,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						})
 					const agent = yield* create("/v1/agents", {
 						name: "Second Pi previews",
-						harness: "pi",
 						model: "anthropic/claude-sonnet-5-5",
 					})
 					const second = yield* create("/v1/sessions", {
@@ -4053,6 +4074,24 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			},
 			{
 				event: {
+					_tag: "session.model_fallback",
+					from: "anthropic/first",
+					to: "openai/second",
+					error_type: "model_overloaded",
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_24`,
+					seq: 24,
+					type: "session.model_fallback",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					from: "anthropic/first",
+					to: "openai/second",
+					error_type: "model_overloaded",
+				},
+			},
+			{
+				event: {
 					_tag: "session.subagent_idle",
 					subagent_session_id: "sess_child",
 					subagent_turn: 2,
@@ -4060,8 +4099,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					subagent_usage: { input_tokens: 3, output_tokens: 4 },
 				},
 				expectedJson: {
-					id: `sevt_${sessionId}_24`,
-					seq: 24,
+					id: `sevt_${sessionId}_25`,
+					seq: 25,
 					type: "session.subagent_idle",
 					created_at: "2026-01-01T00:00:00.000Z",
 					processed_at: "2026-01-01T00:00:00.000Z",
@@ -4069,6 +4108,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					subagent_turn: 2,
 					subagent_stop_reason: { type: "end_turn" },
 					subagent_usage: { input_tokens: 3, output_tokens: 4 },
+				},
+			},
+			{
+				event: {
+					_tag: "session.machine_used",
+					reason: "background_process",
+					machine: { started_at: at, duration_ms: 1200 },
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_26`,
+					seq: 26,
+					type: "session.machine_used",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					reason: "background_process",
+					machine: { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1200 },
 				},
 			},
 		]
@@ -4844,7 +4899,7 @@ describe("Session model change", () => {
 						method: "POST",
 						path: `/v1/sessions/${id}/runtime`,
 						headers: AUTH_HEADERS,
-						body: { harness: "pi", model: "gpt-4o-mini" },
+						body: { model: "gpt-4o-mini" },
 					})
 					expect(changed.status).toBe(200)
 					expect(savedWorkspaces).toEqual(saved)
@@ -4875,10 +4930,9 @@ describe("Session delete", () => {
 						})
 					const path = `/v1/sessions/${deleted.id}`
 					yield* sendAndSettle(apiFetch, deleted.id, ["Hello"], 1)
-					expect(
-						(yield* call("POST", `${path}/runtime`, { harness: "pi", model: "gpt-4o-mini" }))
-							.status,
-					).toBe(200)
+					expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o-mini" })).status).toBe(
+						200,
+					)
 					yield* sendAndSettle(apiFetch, deleted.id, ["Again"], 2)
 
 					unreachable.add(conversationName(deleted.id, 1))

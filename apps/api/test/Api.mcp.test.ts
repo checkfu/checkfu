@@ -761,7 +761,7 @@ const BILLING = {
 }
 
 describe("OpenAPI toolsets on agents", () => {
-	it("validates the harness model before importing a toolset and keeps the committed version on refusal", async () => {
+	it("validates the model before importing a toolset and keeps the committed version on refusal", async () => {
 		const tools = [
 			{
 				type: "openapi_toolset",
@@ -773,10 +773,9 @@ describe("OpenAPI toolsets on agents", () => {
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const alternate = { harness: "pi", model: "claude-sonnet-4-6" }
+					const alternate = { model: "claude-sonnet-4-6" }
 					const unsupported = yield* call("POST", "/v1/agents", {
 						name: "Billing",
-						harness: "pi",
 						model: "unsupported-model-fixture",
 						tools,
 					})
@@ -792,7 +791,6 @@ describe("OpenAPI toolsets on agents", () => {
 					const edited = yield* call("POST", agent, { ...alternate, version: 1 })
 					expect(edited.body).toMatchObject({
 						version: 2,
-						harness: "pi",
 						model: { id: "claude-sonnet-4-6" },
 					})
 					expect(edited.body.tools).toHaveLength(1)
@@ -806,7 +804,6 @@ describe("OpenAPI toolsets on agents", () => {
 					const current = yield* call("GET", agent)
 					expect(current.body).toMatchObject({
 						version: 2,
-						harness: "pi",
 						model: { id: "claude-sonnet-4-6" },
 					})
 
@@ -817,7 +814,6 @@ describe("OpenAPI toolsets on agents", () => {
 					expect(imported.status).toBe(200)
 					expect(imported.body).toMatchObject({
 						version: 3,
-						harness: alternate.harness,
 						tools: [{ type: "openapi_toolset", name: "billing_reports" }],
 					})
 					expect(imports).toBe(2)
@@ -979,7 +975,7 @@ describe("OpenAPI toolsets on agents", () => {
 					const empty = yield* create("")
 					expect(empty.status).toBe(400)
 					expect(empty.body.error.message).toBe(
-						'A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at ["tools"][0]["document_url"]',
+						"A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at tools[0].document_url",
 					)
 					const sourceless = yield* call("POST", "/v1/agents", {
 						name: "Billing",
@@ -988,7 +984,7 @@ describe("OpenAPI toolsets on agents", () => {
 					})
 					expect(sourceless.status).toBe(400)
 					expect(sourceless.body.error.message).toBe(
-						'An openapi_toolset needs exactly one of operations, document or document_url.\n  at ["tools"][0]',
+						"An openapi_toolset needs exactly one of operations, document or document_url.\n  at tools[0]",
 					)
 					const blocked = yield* create("https://documents.internal/openapi.json")
 					expect(blocked.status).toBe(400)
@@ -1026,7 +1022,7 @@ describe("OpenAPI toolsets on agents", () => {
 					}),
 				).toEqual([
 					400,
-					'The custom tool name "bash" is taken by a built-in tool.\n  at ["tools"][0]["name"]',
+					'The custom tool name "bash" is taken by a built-in tool.\n  at tools[0].name',
 				])
 				expect(
 					yield* refusal({
@@ -1035,17 +1031,14 @@ describe("OpenAPI toolsets on agents", () => {
 						description: "d",
 						input_schema: { type: "string" },
 					}),
-				).toEqual([
-					400,
-					'An input_schema must have type "object".\n  at ["tools"][0]["input_schema"]',
-				])
+				).toEqual([400, 'An input_schema must have type "object".\n  at tools[0].input_schema'])
 				expect(yield* refusal({ type: "agent_toolset", bogus: 1 })).toEqual([
 					400,
-					'Unknown field "bogus". Expected one of "type", "prewarm", "default_config", "configs".\n  at ["tools"][0]["bogus"]',
+					'Unknown field "bogus". Expected one of "type", "prewarm", "default_config", "configs".\n  at tools[0].bogus',
 				])
 				expect(yield* refusal({ type: "nope" })).toEqual([
 					400,
-					'Expected one of mcp_toolset, custom, openapi_toolset, agent_toolset, browser_toolset\n  at ["tools"][0]["type"]',
+					"Expected one of mcp_toolset, custom, openapi_toolset, agent_toolset, browser_toolset\n  at tools[0].type",
 				])
 			}),
 		)

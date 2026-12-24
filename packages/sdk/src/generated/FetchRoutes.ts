@@ -152,7 +152,7 @@ export const automationsRunsRetrieve =
 	"automations.runs.retrieve GET /v1/automations/{automation_id}/runs/{run} 0" as SdkFetchRoute<"automations.runs.retrieve">
 export const budgetsArchive =
 	"budgets.archive POST /v1/budgets/{budget_id}/archive 0" as SdkFetchRoute<"budgets.archive">
-export const budgetsCreate = "budgets.create POST /v1/budgets 24" as SdkFetchRoute<"budgets.create">
+export const budgetsCreate = "budgets.create POST /v1/budgets 26" as SdkFetchRoute<"budgets.create">
 export const budgetsList =
 	"budgets.list GET /v1/budgets 0 page limit order include_archived" as SdkFetchRoute<"budgets.list">
 export const budgetsPause =
@@ -340,7 +340,7 @@ export const memoryStoresMemoriesVersionsList =
 export const memoryStoresMemoriesVersionsRetrieve =
 	"memoryStores.memories.versions.retrieve GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id} 0" as SdkFetchRoute<"memoryStores.memories.versions.retrieve">
 export const modelsList =
-	"models.list GET /v1/models 0 harness page limit search include_unusable" as SdkFetchRoute<"models.list">
+	"models.list GET /v1/models 0 page limit search include_unusable" as SdkFetchRoute<"models.list">
 export const modelsRetrieve =
 	"models.retrieve GET /v1/models/{model_id} 0" as SdkFetchRoute<"models.retrieve">
 export const oauthClientsCreate =
@@ -421,6 +421,14 @@ export const sessionsOutputsHistory =
 	"sessions.outputs.history GET /v1/sessions/{session_id}/outputs/history 0 page limit order" as SdkFetchRoute<"sessions.outputs.history">
 export const sessionsOutputsRetrieve =
 	"sessions.outputs.retrieve GET /v1/sessions/{session_id}/outputs 0" as SdkFetchRoute<"sessions.outputs.retrieve">
+export const sessionsProcessesList =
+	"sessions.processes.list GET /v1/sessions/{session_id}/processes 0" as SdkFetchRoute<"sessions.processes.list">
+export const sessionsProcessesOutput =
+	"sessions.processes.output GET /v1/sessions/{session_id}/processes/{process_id}/output 0 after" as SdkFetchRoute<"sessions.processes.output">
+export const sessionsProcessesStart =
+	"sessions.processes.start POST /v1/sessions/{session_id}/processes 24" as SdkFetchRoute<"sessions.processes.start">
+export const sessionsProcessesStop =
+	"sessions.processes.stop POST /v1/sessions/{session_id}/processes/{process_id}/stop 0" as SdkFetchRoute<"sessions.processes.stop">
 export const sessionsResourcesAdd =
 	"sessions.resources.add POST /v1/sessions/{session_id}/resources 24" as SdkFetchRoute<"sessions.resources.add">
 export const sessionsResourcesDelete =

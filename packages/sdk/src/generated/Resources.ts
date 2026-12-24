@@ -1764,6 +1764,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getOutputs">,
 		EndpointJsonBody<"sessions", "getOutputs">
 	>
+	readonly "sessions.processes.list": OperationShape<
+		EndpointParams<"sessions", "listProcesses">,
+		EndpointQuery<"sessions", "listProcesses">,
+		RequestBody<"sessions", "listProcesses">,
+		EndpointSuccess<"sessions", "listProcesses">,
+		EndpointJsonSuccess<"sessions", "listProcesses">,
+		EndpointJsonBody<"sessions", "listProcesses">
+	>
+	readonly "sessions.processes.output": OperationShape<
+		EndpointParams<"sessions", "readProcessOutput">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		RequestBody<"sessions", "readProcessOutput">,
+		EndpointSuccess<"sessions", "readProcessOutput">,
+		EndpointJsonSuccess<"sessions", "readProcessOutput">,
+		EndpointJsonBody<"sessions", "readProcessOutput">
+	>
+	readonly "sessions.processes.start": OperationShape<
+		EndpointParams<"sessions", "startProcess">,
+		EndpointQuery<"sessions", "startProcess">,
+		RequestBody<"sessions", "startProcess">,
+		EndpointSuccess<"sessions", "startProcess">,
+		EndpointJsonSuccess<"sessions", "startProcess">,
+		EndpointJsonBody<"sessions", "startProcess">
+	>
+	readonly "sessions.processes.stop": OperationShape<
+		EndpointParams<"sessions", "stopProcess">,
+		EndpointQuery<"sessions", "stopProcess">,
+		RequestBody<"sessions", "stopProcess">,
+		EndpointSuccess<"sessions", "stopProcess">,
+		EndpointJsonSuccess<"sessions", "stopProcess">,
+		EndpointJsonBody<"sessions", "stopProcess">
+	>
 	readonly "sessions.resources.add": OperationShape<
 		EndpointParams<"sessions", "addResource">,
 		EndpointQuery<"sessions", "addResource">,
@@ -5962,29 +5994,29 @@ export class EffectBudgetsResource {
 	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
 	create(
 		params: RequestBody<"budgets", "create">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"budgets", "create">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"budgets", "create">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"budgets", "create">, CheckfuSdkError>
 	create(
 		params: RequestBody<"budgets", "create">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"budgets", "create"> | WithResponse<EndpointSuccess<"budgets", "create">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("budgets.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.budgets.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.budgets.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("budgets", "create", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -10670,7 +10702,7 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"models", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -10692,7 +10724,6 @@ export class EffectModelsResource {
 				executeWithRetries(this.#runtime, "checkfu.models.list", "idempotent", options, () =>
 					this.#runtime.raw.models.list({
 						query: {
-							...(params?.["harness"] === undefined ? {} : { harness: params["harness"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["search"] === undefined ? {} : { search: params["search"] }),
@@ -10708,7 +10739,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -10723,7 +10754,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -10738,7 +10769,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID. */
+	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed. */
 	retrieve(
 		modelId: PathParam<"models", "get", "model_id">,
 		options: WithResponseRequestOptions<never>,
@@ -12095,6 +12126,195 @@ export class EffectSessionsOutputsResource {
 	}
 }
 
+export class EffectSessionsProcessesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine. */
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listProcesses">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listProcesses">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listProcesses">
+		| WithResponse<EndpointSuccess<"sessions", "listProcesses">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listProcesses", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listProcesses({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404. */
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "readProcessOutput">>, CheckfuSdkError>
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "readProcessOutput">, CheckfuSdkError>
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "readProcessOutput">
+		| WithResponse<EndpointSuccess<"sessions", "readProcessOutput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "readProcessOutput", {
+					session_id: sessionId,
+					process_id: processId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.output", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.output",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.readProcessOutput({
+									params: pathParams,
+									query: params?.["after"] === undefined ? {} : { after: params?.["after"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. */
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "startProcess">>, CheckfuSdkError>
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "startProcess">, CheckfuSdkError>
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "startProcess">
+		| WithResponse<EndpointSuccess<"sessions", "startProcess">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "startProcess", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.start", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.start",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.startProcess({
+									params: pathParams,
+									payload: requestPayload("sessions", "startProcess", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "startProcess" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404. */
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "stopProcess">>, CheckfuSdkError>
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "stopProcess">, CheckfuSdkError>
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "stopProcess">
+		| WithResponse<EndpointSuccess<"sessions", "stopProcess">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "stopProcess", {
+					session_id: sessionId,
+					process_id: processId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.stop", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.stop",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.stopProcess({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsResourcesResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -13292,6 +13512,7 @@ export class EffectSessionsResource {
 	readonly events: EffectSessionsEventsResource
 	readonly inputs: EffectSessionsInputsResource
 	readonly outputs: EffectSessionsOutputsResource
+	readonly processes: EffectSessionsProcessesResource
 	readonly resources: EffectSessionsResourcesResource
 	readonly runs: EffectSessionsRunsResource
 	readonly turns: EffectSessionsTurnsResource
@@ -13304,6 +13525,7 @@ export class EffectSessionsResource {
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.inputs = new EffectSessionsInputsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
+		this.processes = new EffectSessionsProcessesResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.runs = new EffectSessionsRunsResource(runtime)
 		this.turns = new EffectSessionsTurnsResource(runtime)

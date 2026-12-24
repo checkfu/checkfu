@@ -34,7 +34,6 @@ it("runs the documented quickstart.mts example using CHECKFU_BASE_URL and CHECKF
 					version: 1,
 					current_version_id: "agv_qs_1",
 					name: "Assistant",
-					harness: "pi",
 					model: { id: "anthropic/claude-sonnet-5-5" },
 					system: null,
 					description: null,

@@ -11,9 +11,9 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 const runtimeTask = "Summarize the reading notes."
-const originalRuntime = { harness: "pi", model: "gpt-4o-mini" } as const
-const alternateRuntime = { harness: "pi", model: "claude-sonnet-4-6" } as const
-const incompatibleRuntime = { harness: "pi", model: "unknown-unsupported-model-v0" } as const
+const originalRuntime = { model: "gpt-4o-mini" } as const
+const alternateRuntime = { model: "claude-sonnet-4-6" } as const
+const incompatibleRuntime = { model: "unknown-unsupported-model-v0" } as const
 
 it.skipIf(!required && !chrome)(
 	"changes a Session runtime model in Chrome and keeps its original message and file",
@@ -34,7 +34,6 @@ it.skipIf(!required && !chrome)(
 					try {
 						const agent = await owner.agents.create({
 							name: "Reading assistant",
-							harness: originalRuntime.harness,
 							model: originalRuntime.model,
 						})
 						const environment = await owner.environments.create({ name: "Reading room" })
@@ -58,12 +57,8 @@ it.skipIf(!required && !chrome)(
 							return current.status === "idle" && current.turn === 1 ? current : undefined
 						}, "the initial Session turn to settle")
 
-						const persisted = async (
-							runtime: { readonly harness: string; readonly model: string },
-							generation: number,
-						) => {
+						const persisted = async (runtime: { readonly model: string }, generation: number) => {
 							const latest = await owner.sessions.retrieve(session.id)
-							assert.equal(latest.runtime?.harness, runtime.harness)
 							assert.equal(latest.runtime?.model.id, runtime.model)
 							assert.equal(latest.runtime?.generation, generation)
 							assert.equal(latest.agent.model.id, originalRuntime.model)

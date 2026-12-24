@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema"
 import { CredentialReference } from "../Providers/Credentials.ts"
 import { BuiltinTools } from "../Protocol/BuiltinTools.ts"
 import { Subagents } from "../Protocol/Subagents.ts"
+import { TurnModels } from "../Harness/TurnContract.ts"
 
 /** Schema describing an admitted Pi turn execution context. */
 export const PiAdmittedExecution = Schema.Struct({
@@ -20,6 +21,7 @@ export const PiAdmittedExecution = Schema.Struct({
 	networking: Schema.optionalKey(EnvironmentNetworking),
 	streamIdleTimeoutSeconds: Schema.optionalKey(PositiveInt),
 	maxIdenticalToolCalls: Schema.optionalKey(PositiveInt),
+	turnModels: Schema.optionalKey(TurnModels),
 	scriptsEndAtMs: Schema.optionalKey(PositiveInt),
 })
 /** Decoded execution context for an admitted Pi turn. */

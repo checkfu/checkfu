@@ -391,7 +391,6 @@ const readmeAgent = {
 	type: "agent",
 	name: "README fixture",
 	version: 1,
-	harness: "pi",
 	model: { id: "fixture-model" },
 	system: null,
 	description: null,
@@ -1032,14 +1031,13 @@ it(
 
 const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) => withTestApi(use)
 
-const originalRuntime = { harness: "pi", model: "gpt-4o-mini" } as const
-const alternateRuntime = { harness: "pi", model: "claude-sonnet-4-6" } as const
-const incompatibleRuntime = { harness: "pi", model: "unknown-unsupported-model-v0" } as const
+const originalRuntime = { model: "gpt-4o-mini" } as const
+const alternateRuntime = { model: "claude-sonnet-4-6" } as const
+const incompatibleRuntime = { model: "unknown-unsupported-model-v0" } as const
 
 const startRuntimeSelectionJourney = async (owner: Checkfu) => {
 	const agent = await owner.agents.create({
 		name: "Reading assistant",
-		harness: originalRuntime.harness,
 		model: originalRuntime.model,
 	})
 	const environment = await owner.environments.create({ name: "Reading room" })
@@ -1059,18 +1057,12 @@ const startRuntimeSelectionJourney = async (owner: Checkfu) => {
 			setTimeout(resolve, 10)
 		})
 	}
-	const switched = (
-		runtime: { readonly harness: string; readonly model: string },
-		generation: number,
-	) => ({
+	const switched = (runtime: { readonly model: string }, generation: number) => ({
 		id: session.id,
-		agent: { id: agent.id, harness: originalRuntime.harness, model: { id: originalRuntime.model } },
-		runtime: { harness: runtime.harness, model: { id: runtime.model }, generation },
+		agent: { id: agent.id, model: { id: originalRuntime.model } },
+		runtime: { model: { id: runtime.model }, generation },
 	})
-	const persisted = async (
-		runtime: { readonly harness: string; readonly model: string },
-		generation: number,
-	) => {
+	const persisted = async (runtime: { readonly model: string }, generation: number) => {
 		expect(await owner.sessions.retrieve(session.id)).toMatchObject(switched(runtime, generation))
 	}
 	return { id: session.id, switched, persisted }
@@ -1170,7 +1162,7 @@ for (const surface of ["cli", "yaml"] as const) {
 				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 				try {
 					const journey = await startRuntimeSelectionJourney(owner)
-					const select = async ({ harness, model }: { harness: string; model: string }) => {
+					const select = async ({ model }: { model: string }) => {
 						const args = [
 							cli,
 							"--base-url",
@@ -1183,16 +1175,14 @@ for (const surface of ["cli", "yaml"] as const) {
 							journey.id,
 						]
 						if (surface === "cli") {
-							args.push("--harness", harness, "--model", model)
+							args.push("--model", model)
 						}
 						const child = execute(consumerNode, args, {
 							cwd: consumer,
 							env: env({ CHECKFU_API_KEY: TEST_API_KEY }),
 							timeout: 10_000,
 						})
-						child.child.stdin?.end(
-							surface === "yaml" ? `harness: ${harness}\nmodel: ${model}\n` : "",
-						)
+						child.child.stdin?.end(surface === "yaml" ? `model: ${model}\n` : "")
 						return JSON.parse((await child).stdout) as unknown
 					}
 					expect(await select(alternateRuntime)).toMatchObject(
@@ -1220,7 +1210,7 @@ it(
 			const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 			try {
 				const journey = await startRuntimeSelectionJourney(owner)
-				const select = async (runtime: { harness: string; model: string }) => {
+				const select = async (runtime: { model: string }) => {
 					const { stdout } = await execute(
 						consumerNode,
 						[

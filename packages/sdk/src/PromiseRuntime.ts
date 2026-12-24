@@ -1,3 +1,4 @@
+import { fieldPath } from "./FieldPath.ts"
 import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import type { SessionTransportOptions } from "./SessionSocket.ts"
 import {
@@ -615,7 +616,7 @@ export const encodeJsonBody = (body: unknown): Uint8Array<ArrayBuffer> => {
 				parent === undefined ? [] : [...parent, Array.isArray(holder) ? Number(key) : key]
 			if (isEffectRedacted(original)) {
 				throw invalidRequest(
-					`Invalid request body: Expected a string or secret(value) from @checkfu/sdk\n  at ${path.map((part) => `[${JSON.stringify(part)}]`).join("")}`,
+					`Invalid request body: Expected a string or secret(value) from @checkfu/sdk\n  at ${fieldPath(path)}`,
 				)
 			}
 			const sent = revealSecret(original) ?? value

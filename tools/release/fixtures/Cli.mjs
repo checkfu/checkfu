@@ -720,14 +720,11 @@ const selected = await run([
 	"sessions",
 	"select-runtime",
 	...sessionId,
-	"--harness",
-	"pi",
 	"--model",
 	"claude-sonnet-4-6",
 ])
 assert.equal(selected.agent.version, 2)
 assert.deepEqual(selected.runtime, {
-	harness: "pi",
 	model: { id: "claude-sonnet-4-6" },
 	generation: 1,
 })
@@ -1047,6 +1044,19 @@ for (const args of [
 	["move-file", "--from", "/workspace/note.txt", "--to", "/workspace/moved.txt"],
 ]) {
 	await assert.rejects(run(["sessions:workspace", ...args, ...sessionId]))
+}
+// This API has no machines to ask.
+await assert.rejects(
+	run(["sessions:processes", "list", ...sessionId]),
+	/workspace cannot be reached here/,
+)
+await assert.rejects(
+	run(["sessions:processes", "start", ...sessionId, "--command", "true", "--cwd", "relative"]),
+)
+for (const command of ["output", "stop"]) {
+	await assert.rejects(
+		run(["sessions:processes", command, ...sessionId, "--process-id", "p000000000000"]),
+	)
 }
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])

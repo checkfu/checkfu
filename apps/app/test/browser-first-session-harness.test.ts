@@ -39,12 +39,12 @@ it.skipIf(!required && !chrome)(
 				baseURL: baseUrl,
 				apiKey: TEST_API_KEY,
 			})
-			const searches: Array<string | null> = []
+			let searches = 0
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
-				const { pathname, search, searchParams } = new URL(request.url)
+				const { pathname, search } = new URL(request.url)
 				if (request.method === "GET" && pathname === "/v1/models") {
-					searches.push(searchParams.get("harness"))
+					searches += 1
 				}
 				return fetch(new Request(baseUrl + pathname + search, request))
 			}
@@ -52,7 +52,7 @@ it.skipIf(!required && !chrome)(
 				expect((await sdk.agents.list()).data).toEqual([])
 				expect((await sdk.environments.list()).data).toEqual([])
 				expect((await sdk.sessions.list()).data).toEqual([])
-				const [piSuggestion] = (await sdk.models.list({ harness: "pi", limit: 1 })).data
+				const [piSuggestion] = (await sdk.models.list({ limit: 1 })).data
 				assert.ok(piSuggestion)
 				await withDashboard(
 					forward,
@@ -75,7 +75,7 @@ it.skipIf(!required && !chrome)(
 							await fill("#session-setup-agent", "Reading room assistant")
 							await fill("#session-setup-instructions", instructions)
 							await click("Browse models")
-							await until(() => searches.includes("pi"), "the Pi model search")
+							await until(() => searches > 0, "the model search")
 							await until(
 								() =>
 									evaluate<boolean>(
@@ -92,7 +92,6 @@ it.skipIf(!required && !chrome)(
 							expect((await sdk.agents.list()).data.map(({ id }) => id)).toEqual([agent.id])
 							expect(await sdk.agents.retrieve(agent.id)).toMatchObject({
 								name: "Reading room assistant",
-								harness: "pi",
 								model: { id: model },
 								system: instructions,
 								version: 1,

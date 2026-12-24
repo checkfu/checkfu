@@ -1,7 +1,18 @@
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { SessionAgentOverrides } from "@checkfu/sdk/Schemas"
-export { SessionAgentOverrides, SessionRuntime } from "@checkfu/sdk/Schemas"
+import {
+	AgentHarness,
+	SessionAgentOverrides,
+	SessionRuntime as PublicSessionRuntime,
+} from "@checkfu/sdk/Schemas"
+export { SessionAgentOverrides } from "@checkfu/sdk/Schemas"
+
+/** The runtime a session stores. The API reports it without the harness. */
+export const SessionRuntime = Schema.Struct({
+	...PublicSessionRuntime.fields,
+	harness: AgentHarness,
+})
+export type SessionRuntime = typeof SessionRuntime.Type
 
 export const SessionOverridesText = Schema.String
 

@@ -63,8 +63,8 @@ it.skipIf(!required && !chrome)(
 				})
 				try {
 					const [observed, curator, environment, memory, credential] = await Promise.all([
-						sdk.agents.create({ name: "Support reader", harness: "pi", model: "gpt-4o-mini" }),
-						sdk.agents.create({ name: "Lesson curator", harness: "pi", model: "gpt-4o-mini" }),
+						sdk.agents.create({ name: "Support reader", model: "gpt-4o-mini" }),
+						sdk.agents.create({ name: "Lesson curator", model: "gpt-4o-mini" }),
 						sdk.environments.create({ name: "Learning workspace" }),
 						sdk.memoryStores.create({ name: "Support lessons" }),
 						sdk.providerCredentials.create({

@@ -8,6 +8,7 @@ import {
 	agentProjectDefinition,
 	automationProjectDefinition,
 	canonicalProjectJson,
+	lockedProjectJson,
 	maxProjectSourceBytes,
 	savedAutomationDefinition,
 } from "./Project.ts"
@@ -83,7 +84,6 @@ export const automationGraphYaml = (graph: typeof AutomationGraph.Encoded): stri
 
 export const agentDefinitionYaml = ({
 	name,
-	harness,
 	replies_only,
 	model,
 	description,
@@ -105,12 +105,13 @@ export const agentDefinitionYaml = ({
 	YAML.stringify(
 		{
 			name,
-			...(harness === undefined || harness === "pi" ? {} : { harness }),
 			...(replies_only === undefined ? {} : { replies_only }),
 			model:
 				typeof model === "string"
 					? model
-					: model.provider_credential_id === undefined && model.effort === undefined
+					: model.provider_credential_id === undefined &&
+						  model.effort === undefined &&
+						  !model.fallbacks?.length
 						? model.id
 						: model,
 			...(description === undefined || description === null ? {} : { description }),
@@ -157,13 +158,13 @@ const projectFiles = async (
 	kind: "agent" | "automation",
 	stem: string,
 	file: string,
-	definition: unknown,
+	definition: { readonly kind: string; readonly body: object },
 	baseUrl: string,
 	text: string,
 ) => {
 	const hash = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(canonicalProjectJson(definition)),
+		new TextEncoder().encode(lockedProjectJson(definition)),
 	)
 	const lock = {
 		version: 1 as const,

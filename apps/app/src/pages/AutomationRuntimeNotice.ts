@@ -3,7 +3,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 
-const Runtime = { harness: Schema.String, model: Schema.String }
+const Runtime = { model: Schema.String }
 
 export const AutomationRuntimeNotice = Html.component({
 	name: "AutomationRuntimeNotice",

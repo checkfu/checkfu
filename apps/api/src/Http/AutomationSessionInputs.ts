@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { isDefaultSessionInputs } from "../Session/SessionInputs.ts"
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
@@ -89,7 +90,7 @@ export const sessionInputsOf = (payload: SessionInputsPayload, current: Automati
 		machine_credentials: payload.machine_credentials ?? current.machine_credentials,
 		custom_tools: payload.custom_tools ?? current.custom_tools,
 		approvals: payload.approvals ?? current.approvals,
-	}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+	}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, requestSchemaMessage(error))))
 
 export { isDefaultSessionInputs }
 

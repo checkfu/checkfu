@@ -1,4 +1,3 @@
-import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { listModels } from "../model-search-api.ts"
@@ -78,7 +77,6 @@ export const OpenApiInput = Schema.Union([
 ])
 export const Draft = Schema.Struct({
 	name: Schema.String,
-	harness: Schema.Literals(["", ...AGENT_HARNESSES]),
 	repliesOnly: Schema.Boolean,
 	model: Schema.String,
 	modelEffort: Schema.optional(Schema.NullOr(ReasoningEffort)),
@@ -102,7 +100,6 @@ export const Draft = Schema.Struct({
 
 const ModelsKey = Schema.Struct({
 	search: Schema.String,
-	harness: Schema.optionalKey(Schema.Literals(AGENT_HARNESSES)),
 })
 const ModelPage = Schema.Struct({
 	rows: Schema.Array(Schema.Struct({ id: Schema.String })),
@@ -122,10 +119,10 @@ export class ListModels extends Query.InfiniteService<ListModels>()("dashboard/A
 	error: CollectionError,
 	staleTime: 30_000,
 }) {
-	static readonly layer = this.toLayer(({ search, harness }, cursor) =>
+	static readonly layer = this.toLayer(({ search }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await listModels(search, harness, Option.getOrUndefined(cursor), signal)
+				const page = await listModels(search, Option.getOrUndefined(cursor), signal)
 				return { rows: page.data, cursor: Option.getOrNull(cursor), next: page.next_page }
 			},
 			catch: collectionError,

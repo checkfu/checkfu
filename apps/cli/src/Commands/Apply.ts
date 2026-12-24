@@ -54,7 +54,7 @@ const flags = {
 	prune: Flag.Boolean("prune").pipe(
 		Flag.withDefault(false),
 		Flag.withDescription(
-			"Archive tracked Agents, Environments, and Automations, and revoke tracked Channels, whose files are gone",
+			"Archive tracked Agents, Environments, Automations, and Budgets, delete tracked Webhooks, and revoke tracked Channels, whose files are gone",
 		),
 	),
 	rotateSecrets: Flag.Boolean("rotate-secrets").pipe(
@@ -155,15 +155,25 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			Option.isNone(command.transform) &&
 			(command.format === "pretty" ||
 				(command.format === "auto" && (yield* stdio.stdoutIsTerminal)))
-		for (const { file, name, channel } of applied.setups) {
-			for (const line of [
+		const webhooks = new Set(
+			plan.resources.flatMap(({ row, source }) =>
+				source.definition.kind === "webhook" && row.action === "create" ? [row.file] : [],
+			),
+		)
+		for (const line of [
+			...applied.rows.flatMap(({ file, id }) =>
+				webhooks.has(file)
+					? [
+							`${file}: created without showing its signing secret. Get one with: checkfu webhooks rotate-secret --webhook-id ${id}`,
+						]
+					: [],
+			),
+			...applied.setups.flatMap(({ file, name, channel }) => [
 				`${file}: ${name} channel ${channel.id}`,
 				...channelStatusLines(name, channel),
-			]) {
-				yield* human
-					? writeStdoutLine(escapeTerminalControlCharacters(line))
-					: writeStderrLine(line)
-			}
+			]),
+		]) {
+			yield* human ? writeStdoutLine(escapeTerminalControlCharacters(line)) : writeStderrLine(line)
 		}
 	})
 
@@ -184,6 +194,6 @@ export const applyCommand = Command.make("apply", flags, (options) =>
 	}),
 ).pipe(
 	Command.withDescription(
-		"Preview and apply Agent, Environment, Automation, Memory Store, Vault, and Channel definitions from YAML, JSON, or Markdown files. Start with checkfu apply . --dry-run.",
+		"Preview and apply Agent, Environment, Automation, Memory Store, Vault, Webhook, Budget, and Channel definitions from YAML, JSON, or Markdown files. Start with checkfu apply . --dry-run.",
 	),
 )

@@ -460,8 +460,9 @@ const resourcesOf = (model: Model, search: Search) =>
 			]
 const singleChoice = ({ items, more, waiting, failed }: typeof ListState.Type) =>
 	!more && !waiting && failed === null && items.length === 1 ? items[0]?.id : undefined
-const agentIdOf = (model: Model, props: Props) =>
-	model.agent ?? props.pin?.id ?? singleChoice(props.agents) ?? ""
+const startingAgent = (props: Props) =>
+	props.pin?.id ?? props.search.agent ?? singleChoice(props.agents)
+const agentIdOf = (model: Model, props: Props) => model.agent ?? startingAgent(props) ?? ""
 const environmentIdOf = (model: Model, props: Props) =>
 	model.environment ?? singleChoice(props.environments) ?? ""
 const draftSaving = (model: Model) =>
@@ -480,7 +481,7 @@ const draftEdited = (model: Model, props: Props) =>
 	model.sourceMessage !== null ||
 	model.title !== "" ||
 	model.spendLimit !== (props.reused?.spendLimit ?? "") ||
-	(model.agent !== null && model.agent !== (props.pin?.id ?? singleChoice(props.agents))) ||
+	(model.agent !== null && model.agent !== startingAgent(props)) ||
 	model.selectedRevision !== null ||
 	(model.environment !== null &&
 		model.environment !== (props.search.environment || singleChoice(props.environments))) ||
@@ -1679,7 +1680,10 @@ export function renderSessionDraft<Message>(
 	const { artifact, artifact_version, artifact_use, ...setup } = search
 	const { mcp_accounts, ...withoutTestAccounts } = search
 	const { agent, agent_version, ...withoutAgent } = withoutTestAccounts
-	const pin = parsePin(agent, agent_version)
+	const pin =
+		agent !== undefined && agent.trim() !== "" && agent_version === undefined
+			? null
+			: parsePin(agent, agent_version)
 	const artifactPin = parsePin(artifact, artifact_version)
 	const testAccounts = parseSessionTestAccounts(mcp_accounts)
 	const recoverSetup = (

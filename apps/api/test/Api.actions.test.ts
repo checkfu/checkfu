@@ -1373,13 +1373,12 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
-	it("validates built-in tool configurations and retains them across harness changes", async () => {
+	it("validates built-in tool configurations and retains them across model changes", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const toolset = { type: "agent_toolset", default_config: { enabled: false } }
 				interface Body {
 					readonly replies_only?: boolean
-					readonly harness?: string
 					readonly model?: string
 					readonly mcp_servers?: ReadonlyArray<unknown>
 					readonly tools?: ReadonlyArray<unknown>
@@ -1421,7 +1420,6 @@ describe("tool calls that wait on an answer", () => {
 					"is reserved for built-in tools",
 				)
 				const managed = yield* create({
-					harness: "pi",
 					model: "anthropic/claude-sonnet-5-5",
 					tools: [toolset],
 				})
@@ -1432,7 +1430,6 @@ describe("tool calls that wait on an answer", () => {
 				expect(agent.body.tools).toEqual([toolset])
 				const path = `/v1/agents/${agent.body.id}`
 				const moved = yield* call("POST", path, {
-					harness: "pi",
 					model: "anthropic/claude-sonnet-5-5",
 				})
 				expect(moved).toMatchObject({ status: 200, body: { tools: [toolset] } })
@@ -1445,12 +1442,11 @@ describe("tool calls that wait on an answer", () => {
 				})
 				expect(created.status).toBe(201)
 				const runtime = yield* call("POST", `/v1/sessions/${created.body.id}/runtime`, {
-					harness: "pi",
 					model: "gpt-4o-mini",
 				})
 				expect(runtime).toMatchObject({
 					status: 200,
-					body: { agent: { tools: [toolset] }, runtime: { harness: "pi" } },
+					body: { agent: { tools: [toolset] }, runtime: { model: { id: "gpt-4o-mini" } } },
 				})
 			}),
 		)
@@ -2373,20 +2369,20 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("refuses unsupported harness selection on agent creation", async () => {
+	it("refuses a harness on agent creation", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const result = yield* call("POST", "/v1/agents", {
-					name: "Unsupported research",
-					harness: "unsupported",
-					model: "research-v1",
+					name: "Researcher",
+					harness: "pi",
+					model: "gpt-4o-mini",
 				})
 				expect(result.status).toBe(400)
 			}),
 		)
 	})
 
-	it("keys agent creation by its resolved harness and canonical tool schema", async () => {
+	it("keys agent creation by its canonical tool schema", async () => {
 		const fingerprints: Array<string | undefined> = []
 		await world(
 			(call) =>
@@ -2397,9 +2393,7 @@ describe("custom tools", () => {
 					expect(created.status).toBe(201)
 					const empty = yield* call("POST", "/v1/agents", { ...named, tools: [] }, key)
 					expect([empty.status, empty.body]).toEqual([created.status, created.body])
-					const explicitPi = yield* call("POST", "/v1/agents", { ...named, harness: "pi" }, key)
-					expect([explicitPi.status, explicitPi.body]).toEqual([created.status, created.body])
-					expect(fingerprints).toHaveLength(3)
+					expect(fingerprints).toHaveLength(2)
 					expect(new Set(fingerprints).size).toBe(1)
 					const differentModel = yield* call(
 						"POST",
@@ -2625,7 +2619,7 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("preserves subagents when changing a Pi Session's model and refuses unsupported harnesses", async () => {
+	it("preserves subagents when changing a Session's model", async () => {
 		await world((call, harness) =>
 			Effect.gen(function* () {
 				const env = yield* call("POST", "/v1/environments", { name: "Env" })
@@ -2643,18 +2637,12 @@ describe("custom tools", () => {
 				expect(created.status).toBe(201)
 				const id = created.body.id as string
 				const selected = yield* call("POST", `/v1/sessions/${id}/runtime`, {
-					harness: "pi",
 					model: "gpt-4o",
 				})
 				expect(selected).toMatchObject({
 					status: 200,
-					body: { runtime: { harness: "pi", model: { id: "gpt-4o" } } },
+					body: { runtime: { model: { id: "gpt-4o" } } },
 				})
-				const refused = yield* call("POST", `/v1/sessions/${id}/runtime`, {
-					harness: "unsupported",
-					model: "gpt-4o",
-				})
-				expect(refused.status).toBe(400)
 				const current = yield* call("GET", `/v1/sessions/${id}`)
 				expect(current.status).toBe(200)
 				expect(current.body.runtime).toEqual(selected.body.runtime)
@@ -2747,12 +2735,11 @@ describe("custom tools", () => {
 					replies_only: true,
 				})
 				interface Body {
-					readonly harness?: string
 					readonly model?: string
 					readonly replies_only?: boolean
 					readonly tools?: ReadonlyArray<unknown>
 					readonly subagents?: {
-						readonly max_concurrent: number
+						readonly max_concurrent?: number
 						readonly agents?: ReadonlyArray<{ readonly agent_id: string }>
 					}
 				}
@@ -2778,6 +2765,9 @@ describe("custom tools", () => {
 					"not an active agent",
 				)
 				yield* refused({ subagents: { max_concurrent: 9 } }, "max_concurrent")
+				const defaulted = yield* create({ subagents: {} })
+				expect(defaulted.status).toBe(201)
+				expect(defaulted.body.subagents).toEqual({ max_concurrent: 4 })
 				yield* refused({ tools: [{ ...LOOKUP, name: "subagent" }] }, "taken by a built-in tool")
 
 				const lead = yield* create({
@@ -2813,11 +2803,6 @@ describe("custom tools", () => {
 					subagents: { max_concurrent: 1 },
 				})
 				expect(moved.body.subagents).toEqual({ max_concurrent: 1 })
-				const away = yield* call("POST", `/v1/agents/${lead.body.id}`, {
-					harness: "unsupported",
-					model: "anthropic/claude-sonnet-5-5",
-				})
-				expect(away.status).toBe(400)
 			}),
 		)
 	}, 30_000)
