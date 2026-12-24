@@ -1635,7 +1635,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "e6ff9484224c10097169af4526dc2cebcd7c5174e20e0a1f209589f29c08b6fc"
+						"schemaHash": "9d2abf04b65f7c2fd412ecfd8951ae7c7a3ea5e7df991f54db2a1a720a99e9d1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1735,7 +1735,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1ceabf02141f474d12b2005abb0653aa9638cdabfd41569aec504cf5c0f45dcb"
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -2078,7 +2078,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "d7cee3d9b9c06a9213a2268b26b6667dd05daf245ba659d2cee28d5d722a50c6"
+						"schemaHash": "18c1b065897a41b6cff4bb8b1930c182afd2fd56df495d95418cf2ea535ec800"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3112,7 +3112,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "4c77315f0a032632313082674e183a45a7cba631a8cdcd1cbd767ef7f3c79cf4"
+						"schemaHash": "225011feb305c4a9284bf4345fa588516eba3e27d060c5d2078196ece76f5113"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3205,7 +3205,7 @@
 							"trigger",
 							"type"
 						],
-						"schemaHash": "cecd72999c5724407f5a941d2cd523364a5784a81c5239b574e41baf5f0c6188"
+						"schemaHash": "9a56734a5fa16ecd4d1720cbf82534d60dc9e81fdc1122a0fb171e2ef90bc808"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3839,7 +3839,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "4c77315f0a032632313082674e183a45a7cba631a8cdcd1cbd767ef7f3c79cf4"
+						"schemaHash": "225011feb305c4a9284bf4345fa588516eba3e27d060c5d2078196ece76f5113"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3932,7 +3932,7 @@
 							"trigger",
 							"type"
 						],
-						"schemaHash": "cecd72999c5724407f5a941d2cd523364a5784a81c5239b574e41baf5f0c6188"
+						"schemaHash": "9a56734a5fa16ecd4d1720cbf82534d60dc9e81fdc1122a0fb171e2ef90bc808"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10349,7 +10349,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "4c4effd1da8ce5a0d67af255439d1b8c81845a28cf0cf00bd86d99d07db26e0f"
+					"schemaHash": "0997fd56334f41b7e58f12768fc7cddb15f72b75700e7e788f1b6bacca6a6370"
 				},
 				"responses": {
 					"201": {
@@ -10399,7 +10399,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1ceabf02141f474d12b2005abb0653aa9638cdabfd41569aec504cf5c0f45dcb"
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10480,7 +10480,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "443f72bc4b6c695d85c8feeea66ac7031824981fc5d86dc3001da45493c9e820"
+					"schemaHash": "6fa1a6d042d37c194502ff265bcbebbbad2bbb501e49eaa7f4380d7d5869111c"
 				},
 				"responses": {
 					"200": {
@@ -10530,7 +10530,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1ceabf02141f474d12b2005abb0653aa9638cdabfd41569aec504cf5c0f45dcb"
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10638,7 +10638,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1ceabf02141f474d12b2005abb0653aa9638cdabfd41569aec504cf5c0f45dcb"
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11082,7 +11082,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1ceabf02141f474d12b2005abb0653aa9638cdabfd41569aec504cf5c0f45dcb"
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11191,7 +11191,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1ceabf02141f474d12b2005abb0653aa9638cdabfd41569aec504cf5c0f45dcb"
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21163,7 +21163,7 @@
 			"AgentDraft": {
 				"fields": ["base_version", "changes", "updated_at"],
 				"required": ["base_version", "changes", "updated_at"],
-				"schemaHash": "5884af7c282a9ff2a92e899d4028ce991950bebad1ed5ed87b9576ccb083c83f"
+				"schemaHash": "a36d33cbe7588c0fc483a1fab2f44f5409c45f129669966ef9b500b49846bef3"
 			},
 			"AgentGitIdentity": {
 				"fields": ["email", "name"],
@@ -22121,7 +22121,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "519c01e920a3eb6cabcaa4ee3139095b473200a5f6773064515f278838d41d48"
+				"schemaHash": "29076742f0ef4265a09bb23cc35212facb827da3cad5efa3dcf59eb0ef8f1b79"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -22200,7 +22200,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "acd62cefc32eebd469f8f3175b4702df7fd645a5095afc3cdf67a39e291dbcca"
+				"schemaHash": "4a08b53480e697a53c4ea37a00d06970ecf93eb9c0c47052e0837d55a04f67f1"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -22470,7 +22470,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "1d24495ab7325d1f2c7d6dc5a60519c5d795b7867082a4a5006e67e45fe83ef9"
+				"schemaHash": "9a53eb345d396e065244f9fcd50e3c3cc74119aa6d704045a536bcd998c9f5cb"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],
@@ -35995,7 +35995,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "00ed188cc6c9d2f68e0cdee4e3084d081ba643f5e885644028b22714c275952d"
+			"schemaHash": "1e5c30cb897c367bafc13a0670b6fc90d80f3188e8a8704e5046598c7e38a65b"
 		},
 		"automation": {
 			"fields": [

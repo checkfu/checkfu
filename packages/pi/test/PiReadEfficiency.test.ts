@@ -1065,13 +1065,14 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 				(call) =>
 					call.minEntryId !== undefined && call.maxEntryId === call.minEntryId && call.limit === 1,
 			)
-			// Note: 64 tool calls + 1 user + 3 assistants + 65 tool results = ~69 entries => 9 pages in 1 pass (vs 18 pages in 2 passes).
+			// One user, three assistant and a result entry for every call and the overflow, eight to a page, read once.
+			const onePass = Math.ceil((MAX_TOOL_CALLS_PER_TURN + 5) / 8)
 			const ascendingRangeScans = rootScans.filter(
 				(call) => call.order === "ascending" && call.minEntryId !== undefined,
 			)
 			expect(headLookups).toHaveLength(0)
 			expect(singleAnswerLookups).toHaveLength(0)
-			expect(ascendingRangeScans.length).toBeLessThanOrEqual(11)
+			expect(ascendingRangeScans.length).toBeLessThanOrEqual(onePass + 2)
 		} finally {
 			await backend.close()
 		}

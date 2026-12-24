@@ -27,7 +27,7 @@ export const MAX_SESSION_INITIAL_MESSAGES_BYTES = 1024 * 1024
 export const MAX_MESSAGE_TEXT_LENGTH = 16_384
 export const IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const
 export const MAX_MESSAGE_IMAGES = 8
-export const MAX_TOOL_CALLS_PER_TURN = 64
+export const MAX_TOOL_CALLS_PER_TURN = 500
 export const MAX_TOOL_INPUT_JSON_LENGTH = 16_384
 export const MAX_SESSION_BODY_BYTES = 2 * 1024 * 1024
 /** The most messages one history import call writes. */
