@@ -1065,6 +1065,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/vaults/{vault_id}/credentials",
 						"/v1/vaults/{vault_id}/credentials/{credential_id}",
 						"/v1/vaults/{vault_id}/credentials/{credential_id}/archive",
+						"/v1/vaults/{vault_id}/tool_calls",
 						"/v1/webhooks",
 						"/v1/webhooks/{webhook_id}",
 						"/v1/webhooks/{webhook_id}/deliveries",

@@ -209,6 +209,8 @@ export const evalRunsRetrieve =
 	"evalRuns.retrieve GET /v1/eval_runs/{eval_run_id} 0" as SdkFetchRoute<"evalRuns.retrieve">
 export const evalSetsCreate =
 	"evalSets.create POST /v1/eval_sets 24" as SdkFetchRoute<"evalSets.create">
+export const evalSetsDelete =
+	"evalSets.delete DELETE /v1/eval_sets/{eval_set_id} 0" as SdkFetchRoute<"evalSets.delete">
 export const evalSetsList =
 	"evalSets.list GET /v1/eval_sets 0 page limit" as SdkFetchRoute<"evalSets.list">
 export const evalSetsRetrieve =
@@ -490,6 +492,8 @@ export const vaultsCredentialsRetrieve =
 	"vaults.credentials.retrieve GET /v1/vaults/{vault_id}/credentials/{credential_id} 0" as SdkFetchRoute<"vaults.credentials.retrieve">
 export const vaultsCredentialsUpdate =
 	"vaults.credentials.update POST /v1/vaults/{vault_id}/credentials/{credential_id} 24" as SdkFetchRoute<"vaults.credentials.update">
+export const vaultsToolCallsCreate =
+	"vaults.toolCalls.create POST /v1/vaults/{vault_id}/tool_calls 24" as SdkFetchRoute<"vaults.toolCalls.create">
 export const webhooksCreate =
 	"webhooks.create POST /v1/webhooks 26" as SdkFetchRoute<"webhooks.create">
 export const webhooksDelete =

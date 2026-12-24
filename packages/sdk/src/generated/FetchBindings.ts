@@ -2230,6 +2230,24 @@ export class EvalSetsResource {
 		)
 	}
 
+	/** Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them. */
+	delete(
+		evalSetId: PromiseOperationTypes["evalSets.delete"]["path"]["eval_set_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalSets.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalSets.delete",
+				method: "DELETE",
+				path: "/v1/eval_sets/{eval_set_id}",
+				safety: "idempotent",
+			},
+			{ path: { eval_set_id: evalSetId } },
+			options,
+		)
+	}
+
 	/** List the workspace's eval sets, newest first. Continue with next_page until it is null. */
 	list(
 		params?: PromiseOperationTypes["evalSets.list"]["query"],
@@ -5229,17 +5247,46 @@ export class VaultsCredentialsResource {
 	}
 }
 
+export class VaultsToolCallsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. */
+	create(
+		vaultId: PromiseOperationTypes["vaults.toolCalls.create"]["path"]["vault_id"],
+		params: PromiseOperationTypes["vaults.toolCalls.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["vaults.toolCalls.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "vaults.toolCalls.create",
+				method: "POST",
+				path: "/v1/vaults/{vault_id}/tool_calls",
+				safety: "pre-commit-only",
+			},
+			{ path: { vault_id: vaultId }, body: params },
+			options,
+		)
+	}
+}
+
 export class VaultsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly catalogCredentials: VaultsCatalogCredentialsResource
 	readonly connectSessions: VaultsConnectSessionsResource
 	readonly credentials: VaultsCredentialsResource
+	readonly toolCalls: VaultsToolCallsResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.catalogCredentials = new VaultsCatalogCredentialsResource(runtime)
 		this.connectSessions = new VaultsConnectSessionsResource(runtime)
 		this.credentials = new VaultsCredentialsResource(runtime)
+		this.toolCalls = new VaultsToolCallsResource(runtime)
 	}
 
 	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
@@ -7114,6 +7161,7 @@ export type JsonAutomationRepositoryParams = {
 		| { readonly type: "pull_request"; readonly number: number }
 		| null
 	readonly depth?: number
+	readonly sparse_paths?: ReadonlyArray<string>
 	readonly mount_path?: string
 }
 export type JsonMemoryStoreParams = {
@@ -7696,19 +7744,6 @@ export type JsonAutomationCronScheduleInput = {
 	readonly timezone: string
 }
 export type JsonAutomationOnceScheduleInput = { readonly type: "once"; readonly at: string }
-export type JsonAutomationRepositoryParamsInput = {
-	readonly type: "github_repository"
-	readonly url: string
-	readonly access?: "read_write" | "read_only" | undefined
-	readonly checkout?:
-		| { readonly type: "branch"; readonly name: string }
-		| { readonly type: "commit"; readonly sha: string }
-		| { readonly type: "pull_request"; readonly number: number }
-		| null
-		| undefined
-	readonly depth?: number | undefined
-	readonly mount_path?: string | undefined
-}
 export type JsonMemoryStoreParamsInput = {
 	readonly type: "memory_store"
 	readonly memory_store_id: string
@@ -7726,12 +7761,6 @@ export type JsonFileMountParamsInput = {
 	readonly file_id: string
 	readonly mount_path?: string | null | undefined
 }
-export type JsonAutomationSessionResourceInputInput =
-	| JsonAutomationRepositoryParamsInput
-	| JsonMemoryStoreParamsInput
-	| JsonArtifactMountParamsInput
-	| JsonSkillMountParamsInput
-	| JsonFileMountParamsInput
 export type JsonAutomationTargetInput = string | null
 export type JsonAutomationModelNodeInput = {
 	readonly type: "model"
@@ -7758,6 +7787,20 @@ export type JsonAutomationConsolidateNodeInput = {
 		readonly conflict: JsonAutomationTargetInput
 		readonly error: JsonAutomationTargetInput
 	}
+}
+export type JsonAutomationRepositoryParamsInput = {
+	readonly type: "github_repository"
+	readonly url: string
+	readonly access?: "read_write" | "read_only" | undefined
+	readonly checkout?:
+		| { readonly type: "branch"; readonly name: string }
+		| { readonly type: "commit"; readonly sha: string }
+		| { readonly type: "pull_request"; readonly number: number }
+		| null
+		| undefined
+	readonly depth?: number | undefined
+	readonly sparse_paths?: ReadonlyArray<string> | undefined
+	readonly mount_path?: string | undefined
 }
 export type JsonAutomationSessionResourceInput =
 	| JsonAutomationRepositoryParamsInput
@@ -8366,7 +8409,28 @@ export type JsonCreateAutomationBodyInput = {
 		| JsonAutomationOnceScheduleInput
 		| null
 		| undefined
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
+	readonly resources?:
+		| ReadonlyArray<
+				| {
+						readonly type: "github_repository"
+						readonly url: string
+						readonly access?: "read_write" | "read_only" | undefined
+						readonly checkout?:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
+							| null
+							| undefined
+						readonly depth?: number | undefined
+						readonly sparse_paths?: ReadonlyArray<string> | undefined
+						readonly mount_path?: string | undefined
+				  }
+				| JsonMemoryStoreParamsInput
+				| JsonArtifactMountParamsInput
+				| JsonSkillMountParamsInput
+				| JsonFileMountParamsInput
+		  >
+		| undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -8399,12 +8463,6 @@ export type JsonFileMountParams = {
 	readonly file_id: string
 	readonly mount_path?: string | null
 }
-export type JsonAutomationSessionResourceInput2 =
-	| JsonAutomationRepositoryParams
-	| JsonMemoryStoreParams
-	| JsonArtifactMountParams
-	| JsonSkillMountParams
-	| JsonFileMountParams
 export type JsonAutomationDraftDocument = {
 	readonly name: string
 	readonly description?: string | null
@@ -8422,7 +8480,25 @@ export type JsonAutomationDraftDocument = {
 		readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	}>
 	readonly schedule?: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInput2>
+	readonly resources?: ReadonlyArray<
+		| {
+				readonly type: "github_repository"
+				readonly url: string
+				readonly access?: "read_write" | "read_only"
+				readonly checkout?:
+					| { readonly type: "branch"; readonly name: string }
+					| { readonly type: "commit"; readonly sha: string }
+					| { readonly type: "pull_request"; readonly number: number }
+					| null
+				readonly depth?: number
+				readonly sparse_paths?: ReadonlyArray<string>
+				readonly mount_path?: string
+		  }
+		| JsonMemoryStoreParams
+		| JsonArtifactMountParams
+		| JsonSkillMountParams
+		| JsonFileMountParams
+	>
 	readonly vault_ids?: ReadonlyArray<string>
 	readonly mcp_server_credentials?: ReadonlyArray<{
 		readonly mcp_server_name: string
@@ -8477,7 +8553,28 @@ export type JsonAutomationDraftDocumentInput = {
 		| JsonAutomationOnceScheduleInput
 		| null
 		| undefined
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
+	readonly resources?:
+		| ReadonlyArray<
+				| {
+						readonly type: "github_repository"
+						readonly url: string
+						readonly access?: "read_write" | "read_only" | undefined
+						readonly checkout?:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
+							| null
+							| undefined
+						readonly depth?: number | undefined
+						readonly sparse_paths?: ReadonlyArray<string> | undefined
+						readonly mount_path?: string | undefined
+				  }
+				| JsonMemoryStoreParamsInput
+				| JsonArtifactMountParamsInput
+				| JsonSkillMountParamsInput
+				| JsonFileMountParamsInput
+		  >
+		| undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -8566,7 +8663,28 @@ export type JsonUpdateAutomationBodyInput = {
 		| JsonAutomationOnceScheduleInput
 		| null
 		| undefined
-	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
+	readonly resources?:
+		| ReadonlyArray<
+				| {
+						readonly type: "github_repository"
+						readonly url: string
+						readonly access?: "read_write" | "read_only" | undefined
+						readonly checkout?:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| { readonly type: "pull_request"; readonly number: number }
+							| null
+							| undefined
+						readonly depth?: number | undefined
+						readonly sparse_paths?: ReadonlyArray<string> | undefined
+						readonly mount_path?: string | undefined
+				  }
+				| JsonMemoryStoreParamsInput
+				| JsonArtifactMountParamsInput
+				| JsonSkillMountParamsInput
+				| JsonFileMountParamsInput
+		  >
+		| undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -9045,6 +9163,7 @@ export type JsonCreateEvalSetBodyInput = {
 	readonly cases: ReadonlyArray<JsonEvalCaseInput>
 	readonly graders: ReadonlyArray<JsonEvalGraderInput>
 }
+export type JsonEvalSetDeleted = { readonly id: string; readonly type: "eval_set_deleted" }
 export type JsonUpdateEvalSetBodyInput = {
 	readonly name?: string | undefined
 	readonly cases?: ReadonlyArray<JsonEvalCaseInput> | undefined
@@ -9180,7 +9299,10 @@ export type JsonListInboundChannelsResponse = {
 	readonly data: ReadonlyArray<JsonInboundChannel>
 	readonly next_page: string | null
 }
-export type JsonSendChannelMessageInput = { readonly text: string }
+export type JsonSendChannelMessageInput = {
+	readonly text: string
+	readonly files?: ReadonlyArray<{ readonly file_id: string }> | undefined
+}
 export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined
@@ -9383,6 +9505,7 @@ export type JsonGitHubRepositoryParamsInput = {
 		| null
 		| undefined
 	readonly depth?: number | undefined
+	readonly sparse_paths?: ReadonlyArray<string> | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonCreateSessionResourceInput =
@@ -9771,6 +9894,22 @@ export type JsonOAuthTokenEndpointAuthInput = "none" | "client_secret_basic" | "
 export type JsonCredentialDeleted = {
 	readonly id: string
 	readonly type: "vault_credential_deleted"
+}
+export type JsonCallVaultToolBodyInput = {
+	readonly mcp_server_url: string
+	readonly credential_id: string
+	readonly name: string
+	readonly arguments?: { readonly [key: string]: JsonValue } | undefined
+	readonly allow_writes?: boolean | undefined
+}
+export type JsonVaultToolCallResult = {
+	readonly type: "vault_tool_call"
+	readonly content: ReadonlyArray<
+		| { readonly type: "text"; readonly text: string }
+		| { readonly type: "image"; readonly data: string; readonly mime_type: string }
+	>
+	readonly structured_content?: JsonValue
+	readonly is_error: boolean
 }
 export type JsonWebhookEventSubscriptionInput =
 	| "*"
@@ -13169,6 +13308,12 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 		}
 	}
+	"evalSets.delete": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonEvalSetDeleted
+	}
 	"evalSets.list": {
 		readonly path: never
 		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
@@ -14863,6 +15008,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -14993,6 +15139,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15135,6 +15282,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15297,6 +15445,7 @@ export interface PromiseOperationTypes {
 								| null
 							readonly access: JsonRepositoryAccess
 							readonly depth?: number
+							readonly sparse_paths?: ReadonlyArray<string>
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -15424,6 +15573,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15554,6 +15704,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15684,6 +15835,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15808,6 +15960,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16351,6 +16504,7 @@ export interface PromiseOperationTypes {
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
+					readonly sparse_paths?: ReadonlyArray<string>
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -16430,6 +16584,7 @@ export interface PromiseOperationTypes {
 							| null
 						readonly access: JsonRepositoryAccess
 						readonly depth?: number
+						readonly sparse_paths?: ReadonlyArray<string>
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16505,6 +16660,7 @@ export interface PromiseOperationTypes {
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
+					readonly sparse_paths?: ReadonlyArray<string>
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -16577,6 +16733,7 @@ export interface PromiseOperationTypes {
 						| null
 					readonly access: JsonRepositoryAccess
 					readonly depth?: number
+					readonly sparse_paths?: ReadonlyArray<string>
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -17943,6 +18100,12 @@ export interface PromiseOperationTypes {
 					readonly updated_at: string
 					readonly archived_at: string | null
 			  }
+	}
+	"vaults.toolCalls.create": {
+		readonly path: { readonly vault_id: string }
+		readonly query: never
+		readonly body: JsonCallVaultToolBodyInput
+		readonly result: JsonVaultToolCallResult
 	}
 	"webhooks.create": {
 		readonly path: never

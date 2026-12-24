@@ -948,6 +948,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "evalSets_delete",
+		title: "Delete an eval set",
+		description:
+			"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
+		method: "DELETE",
+		path: "/v1/eval_sets/{eval_set_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+	},
+	{
 		name: "evalSets_list",
 		title: "List eval sets",
 		description:
@@ -2002,6 +2013,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/vaults/{vault_id}/archive",
 		readOnly: false,
 		idempotent: true,
+		destructive: true,
+	},
+	{
+		name: "vaults_callTool",
+		title: "Call a connected server's tool",
+		description:
+			"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again.",
+		method: "POST",
+		path: "/v1/vaults/{vault_id}/tool_calls",
+		readOnly: false,
+		idempotent: false,
 		destructive: true,
 	},
 	{

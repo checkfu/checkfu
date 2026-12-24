@@ -26,6 +26,7 @@ import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
+import { makeWithFileLinks } from "../Incoming/ChatFiles.ts"
 import { conversationChannel, InboundChannels } from "../Incoming/InboundChannels.ts"
 import type {
 	ChannelCreateRefusal,
@@ -38,6 +39,7 @@ import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { CheckfuApi } from "./Api.ts"
+import { requestOrigin } from "./DownloadLinks.ts"
 import { runSessionPrompt } from "./SessionsHandlers.ts"
 import {
 	RetryHint,
@@ -405,9 +407,7 @@ const receiverOrigin = (configured: string | undefined) =>
 		if (configured !== undefined) {
 			return configured
 		}
-		const request = yield* HttpServerRequest.HttpServerRequest
-		return (URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request)))
-			?.origin
+		return yield* requestOrigin
 	})
 
 const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => {
@@ -536,6 +536,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 			const sessions = yield* SessionClient
 			const runner = yield* SessionRunner
 			const tenants = yield* TenantClient
+			const withFileLinks = yield* makeWithFileLinks
 			/** The channel as answered, with an app manifest in its setup when its vendor takes one. */
 			const present = Effect.fnUntraced(function* (
 				channel: InboundChannel,
@@ -589,10 +590,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
 							)
 						}
-						const request = yield* HttpServerRequest.HttpServerRequest
-						const origin = (
-							URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-						)?.origin
+						const origin = yield* requestOrigin
 						if (credential === undefined) {
 							if (channelCreation(rest.type)?.create_without_credential !== true) {
 								return yield* reject(
@@ -699,7 +697,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
-						const { signing_secret, ...patch } = payload
+						const { signing_secret, ...changes } = payload
+						const origin = yield* requestOrigin
+						const patch = {
+							...changes,
+							...(origin === undefined ? {} : { api_origin: origin }),
+						}
 						const updated = yield* channels.update(
 							params.channel_id,
 							workspace,
@@ -902,13 +905,19 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
+						const text = yield* withFileLinks(
+							workspace,
+							yield* requestOrigin,
+							payload.text,
+							(payload.files ?? []).map(({ file_id }) => file_id),
+						)
 						const sent =
 							conversationChannel(params.conversation_id) === params.channel_id
 								? yield* channels.send(
 										params.channel_id,
 										workspace,
 										params.conversation_id,
-										payload.text,
+										text,
 										null,
 									)
 								: ({ status: "not_found" } as const)

@@ -619,6 +619,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "eval-sets",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/eval_sets/{eval_set_id}",
+			},
+			{
+				group: "eval-sets",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/eval_sets",
@@ -1364,6 +1370,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/vaults/{vault_id}/credentials/{credential_id}",
+			},
+			{
+				group: "vaults:tool-calls",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/vaults/{vault_id}/tool_calls",
 			},
 			{ group: "webhooks", name: "create", httpMethod: "POST", path: "/v1/webhooks" },
 			{

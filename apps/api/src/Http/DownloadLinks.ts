@@ -32,6 +32,13 @@ const decode = Schema.decodeUnknownOption(
 )
 const prefix = "dl1_"
 
+/** The public origin the request came in under. */
+export const requestOrigin = Effect.map(
+	HttpServerRequest.HttpServerRequest,
+	(request) =>
+		(URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request)))?.origin,
+)
+
 /** Sign immutable download coordinates with a key scoped to this token format. */
 export const makeDownloadLinks = Effect.gen(function* () {
 	const resolve = yield* makeSessionTokenSigningSecretResolver
@@ -42,20 +49,14 @@ export const makeDownloadLinks = Effect.gen(function* () {
 		}
 		return "checkfu/download/v1:" + secret
 	})
-	const create = (
+	const createAt = (
+		origin: string,
 		workspace: WorkspaceId,
 		target: typeof Target.Type,
 		sha256: string,
 		seconds: number,
 	) =>
 		Effect.gen(function* () {
-			const request = yield* HttpServerRequest.HttpServerRequest
-			const origin = (
-				URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-			)?.origin
-			if (!origin) {
-				return yield* reject(503, "Download origin is unavailable.")
-			}
 			const secret = yield* key
 			const expires = (yield* Clock.currentTimeMillis) + seconds * 1000
 			const token = yield* Effect.promise(() =>
@@ -64,6 +65,18 @@ export const makeDownloadLinks = Effect.gen(function* () {
 			const url = new URL(`/v1/${target.group}/${target.id}/download`, origin)
 			url.searchParams.set("token", token)
 			return { url: url.href, expires_at: DateTime.makeUnsafe(expires) }
+		})
+	const create = (
+		workspace: WorkspaceId,
+		target: typeof Target.Type,
+		sha256: string,
+		seconds: number,
+	) =>
+		Effect.gen(function* () {
+			const origin = yield* requestOrigin
+			return origin === undefined
+				? yield* reject(503, "Download origin is unavailable.")
+				: yield* createAt(origin, workspace, target, sha256, seconds)
 		})
 	const verify = (token: string, id: FileId | ArtifactId) =>
 		Effect.gen(function* () {
@@ -78,5 +91,5 @@ export const makeDownloadLinks = Effect.gen(function* () {
 			}
 			return claims.value
 		})
-	return { create, verify }
+	return { create, createAt, verify }
 })

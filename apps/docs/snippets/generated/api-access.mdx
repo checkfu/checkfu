@@ -119,6 +119,7 @@
 | `GET`    | `/v1/eval_runs/{eval_run_id}`                                                    | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/eval_runs`                                                                  | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/eval_sets/{eval_set_id}/runs`                                               | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `DELETE` | `/v1/eval_sets/{eval_set_id}`                                                    | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/eval_sets/{eval_set_id}`                                                    | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/eval_sets/{eval_set_id}`                                                    | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/eval_sets`                                                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
@@ -268,6 +269,7 @@
 | `POST`   | `/v1/vaults/{vault_id}/credentials/{credential_id}`                              | `root_key`, `named_key`                  | `vaults:write`               |                                   |
 | `GET`    | `/v1/vaults/{vault_id}/credentials`                                              | `root_key`, `named_key`                  | `vaults:read`                |                                   |
 | `POST`   | `/v1/vaults/{vault_id}/credentials`                                              | `root_key`, `named_key`                  | `vaults:write`               |                                   |
+| `POST`   | `/v1/vaults/{vault_id}/tool_calls`                                               | `root_key`, `named_key`                  | `vaults:write`               |                                   |
 | `DELETE` | `/v1/vaults/{vault_id}`                                                          | `root_key`, `named_key`                  | `vaults:write`               |                                   |
 | `GET`    | `/v1/vaults/{vault_id}`                                                          | `root_key`, `named_key`                  | `vaults:read`                |                                   |
 | `POST`   | `/v1/vaults/{vault_id}`                                                          | `root_key`, `named_key`                  | `vaults:write`               |                                   |

@@ -1464,6 +1464,7 @@ const askedResource = (resource: CreateSessionResource) => {
 				checkout: resource.checkout ?? null,
 				access: resource.access ?? "read_write",
 				...(resource.depth === undefined ? {} : { depth: resource.depth }),
+				...(resource.sparse_paths === undefined ? {} : { sparse_paths: resource.sparse_paths }),
 				...(resource.authorization_token === undefined ? {} : { requires_token: true as const }),
 			}
 		case "memory_store":
@@ -3661,19 +3662,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					) {
 						return yield* sessionView(current, agent)
 					}
-					if (Option.isSome(workspaces) && current.turn > 0) {
-						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
-							Effect.timeoutOption("6 seconds"),
-							Effect.tapError((error) =>
-								Effect.logWarning(
-									"Workspace checkpoint failed before runtime switch",
-									sessionId,
-									error.cause,
-								),
-							),
-							Effect.ignore,
-						)
-					}
 					const nextRuntime: SessionRuntime = {
 						harness: selectedHarness,
 						model,
@@ -5058,6 +5046,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 					}
 					return yield* reject(409, "The eval set changed during the update. Try again.")
+				}).pipe(handled),
+			)
+			.handle("deleteEvalSet", ({ params: { eval_set_id: id } }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					if (!(yield* tenants.forTenant(workspaceId).deleteEvalSet(workspaceId, id))) {
+						return yield* reject(404, `Eval set ${id} not found.`, { resource_id: id })
+					}
+					return { id, type: "eval_set_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("createEvalRun", ({ payload }) =>

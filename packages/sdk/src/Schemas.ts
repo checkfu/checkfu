@@ -2120,6 +2120,26 @@ export const RepositoryCloneDepth = Schema.Int.check(
 		"Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit.",
 })
 
+export const MAX_REPOSITORY_SPARSE_PATHS = 64
+
+/** The folders of a repository to check out, besides the files directly in its root and in their parents. */
+export const RepositorySparsePaths = Schema.Array(
+	Schema.String.check(
+		Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
+		Schema.isPattern(
+			/^(?!\.\.?(?:\/|$))[^/\0\n\r"\\*?[\]!#]+(?:\/(?!\.\.?(?:\/|$))[^/\0\n\r"\\*?[\]]+)*$/u,
+			{
+				expected: "a folder of the repository, such as packages/api",
+			},
+		),
+	),
+)
+	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_REPOSITORY_SPARSE_PATHS))
+	.annotate({
+		description:
+			"Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything.",
+	})
+
 export const CodingTaskMount = Schema.Struct({
 	source_task: Schema.optionalKey(SessionId),
 	mode: Schema.Literals(["patch", "pr"]),
@@ -2136,6 +2156,7 @@ export const GitHubRepositoryResource = Schema.Struct({
 	checkout: Schema.NullOr(RepositoryCheckout),
 	access: RepositoryAccess,
 	depth: Schema.optionalKey(RepositoryCloneDepth),
+	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
 })
 export type GitHubRepositoryResource = typeof GitHubRepositoryResource.Type
 
@@ -3460,6 +3481,7 @@ export const GitHubRepositoryParams = Schema.Struct({
 		}),
 	),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
+	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
 	mount_path: Schema.optionalKey(
 		RepositoryMountPath.annotate({
 			description: "Where the repository is cloned. Defaults to /workspace/<repository>.",
