@@ -849,10 +849,14 @@ export type AgentMemoryStores = typeof AgentMemoryStores.Type
 export const MAX_CONCURRENT_SUBAGENTS = 8
 export const MAX_SUBAGENT_AGENTS = 8
 
+const ConcurrentSubagents = Schema.Int.check(
+	Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
+)
+
 export const AgentSubagents = Schema.Struct({
-	max_concurrent: Schema.Int.check(
-		Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
-	).annotate({ description: "How many subagents may run at once" }),
+	max_concurrent: ConcurrentSubagents.annotate({
+		description: "How many subagents may run at once",
+	}),
 	agents: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
@@ -872,6 +876,16 @@ export const AgentSubagents = Schema.Struct({
 	),
 })
 export type AgentSubagents = typeof AgentSubagents.Type
+
+const DEFAULT_CONCURRENT_SUBAGENTS = 4
+
+/** An agent's subagents as a request sends them: a limit left out is the default. */
+export const RequestedAgentSubagents = Schema.Struct({
+	...AgentSubagents.fields,
+	max_concurrent: ConcurrentSubagents.annotate({
+		description: `How many subagents may run at once (default: ${DEFAULT_CONCURRENT_SUBAGENTS})`,
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_CONCURRENT_SUBAGENTS))),
+})
 
 export const MIN_REQUIRES_ACTION_TIMEOUT_SECONDS = 60
 export const MAX_REQUIRES_ACTION_TIMEOUT_SECONDS = 2_592_000

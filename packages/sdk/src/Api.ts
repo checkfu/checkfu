@@ -1,3 +1,4 @@
+import { formatIssue } from "./RequestFields.ts"
 import { RELEASE_VERSION } from "./ServerVersion.ts"
 import { MemberRole } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
@@ -215,6 +216,7 @@ import {
 	MAX_SESSION_RESOURCES,
 	AgentSkills,
 	AgentSubagents,
+	RequestedAgentSubagents,
 	RequiresActionTimeoutSeconds,
 	AgentGitIdentity,
 	AgentDefaultModelSpendLimit,
@@ -851,8 +853,6 @@ const routingKey = (issue: SchemaIssue.Issue): readonly [PropertyKey, string] | 
 	}
 }
 
-const formatIssue = SchemaIssue.makeFormatterDefault()
-
 // Of an openapi_toolset that failed each of its forms, the one form its keys pick, or one refusal.
 const OPENAPI_TOOLSET_FORM_KEYS = ["operations", "document", "document_url"] as const
 
@@ -1105,7 +1105,7 @@ export const CreateAgentBody = Schema.Struct({
 		}),
 	),
 	subagents: Schema.optionalKey(
-		Schema.NullOr(AgentSubagents).annotate({
+		Schema.NullOr(RequestedAgentSubagents).annotate({
 			description:
 				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off).",
 		}),
@@ -1129,6 +1129,8 @@ export const CreateAgentBody = Schema.Struct({
 })
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
+
+const REPLACEMENT_SUBAGENTS_DESCRIPTION = "Replacement subagent settings. null turns subagents off."
 
 /** Request body schema for updating an agent and creating a new version. */
 export const UpdateAgentBody = Schema.Struct({
@@ -1180,8 +1182,8 @@ export const UpdateAgentBody = Schema.Struct({
 		AgentSkills.annotate({ description: "Replacement list of the agent's skills" }),
 	),
 	subagents: Schema.optionalKey(
-		Schema.NullOr(AgentSubagents).annotate({
-			description: "Replacement subagent settings. null turns subagents off.",
+		Schema.NullOr(RequestedAgentSubagents).annotate({
+			description: REPLACEMENT_SUBAGENTS_DESCRIPTION,
 		}),
 	),
 	requires_action_timeout_seconds: Schema.optionalKey(
@@ -1231,9 +1233,12 @@ export const UpdateAgentBody = Schema.Struct({
 export type UpdateAgentBody = typeof UpdateAgentBody.Type
 
 /** The fields a draft changes: what an update sends, less its version check and its target. */
-export const AgentDraftChanges = Schema.Struct(
-	Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
-)
+export const AgentDraftChanges = Schema.Struct({
+	...Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(AgentSubagents).annotate({ description: REPLACEMENT_SUBAGENTS_DESCRIPTION }),
+	),
+})
 /** Decoded type of the fields a draft changes. */
 export type AgentDraftChanges = typeof AgentDraftChanges.Type
 
@@ -9683,7 +9688,8 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "listWorkspaceFiles" },
 				"x-checkfu-mcp": { name: "sessions_listWorkspaceFiles" },
 				"x-checkfu-cli": {
-					groupDescription: "Read and restore the files a session saved in its workspace",
+					groupDescription:
+						"Read, search, write, move, delete and restore the files a session saved in its workspace",
 					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
 				},
 			}),
@@ -13862,7 +13868,8 @@ export const CreateBudgetBody = Schema.Struct({
 	),
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({
-			description: "Warning threshold in metric units (defaults to 80% of hard_limit).",
+			description:
+				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
 		}),
 	),
 	hard_limit: PositiveInt.annotate({

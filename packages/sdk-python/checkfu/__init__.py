@@ -22,8 +22,9 @@ _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8
 
 
 # Only schema diagnostics with no submitted values are safe in tracebacks.
-_NAME = r'"[a-zA-Z_]\w*"'
-_PATH = rf"\n  at (?:\[(?:{_NAME}|[0-9]+)\])+"
+_KEY = r"[a-zA-Z_]\w*"
+_NAME = rf'"{_KEY}"'
+_PATH = rf"\n  at (?:{_KEY}|\[[0-9]+\])(?:\.{_KEY}|\[[0-9]+\])*"
 _VALIDATION = re.compile(
     rf"(?:Model ID must not be blank\.|Expected (?:string|a value with a length of at least [0-9]+)){_PATH}"
     rf"|(?:Missing field {_NAME}\."

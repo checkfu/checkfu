@@ -6835,7 +6835,7 @@ export type JsonSkillMountParamsInput = {
 	readonly artifact_id: string
 	readonly version?: number | undefined
 }
-export type JsonAgentSubagentsInput = {
+export type JsonRequestedAgentSubagentsInput = {
 	readonly max_concurrent: number
 	readonly agents?:
 		| ReadonlyArray<{ readonly agent_id: string; readonly version?: number | undefined }>
@@ -6874,7 +6874,7 @@ export type JsonCreateAgentBodyInput = {
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
-	readonly subagents?: JsonAgentSubagentsInput | null | undefined
+	readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | undefined
 	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
 	readonly default_model_spend_limit_micro_usd?: number | undefined
@@ -7024,7 +7024,7 @@ export type JsonUpdateAgentBodyInput = {
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
-	readonly subagents?: JsonAgentSubagentsInput | null | undefined
+	readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | null | undefined
 	readonly git_identity?: JsonAgentGitIdentityInput | null | undefined
 	readonly default_model_spend_limit_micro_usd?: number | null | undefined

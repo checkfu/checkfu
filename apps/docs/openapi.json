@@ -15097,7 +15097,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991,
-										"description": "Warning threshold in metric units (defaults to 80% of hard_limit)."
+										"description": "Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1)."
 									},
 									"hard_limit": {
 										"type": "integer",
@@ -29046,7 +29046,7 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 8,
-														"description": "How many subagents may run at once"
+														"description": "How many subagents may run at once (default: 4)"
 													},
 													"agents": {
 														"type": "array",
@@ -29071,7 +29071,6 @@
 														"maxItems": 8
 													}
 												},
-												"required": ["max_concurrent"],
 												"additionalProperties": false
 											},
 											{
@@ -35842,7 +35841,7 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 8,
-														"description": "How many subagents may run at once"
+														"description": "How many subagents may run at once (default: 4)"
 													},
 													"agents": {
 														"type": "array",
@@ -35867,7 +35866,6 @@
 														"maxItems": 8
 													}
 												},
-												"required": ["max_concurrent"],
 												"additionalProperties": false
 											},
 											{
@@ -40931,7 +40929,7 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 8,
-														"description": "How many subagents may run at once"
+														"description": "How many subagents may run at once (default: 4)"
 													},
 													"agents": {
 														"type": "array",
@@ -40956,7 +40954,6 @@
 														"maxItems": 8
 													}
 												},
-												"required": ["max_concurrent"],
 												"additionalProperties": false
 											},
 											{
@@ -125282,7 +125279,7 @@
 					"name": "sessions_listWorkspaceFiles"
 				},
 				"x-checkfu-cli": {
-					"groupDescription": "Read and restore the files a session saved in its workspace",
+					"groupDescription": "Read, search, write, move, delete and restore the files a session saved in its workspace",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -231595,12 +231592,14 @@
 					"started_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step started, in milliseconds since the Unix epoch."
 					},
 					"finished_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step finished, in milliseconds since the Unix epoch."
 					},
 					"visit": {
 						"type": "integer",
@@ -231989,12 +231988,14 @@
 					"started_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step started, in milliseconds since the Unix epoch."
 					},
 					"finished_at": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "When the step finished, in milliseconds since the Unix epoch."
 					},
 					"visit": {
 						"type": "integer",
