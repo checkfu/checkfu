@@ -136,7 +136,7 @@ import {
 } from "./Repository.ts"
 export { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, MAX_MOUNT_PATH_LENGTH } from "./PathSegment.ts"
 
-export { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathParameter.ts"
+export { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
 
 export const ResourceListCursor = Schema.String.check(
 	Schema.isPattern(/^\d{1,15}:[^/\\]+$/u, { expected: "a page token from this list's next_page" }),

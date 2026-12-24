@@ -295,6 +295,8 @@ const SAVE_STATE = "machine-save"
 const COMMANDS = "machine-active-commands"
 const UNKNOWN_PROBE = "machine-unknown-probe"
 const PROBE_MS = 30_000
+/** How long a machine that does not say what runs in it is kept. It is asked again each minute. */
+const UNANSWERED_MS = 3 * 60_000
 interface ActiveCommand {
 	readonly id: string
 	readonly incarnation: string
@@ -1233,7 +1235,7 @@ export const makeWorkspaceMachine = (options: {
 			}),
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
 			inMachine(call, signal, access)) satisfies InSandbox,
-		shouldStayAwake: async (): Promise<boolean> => {
+		shouldStayAwake: async (): Promise<boolean | "unanswered"> => {
 			if (busy()) {
 				return true
 			}
@@ -1278,13 +1280,13 @@ export const makeWorkspaceMachine = (options: {
 			}
 			const prior = options.store.get<{ incarnation: string; until: number }>(UNKNOWN_PROBE)
 			if (prior?.incarnation === before.incarnation) {
-				return prior.until > clock()
+				return prior.until > clock() ? "unanswered" : false
 			}
 			options.store.put(UNKNOWN_PROBE, {
 				incarnation: before.incarnation,
-				until: clock() + 2 * PROBE_MS,
+				until: clock() + UNANSWERED_MS,
 			})
-			return true
+			return "unanswered"
 		},
 		setUp,
 		settledSetup: async (): Promise<void> => {

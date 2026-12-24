@@ -1,4 +1,4 @@
-import { SINGLE_PATH_SEGMENT_MESSAGE } from "./PathParameter.ts"
+import { SINGLE_PATH_SEGMENT_MESSAGE } from "./PathSegment.ts"
 import * as Schema from "effect/Schema"
 
 export const MAX_IDENTIFIER_LENGTH = 256

@@ -283,10 +283,6 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		)
 	}
 
-	const deleteWorkspaceRuns = (workspaceId: string): void => {
-		sql.exec("DELETE FROM runs_index WHERE workspace_id = ?", workspaceId)
-	}
-
 	return {
 		recordRunIndex: recordRun,
 		listPeople: (workspace: string, after: string | null, limit: number) => {
@@ -309,6 +305,5 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		listRunIndex: listRuns,
 		groupRunIndex: groupRuns,
 		pruneRunIndex: pruneRuns,
-		deleteWorkspaceRunIndex: deleteWorkspaceRuns,
 	}
 }
