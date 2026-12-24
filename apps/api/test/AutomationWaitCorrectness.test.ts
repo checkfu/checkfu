@@ -22,7 +22,7 @@ import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { keyedSessionId } from "../src/Session/SessionKey.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
-import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
@@ -52,28 +52,6 @@ import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
 import type { AutomationStore, RunModelUsage } from "../src/Workflow/AutomationStore.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("ws_wait_correctness")
-
-const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
-	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
-		const stmt = db.prepare(query)
-		if (stmt.columns().length > 0) {
-			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
-		}
-		stmt.run(...bindings)
-		return []
-	},
-	transaction: <A>(fn: () => A): A => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const out = fn()
-			db.exec("COMMIT")
-			return out
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
-})
 
 const makeVirtualClock = (readNow: () => number, realClock: Clock.Clock): Clock.Clock => ({
 	currentTimeMillisUnsafe: () => readNow(),
@@ -143,7 +121,7 @@ const makeSharedAutomationCluster = (
 		if (store === undefined) {
 			const db = new DatabaseSync(":memory:")
 			autoDbs.set(automationId, db)
-			store = makeAutomationStore(wrapNodeSqlite(db), readNow)
+			store = makeAutomationStore(makeNodeDoSql(db), readNow)
 			autoStores.set(automationId, store)
 		}
 		return store
@@ -153,7 +131,7 @@ const makeSharedAutomationCluster = (
 		let entry = runEntries.get(runId)
 		if (entry === undefined) {
 			const db = new DatabaseSync(":memory:")
-			const sql = wrapNodeSqlite(db)
+			const sql = makeNodeDoSql(db)
 			let scheduledAt: number | null = null
 			let alarmSets = 0
 			const controller = makeAutomationRunObjectController({

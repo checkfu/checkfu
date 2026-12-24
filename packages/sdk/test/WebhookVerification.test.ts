@@ -264,7 +264,7 @@ describe("SDK WebhookVerification", () => {
 		).toBe(false)
 		await expect(
 			unwrapWebhookEvent(body, headers, { secret: SECRET_A, nowSeconds: now + 301 }),
-		).rejects.toThrow(/Invalid webhook signature/)
+		).rejects.toThrow(/Expired webhook timestamp/)
 
 		for (const badOptions of [
 			{ secret: SECRET_A, nowSeconds: Number.NaN },
@@ -443,9 +443,15 @@ describe("client.webhooks", () => {
 			await expect(client.webhooks.unwrap(body, await signed(SECRET_B))).rejects.toBeInstanceOf(
 				WebhookVerificationError,
 			)
-			await expect(client.webhooks.unwrap(body, await signed(SECRET_A, now - 301))).rejects.toThrow(
-				/expired timestamp/,
-			)
+			const good = await signed(SECRET_A)
+			for (const [reason, headers, options] of [
+				[/^Invalid webhook signature\./u, await signed(SECRET_B), {}],
+				[/^Expired webhook timestamp/u, await signed(SECRET_A, now - 301), {}],
+				[/^Missing webhook header\. .*webhook-signature/u, {}, {}],
+				[/^Invalid webhook signing secret\./u, good, { secret: "whsec_" }],
+			] as const) {
+				await expect(client.webhooks.unwrap(body, headers, options)).rejects.toThrow(reason)
+			}
 			await expect(
 				client.webhooks.unwrap(body, await signed(SECRET_A, now - 301), {
 					toleranceSeconds: 600,

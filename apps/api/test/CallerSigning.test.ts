@@ -4,6 +4,7 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeCallerSigning } from "../src/Connection/CallerSigning.ts"
 import {
 	makeAesGcmCustodyCipher,
@@ -23,22 +24,13 @@ const CLAIMS = {
 	actor: "alice",
 } as const
 
-const sqlOf = (db: DatabaseSync) => ({
-	exec: (query: string, ...bindings: ReadonlyArray<string | number | null>) => {
-		const statement = db.prepare(query)
-		if (statement.columns().length > 0) {
-			return statement.all(...bindings) as ReadonlyArray<object>
-		}
-		statement.run(...bindings)
-		return []
-	},
-	transaction: <A>(run: () => A) => run(),
-})
-
 const store = (cipher: CustodyCipherService) => {
 	const db = new DatabaseSync(":memory:")
 	let now = 1_800_000_000_000
-	const signing = makeCallerSigning(sqlOf(db), () => now, { cipher, scope: "caller-signing-keys" })
+	const signing = makeCallerSigning(makeNodeDoSql(db), () => now, {
+		cipher,
+		scope: "caller-signing-keys",
+	})
 	return {
 		db,
 		signing,
@@ -148,12 +140,12 @@ describe("caller tokens", () => {
 		const before = store(makeAesGcmCustodyCipher({ keys: ["first"] }))
 		await before.signing.sign(CLAIMS)
 		const [kept] = before.signing.publicKeys()
-		const rotated = makeCallerSigning(sqlOf(before.db), before.now, {
+		const rotated = makeCallerSigning(makeNodeDoSql(before.db), before.now, {
 			cipher: makeAesGcmCustodyCipher({ keys: ["second", "first"] }),
 			scope: "caller-signing-keys",
 		})
 		expect(rotated.rewrap("rotate")).toEqual({ updated: 1, skipped: 0, locked: 0 })
-		const afterOnly = makeCallerSigning(sqlOf(before.db), before.now, {
+		const afterOnly = makeCallerSigning(makeNodeDoSql(before.db), before.now, {
 			cipher: makeAesGcmCustodyCipher({ keys: ["second"] }),
 			scope: "caller-signing-keys",
 		})
