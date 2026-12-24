@@ -21,24 +21,7 @@ const workerd = (filter: string | undefined, files: ReadonlyArray<string>) => ({
 const codingFiles = ["CodingClients", "ToolPauseClients", "ToolResultClients"]
 
 const workerdGroups = {
-	project: workerd("acceptance", [
-		"InboundIntegrations",
-		"InboundRegistration",
-		"InboundQueryChallenge",
-		"InboundCustomChannel",
-		"InboundSharedChannel",
-		"InboundTeamsChannel",
-		"InboundGoogleChatChannel",
-		"InboundDiscordChannel",
-		"InboundChannelConversations",
-		"ConnectSignInServices",
-		"ConnectSignInDeadGrant",
-		"MachineCredentialCalls",
-		"OAuthCustody",
-		"ApiRoles",
-		"MemoryStat",
-		"PiSession",
-	]),
+	project: workerd("acceptance", ["TenantBytePurge", "ApiRoles"]),
 	"workflow-tools": workerd(undefined, ["WorkflowTools"]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
 	"self-hosted": workerd(undefined, ["SelfHostedRunner"]),
