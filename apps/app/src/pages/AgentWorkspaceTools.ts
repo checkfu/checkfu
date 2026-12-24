@@ -161,7 +161,7 @@ export const AgentWorkspaceTools = Html.component({
 		) => {
 			const { enabled, permission_policy } = permission
 			const prefix = name === null ? "workspace-default" : `workspace-tool-${name}`
-			const defaultLabel = name === null ? "Harness default" : "Workspace default"
+			const defaultLabel = name === null ? "Default" : "Workspace default"
 			return h.div.attrs(sx(styles.fields)).children(
 				Field(h, { id: `${prefix}-availability`, label: "Availability" }, (attrs) => [
 					Select(h)

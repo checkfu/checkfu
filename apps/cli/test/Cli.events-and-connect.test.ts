@@ -828,8 +828,10 @@ describe("CLI sessions:events and sessions connect", () => {
 												while (idx !== -1 && framesSent < 2) {
 													const frame = buffer.slice(0, idx + 2)
 													buffer = buffer.slice(idx + 2)
-													controller.enqueue(encoder.encode(frame))
-													framesSent++
+													if (!frame.startsWith(":")) {
+														controller.enqueue(encoder.encode(frame))
+														framesSent++
+													}
 													idx = buffer.indexOf("\n\n")
 												}
 											}

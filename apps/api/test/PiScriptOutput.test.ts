@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { callSignal, withCallSignal } from "../src/Workspace/CallSignal.ts"
-import { writeFileIn } from "../src/Workspace/SessionWorkspace.do.ts"
+import { writeFileIn } from "../src/Workspace/WorkspaceEdit.ts"
 
 describe("Checkfu workspace script output", () => {
 	it("does not dispatch the provider write when cancellation arrives during mkdir", async () => {

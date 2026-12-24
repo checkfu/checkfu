@@ -342,11 +342,10 @@ it("selects a new runtime for future turns from Session details", async () => {
 	}))
 	await withDiagnostics({ session, canChange: true }, async (container) => {
 		const view = within(container)
-		view.getByText("Change harness or model").click()
+		view.getByText("Change model").click()
 		expect(view.queryByRole("link", { name: "start a new Session" })).toBeNull()
 		const submit = button(container, "Use for future turns")
 		expect(submit.disabled).toBe(true)
-		fireEvent.change(view.getByLabelText("Harness"), { target: { value: "pi" } })
 		fireEvent.input(view.getByLabelText("Model"), { target: { value: "gpt-5.4" } })
 		await waitFor(() => expect(submit.disabled).toBe(false))
 		submit.click()
@@ -360,7 +359,7 @@ it("selects a new runtime for future turns from Session details", async () => {
 		)
 	})
 	await withDiagnostics({ session: next, canChange: false }, async (container) => {
-		expect(container.querySelector("dd")?.textContent).toBe("Pi")
+		expect(container.querySelector("dd")?.textContent).toBe("gpt-5.4")
 		expect(container.querySelector("fieldset")?.disabled).toBe(true)
 	})
 })
@@ -406,7 +405,7 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 	})
 	await withDiagnostics({ session: pinned, canChange: true }, async (container, _, location) => {
 		const view = within(container)
-		view.getByText("Change harness or model").click()
+		view.getByText("Change model").click()
 		const recovery = view.getByRole("link", { name: "start a new Session" })
 		expect(recovery.getAttribute("href")).toBe("/sessions/new")
 		expect(container.textContent).toContain("Choose a model from the same provider")

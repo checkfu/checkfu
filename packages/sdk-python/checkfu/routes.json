@@ -59,6 +59,8 @@
 	"agents.retrieve": ["GET", "/v1/agents/{agent_id}", "query", false],
 	"agents.update": ["POST", "/v1/agents/{agent_id}", "body", false],
 	"agents.versions.list": ["GET", "/v1/agents/{agent_id}/versions", "query", false],
+	"agents.put_by_key": ["PUT", "/v1/agents/by-key/{key}", "body", false],
+	"agents.get_by_key": ["GET", "/v1/agents/by-key/{key}", "query", false],
 	"agents.publish": ["POST", "/v1/agents/{agent_id}/publish", "body", false],
 	"agents.rollback": ["POST", "/v1/agents/{agent_id}/rollback", "body", false],
 	"agents.archive": ["POST", "/v1/agents/{agent_id}/archive", "query", false],
@@ -289,10 +291,22 @@
 		"body",
 		false
 	],
+	"sessions.workspace.delete_file": [
+		"DELETE",
+		"/v1/sessions/{session_id}/workspace/files",
+		"query",
+		false
+	],
 	"sessions.workspace.read_file": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/files/content",
 		"query",
+		false
+	],
+	"sessions.workspace.move_file": [
+		"POST",
+		"/v1/sessions/{session_id}/workspace/files/move",
+		"body",
 		false
 	],
 	"sessions.workspace.search": [

@@ -74,14 +74,6 @@ it.skipIf(!required && !chrome)(
 							await fill("#session-task", task)
 							await fill("#session-setup-agent", "Reading room assistant")
 							await fill("#session-setup-instructions", instructions)
-							await until(
-								() =>
-									evaluate<boolean>(
-										`document.getElementById('session-setup-harness')?.value === 'pi'`,
-									),
-								"the Pi harness choice in the first Agent setup",
-								5000,
-							)
 							await click("Browse models")
 							await until(() => searches.includes("pi"), "the Pi model search")
 							await until(

@@ -619,8 +619,10 @@ export interface OpenSessionInput {
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
 	readonly channel_conversation?: string
-	/** The one vault of the person in the session's chat conversation, where a link they are handed saves their account. */
+	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
+	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
+	readonly connect_link?: { readonly origin: string; readonly return_url: string | null }
 	readonly unattended?: Unattended
 	readonly runtime?: SessionRuntime
 	/** What a fork keeps of its source's conversation: its turns through `turn`. */

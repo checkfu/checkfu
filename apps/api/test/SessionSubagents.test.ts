@@ -120,6 +120,7 @@ describe("subagent_start", () => {
 			{ sourceCommitId: "commit_saved", newRefName: opened[0]?.ref_name ?? "missing" },
 		])
 		expect(reply.text).toContain("its own copy of the workspace as this session last saved it")
+		expect(reply.subagent_session_id).toBe(opened[0]?.session_id)
 		// The child names its parent, so GET /v1/sessions?metadata=parent_session_id=<parent> lists the children.
 		expect(JSON.parse(opened[0]?.metadata_json ?? "{}")).toEqual({ parent_session_id: PARENT })
 	})
@@ -161,6 +162,7 @@ describe("subagent_start", () => {
 			harness: "pi",
 			model: "openrouter/review",
 			environment_id: "env_1",
+			mcp_server_credentials: [],
 		})
 		const unknown = await startSubagent([], { task: "Review it.", agent: "nobody" }, tenant)
 		expect(unknown.reply).toEqual({

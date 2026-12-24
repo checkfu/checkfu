@@ -364,7 +364,7 @@ describe("Connect pages", () => {
 				)
 				const form = new URLSearchParams({ service: "stripe", credential: "api_key", token: TOKEN })
 				const refusals: Array<readonly [string, number]> = [
-					[`${payload}.${signature.slice(0, -2)}AA`, 401],
+					[`${payload}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`, 401],
 					[`cns_tok_${widened}.${signature}`, 401],
 					[yield* minted({ ...claims, exp: claims.exp - 601 }), 410],
 					[yield* minted({ ...claims, workspace_id: WorkspaceId.make(other.id) }), 410],

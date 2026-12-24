@@ -21,6 +21,8 @@
 | `GET`    | `/v1/agents/{agent_id}/versions`                                                 | `root_key`, `named_key`                  | `agents:read`                |                                   |
 | `GET`    | `/v1/agents/{agent_id}`                                                          | `root_key`, `named_key`                  | `agents:read`                |                                   |
 | `POST`   | `/v1/agents/{agent_id}`                                                          | `root_key`, `named_key`                  | `agents:write`               |                                   |
+| `GET`    | `/v1/agents/by-key/{key}`                                                        | `root_key`, `named_key`                  | `agents:read`                |                                   |
+| `PUT`    | `/v1/agents/by-key/{key}`                                                        | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `GET`    | `/v1/agents`                                                                     | `root_key`, `named_key`                  | `agents:read`                |                                   |
 | `POST`   | `/v1/agents`                                                                     | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `POST`   | `/v1/api_keys/{api_key_id}/archive`                                              | `root_key`                               |                              |                                   |
@@ -243,7 +245,9 @@
 | `GET`    | `/v1/sessions/{session_id}/usage`                                                | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/commits`                                    | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files/content`                              | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `POST`   | `/v1/sessions/{session_id}/workspace/files/move`                                 | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files/raw`                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `DELETE` | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/workspace/restore`                                    | `root_key`, `named_key`                  | `sessions:write`             |                                   |
