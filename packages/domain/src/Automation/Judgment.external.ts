@@ -20,13 +20,13 @@ export const JudgmentRefused = Schema.TaggedStruct("JudgmentRefused", {
 })
 export type JudgmentRefused = typeof JudgmentRefused.Type
 
-export const JudgmentBatchAnswer = Schema.Struct({
+const JudgmentBatchAnswer = Schema.Struct({
 	probabilities: Schema.Record(AutomationNodeIdSchema, Schema.Array(Schema.Finite)),
 	input_tokens: Schema.optionalKey(NonNegativeInt),
 })
-export type JudgmentBatchAnswer = typeof JudgmentBatchAnswer.Type
+type JudgmentBatchAnswer = typeof JudgmentBatchAnswer.Type
 
-export interface JudgmentQuestionInput {
+interface JudgmentQuestionInput {
 	readonly automation_id?: AutomationId
 	readonly run?: number
 	readonly node: AutomationNodeId

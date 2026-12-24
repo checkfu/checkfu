@@ -28,20 +28,12 @@ export const credentialClaimId = (vaultId: string, credentialId: string, auth: C
 
 export {
 	CredentialAuth,
-	CredentialDisplayName,
 	CredentialSecret,
-	MAX_CREDENTIAL_DISPLAY_NAME_LENGTH,
-	MAX_CREDENTIAL_SECRET_LENGTH,
 	MAX_MCP_SERVER_URL_LENGTH,
 	MAX_VAULT_CREDENTIALS,
-	MAX_VAULT_DISPLAY_NAME_LENGTH,
-	McpServerUrl,
-	NonEmptyString,
-	PositiveInt,
-	VaultDisplayName,
 } from "@checkfu/sdk/Schemas"
 
-export const MAX_CREDENTIAL_AUTH_TEXT_LENGTH = 32_768
+const MAX_CREDENTIAL_AUTH_TEXT_LENGTH = 32_768
 
 export const CredentialAuthText = Schema.String.check(
 	Schema.isMinLength(1),

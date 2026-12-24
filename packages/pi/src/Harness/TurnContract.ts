@@ -154,7 +154,7 @@ export type ContextChange = typeof ContextChange.Type
 export const ContextChangeResult = Schema.Literals(["changed", "unchanged", "no_context"])
 export type ContextChangeResult = typeof ContextChangeResult.Type
 
-export const HarnessTurnReply = Schema.Struct({
+const HarnessTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
 	thinking: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_THINKING_TEXT_LENGTH))),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
@@ -197,7 +197,7 @@ export const TurnTiming = Schema.Struct({
 })
 export type TurnTiming = typeof TurnTiming.Type
 
-export const HarnessPausedTurn = Schema.Struct({
+const HarnessPausedTurn = Schema.Struct({
 	ok: Schema.Literal("paused"),
 	calls: Schema.Array(HarnessParkedCall),
 	pause_usage: Schema.optionalKey(ModelUsage),
@@ -206,7 +206,7 @@ export const HarnessPausedTurn = Schema.Struct({
 	timing: Schema.optionalKey(TurnTiming),
 })
 
-export const HarnessSettledTurn = Schema.Union([
+const HarnessSettledTurn = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		reply: HarnessTurnReply,

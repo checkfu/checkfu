@@ -64,7 +64,7 @@ const CREDENTIAL_HEADER_PATTERN =
  * ensures custom manifests can never capture unrelated deployment, CI, platform,
  * Worker binding (`AI`), or built-in provider environment variables.
  */
-export const isCustomProviderSecretEnv = (name: string): boolean =>
+const isCustomProviderSecretEnv = (name: string): boolean =>
 	CUSTOM_PROVIDER_SECRET_ENV_PATTERN.test(name)
 
 export const usesLoopbackHttpBaseUrl = (spec: ProviderSpec): boolean =>

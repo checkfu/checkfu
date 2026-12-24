@@ -58,7 +58,7 @@ export const fitsModelText = (text: string): boolean =>
 	lineCount(text) <= MODEL_TEXT_LIMITS.maxLines
 
 /** Truncates plain text or replaces oversized JSON with a pointer note so it fits `MODEL_TEXT_LIMITS`. */
-export const boundModelText = (text: string, what: string, saved?: string): string => {
+const boundModelText = (text: string, what: string, saved?: string): string => {
 	const bytes = utf8ByteLength(text)
 	const lines = lineCount(text)
 	if (bytes <= MODEL_TEXT_LIMITS.maxBytes && lines <= MODEL_TEXT_LIMITS.maxLines) {

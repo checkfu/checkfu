@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema"
 
-export const MAX_VERIFY_SECONDS = 600
+const MAX_VERIFY_SECONDS = 600
 export const DEFAULT_VERIFY_SECONDS = 120
-export const MAX_VERIFY_OUTPUT_EXCERPT = 4000
+const MAX_VERIFY_OUTPUT_EXCERPT = 4000
 
 /** A command run in the session's machine after a turn ends, to check what the agent did. */
 export const RunVerifyStep = Schema.Struct({

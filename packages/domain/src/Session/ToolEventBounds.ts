@@ -2,8 +2,6 @@ import type { ToolCall, ToolEvent, ToolResult } from "./SessionTypes.ts"
 
 export { boundToolEvents, toolUseId, toolUseOf, turnCalls } from "@checkfu/pi/session-protocol"
 export type {
-	McpToolOf,
-	ToolEventBounds,
 	TranscriptToolResult,
 	TranscriptToolUse,
 	TurnCalls,
