@@ -10,7 +10,7 @@ import * as Schedule from "effect/Schedule"
 import type * as Scope from "effect/Scope"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
-import { parseRunPosition } from "../src/Workflow/AutomationRunExecutor.ts"
+import { parseRunPosition } from "../src/Workflow/AutomationRunRecords.ts"
 import {
 	AUTH_HEADERS,
 	extractLastUserText,

@@ -25,7 +25,7 @@ import {
 	StoredActiveWaitSchema,
 	StoredPendingJoinSchema,
 	StoredRunPositionSchema,
-} from "../src/Workflow/AutomationRunExecutor.ts"
+} from "../src/Workflow/AutomationRunRecords.ts"
 
 /**
  * Recursively inspects an Effect 4 `SchemaAST.AST` graph and reports any code-derived
