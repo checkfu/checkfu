@@ -297,6 +297,7 @@ type SegmentEnding =
 	/** A person interrupted the turn while it was paused. */
 	| { readonly type: "dismissed" }
 
+/** One ending of an open segment, as the harness or a person caused it. */
 export interface EndTurnSegmentInput extends TurnFailureFence {
 	readonly usage: ModelUsage
 	readonly ending: SegmentEnding
@@ -304,6 +305,7 @@ export interface EndTurnSegmentInput extends TurnFailureFence {
 	readonly budgetStop?: BudgetStop | null
 }
 
+/** What an ending became once the stored spend stop, interrupt and queued input were applied. */
 export type EndTurnSegmentResult =
 	| {
 			readonly type: "ended"
