@@ -680,10 +680,19 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			const release = Latch.makeUnsafe(false)
 			const sessionId = SessionId.make("sesn_in_do_spend_stop")
 			const sql = makeNodeDoSql(db)
+			let armedAt: number | null = null
 			const open = (stub: Partial<Harness["Service"]>) => {
 				const controller = makeSessionObjectController({
 					sql,
-					alarmPlatform: NOOP_ALARM,
+					alarmPlatform: {
+						getAlarm: () => armedAt,
+						setAlarm: (atMs) => {
+							armedAt = atMs
+						},
+						deleteAlarm: () => {
+							armedAt = null
+						},
+					},
 					now: () => clockMs,
 					tenants: tenantMem.service,
 					repos: repoMem.service,
@@ -709,22 +718,24 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						yield* runner.sendUserMessage({ ...at, text: "one" })
 						yield* started.await
 						yield* runner.beginModelUsage({ ...request, request_id: "costly" })
-						const settle = Effect.suspend(() =>
-							runner.settleModelUsage({
-								...at,
-								agent_id: "agnt_in_do",
-								request_id: "costly",
-								model: "gpt-4o-mini",
-								status: "settled",
-								input_tokens: 12,
-								output_tokens: 8,
-								total_tokens: 20,
-								cost_micro_usd: 500,
-								priced: true,
-							}),
-						)
-						expect(yield* settle).toEqual({ ok: true, abortRunaway: true })
-						expect(yield* settle).toEqual({ ok: true, abortRunaway: true })
+						yield* runner.beginModelUsage({ ...request, request_id: "late" })
+						const settle = (request_id: string, cost_micro_usd: number) =>
+							Effect.suspend(() =>
+								runner.settleModelUsage({
+									...at,
+									agent_id: "agnt_in_do",
+									request_id,
+									model: "gpt-4o-mini",
+									status: "settled",
+									input_tokens: 12,
+									output_tokens: 8,
+									total_tokens: 20,
+									cost_micro_usd,
+									priced: true,
+								}),
+							)
+						expect(yield* settle("costly", 500)).toEqual({ ok: true, abortRunaway: true })
+						expect(yield* settle("costly", 500)).toEqual({ ok: true, abortRunaway: true })
 						yield* object.controller.applyAction({ type: "set_spend_limit", limitMicroUsd: 9000 })
 						expect(yield* runner.beginModelUsage({ ...request, request_id: "more" })).toEqual({
 							allowed: false,
@@ -736,6 +747,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							)
 							sql.exec("DELETE FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
 							sql.exec("UPDATE schema_meta SET schema_version = 25")
+							armedAt = null
 						} else {
 							// It waits: the stopped turn has no ending yet.
 							expect(yield* runner.sendUserMessage({ ...at, text: "two" })).toMatchObject({
@@ -751,6 +763,8 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							)
 							runner = yield* buildRemoteRunner(object.rpc.layer, repoMem.layer, scope)
 							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => object.controller.resume(clockMs))
+							expect(armedAt).toBeLessThanOrEqual(clockMs)
 							yield* Effect.promise(() => object.controller.fireAlarm(clockMs))
 						} else if (harness === "hangs") {
 							clockMs += RECOVERY_TICK_INTERVAL_MS
@@ -762,8 +776,10 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							settled: true,
 						})
 
-						// Neither a late settlement nor another tick reports the turn again.
-						yield* settle
+						// Usage that settles only now is counted once, and neither it nor another tick reports the turn again.
+						yield* settle("costly", 500)
+						yield* settle("late", 7)
+						yield* settle("late", 7)
 						clockMs += RECOVERY_TICK_INTERVAL_MS
 						yield* Effect.promise(() => object.controller.fireAlarm(clockMs))
 						const { data } = yield* object.controller.listEvents({ limit: 100, order: "asc" })
@@ -781,7 +797,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						])
 						expect(ofType("agent.message")).toHaveLength(kept ? 1 : 0)
 						expect(ofType("session.error")).toEqual([])
-						expect((yield* object.controller.getState()).spend.settledMicroUsd).toBe(500)
+						expect((yield* object.controller.getState()).spend.settledMicroUsd).toBe(507)
 
 						if ("old" in rest) {
 							// v0.0.9 kept a second copy of the pause here, which could outlive it.

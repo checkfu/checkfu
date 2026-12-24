@@ -141,7 +141,7 @@ const makeStubHarness = (onDiscardWorkspace?: (sessionId: string) => void): Harn
 describe("Durable session deletion", () => {
 	it("upgrades v2 SQLite databases through the newest version with durable deletion marker helpers", () => {
 		expect(() => assertMonotonicMigrations(SESSION_MIGRATIONS)).not.toThrow()
-		expect(SESSION_SCHEMA_VERSION).toBe(25)
+		expect(SESSION_SCHEMA_VERSION).toBe(26)
 		expect(SESSION_MIGRATIONS).toHaveLength(SESSION_SCHEMA_VERSION)
 
 		const db = new DatabaseSync(":memory:")
@@ -153,7 +153,7 @@ describe("Durable session deletion", () => {
 
 			const store = makeSessionStore(sql, { now: () => 1_700_000_001_000 })
 			expect(store.migrationReport.previousVersion).toBe(2)
-			expect(store.migrationReport.currentVersion).toBe(25)
+			expect(store.migrationReport.currentVersion).toBe(26)
 			expect(store.migrationReport.applied).toEqual(
 				SESSION_MIGRATIONS.slice(2).map(({ version }) => version),
 			)

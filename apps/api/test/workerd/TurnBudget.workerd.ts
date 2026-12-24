@@ -1479,6 +1479,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		{ reply: "a plain reply", cap: "session", from: "turn" },
 		{ reply: "a plain reply", cap: "budget", from: "turn" },
 		{ reply: "a call that needs approval", cap: "session", from: "approval" },
+		{ reply: "a call that may run at once", cap: "session", from: "tool" },
 		{ reply: "a subagent's reply", cap: "session", from: "subagent" },
 		{ reply: "a subagent's reply", cap: "budget", from: "subagent" },
 	] as const)(
@@ -1496,7 +1497,12 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					tools: [
 						{
 							type: "agent_toolset",
-							configs: [{ name: "write", permission_policy: { type: "always_ask" } }],
+							configs: [
+								{
+									name: "write",
+									permission_policy: { type: from === "tool" ? "always_allow" : "always_ask" },
+								},
+							],
 						},
 					],
 				},
@@ -1528,7 +1534,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					agent: agent.id,
 					environment_id: environment.id,
 					...(cap === "session"
-						? { model_spend_limit_micro_usd: from === "approval" ? 1 : 1000 }
+						? { model_spend_limit_micro_usd: from === "approval" || from === "tool" ? 1 : 1000 }
 						: {}),
 				},
 				headers,
@@ -1543,10 +1549,11 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			}
 			const release = Promise.withResolvers<void>()
 			const costly = `costly ${cap} ${from}`
+			collector.reset()
 			fakeOpenAI.setHandler(async ({ lastUserText, toolOutputs }) => {
 				if (lastUserText === costly) {
 					await release.promise
-					return from === "approval"
+					return from === "approval" || from === "tool"
 						? {
 								kind: "tool_call",
 								name: "write",
@@ -1602,6 +1609,11 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				await sleep(1500)
 				expect(await events("session.status_idle")).toHaveLength(1)
 				expect(await deliveries()).toHaveLength(from === "subagent" ? 2 : 1)
+				// Nothing more of the turn ran, the calls in the reply that crossed the limit included.
+				expect(collector.snapshot().rpcByEdge["PiSession->SessionWorkspace.runTool"] ?? 0).toBe(0)
+				expect(
+					fakeOpenAI.requests.filter(({ lastUserText }) => lastUserText === costly),
+				).toHaveLength(1)
 			} finally {
 				release.resolve()
 				fakeOpenAI.setHandler(makeScriptedOpenAIHandler())
