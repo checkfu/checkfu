@@ -38,6 +38,7 @@ export {
 	MCP_AUTHENTICATION_FAILED,
 	MCP_CONNECTION_FAILED,
 	McpServerError,
+	ModelFallback,
 	McpTurn,
 	NOT_RECORDED,
 	REPLAYED,

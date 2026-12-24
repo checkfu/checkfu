@@ -1588,6 +1588,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_deleteWorkspaceFile",
+		title: "Delete a file from a session's workspace",
+		description:
+			"Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+		method: "DELETE",
+		path: "/v1/sessions/{session_id}/workspace/files",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+	},
+	{
 		name: "sessions_forkSession",
 		title: "Fork a session",
 		description:
@@ -1794,6 +1805,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
+	},
+	{
+		name: "sessions_moveWorkspaceFile",
+		title: "Move a file in a session's workspace",
+		description:
+			"Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/workspace/files/move",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
 	},
 	{
 		name: "sessions_replayTurn",

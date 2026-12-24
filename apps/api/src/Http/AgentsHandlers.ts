@@ -85,6 +85,7 @@ import {
 	decodeHandoffTools,
 	encodeHandoffTools,
 	handoffToolsField,
+	modelFallbacksField,
 } from "../Tenant/TenantResourceHelpers.ts"
 import type {
 	TenantAgentRecord,
@@ -182,16 +183,19 @@ const storedModel = (model: AgentModelWithCredential): AgentModel => ({
 	id: model.id,
 	provider_credential_id: model.provider_credential_id ?? "",
 	effort: model.effort ?? "",
+	...(model.fallbacks === undefined ? {} : { fallbacks: model.fallbacks }),
 })
 
 const publicModel = ({
 	id,
 	provider_credential_id,
 	effort,
+	fallbacks,
 }: AgentModel): AgentModelWithCredential => ({
 	id,
 	...(provider_credential_id === "" ? {} : { provider_credential_id }),
 	...(isAgentEffort(effort) ? { effort } : {}),
+	...(fallbacks === undefined ? {} : { fallbacks }),
 })
 
 // Wilson score interval for a binomial proportion at 95% confidence.
@@ -301,6 +305,7 @@ const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 		id: record.model_id,
 		provider_credential_id: record.provider_credential_id,
 		effort: record.model_effort,
+		...modelFallbacksField(record.model_fallbacks),
 	}),
 	system: record.has_system ? record.system : null,
 	description: record.has_description ? record.description : null,
@@ -346,6 +351,7 @@ const agentVersionResource =
 			id: snapshot.model_id,
 			provider_credential_id: snapshot.provider_credential_id,
 			effort: snapshot.model_effort,
+			...modelFallbacksField(snapshot.model_fallbacks),
 		}),
 		system: snapshot.has_system ? snapshot.system : null,
 		description: snapshot.has_description ? snapshot.description : null,
@@ -524,6 +530,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					id: snapshot.model_id,
 					provider_credential_id: snapshot.provider_credential_id,
 					effort: snapshot.model_effort,
+					...modelFallbacksField(snapshot.model_fallbacks),
 				},
 				system: snapshot.has_system ? snapshot.system : null,
 				description: snapshot.has_description ? snapshot.description : null,
@@ -674,6 +681,27 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return model
 			})
 
+		/** Every fallback must be a model the agent could run on: known, not retired, and on its credential's provider. */
+		const validateFallbacks = (model: AgentModelWithCredential, workspaceId: WorkspaceId) =>
+			Effect.forEach(
+				model.fallbacks ?? [],
+				({ id }) =>
+					Effect.gen(function* () {
+						yield* validateExecution({ id }, workspaceId)
+						if (
+							typeof model.provider_credential_id === "string" &&
+							(yield* providerForModel(id, workspaceId)) !==
+								(yield* providerForModel(model.id, workspaceId))
+						) {
+							return yield* reject(
+								400,
+								`Fallback model "${id}" must use the provider of the agent's credential.`,
+							)
+						}
+					}),
+				{ discard: true },
+			)
+
 		/**
 		 * Checks an update against the agent as it is. In publish mode it also saves the result as the
 		 * next version (and drops the draft when the update is that draft); in draft mode it saves nothing.
@@ -800,6 +828,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				id: submittedModel.id,
 				...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
 				...(effort === undefined ? {} : { effort }),
+				...(submittedModel.fallbacks === undefined
+					? modelFallbacksField(head.model_fallbacks)
+					: { fallbacks: submittedModel.fallbacks }),
 			}
 			let resolvedModel: AgentModelWithCredential = model
 			if (
@@ -817,6 +848,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						submittedModel.provider_credential_id === undefined &&
 						(providerChanged || head.provider_credential_id === ""),
 				})
+				yield* validateFallbacks(resolvedModel, workspaceId)
 			}
 			const tools =
 				toolsInput === undefined
@@ -825,6 +857,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
 			const nextName = named.name ?? head.name
 			const nextModel = storedModel(resolvedModel)
+			const nextModelFallbacks = JSON.stringify(nextModel.fallbacks ?? [])
 			const nextSystem =
 				named.system === undefined ? (head.has_system ? head.system : null) : named.system
 			const nextDescription =
@@ -901,6 +934,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				nextModel.id === head.model_id &&
 				nextModel.provider_credential_id === head.provider_credential_id &&
 				nextModel.effort === head.model_effort &&
+				nextModelFallbacks === head.model_fallbacks &&
 				nextSystem === (head.has_system ? head.system : null) &&
 				nextDescription === (head.has_description ? head.description : null) &&
 				nextMcpServers === head.mcp_servers &&
@@ -940,6 +974,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,
 				model_effort: nextModel.effort,
+				model_fallbacks: nextModelFallbacks,
 				has_system: nextSystem !== null,
 				system: nextSystem ?? "",
 				has_description: nextDescription !== null,
@@ -1251,6 +1286,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							emptyCreate: idempotencyKey !== undefined,
 							autoResolveCredential: model.provider_credential_id === undefined,
 						})
+						yield* validateFallbacks(resolvedModel, workspaceId)
 						const declared = yield* declaredTools(
 							yield* imported(toolInput ?? [], serverNames),
 							serverNames,
@@ -1283,6 +1319,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						model_id: nextModel.id,
 						provider_credential_id: nextModel.provider_credential_id,
 						model_effort: nextModel.effort,
+						model_fallbacks: JSON.stringify(nextModel.fallbacks ?? []),
 						has_system: system !== null,
 						system: system ?? "",
 						has_description: description !== null,

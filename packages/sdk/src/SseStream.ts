@@ -67,6 +67,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"span.model_request_end": ["model_request_start_id", "model_usage", "is_error"],
 	"session.status_idle": ["stop_reason", "turn", "stop_details"],
 	"session.error": ["error"],
+	"session.model_fallback": ["from", "to", "error_type"],
 	"session.status_terminated": [],
 	"session.archived": [],
 } as const satisfies Readonly<Record<string, ReadonlyArray<string>>>
