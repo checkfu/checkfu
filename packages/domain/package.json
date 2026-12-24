@@ -61,7 +61,7 @@
 		"@checkfu/sdk": "workspace:*",
 		"alchemy": "catalog:",
 		"effect": "catalog:",
-		"fast-sha256": "1.3.0"
+		"fast-sha256": "catalog:"
 	},
 	"devDependencies": {
 		"@effect/platform-node": "catalog:",

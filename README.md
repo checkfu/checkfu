@@ -16,7 +16,7 @@ Built on Cloudflare Workers, SQLite Durable Objects, [Pi Durable](https://github
 
 ## Quickstart
 
-You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
+You need Node.js 22 or later, a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
 
 ```sh
 npm install -g checkfu
