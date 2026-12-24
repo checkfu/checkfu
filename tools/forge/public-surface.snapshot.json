@@ -22696,7 +22696,6 @@
 					"RateLimitError",
 					"resumeToolCalls",
 					"runWithLocalTools",
-					"SDK_OPERATION_BINDINGS",
 					"secret",
 					"ServiceUnavailableError",
 					"SessionsEventsResource",
