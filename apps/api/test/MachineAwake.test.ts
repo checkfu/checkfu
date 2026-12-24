@@ -203,6 +203,17 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.machine.up).toBe(false)
 	})
 
+	it("gives up on a report that fails three times, so that an archive can end", async () => {
+		using session = await awakeSession("sess_unreported")
+		await session.process({ type: "start", command: "npm test", maxSeconds: 3600 })
+		vi.setSystemTime(Date.now() + MINUTE)
+		session.api.reportsToFail = 3
+		await Effect.runPromise(session.workspace.discard("sess_unreported"))
+		expect(session.api.reportsToFail).toBe(0)
+		expect(session.uses).toEqual([])
+		expect(session.machine.up).toBe(false)
+	})
+
 	it("sleeps on time however often it is only looked at, and does not lose the time between looks", async () => {
 		using idle = await awakeSession("sess_looked_at")
 		await idle.command(1000)
