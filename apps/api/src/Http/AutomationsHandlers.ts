@@ -1746,7 +1746,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				],
 				[],
 			)
-			if (!listed) {
+			if (listed === false) {
 				yield* autoStub.erase()
 				yield* tenants.directory.deleteAutomationDirectory(id)
 				return yield* rejectWorkspaceErasing(workspaceId)

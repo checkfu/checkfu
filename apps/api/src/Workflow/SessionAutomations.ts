@@ -527,7 +527,7 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					],
 					[],
 				)
-				if (!listed) {
+				if (listed === false) {
 					yield* autoStub.erase()
 					yield* tenants.directory.deleteAutomationDirectory(automation_id)
 					return yield* refused("The follow-up workspace is no longer available.")

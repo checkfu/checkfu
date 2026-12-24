@@ -997,6 +997,50 @@ it(
 	},
 )
 
+it(
+	"creates an automation while the workspace's object still runs the release before this one",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const workspace = idOf((yield* call("POST", "/v1/workspaces", { name: "Live" })).body)
+				const headers = {
+					...AUTH_HEADERS,
+					[WORKSPACE_HEADER]: workspace,
+					"idempotency-key": "lagging",
+				}
+				const tenants = yield* TenantClient
+				const { fetch: lagging } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (id) => {
+							const tenant = tenants.forTenant(id)
+							return {
+								...tenant,
+								recordListingRows: (rows, links) =>
+									Effect.as(tenant.recordListingRows(rows, links), undefined as unknown as boolean),
+							}
+						},
+					}),
+				)
+				const body = { name: "A", start: "end", nodes: { end: { type: "end", result: "D" } } }
+				const created = yield* sendRequest(lagging, {
+					method: "POST",
+					path: "/v1/automations",
+					body,
+					headers,
+				})
+				expect(created.status).toBe(201)
+				const id = idOf(yield* Effect.promise(() => created.json()))
+				const again = yield* call("POST", "/v1/automations", body, headers)
+				expect([again.status, idOf(again.body)]).toEqual([201, id])
+				const listed = yield* call("GET", "/v1/automations", undefined, headers)
+				expect(listed.body).toMatchObject({ data: [{ id }] })
+			}),
+		)
+	},
+)
+
 type Tenant = ReturnType<TenantClient["Service"]["forTenant"]>
 type Hold = <Args extends ReadonlyArray<unknown>, A>(
 	call: (...args: Args) => Effect.Effect<A>,
