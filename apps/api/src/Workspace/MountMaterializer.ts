@@ -1,6 +1,7 @@
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
+import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
@@ -18,6 +19,10 @@ const READ_CHUNK_BYTES = 256 * 1024
 export const MOUNT_PART_BYTES = 4 * 1024 * 1024
 const MOUNT_STAGING = "/tmp/checkfu-mount-"
 const JOIN_PARTS = `cat "$1"/* > "$2"`
+/** Most paths one command names. */
+const MOUNT_BATCH_FILES = 100
+/** Splits stdin into files, given each one's path and size. `head -c` may read past its count. */
+const WRITE_FILES = `while [ "$#" -gt 0 ]; do { [ "$2" = 0 ] || dd bs="$2" count=1 iflag=fullblock status=none; } > "$1" || exit 1; shift 2; done`
 const MAX_MEMORY_SCAN_FILES = MAX_MEMORIES_PER_STORE
 const MAX_MEMORY_SCAN_VISITED_ENTRIES = 10_000
 const MAX_MEMORY_SCAN_DEPTH = 64
@@ -50,7 +55,7 @@ export interface StoredContent {
 	readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array | null, SandboxError>
 }
 
-export type MountContent = string | Uint8Array | StoredContent
+type MountContent = string | Uint8Array | StoredContent
 
 export interface MaterializedFile {
 	readonly relativePath: string
@@ -455,11 +460,6 @@ const writeStored = (
 	path: string,
 	content: StoredContent,
 ): Effect.Effect<void, SandboxError> => {
-	if (content.size <= MOUNT_PART_BYTES) {
-		return Effect.flatMap(readPart(path, content, 0, content.size), (bytes) =>
-			sandbox.writeFile(path, bytes),
-		)
-	}
 	const staging = `${MOUNT_STAGING}${crypto.randomUUID()}`
 	return Effect.gen(function* () {
 		yield* sandbox.exec(["mkdir", "-p", "--", staging])
@@ -483,20 +483,76 @@ const writeStored = (
 	}).pipe(Effect.ensuring(Effect.ignore(sandbox.exec(["rm", "-rf", "--", staging]))))
 }
 
-const ensureFileWritten = (
+interface FileToWrite {
+	readonly path: string
+	readonly content: MountContent
+}
+
+const runOnPaths = (
 	sandbox: Sandbox,
-	path: string,
-	content: MountContent,
+	command: ReadonlyArray<string>,
+	paths: ReadonlyArray<string>,
+): Effect.Effect<void, SandboxError> =>
+	Effect.forEach(
+		Arr.chunksOf(paths, MOUNT_BATCH_FILES),
+		(some) => sandbox.exec([...command, "--", ...some]),
+		{ discard: true },
+	)
+
+/** Writes a mount's files, many to a command: each command is a round trip to the machine. */
+const writeFiles = (
+	sandbox: Sandbox,
+	files: ReadonlyArray<FileToWrite>,
 	mode: string,
 ): Effect.Effect<void, SandboxError> =>
 	Effect.gen(function* () {
-		yield* sandbox.exec(["mkdir", "-p", "--", parentDirectoryOf(path)])
-		if (typeof content !== "string" && "_tag" in content) {
-			yield* writeStored(sandbox, path, content)
-		} else {
-			yield* sandbox.writeFile(path, content)
+		const paths = files.map(({ path }) => path)
+		yield* runOnPaths(sandbox, ["mkdir", "-p"], [...new Set(paths.map(parentDirectoryOf))])
+		let batch: Array<{ readonly path: string; readonly bytes: Uint8Array }> = []
+		let batchBytes = 0
+		const flush = Effect.gen(function* () {
+			if (batch.length === 0) {
+				return
+			}
+			const stdin = new Uint8Array(batchBytes)
+			let offset = 0
+			for (const { bytes } of batch) {
+				stdin.set(bytes, offset)
+				offset += bytes.byteLength
+			}
+			const written = yield* sandbox.exec(
+				[
+					"sh",
+					"-c",
+					WRITE_FILES,
+					"sh",
+					...batch.flatMap(({ path, bytes }) => [path, String(bytes.byteLength)]),
+				],
+				{ stdin },
+			)
+			if (written.exitCode !== 0) {
+				return yield* new SandboxError({
+					message: `Could not write mounted files: ${written.stderr.trim()}`,
+				})
+			}
+			batch = []
+			batchBytes = 0
+		})
+		for (const { path, content } of files) {
+			const stored = typeof content !== "string" && "_tag" in content
+			if (stored && content.size > MOUNT_PART_BYTES) {
+				yield* writeStored(sandbox, path, content)
+				continue
+			}
+			const bytes = stored ? yield* readPart(path, content, 0, content.size) : toBytes(content)
+			if (batch.length === MOUNT_BATCH_FILES || batchBytes + bytes.byteLength > MOUNT_PART_BYTES) {
+				yield* flush
+			}
+			batch.push({ path, bytes })
+			batchBytes += bytes.byteLength
 		}
-		yield* sandbox.exec(["chmod", mode, "--", path])
+		yield* flush
+		yield* runOnPaths(sandbox, ["chmod", mode], paths)
 	})
 
 const collectDirectoriesUnder = (
@@ -520,9 +576,7 @@ const lockReadOnlyTree = (
 	filePaths: ReadonlyArray<string>,
 ): Effect.Effect<void, SandboxError> =>
 	Effect.gen(function* () {
-		for (const dir of collectDirectoriesUnder(root, filePaths)) {
-			yield* sandbox.exec(["chmod", "0555", "--", dir])
-		}
+		yield* runOnPaths(sandbox, ["chmod", "0555"], collectDirectoriesUnder(root, filePaths))
 		yield* sandbox.exec(["chown", "-R", "root:root", "--", root])
 	})
 
@@ -532,9 +586,7 @@ const setWritableDirectoryModes = (
 	filePaths: ReadonlyArray<string>,
 ): Effect.Effect<void, SandboxError> =>
 	Effect.gen(function* () {
-		for (const dir of collectDirectoriesUnder(root, filePaths)) {
-			yield* sandbox.exec(["chmod", "0775", "--", dir])
-		}
+		yield* runOnPaths(sandbox, ["chmod", "0775"], collectDirectoriesUnder(root, filePaths))
 		yield* sandbox.exec([
 			"sh",
 			"-c",
@@ -562,26 +614,28 @@ export const materializeSandboxMounts = (
 		if (skills.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", SKILL_MOUNT_ROOT])
-			const skillFilePaths: Array<string> = []
+			const files: Array<FileToWrite> = []
 			for (const skill of skills) {
 				assertSafeMountName("skill", skill.name)
 				const skillRoot = `${SKILL_MOUNT_ROOT}/${skill.name}`
 				const skillMd = `${skillRoot}/SKILL.md`
-				yield* ensureFileWritten(sandbox, skillMd, skill.content, "0444")
-				skillFilePaths.push(skillMd)
-				writtenFiles += 1
+				files.push({ path: skillMd, content: skill.content })
 				for (const extra of skill.files ?? []) {
 					assertSafeRelativePath(`skill '${skill.name}'`, extra.relativePath)
 					if (!fitsPosixPathSegments(extra.relativePath)) {
 						continue
 					}
 					const extraPath = `${skillRoot}/${extra.relativePath}`
-					yield* ensureFileWritten(sandbox, extraPath, extra.content, "0444")
-					skillFilePaths.push(extraPath)
-					writtenFiles += 1
+					files.push({ path: extraPath, content: extra.content })
 				}
 			}
-			yield* lockReadOnlyTree(sandbox, SKILL_MOUNT_ROOT, skillFilePaths)
+			yield* writeFiles(sandbox, files, "0444")
+			writtenFiles += files.length
+			yield* lockReadOnlyTree(
+				sandbox,
+				SKILL_MOUNT_ROOT,
+				files.map(({ path }) => path),
+			)
 		} else if (input.cleanMissing === true) {
 			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
 		}
@@ -590,18 +644,22 @@ export const materializeSandboxMounts = (
 		if (uploads.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", FILE_MOUNT_ROOT])
-			const uploadPaths: Array<string> = []
+			const files: Array<FileToWrite> = []
 			for (const upload of uploads) {
 				assertSafeRelativePath("session upload", upload.relativePath)
 				if (!fitsPosixPathSegments(upload.relativePath)) {
 					continue
 				}
 				const uploadPath = `${FILE_MOUNT_ROOT}/${upload.relativePath}`
-				yield* ensureFileWritten(sandbox, uploadPath, upload.content, "0444")
-				uploadPaths.push(uploadPath)
-				writtenFiles += 1
+				files.push({ path: uploadPath, content: upload.content })
 			}
-			yield* lockReadOnlyTree(sandbox, FILE_MOUNT_ROOT, uploadPaths)
+			yield* writeFiles(sandbox, files, "0444")
+			writtenFiles += files.length
+			yield* lockReadOnlyTree(
+				sandbox,
+				FILE_MOUNT_ROOT,
+				files.map(({ path }) => path),
+			)
 		} else if (input.cleanMissing === true) {
 			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
 		}
@@ -610,6 +668,7 @@ export const materializeSandboxMounts = (
 		if (artifacts.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", ARTIFACT_MOUNT_ROOT])
+			const files: Array<FileToWrite> = []
 			const artifactPaths: Array<string> = []
 			for (const artifact of artifacts) {
 				assertSafeMountName("artifact", artifact.name)
@@ -622,11 +681,12 @@ export const materializeSandboxMounts = (
 						continue
 					}
 					const artifactPath = `${artifactRoot}/${file.relativePath}`
-					yield* ensureFileWritten(sandbox, artifactPath, file.content, "0444")
+					files.push({ path: artifactPath, content: file.content })
 					artifactPaths.push(artifactPath)
-					writtenFiles += 1
 				}
 			}
+			yield* writeFiles(sandbox, files, "0444")
+			writtenFiles += files.length
 			yield* lockReadOnlyTree(sandbox, ARTIFACT_MOUNT_ROOT, artifactPaths)
 		} else if (input.cleanMissing === true) {
 			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
@@ -645,17 +705,17 @@ export const materializeSandboxMounts = (
 				yield* sandbox.exec(["mkdir", "-p", "--", storeRoot])
 				const hashes = new Map<string, string>()
 				const mode = store.access === "read_only" ? "0444" : "0664"
-				const storePaths: Array<string> = []
+				const files: Array<FileToWrite> = []
 				for (const file of store.files) {
 					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
 					const bytes = toBytes(file.content)
 					const hash = yield* Effect.promise(() => sha256Hex(bytes))
 					hashes.set(file.relativePath, hash)
-					const filePath = `${storeRoot}/${file.relativePath}`
-					yield* ensureFileWritten(sandbox, filePath, bytes, mode)
-					storePaths.push(filePath)
-					writtenFiles += 1
+					files.push({ path: `${storeRoot}/${file.relativePath}`, content: bytes })
 				}
+				yield* writeFiles(sandbox, files, mode)
+				writtenFiles += files.length
+				const storePaths = files.map(({ path }) => path)
 				if (store.access === "read_only") {
 					yield* lockReadOnlyTree(sandbox, storeRoot, storePaths)
 				} else {
