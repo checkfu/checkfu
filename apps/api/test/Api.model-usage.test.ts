@@ -128,6 +128,11 @@ it(
 						for (const request_id of ["priced", "reported", "unpriced", "unfinished"]) {
 							yield* recordRequest(request_id)
 						}
+						const cachedUsage = {
+							cache_read_input_tokens: 6,
+							cache_creation_input_tokens: 3,
+							cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 },
+						}
 						const priced = {
 							session_id,
 							workspace_id: DEFAULT_WORKSPACE_ID,
@@ -146,6 +151,11 @@ it(
 						yield* runner.settleModelUsage({
 							...priced,
 							request_id: "reported",
+							cached: {
+								cache_read_tokens: 6,
+								cache_write_5m_tokens: 1,
+								cache_write_1h_tokens: 2,
+							},
 							cost_micro_usd: 40,
 							cost_reported: true,
 						})
@@ -169,7 +179,7 @@ it(
 							unpriced_requests: 1,
 							unreported_usage_requests: 1,
 							known_cost_micro_usd: 76,
-							recorded_usage: { input_tokens: 20, output_tokens: 4 },
+							recorded_usage: { input_tokens: 20, output_tokens: 4, ...cachedUsage },
 						})
 						expect(summary.recorded_since).not.toBeNull()
 						yield* (yield* SessionClient).forSession(session_id).flushTenantOutbox()
@@ -198,6 +208,7 @@ it(
 									expect(item.cost).toEqual({ type: "catalog_estimate", micro_usd: 36 })
 								} else if (item.id === "reported") {
 									expect(item.cost).toEqual({ type: "provider_reported", micro_usd: 40 })
+									expect(item.usage).toEqual({ input_tokens: 10, output_tokens: 2, ...cachedUsage })
 								} else {
 									expect(item.cost).toEqual({ type: "unknown", micro_usd: null })
 								}

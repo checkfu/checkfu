@@ -37,6 +37,11 @@ export const ModelPricingSnapshot = Schema.Union([
 ])
 export type ModelPricingSnapshot = typeof ModelPricingSnapshot.Type
 
+const RecordedUsage = ModelUsage.annotate({
+	description:
+		"input_tokens counts every input token; cache_read_input_tokens and cache_creation_input_tokens say how many of them the provider read from or wrote to its cache. Both are 0 for requests recorded before these counts were kept.",
+})
+
 export const ModelRequestUsage = Schema.Struct({
 	type: Schema.Literal("model_request_usage"),
 	id: NonEmptyString,
@@ -49,7 +54,7 @@ export const ModelRequestUsage = Schema.Struct({
 	started_at: Schema.DateTimeUtc,
 	settled_at: Schema.NullOr(Schema.DateTimeUtc),
 	pricing: ModelPricingSnapshot,
-	usage: Schema.NullOr(ModelUsage),
+	usage: Schema.NullOr(RecordedUsage),
 	cost: ModelRequestCost,
 })
 export type ModelRequestUsage = typeof ModelRequestUsage.Type
@@ -66,7 +71,7 @@ export const SessionUsage = Schema.Struct({
 		description:
 			"Known subtotal for recorded requests; null when no settled request has a known price. Unpriced and pending requests, and usage preceding recorded_since, are excluded.",
 	}),
-	recorded_usage: ModelUsage,
+	recorded_usage: RecordedUsage,
 	recorded_since: Schema.NullOr(Schema.DateTimeUtc),
 })
 export type SessionUsage = typeof SessionUsage.Type

@@ -10164,7 +10164,16 @@ export type JsonSessionUsage = {
 	readonly unpriced_requests: number
 	readonly unreported_usage_requests: number
 	readonly known_cost_micro_usd: number | null
-	readonly recorded_usage: JsonModelUsage
+	readonly recorded_usage: {
+		readonly input_tokens: number
+		readonly output_tokens: number
+		readonly cache_read_input_tokens?: number
+		readonly cache_creation_input_tokens?: number
+		readonly cache_creation?: {
+			readonly ephemeral_5m_input_tokens: number
+			readonly ephemeral_1h_input_tokens: number
+		}
+	}
 	readonly recorded_since: string | null
 }
 export type JsonModelRequestUsage = {
@@ -10203,7 +10212,16 @@ export type JsonModelRequestUsage = {
 				readonly type: "unknown"
 				readonly reason: "custom_provider" | "unlisted_model" | "price_unavailable"
 		  }
-	readonly usage: JsonModelUsage | null
+	readonly usage: {
+		readonly input_tokens: number
+		readonly output_tokens: number
+		readonly cache_read_input_tokens?: number
+		readonly cache_creation_input_tokens?: number
+		readonly cache_creation?: {
+			readonly ephemeral_5m_input_tokens: number
+			readonly ephemeral_1h_input_tokens: number
+		}
+	} | null
 	readonly cost: JsonModelRequestCost
 }
 export type JsonPermissionSource = "configured" | "default" | "annotation" | "method"
@@ -16574,7 +16592,16 @@ export interface PromiseOperationTypes {
 			readonly unpriced_requests: number
 			readonly unreported_usage_requests: number
 			readonly known_cost_micro_usd: number | null
-			readonly recorded_usage: JsonModelUsage
+			readonly recorded_usage: {
+				readonly input_tokens: number
+				readonly output_tokens: number
+				readonly cache_read_input_tokens?: number
+				readonly cache_creation_input_tokens?: number
+				readonly cache_creation?: {
+					readonly ephemeral_5m_input_tokens: number
+					readonly ephemeral_1h_input_tokens: number
+				}
+			}
 			readonly recorded_since: string | null
 		}
 	}
@@ -16623,7 +16650,16 @@ export interface PromiseOperationTypes {
 							readonly type: "unknown"
 							readonly reason: "custom_provider" | "unlisted_model" | "price_unavailable"
 					  }
-				readonly usage: JsonModelUsage | null
+				readonly usage: {
+					readonly input_tokens: number
+					readonly output_tokens: number
+					readonly cache_read_input_tokens?: number
+					readonly cache_creation_input_tokens?: number
+					readonly cache_creation?: {
+						readonly ephemeral_5m_input_tokens: number
+						readonly ephemeral_1h_input_tokens: number
+					}
+				} | null
 				readonly cost: JsonModelRequestCost
 			}>
 			readonly next_page: string | null

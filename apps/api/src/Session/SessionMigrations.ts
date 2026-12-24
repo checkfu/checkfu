@@ -169,4 +169,13 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE session_meta ADD COLUMN archived_through_turn INTEGER NOT NULL DEFAULT -1",
 		],
 	},
+	{
+		version: 24,
+		name: "model_request_cached_tokens",
+		statements: [
+			"ALTER TABLE session_model_requests ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE session_model_requests ADD COLUMN cache_write_5m_tokens INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE session_model_requests ADD COLUMN cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]
