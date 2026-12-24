@@ -39,6 +39,7 @@ import {
 	artifactBucketName,
 	sleep,
 	parseResponseJson,
+	loggedAbout,
 	stripAnsi,
 	boundEnv,
 	boundNames,
@@ -3113,15 +3114,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect((await admit("paused")).status).toBe(200)
 		try {
 			await expect
-				.poll(
-					() =>
-						stripAnsi(workerLogs.join(""))
-							.split("Machine asleep")
-							.slice(1)
-							// The log may put the id on a line of its own.
-							.some((after) => after.split("\n", 2).join("").includes(session.id)),
-					{ timeout: 60_000 },
-				)
+				.poll(() => loggedAbout(workerLogs, "Machine asleep", session.id), { timeout: 60_000 })
 				.toBe(true)
 		} finally {
 			expect((await admit("allowed")).status).toBe(200)
