@@ -1,4 +1,4 @@
-import { BudgetId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { BudgetId, SessionId, WorkspaceId, defaultBudgetSoftLimit } from "@checkfu/sdk/Schemas"
 import type { Budget as BudgetResource, UsageEntry, UsageStorage } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
@@ -16,8 +16,6 @@ import type { UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
-
-const defaultSoftLimit = (hardLimit: number): number => Math.max(1, Math.floor(hardLimit * 0.8))
 
 const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
 	const currentPeriod = budgetPeriodKey(state.window_kind, nowMs)
@@ -136,7 +134,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							)
 						}
 						const hardLimit = payload.hard_limit
-						const softLimit = payload.soft_limit ?? defaultSoftLimit(hardLimit)
+						const softLimit = payload.soft_limit ?? defaultBudgetSoftLimit(hardLimit)
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}
@@ -237,8 +235,8 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						const hardLimit = payload.hard_limit ?? current.hard_limit
 						const softLimit =
 							payload.soft_limit ??
-							(current.soft_limit === defaultSoftLimit(current.hard_limit)
-								? defaultSoftLimit(hardLimit)
+							(current.soft_limit === defaultBudgetSoftLimit(current.hard_limit)
+								? defaultBudgetSoftLimit(hardLimit)
 								: Math.min(current.soft_limit, hardLimit))
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")

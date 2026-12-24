@@ -709,6 +709,7 @@ it("moves a budget's default warning with its limit, and keeps one the caller se
 				})
 			const byDefault = `/v1/budgets/${(yield* post("/v1/budgets", { name: "Default", hard_limit: 50 })).id}`
 			expect(yield* post(byDefault, { hard_limit: 500 })).toMatchObject({ soft_limit: 400 })
+			expect(yield* post(byDefault, { hard_limit: 1 })).toMatchObject({ soft_limit: 1 })
 			expect(yield* post(byDefault, { hard_limit: 10 })).toMatchObject({ soft_limit: 8 })
 			expect(yield* post(byDefault, { name: "Renamed" })).toMatchObject({ soft_limit: 8 })
 			expect(yield* post(byDefault, { soft_limit: 5 })).toMatchObject({ soft_limit: 5 })
