@@ -1797,12 +1797,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	it("starts one run for a poll page whose cursor could not be saved", async () => {
+	it("starts one run for a poll page whose cursor could not be saved or whose run's start was cut", async () => {
 		const body = { items: [{ id: 1 }], cursor: "page_1" }
 		await withStarts(
 			"auto_poll_cut",
-			({ store, poll, cutCursor }) =>
+			({ store, poll, cutCursor, cutInit, advance }) =>
 				Effect.gen(function* () {
+					cutInit()
+					yield* poll()
+					advance(60_000)
 					cutCursor()
 					expect(Exit.isFailure(yield* Effect.exit(poll()))).toBe(true)
 					yield* poll()
