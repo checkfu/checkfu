@@ -242076,8 +242076,8 @@
 							},
 							"reason": {
 								"type": "string",
-								"enum": ["request", "background_process", "verify", "prepare"],
-								"description": "request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call."
+								"enum": ["request", "background_process", "verify", "prepare", "interrupted_call"],
+								"description": "request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call. interrupted_call: a tool call worked in the machine until an interrupt or an archive stopped it, so its result does not say the time."
 							},
 							"machine": {
 								"type": "object",
