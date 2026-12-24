@@ -193,7 +193,8 @@ export const makeSessionClientFromStores = (
 	forSession: (sessionId) => {
 		const s = () => getStore(sessionId)
 		return {
-			init: ({ pendingFork: _pendingFork, ...input }) => Effect.sync(() => s().initSession(input)),
+			init: ({ pendingFork: _pendingFork, opening: _opening, ...input }) =>
+				Effect.sync(() => s().initSession(input)),
 			getMeta: () => Effect.sync(() => s().getMeta()),
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),

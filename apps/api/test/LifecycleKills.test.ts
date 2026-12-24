@@ -365,7 +365,16 @@ const operations: ReadonlyArray<Operation> = [
 		name: "create",
 		prepare: async (_world, _process, sessionId) => ({ lineageId: sessionId }),
 		act: (process, sessionId) => process.runner.openSession(openInput(sessionId)),
-		assertConverged: async (world, process, sessionId) => {
+		assertConverged: async (world, process, sessionId, _prepared, killedAt) => {
+			if (killedAt !== "create.publish") {
+				await expectPublished(world, process, sessionId)
+				return
+			}
+			expect(world.tableRows(sessionId), "rows left in the undone session").toEqual({})
+			expect(await directoryOf(world, sessionId)).toBeNull()
+			// the request that was cut off can be sent again
+			await run(process.runner.openSession(openInput(sessionId)))
+			await world.drainAlarms(process)
 			await expectPublished(world, process, sessionId)
 		},
 	},
@@ -486,7 +495,7 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 	}
 
 	const expected = {
-		create: ["create.directory", "create.listing"],
+		create: ["create.publish", "create.directory", "create.listing"],
 		fork: [
 			"fork.init",
 			"fork.ref",

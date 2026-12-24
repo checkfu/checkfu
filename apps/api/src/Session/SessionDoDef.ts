@@ -273,6 +273,8 @@ export type SessionObjectShape = {
 		input: Parameters<SessionStore["initSession"]>[0] & {
 			/** Writes, with the session, a job that undoes the fork unless its events all arrive. */
 			readonly pendingFork?: boolean
+			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
+			readonly opening?: boolean
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
