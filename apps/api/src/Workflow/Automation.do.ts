@@ -145,6 +145,7 @@ export type AutomationObjectShape = {
 		readonly allowPaused?: boolean
 	}) => Effect.Effect<AdmitRunResult>
 	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
+	readonly pauseAfterRun: (runId: string, reason: string) => Effect.Effect<boolean>
 	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
@@ -461,6 +462,7 @@ export const AutomationDOLive = AutomationDO.make(
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
+			pauseAfterRun: (runId, reason) => Effect.sync(() => store().pauseAfterRun(runId, reason)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
 			patchDetails: (patch) =>
 				Effect.suspend(() => patchAutomationDetails(store(), tenants, patch)),

@@ -227,6 +227,7 @@ const makeSharedAutomationCluster = (
 					Effect.sync(() => s().setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => Effect.sync(() => s().admitRun(input)),
 				releaseRun: (runId, status) => Effect.sync(() => s().releaseRun(runId, status)),
+				pauseAfterRun: (runId, reason) => Effect.sync(() => s().pauseAfterRun(runId, reason)),
 				getDetails: () => Effect.sync(() => s().getDetails()),
 				patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
 				recordVersion: (input) => Effect.sync(() => s().recordVersion(input)),
@@ -1391,6 +1392,122 @@ describe("Automation run recovery after its driver goes silent", () => {
 			}
 		})
 	}
+
+	const withEndedRun = async (
+		id: string,
+		wrap: (run: AutomationRunObjectShape) => AutomationRunObjectShape,
+		body: (input: {
+			readonly executor: AutomationRunExecutor["Service"]
+			readonly store: AutomationStore
+			readonly runId: string
+			readonly entry: ReturnType<ReturnType<typeof makeSharedAutomationCluster>["getRunEntry"]>
+		}) => Effect.Effect<void>,
+	): Promise<void> => {
+		const clockMs = 1_700_013_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make(id)
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, id, {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, {
+								...cluster.client,
+								forRun: (runId) => wrap(cluster.client.forRun(runId)),
+							}),
+							() => clockMs,
+						)
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected the run to start")
+							}
+							const entry = cluster.getRunEntry(started.run_id)
+							yield* waitUntil(() => store.activeRunCount() === 0, "the run to end")
+							yield* body({
+								executor: iso.executor,
+								store,
+								runId: started.run_id,
+								entry,
+							})
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	}
+
+	it("leaves an automation on when a settlement that already paused it is delivered again", async () => {
+		await withEndedRun(
+			"auto_paused_once",
+			(run) => run,
+			({ executor, store, runId }) =>
+				Effect.gen(function* () {
+					const deliver = executor.settleRun({
+						runId,
+						settlement: { public_status: "failed", pause_reason: "agent_unavailable" },
+					})
+					yield* deliver
+					const paused = store.getConfig()
+					expect([paused?.status, store.getDetails().pause_reason]).toEqual([
+						"paused",
+						"agent_unavailable",
+					])
+					if (paused === null) {
+						throw new Error("Expected the automation")
+					}
+					store.upsertConfig({ ...paused, status: "active" })
+					store.patchDetails({ pause_reason: null })
+
+					yield* deliver
+					expect([store.getConfig()?.status, store.getDetails().pause_reason]).toEqual([
+						"active",
+						null,
+					])
+				}),
+		)
+	})
+
+	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {
+		let stale = false
+		await withEndedRun(
+			"auto_late_cancel",
+			(run) => ({
+				...run,
+				// the cancel read the run just before it ended
+				getRun: () =>
+					Effect.map(run.getRun(), (meta) =>
+						stale && meta !== null ? { ...meta, status: "running" as const } : meta,
+					),
+			}),
+			({ executor, runId, entry }) =>
+				Effect.gen(function* () {
+					const ended = entry.controller.store.getRun()
+					const position = entry.controller.store.getDetails().position_json
+					expect(ended?.status).toBe("completed")
+					stale = true
+					expect(yield* executor.requestCancel(runId)).toEqual({ cancelled: false })
+					expect(entry.controller.store.getRun()).toEqual(ended)
+					expect(entry.controller.store.getDetails().position_json).toBe(position)
+				}),
+		)
+	})
 
 	const withStarts = async (
 		id: string,

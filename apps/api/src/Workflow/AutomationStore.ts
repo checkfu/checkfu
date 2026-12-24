@@ -487,6 +487,26 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			runId,
 		) !== undefined
 
+	/**
+	 * Pauses the automation for a run that ended with `reason`, once per run: a settlement delivered
+	 * again leaves an automation that was turned back on alone. True while the pause for `reason` stands.
+	 */
+	const pauseAfterRun = (runId: string, reason: string): boolean => {
+		const first = sqlOne(
+			sql,
+			"UPDATE admission_runs SET paused_at = ? WHERE run_id = ? AND paused_at IS NULL RETURNING run_id",
+			now(),
+			runId,
+		)
+		const config = getConfig()
+		if (first !== undefined && config?.status === "active") {
+			runtimeStore.patchDetails({ pause_reason: reason })
+			upsertConfig({ ...config, status: "paused" })
+			return true
+		}
+		return config?.status === "paused" && runtimeStore.getDetails().pause_reason === reason
+	}
+
 	const activeRunCount = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM admission_runs WHERE status = 'running'")
 		return row === undefined ? 0 : rowNumber(row, "count")
@@ -526,6 +546,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		setPollingCursor,
 		admitRun,
 		releaseRun,
+		pauseAfterRun,
 		activeRunCount,
 		eraseAll,
 	}
@@ -969,26 +990,32 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return { exhausted: outcome.exhausted, strikesInWindow: outcome.strikesInWindow }
 	}
 
-	const finishRun = (finish: Omit<AutomationRunFinish, "settlement">): void => {
-		if (isErased()) {
-			return
-		}
+	/** Ends the run. False when it had already ended; one its strikes failed has no outcome yet. */
+	const finishRun = (finish: Omit<AutomationRunFinish, "settlement">): boolean => {
 		const ts = now()
-		runRuntimeStore.patchDetails({ position_json: finish.positionJson })
-		sql.transaction(() => {
-			sql.exec(
-				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
+		const ended = sql.transaction(() => {
+			const written = sqlOne(
+				sql,
+				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1 AND (finished_at IS NULL OR outputs_json = '{}') RETURNING id",
 				finish.status,
 				finish.outputsJson,
 				finish.error,
 				ts,
 				ts,
 			)
+			if (written === undefined) {
+				return false
+			}
 			sql.exec(
 				"UPDATE run_waits SET status = 'resolved', resolved_at = ? WHERE status = 'open'",
 				ts,
 			)
+			return true
 		})
+		if (ended) {
+			runRuntimeStore.patchDetails({ position_json: finish.positionJson })
+		}
+		return ended
 	}
 
 	// A non-idempotent action claims its marker before it is sent. A second claim, after a Worker
