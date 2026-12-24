@@ -292,6 +292,7 @@ import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantEvalStore } from "../Tenant/TenantEvalStore.ts"
 import type {
 	EvalRunRow,
 	EvalSetRow,
@@ -1634,6 +1635,8 @@ const evalSetSummary = (row: EvalSetSummaryRow): EvalSetSummary => ({
 	created_at: DateTime.makeUnsafe(row.created_at),
 	updated_at: DateTime.makeUnsafe(row.updated_at),
 })
+
+type EvalSetUpdate = ReturnType<TenantEvalStore["updateEvalSet"]>
 
 const evalSetBody = (row: EvalSetRow) =>
 	decodeEvalSetBody(row.body_json).pipe(
@@ -5105,12 +5108,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					for (let attempt = 0; attempt < 3; attempt++) {
 						const body = yield* prepareBody
-						const result = yield* tenant.updateEvalSet({
+						const answer: EvalSetUpdate | EvalSetRow | null = yield* tenant.updateEvalSet({
 							workspace_id: workspaceId,
 							id,
 							...(payload.name === undefined ? {} : { name: payload.name }),
 							...(body === undefined ? {} : { body }),
 						})
+						// An object still on the release before this one answers the row itself, or null.
+						const result: EvalSetUpdate =
+							answer === null
+								? { status: "missing" }
+								: "status" in answer
+									? answer
+									: { status: "saved", row: answer }
 						if (result.status === "missing") {
 							return yield* missing()
 						}

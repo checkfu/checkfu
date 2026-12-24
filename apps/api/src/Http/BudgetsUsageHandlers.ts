@@ -182,7 +182,9 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 								? reusedKey
 								: rejectBudgetMutation(id, result.error)
 						}
-						if (result.created) {
+						// A tenant object still on the release before this one does not say; it always creates.
+						const created: boolean | undefined = result.created
+						if (created !== false) {
 							yield* appendWorkspaceAudit({
 								workspace_id: workspaceId,
 								action: "budget.created",
