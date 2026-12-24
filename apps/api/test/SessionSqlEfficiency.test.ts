@@ -4,6 +4,7 @@ import {
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
 } from "../src/Session/SessionStore.ts"
+import type { SubmitUserInputRequest } from "../src/Session/SessionStore.ts"
 import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
@@ -252,6 +253,72 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			})
 			// Baseline prior to optimization is 46 statements; optimized path runs 22 (-52.2%).
 			expect(turn.statements).toBeLessThanOrEqual(22)
+		} finally {
+			close()
+		}
+	})
+
+	it("starts a turn as the sender's own exactly when no message waited before it", async () => {
+		const { sql, close, measureAsync } = makeCountedDoSql()
+		try {
+			let store = makeSessionStore(sql, { now: () => 5000 })
+			store.initSession(initInput("sess_opens"))
+			const send = (inputId: string, more: Partial<SubmitUserInputRequest> = {}) =>
+				store.submitUserInput({
+					runId: `run_${inputId}`,
+					inputId,
+					text: inputId,
+					images: [],
+					maxPending: 5,
+					eventPayload: { type: "user.message", content: [], actor: inputId },
+					...more,
+				})
+			const end = () => store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			const opened = await measureAsync(() => send("alice"))
+			expect(opened.value).toMatchObject({ status: "started", turn: 1, priorInputs: [] })
+			expect(opened.statements).toBe(8)
+			expect(store.getTurnActor(1)).toBe("alice")
+			end()
+
+			// Dropped, or taken back, and the object restarted since.
+			await send("dropped", { awaitingAdmission: true })
+			store.clearPendingInputs()
+			await send("taken_back", { awaitingAdmission: true })
+			await store.cancelPendingInput("taken_back")
+			store = makeSessionStore(sql, { now: () => 5000 })
+			expect(await send("bob")).toMatchObject({ status: "started", turn: 2, priorInputs: [] })
+			expect(store.getTurnActor(2)).toBe("bob")
+			end()
+
+			// Waiting across a restart.
+			await send("carol", { awaitingAdmission: true })
+			store = makeSessionStore(sql, { now: () => 5000 })
+			expect(await send("dave")).toMatchObject({ turn: 3, priorInputs: [{ event_id: "carol" }] })
+			expect(store.getTurnActor(3)).toBe("carol")
+			end()
+
+			// Come due just before.
+			store.scheduleUserMessage({
+				inputId: "due",
+				text: "due",
+				images: [],
+				eventPayload: { type: "user.message", content: [], actor: "due" },
+				scheduledFor: 5000,
+				maxScheduled: 5,
+				atMs: 4000,
+			})
+			store.releaseScheduledInput("due", 5000)
+			expect(await send("erin")).toMatchObject({ turn: 4, priorInputs: [{ event_id: "due" }] })
+			expect(store.getTurnActor(4)).toBe("due")
+			end()
+
+			// Waiting without an event of its own, so the turn is the first stored message's.
+			await send("no_event", { awaitingAdmission: true, eventPayload: undefined })
+			expect(await send("frank")).toMatchObject({
+				turn: 5,
+				priorInputs: [{ event_id: "no_event" }],
+			})
+			expect(store.getTurnActor(5)).toBe("frank")
 		} finally {
 			close()
 		}

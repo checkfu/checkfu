@@ -1036,6 +1036,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
 		freshDispatch = false,
+		openedBy?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const setup = yield* withSessionLock(
@@ -1185,7 +1186,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						)
 
 			const inputImages = batch.flatMap((m) => m.images)
-			const actor = yield* sessions.forSession(sessionId).getTurnActor(turn)
+			const actor =
+				openedBy === undefined ? yield* sessions.forSession(sessionId).getTurnActor(turn) : openedBy
 			const systemContext =
 				ext.system_messages !== undefined && ext.system_messages.length > 0
 					? ext.system_messages.join("\n\n")
@@ -1894,6 +1896,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
 		freshDispatch = false,
+		openedBy?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (batch.length > 0) {
@@ -1909,6 +1912,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				existingRequestId,
 				preloadedReads,
 				freshDispatch,
+				openedBy,
 			).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -2483,6 +2487,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				undefined,
 				started.preloadedReads,
 				true,
+				input.messages[0]?.actor ?? null,
 			)
 			return { started: true, turn: started.turn }
 		})
@@ -2779,7 +2784,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					return {
 						result: { status: "ok" as const, event, turn, started: true },
-						fork: { turn, batch, preloadedReads },
+						fork: {
+							turn,
+							batch,
+							preloadedReads,
+							// A message that joins waiting ones runs as the first of them.
+							openedBy: submitted.priorInputs.length === 0 ? (input.actor ?? null) : undefined,
+						},
 					}
 				}),
 			)
@@ -2792,6 +2803,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					undefined,
 					outcome.fork.preloadedReads,
 					true,
+					outcome.fork.openedBy,
 				)
 			}
 			return outcome.result
