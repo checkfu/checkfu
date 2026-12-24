@@ -261,6 +261,11 @@ export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
 
+/** Outcome of creating a workspace budget; `created` is false when the same key made it before. */
+export type TenantBudgetCreateResult =
+	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord; readonly created: boolean }
+	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
+
 /** Operational status of a workspace webhook endpoint. */
 export type TenantWebhookStatus =
 	| "active"
@@ -1321,9 +1326,24 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
 		readonly period_key: string
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
 		readonly now_ms?: number
-	}): TenantBudgetMutationResult =>
+	}): TenantBudgetCreateResult =>
 		sql.transaction(() => {
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				const claim = sqlOne(
+					sql,
+					"SELECT fingerprint, resource_id FROM idempotency_keys WHERE scope = 'budget.create' AND key_hash = ?",
+					input.idempotency_key_hash,
+				)
+				if (claim !== undefined) {
+					const found = getWorkspaceBudget(rowString(claim, "resource_id"))
+					return rowString(claim, "fingerprint") !== input.fingerprint || found === null
+						? { ok: false as const, error: "idempotency_reused" as const }
+						: { ok: true as const, budget: found, created: false }
+				}
+			}
 			if (getWorkspaceBudget(input.id) !== null) {
 				return { ok: false as const, error: "already_exists" as const }
 			}
@@ -1364,8 +1384,18 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				ts,
 			)
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('budget.create', ?, ?, ?, '{}', ?)",
+					input.idempotency_key_hash,
+					input.fingerprint,
+					input.id,
+					ts,
+				)
+			}
 			return {
 				ok: true as const,
+				created: true,
 				budget: {
 					id: input.id,
 					workspace_id: input.workspace_id,

@@ -189,6 +189,7 @@ const makeFakeWorkspaces = (
 			output_excerpt: "",
 		}),
 	editWorkspaceFile: () => Effect.undefined,
+	workspaceProcess: () => Effect.succeed({ type: "missing" as const }),
 	restoreWorkspace: () => Effect.succeed({ status: "unknown_commit" }),
 	interruptWorkspace: () => Effect.void,
 	checkpointWorkspace: () =>

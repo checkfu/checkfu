@@ -1599,11 +1599,17 @@ export class BudgetsResource {
 	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
 	create(
 		params: PromiseOperationTypes["budgets.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["budgets.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "budgets.create", method: "POST", path: "/v1/budgets", safety: "pre-commit-only" },
+			{
+				id: "budgets.create",
+				method: "POST",
+				path: "/v1/budgets",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)
@@ -4216,6 +4222,91 @@ export class SessionsOutputsResource {
 	}
 }
 
+export class SessionsProcessesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine. */
+	list(
+		sessionId: PromiseOperationTypes["sessions.processes.list"]["path"]["session_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.list",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/processes",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+
+	/** Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404. */
+	output(
+		sessionId: PromiseOperationTypes["sessions.processes.output"]["path"]["session_id"],
+		processId: PromiseOperationTypes["sessions.processes.output"]["path"]["process_id"],
+		params?: PromiseOperationTypes["sessions.processes.output"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.output"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.output",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/output",
+				safety: "idempotent",
+				query: ["after"],
+			},
+			{ path: { session_id: sessionId, process_id: processId }, query: params },
+			options,
+		)
+	}
+
+	/** Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. */
+	start(
+		sessionId: PromiseOperationTypes["sessions.processes.start"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.processes.start"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.start"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.start",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/processes",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
+	/** Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404. */
+	stop(
+		sessionId: PromiseOperationTypes["sessions.processes.stop"]["path"]["session_id"],
+		processId: PromiseOperationTypes["sessions.processes.stop"]["path"]["process_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.stop"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.stop",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/stop",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId, process_id: processId } },
+			options,
+		)
+	}
+}
+
 export class SessionsResourcesResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -4688,6 +4779,7 @@ export class SessionsResource {
 	readonly events: SessionsEventsResource
 	readonly inputs: SessionsInputsResource
 	readonly outputs: SessionsOutputsResource
+	readonly processes: SessionsProcessesResource
 	readonly resources: SessionsResourcesResource
 	readonly runs: SessionsRunsResource
 	readonly turns: SessionsTurnsResource
@@ -4700,6 +4792,7 @@ export class SessionsResource {
 		this.events = new SessionsEventsResource(runtime)
 		this.inputs = new SessionsInputsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
+		this.processes = new SessionsProcessesResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
 		this.runs = new SessionsRunsResource(runtime)
 		this.turns = new SessionsTurnsResource(runtime)
@@ -4954,7 +5047,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
+	/** Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
 	selectRuntime(
 		sessionId: PromiseOperationTypes["sessions.selectRuntime"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.selectRuntime"]["body"],
@@ -8877,6 +8970,7 @@ export type JsonEnvironmentConfig = {
 	readonly machine?: {
 		readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
 		readonly idle_timeout_seconds?: number
+		readonly max_awake_seconds?: number
 	}
 }
 export type JsonEnvironmentRunnerKey = { readonly created_at: string }
@@ -8950,6 +9044,7 @@ export type JsonCreateEnvironmentBodyInput = {
 								| "standard-4"
 								| undefined
 							readonly idle_timeout_seconds?: number | undefined
+							readonly max_awake_seconds?: number | undefined
 					  }
 					| undefined
 		  }
@@ -8996,6 +9091,7 @@ export type JsonDockerfileImportResult = {
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
 			readonly idle_timeout_seconds?: number
+			readonly max_awake_seconds?: number
 		}
 	}
 	readonly base_image: string | null
@@ -9060,6 +9156,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 								| "standard-4"
 								| undefined
 							readonly idle_timeout_seconds?: number | undefined
+							readonly max_awake_seconds?: number | undefined
 					  }
 					| undefined
 		  }
@@ -9564,12 +9661,20 @@ export type JsonCreateSessionBodyInput = {
 	readonly resources?: ReadonlyArray<JsonCreateSessionResourceInput> | undefined
 	readonly metadata?: { readonly [key: string]: string } | undefined
 }
-export type JsonSessionTokenScopeInput = "events:read" | "events:write" | "actions:respond"
+export type JsonSessionTokenScopeInput =
+	| "events:read"
+	| "events:write"
+	| "actions:respond"
+	| "processes:write"
 export type JsonCreateSessionTokenBodyInput = {
 	readonly scopes?: ReadonlyArray<JsonSessionTokenScopeInput> | undefined
 	readonly ttl_seconds?: number | undefined
 }
-export type JsonSessionTokenScope = "events:read" | "events:write" | "actions:respond"
+export type JsonSessionTokenScope =
+	| "events:read"
+	| "events:write"
+	| "actions:respond"
+	| "processes:write"
 export type JsonSessionDeleted = { readonly id: string; readonly type: "session_deleted" }
 export type JsonForkSessionBodyInput = {
 	readonly at_seq?: number | undefined
@@ -9652,6 +9757,7 @@ export type JsonSessionErrorBody = {
 	readonly mcp_server_name?: string
 	readonly resource_id?: string
 }
+export type JsonMachineUseReason = "request" | "background_process" | "verify" | "prepare"
 export type JsonToolConfirmationResultInput = "allow" | "deny"
 export type JsonSendSessionEventsBodyInput = {
 	readonly events: ReadonlyArray<
@@ -9699,6 +9805,33 @@ export type JsonSendSessionEventsBodyInput = {
 }
 export type JsonSessionQueuedInputCancelled = {
 	readonly type: "session_input_cancelled"
+	readonly id: string
+}
+export type JsonSessionProcess = {
+	readonly type: "session_process"
+	readonly id: string
+	readonly command: string
+	readonly started_by: "agent" | "api"
+	readonly status: "running" | "exited" | "ended"
+	readonly exit_code: number | null
+}
+export type JsonSessionProcessList = { readonly data: ReadonlyArray<JsonSessionProcess> }
+export type JsonSessionProcessOutput = {
+	readonly type: "session_process_output"
+	readonly id: string
+	readonly status: "running" | "exited" | "ended"
+	readonly exit_code: number | null
+	readonly text: string
+	readonly next: number
+	readonly size: number
+}
+export type JsonStartSessionProcessBodyInput = {
+	readonly command: string
+	readonly cwd?: string | undefined
+	readonly max_seconds?: number | undefined
+}
+export type JsonSessionProcessStopped = {
+	readonly type: "session_process_stopped"
 	readonly id: string
 }
 export type JsonSessionResourceDeleted = {
@@ -10288,6 +10421,20 @@ export type JsonSessionSubagentIdleEvent = {
 	readonly subagent_stop_reason: { readonly type: string } | null
 	readonly subagent_usage: { readonly input_tokens: number; readonly output_tokens: number }
 }
+export type JsonMachineTime = {
+	readonly started_at: string
+	readonly duration_ms: number
+	readonly setup_ms?: number
+}
+export type JsonSessionMachineUsedEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.machine_used"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly reason: JsonMachineUseReason
+	readonly machine: JsonMachineTime
+}
 export type JsonSessionEvent =
 	| JsonSystemMessageSessionEvent
 	| JsonUserMessageSessionEvent
@@ -10311,6 +10458,7 @@ export type JsonSessionEvent =
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
+	| JsonSessionMachineUsedEvent
 export type JsonSessionEventPreview =
 	| {
 			readonly type: "event_start"
@@ -10348,6 +10496,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
+	| JsonSessionMachineUsedEvent
 	| {
 			readonly type: "event_start"
 			readonly event: { readonly id: string; readonly type: "agent.message" | "agent.thinking" }
@@ -15766,7 +15915,10 @@ export interface PromiseOperationTypes {
 	"sessions.selectRuntime": {
 		readonly path: { readonly session_id: string }
 		readonly query: never
-		readonly body: { readonly harness: "pi"; readonly model: string | JsonAgentModelInput }
+		readonly body: {
+			readonly harness?: "pi" | undefined
+			readonly model: string | JsonAgentModelInput
+		}
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
@@ -16048,6 +16200,7 @@ export interface PromiseOperationTypes {
 						| "session.status_terminated"
 						| "session.archived"
 						| "session.subagent_idle"
+						| "session.machine_used"
 				  >
 				| undefined
 			readonly include?: "thinking" | undefined
@@ -16339,6 +16492,19 @@ export interface PromiseOperationTypes {
 							readonly output_tokens: number
 						}
 				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.machine_used"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly reason: JsonMachineUseReason
+						readonly machine: {
+							readonly started_at: string
+							readonly duration_ms: number
+							readonly setup_ms?: number
+						}
+				  }
 			>
 			readonly next_page: string | null
 		}
@@ -16481,6 +16647,30 @@ export interface PromiseOperationTypes {
 			readonly skipped: ReadonlyArray<{ readonly path: string; readonly reason: string }>
 			readonly recorded_at: string | null
 		}
+	}
+	"sessions.processes.list": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionProcessList
+	}
+	"sessions.processes.output": {
+		readonly path: { readonly session_id: string; readonly process_id: string }
+		readonly query: { readonly after?: string | undefined }
+		readonly body: never
+		readonly result: JsonSessionProcessOutput
+	}
+	"sessions.processes.start": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonStartSessionProcessBodyInput
+		readonly result: { readonly type: "session_process_started"; readonly id: string }
+	}
+	"sessions.processes.stop": {
+		readonly path: { readonly session_id: string; readonly process_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionProcessStopped
 	}
 	"sessions.resources.add": {
 		readonly path: { readonly session_id: string }

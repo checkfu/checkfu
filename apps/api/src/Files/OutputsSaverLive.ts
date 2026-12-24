@@ -456,7 +456,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 						? Effect.void
 						: Effect.logError("Outputs outcome not recorded", cause),
 				),
-				Effect.annotateLogs({ sessionId: session_id, turn }),
+				Effect.annotateLogs({ session_id, turn }),
 			),
 	}
 })

@@ -32,6 +32,7 @@ import {
 	setupPlanDigest,
 } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
+import type { ProcessRan } from "./ProcessTools.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
@@ -449,7 +450,10 @@ export const makeWorkspaceMachine = (options: {
 	readonly extraDirectories?: ReadonlyArray<string>
 	readonly stored: StoredFiles
 	readonly settled: () => Promise<void>
+	/** Called as work in the machine begins and ends, which puts off its sleep. */
 	readonly touched: () => void
+	/** Called with when each background process ran, whenever the machine was asked. */
+	readonly processes?: (ran: ReadonlyArray<ProcessRan>) => void
 	/** Runs after the last save and before the machine stops, with nothing else running in it. */
 	readonly stopping?: (inMachine: InSandbox) => Promise<void>
 	readonly serviceConfig?: () => EnvironmentConfig | null
@@ -869,6 +873,7 @@ export const makeWorkspaceMachine = (options: {
 	const saveWorkspace = async (
 		mode: "sleep" | "checkpoint",
 		signal?: AbortSignal,
+		message = `workspace ${mode}`,
 	): Promise<void> => {
 		attached = undefined
 		const enteredAt = clock()
@@ -893,17 +898,15 @@ export const makeWorkspaceMachine = (options: {
 				const committed =
 					agent === undefined
 						? undefined
-						: await commitThroughAgent(agent, sandbox, `workspace ${mode}`).catch(
-								(error: unknown) => {
-									signal?.throwIfAborted()
-									emit({
-										level: "warning",
-										event: "workspace.save.failed",
-										fields: { session_id: options.key, mode, cause: errorMessage(error) },
-									})
-									return undefined
-								},
-							)
+						: await commitThroughAgent(agent, sandbox, message).catch((error: unknown) => {
+								signal?.throwIfAborted()
+								emit({
+									level: "warning",
+									event: "workspace.save.failed",
+									fields: { session_id: options.key, mode, cause: errorMessage(error) },
+								})
+								return undefined
+							})
 				if (agent !== undefined && committed !== undefined) {
 					bytes = committed
 					if (agent.depCache !== undefined) {
@@ -1065,8 +1068,9 @@ export const makeWorkspaceMachine = (options: {
 	): Promise<A> => {
 		signal?.throwIfAborted()
 		const enter = () => (access?.internal === true ? attach(signal) : forCall(signal))
+		const touched = access?.passive === true ? () => undefined : options.touched
 		active += 1
-		options.touched()
+		touched()
 		try {
 			const sandbox = await enter()
 			signal?.throwIfAborted()
@@ -1096,7 +1100,7 @@ export const makeWorkspaceMachine = (options: {
 			}
 		} finally {
 			active -= 1
-			options.touched()
+			touched()
 		}
 	}
 
@@ -1237,38 +1241,40 @@ export const makeWorkspaceMachine = (options: {
 			if (before.phase !== "awake" || before.incarnation === "") {
 				return false
 			}
-			const { RUNNING_PROCESSES_SCRIPT } = await import("./ProcessTools.ts")
-			const result = await inMachine<"idle" | "running" | "missing" | "unknown", never>(
+			const { PROCESS_TIMES_SCRIPT, readProcessTimes } = await import("./ProcessTools.ts")
+			const result = await inMachine<ReadonlyArray<ProcessRan> | "missing" | "unknown", never>(
 				(sandbox) => {
 					if (sandbox.incarnation !== before.incarnation) {
 						return Effect.succeed("missing" as const)
 					}
 					return sandbox
-						.exec(["bash", "-c", RUNNING_PROCESSES_SCRIPT], {
+						.exec(["bash", "-c", PROCESS_TIMES_SCRIPT], {
 							timeout: PROBE_MS,
 							user: AGENT_UNIX_USER,
 						})
 						.pipe(
 							Effect.timeout(PROBE_MS),
-							Effect.map(({ exitCode, stdout }) => {
-								const count = stdout.trim()
-								if (exitCode !== 0 || !/^\d+$/u.test(count)) {
-									return "unknown" as const
-								}
-								return Number(count) > 0 ? ("running" as const) : ("idle" as const)
-							}),
+							Effect.map(({ exitCode, stdout }) =>
+								exitCode === 0
+									? (readProcessTimes(stdout, clock()) ?? ("unknown" as const))
+									: ("unknown" as const),
+							),
 							Effect.catchCause(() => Effect.succeed("unknown" as const)),
 						)
 				},
 				undefined,
-				{ internal: true },
+				{ internal: true, passive: true },
 			).catch(() => "unknown" as const)
 			if (busy() || record().incarnation !== before.incarnation) {
 				return true
 			}
 			if (result !== "unknown") {
 				options.store.delete(UNKNOWN_PROBE)
-				return result === "running"
+				if (result === "missing") {
+					return false
+				}
+				options.processes?.(result)
+				return result.some(({ running }) => running)
 			}
 			const prior = options.store.get<{ incarnation: string; until: number }>(UNKNOWN_PROBE)
 			if (prior?.incarnation === before.incarnation) {
@@ -1291,6 +1297,7 @@ export const makeWorkspaceMachine = (options: {
 			return phase === "asleep" && notice !== true
 		},
 		busy,
+		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (
 			argv: ReadonlyArray<string>,
 			settings: {
@@ -1442,10 +1449,17 @@ export const makeWorkspaceMachine = (options: {
 		/** Runs a short script as the agent and returns its standard output, without saving the workspace after it. */
 		script: async (
 			argv: ReadonlyArray<string>,
-			settings: { readonly cwd: string; readonly seconds: number },
+			settings: {
+				readonly cwd: string
+				readonly seconds: number
+				readonly internal?: true
+				readonly passive?: true
+			},
 			signal: AbortSignal | undefined,
 		): Promise<{ readonly ok: boolean; readonly output: string }> => {
-			await setUp(signal)
+			if (settings.internal !== true) {
+				await setUp(signal)
+			}
 			const { exitCode, stdout } = await inMachine(
 				(sandbox) =>
 					sandbox.exec([...argv], {
@@ -1461,13 +1475,14 @@ export const makeWorkspaceMachine = (options: {
 						user: AGENT_UNIX_USER,
 					}),
 				signal,
+				settings,
 			)
 			return { ok: exitCode === 0, output: stdout }
 		},
-		checkpoint: (signal?: AbortSignal): Promise<void> =>
+		checkpoint: (signal?: AbortSignal, message?: string): Promise<void> =>
 			inTurn(async () => {
 				if (record().phase === "awake") {
-					await saveWorkspace("checkpoint", signal)
+					await saveWorkspace("checkpoint", signal, message)
 				}
 			}),
 		sleep: (): Promise<boolean> =>

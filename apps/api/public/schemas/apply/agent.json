@@ -1338,7 +1338,7 @@
 									"agent_id": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 256
+										"description": "Resource ID or a path to a resource file relative to this definition."
 									},
 									"version": {
 										"type": "integer",

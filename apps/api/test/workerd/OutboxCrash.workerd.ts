@@ -141,6 +141,22 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 	)
 
 	it(
+		"notes a subagent's finished turn in the events of the session that started it",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			const worker = await startOutboxWorker()
+			try {
+				const response = await fetch(`${worker.baseUrl}/subagent/end`, { method: "POST" })
+				const raw = await response.text()
+				expect(response.status, raw).toBe(200)
+				expect(JSON.parse(raw)).toEqual(["session.subagent_idle"])
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it(
 		"delivers RepoLineageDO r2_outbox exactly once after SIGKILL between SQLite commit and R2 upload",
 		{ timeout: CRASH_TEST_TIMEOUT },
 		async () => {
