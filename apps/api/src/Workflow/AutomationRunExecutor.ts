@@ -4209,7 +4209,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
 			const { session_cursors: _settled, ...settledPos } = pos
-			const finished: boolean | undefined = yield* runStub.finishRun({
+			const ended = yield* runStub.endRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
 				error,
@@ -4223,8 +4223,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				} satisfies StoredRunPosition),
 				settlement,
 			})
-			// An object still on the release before this one answers nothing.
-			const ended = finished !== false
 			if (ended) {
 				yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
 			}
@@ -4259,10 +4257,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const { outcome } = run
 			if (!run.isInlineBranch) {
 				const autoStub = automations.forAutomation(run.automationId)
-				// An object still on the release before this one answers nothing.
+				// An object still on the release before this one answers nothing. A run that pauses it is
+				// settled again until it is new, so its steps are left out instead of counted each time.
 				const released: boolean | undefined = yield* autoStub.releaseRun(run.runId, run.status)
 				const counts = publicStatus === "started" || publicStatus === "skipped"
-				if (released !== false && (usage !== undefined || counts)) {
+				if ((released ?? pauseReason === undefined) && (usage !== undefined || counts)) {
 					yield* patchAutomationStats(autoStub, (cur) => ({
 						...cur,
 						started_count: cur.started_count + (publicStatus === "started" ? 1 : 0),
@@ -4271,16 +4270,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							? {}
 							: { workflow_usage: addRunUsage(cur.workflow_usage, usage) }),
 					}))
-				}
-				if (pauseReason !== undefined && (yield* autoStub.pauseAfterRun(run.runId, pauseReason))) {
-					yield* publishWebhook({
-						event_id: `evt_automation_${run.automationId}_paused_${run.runId}`,
-						event_type: "automation.paused",
-						resource_type: "automation",
-						resource_id: run.automationId,
-						workspace_id: run.workspaceId,
-						automation_id: run.automationId,
-					})
 				}
 				yield* recordRunListing(
 					run.workspaceId,
@@ -4328,6 +4317,22 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: {}),
 				...(run.isInlineBranch && pauseReason !== undefined ? { unrecoverable: true } : {}),
 			})
+			// Last, so that an Automation object still on the release before this one, which cannot pause
+			// itself, holds back neither the parent nor the webhooks. The run object's alarm asks again.
+			if (
+				!run.isInlineBranch &&
+				pauseReason !== undefined &&
+				(yield* automations.forAutomation(run.automationId).pauseAfterRun(run.runId, pauseReason))
+			) {
+				yield* publishWebhook({
+					event_id: `evt_automation_${run.automationId}_paused_${run.runId}`,
+					event_type: "automation.paused",
+					resource_type: "automation",
+					resource_id: run.automationId,
+					workspace_id: run.workspaceId,
+					automation_id: run.automationId,
+				})
+			}
 		})
 
 	const settleRun: AutomationRunExecutorService["settleRun"] = ({ runId, settlement }) =>

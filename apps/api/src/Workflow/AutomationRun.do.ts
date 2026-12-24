@@ -204,8 +204,11 @@ export type AutomationRunObjectShape = {
 	 */
 	readonly recordModelUsage: (usage: RunModelUsage, priced: boolean) => Effect.Effect<RunModelSpend>
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
-	/** Ends the run. Its settlement is delivered again from the alarm until `settled` clears it. */
-	readonly finishRun: (finish: AutomationRunFinish) => Effect.Effect<boolean>
+	/**
+	 * Ends the run; false when it had already ended. Its settlement is delivered again from the alarm
+	 * until `settled` clears it. Not `finishRun`, which v0.0.9 has with other arguments.
+	 */
+	readonly endRun: (finish: AutomationRunFinish) => Effect.Effect<boolean>
 	readonly settled: () => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
 	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
@@ -570,7 +573,7 @@ export const makeAutomationRunObjectController = (
 				}),
 			),
 		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
-		finishRun: ({ settlement, ...finish }) =>
+		endRun: ({ settlement, ...finish }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					if (!store().finishRun(finish)) {
@@ -693,7 +696,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					isDispatchClaimed: controller.isDispatchClaimed,
 					recordModelUsage: controller.recordModelUsage,
 					getModelSpend: controller.getModelSpend,
-					finishRun: controller.finishRun,
+					endRun: controller.endRun,
 					settled: controller.settled,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,

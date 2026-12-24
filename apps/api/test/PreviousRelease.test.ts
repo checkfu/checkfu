@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
@@ -25,7 +26,10 @@ const without = <A extends object>(value: A, ...keys: ReadonlyArray<string>): A 
 
 const CACHED = ["cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens"]
 
-const previousAutomations = (client: AutomationClient["Service"]): AutomationClient["Service"] => ({
+const previousAutomations = (
+	client: AutomationClient["Service"],
+	runsUpdated: () => boolean,
+): AutomationClient["Service"] => ({
 	forAutomation: (id) => {
 		const object = client.forAutomation(id)
 		return {
@@ -39,7 +43,12 @@ const previousAutomations = (client: AutomationClient["Service"]): AutomationCli
 		const object = client.forRun(id)
 		return {
 			...object,
-			finishRun: (finish) => Effect.as(object.finishRun(finish), answers<boolean>(undefined)),
+			endRun: (finish) =>
+				Effect.suspend(() =>
+					runsUpdated()
+						? object.endRun(finish)
+						: Effect.die(new ObjectUpdating({ method: "endRun" })),
+				),
 		}
 	},
 })
@@ -103,9 +112,12 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			readonly send: (method: string, path: string, body?: Payload) => Effect.Effect<Answer>
 			/** the stored state, whatever release the API reads it through */
 			readonly stored: AutomationClient["Service"]
+			/** moves the run objects to this release */
+			readonly updateRuns: () => void
 		}) => Effect.Effect<void, never, never>,
 	): Promise<void> => {
 		const previous = release === "the previous"
+		let runsUpdated = !previous
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "Done", 4, 2),
 		)
@@ -115,7 +127,7 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 					const stored = yield* AutomationClient
 					const tenants = yield* TenantClient
 					const sessions = yield* SessionClient
-					const automations = previous ? previousAutomations(stored) : stored
+					const automations = previous ? previousAutomations(stored, () => runsUpdated) : stored
 					const executor = yield* makeAutomationRunExecutor.pipe(
 						Effect.provideService(AutomationClient, automations),
 					)
@@ -138,7 +150,14 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 								body: answers<Answer["body"]>(yield* Effect.promise(() => response.json())),
 							}
 						})
-					yield* body({ fetch, send, stored })
+					yield* body({
+						fetch,
+						send,
+						stored,
+						updateRuns: () => {
+							runsUpdated = true
+						},
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -166,7 +185,7 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		})
 
 	it("cancels a waiting run and gives its slot back", async () => {
-		await withApi(({ send, stored }) =>
+		await withApi(({ send, stored, updateRuns }) =>
 			Effect.gen(function* () {
 				const made = yield* send("POST", "/v1/automations", {
 					name: "Wait",
@@ -188,7 +207,15 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				expect(refused.status).toBeLessThan(500)
 				expect(refused.body.id).toBeUndefined()
 
-				expect((yield* send("POST", `/v1/automation_runs/${run}/cancel`)).status).toBe(200)
+				const cancel = Effect.map(
+					send("POST", `/v1/automation_runs/${run}/cancel`),
+					(answer) => answer.status,
+				)
+				if (release === "the previous") {
+					expect(yield* cancel).toBe(503)
+				}
+				updateRuns()
+				expect(yield* cancel).toBe(200)
 				expect(yield* status).toBe("cancelled")
 				expect((yield* start).body.id).not.toBe(run)
 			}),
@@ -196,7 +223,7 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 	})
 
 	it("cancels both waiting branches of a run", async () => {
-		await withApi(({ send, stored }) =>
+		await withApi(({ send, stored, updateRuns }) =>
 			Effect.gen(function* () {
 				const made = yield* send("POST", "/v1/automations", {
 					name: "Branches",
@@ -230,7 +257,15 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				)
 				yield* until(statuses, (now) => now.every((status) => status === "waiting"))
 
-				expect((yield* send("POST", `/v1/automation_runs/${run}/cancel`)).status).toBe(200)
+				const cancel = Effect.map(
+					send("POST", `/v1/automation_runs/${run}/cancel`),
+					(answer) => answer.status,
+				)
+				if (release === "the previous") {
+					expect(yield* cancel).toBe(503)
+				}
+				updateRuns()
+				expect(yield* cancel).toBe(200)
 				expect((yield* stored.forRun(run).getRun())?.status).toBe("cancelled")
 				expect(yield* statuses).toEqual(["cancelled", "cancelled"])
 			}),
@@ -238,8 +273,9 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 	})
 
 	it("counts the steps of a run that ended", async () => {
-		await withApi(({ send, stored }) =>
+		await withApi(({ send, stored, updateRuns }) =>
 			Effect.gen(function* () {
+				updateRuns()
 				const made = yield* send("POST", "/v1/automations", {
 					name: "Count",
 					start: "done",

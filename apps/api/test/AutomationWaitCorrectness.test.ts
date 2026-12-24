@@ -19,6 +19,7 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { keyedSessionId } from "../src/Session/SessionKey.ts"
@@ -1486,19 +1487,135 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	it("settles a run whose object still runs the release before this one, which answers nothing", async () => {
-		await withEndedRun(
-			"auto_lagging_run",
-			(run) => ({
-				...run,
-				finishRun: (finish) => Effect.as(run.finishRun(finish), undefined as unknown as boolean),
-			}),
-			({ store, entry }) =>
-				Effect.sync(() => {
-					expect(entry.controller.store.getRun()?.status).toBe("completed")
-					expect(store.activeRunCount()).toBe(0)
-				}),
-		)
+	it("tells the parent of a failed run before it pauses the run's Automation, and pauses it later", async () => {
+		let clockMs = 1_700_014_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const childId = AutomationId.make("auto_pausing_child")
+		const parentId = AutomationId.make("auto_waiting_parent")
+		const childStore = cluster.getAutomationStore(childId)
+		registerAutomation(childStore, childId, "Child", {
+			start: "hold",
+			nodes: {
+				hold: {
+					type: "approve",
+					message: "Go?",
+					timeout: 60,
+					then: { approved: null, declined: null, timed_out: null },
+				},
+			},
+		})
+		registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+			start: "sub",
+			nodes: {
+				sub: {
+					type: "run",
+					automation_id: childId,
+					timeout: 300,
+					then: { out: "done", error: "failed" },
+				},
+				done: { type: "end", result: "child-ended" },
+				failed: { type: "end", result: "child-failed" },
+			},
+		})
+		// An Automation object of the release before answers no release and has no `pauseAfterRun`.
+		let updated = false
+		const client: AutomationClient["Service"] = {
+			...cluster.client,
+			forAutomation: (id) => {
+				const object = cluster.client.forAutomation(id)
+				return {
+					...object,
+					releaseRun: (...args) =>
+						Effect.map(object.releaseRun(...args), (released) =>
+							updated ? released : (undefined as unknown as boolean),
+						),
+					pauseAfterRun: (...args) =>
+						Effect.suspend(() =>
+							updated
+								? object.pauseAfterRun(...args)
+								: Effect.die(new ObjectUpdating({ method: "pauseAfterRun" })),
+						),
+				}
+			},
+		}
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, client),
+							() => clockMs,
+						)
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: parentId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected the parent to start")
+							}
+							const runId = automationRunId(childId, 1)
+							const child = cluster.getRunEntry(runId)
+							const parent = cluster.getRunEntry(started.run_id)
+							yield* waitUntil(
+								() => child.controller.store.getRun()?.status === "waiting",
+								"the child to wait",
+							)
+							// the child's agent became unavailable: its run ends and its Automation has to pause
+							yield* cluster.client.forRun(runId).endRun({
+								status: "failed",
+								outputsJson: JSON.stringify({
+									public_status: "failed",
+									error: { type: "agent_unavailable", message: "The agent is gone." },
+								}),
+								error: "The agent is gone.",
+								positionJson: "{}",
+								settlement: {
+									public_status: "failed",
+									pause_reason: "agent_unavailable",
+									usage: { steps: 1, tool_calls: 0 },
+								},
+							})
+							const ring = Effect.suspend(() => {
+								clockMs += 3_600_000
+								return Effect.promise(() =>
+									child.controller.fireAlarm(clockMs).catch(() => undefined),
+								)
+							})
+							yield* ring
+							yield* waitUntil(
+								() => parent.controller.store.getRun()?.status === "completed",
+								"the parent to go on",
+							)
+							expect(
+								parseRunOutcome(parent.controller.store.getRun()?.outputsJson ?? "")?.result,
+							).toBe("child-failed")
+							expect(childStore.getConfig()?.status).toBe("active")
+
+							yield* ring
+							updated = true
+							yield* ring
+							expect([
+								childStore.getConfig()?.status,
+								childStore.getDetails().pause_reason,
+							]).toEqual(["paused", "agent_unavailable"])
+							expect(child.listAlarmJobs()).toEqual([])
+							// a settlement delivered three times counts its run at most once
+							const stats = yield* readAutomationStats(cluster.client.forAutomation(childId))
+							expect(stats.workflow_usage?.steps ?? 0).toBeLessThanOrEqual(1)
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
 	})
 
 	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {

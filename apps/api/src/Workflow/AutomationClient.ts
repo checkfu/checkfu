@@ -149,7 +149,7 @@ export const AutomationClientLive = Layer.effect(
 				recordModelUsage: (usage, priced) =>
 					call("recordModelUsage", (s) => s.recordModelUsage(usage, priced)),
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
-				finishRun: (finish) => call("finishRun", (s) => s.finishRun(finish)),
+				endRun: (finish) => call("endRun", (s) => s.endRun(finish)),
 				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
@@ -265,7 +265,7 @@ export const makeAutomationClientFromStores = (
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
 			getModelSpend: () => runSync(() => s().getModelSpend()),
-			finishRun: (finish) => runSync(() => s().finishRun(finish)),
+			endRun: (finish) => runSync(() => s().finishRun(finish)),
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
