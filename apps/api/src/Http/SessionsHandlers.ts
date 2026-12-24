@@ -3397,6 +3397,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? Math.max(row.created_at, ...read.map(({ settledAt }) => settledAt ?? row.created_at))
 						: null)
 				if (row.results_json === null && completedAt !== null) {
+					// Announced first: once the results are kept, nothing comes back to announce them.
+					if (webhookEvents !== undefined) {
+						yield* webhookEvents.publish({
+							event_id: `evt_eval_run_completed_${id}`,
+							event_type: "eval_run.completed",
+							resource_type: "eval_run",
+							resource_id: id,
+							agent_id: row.agent_id,
+							workspace_id: workspaceId,
+							occurred_at: completedAt,
+						})
+					}
 					yield* tenant.completeEvalRun({
 						workspace_id: workspaceId,
 						id,
