@@ -5,9 +5,9 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Scope from "effect/Scope"
-import { ApiWorker } from "../../src/Api.ts"
 import { API_WORKER_PROPS } from "../../src/ApiWorker.ts"
 import { ApiWorkerLive, apiWorkerEnvProps } from "../../src/ApiWorkerRuntime.ts"
+import { API_WORKER_ID } from "../../src/Compatibility.ts"
 import { makeApiHandler } from "../../src/Http/Router.ts"
 import type { AutomationDO, AutomationObjectShape } from "../../src/Workflow/Automation.do.ts"
 import { AutomationClient, AutomationClientLive } from "../../src/Workflow/AutomationClient.ts"
@@ -29,6 +29,13 @@ const ReleasedAutomationRunDO = Cloudflare.DurableObject<
 	AutomationRunObjectShape
 >()("ReleasedAutomationRunDO", { className: "AutomationRunDO" })
 
+/** The stack's `ApiWorker`, typed as the host of the classes above. */
+class ReleasedApiWorker extends Cloudflare.Worker<
+	ReleasedApiWorker,
+	Record<never, never>,
+	AutomationDO | AutomationRunDO
+>()(API_WORKER_ID) {}
+
 /** This release's API over the Automation and run objects the `ApiWorker` of the stack hosts. */
 export class NewApi extends Cloudflare.Worker<NewApi, Record<never, never>>()("NewApi") {}
 
@@ -44,17 +51,18 @@ export default NewApi.make(
 		if (scope === undefined) {
 			return yield* Effect.die(new Error("NewApi requires an owning instance Scope."))
 		}
-		const { workerName } = yield* Cloudflare.Worker.ref(ApiWorker)
+		// `from` binds this Worker's own class when it gets a `workerName` output instead of a Worker.
+		const releasedApi = Cloudflare.Worker.ref(ReleasedApiWorker)
 		const objects = Layer.merge(
 			Layer.succeed(
 				Context.Service<AutomationDO, Cloudflare.DurableObject<AutomationDO>>("AutomationDO"),
-				yield* ReleasedAutomationDO.from(workerName),
+				yield* ReleasedAutomationDO.from(releasedApi),
 			),
 			Layer.succeed(
 				Context.Service<AutomationRunDO, Cloudflare.DurableObject<AutomationRunDO>>(
 					"AutomationRunDO",
 				),
-				yield* ReleasedAutomationRunDO.from(workerName),
+				yield* ReleasedAutomationRunDO.from(releasedApi),
 			),
 		)
 		const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)

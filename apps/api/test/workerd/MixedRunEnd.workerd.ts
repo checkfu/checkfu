@@ -166,7 +166,8 @@ describe("this release's API over the previous release's Automation objects", ()
 		)
 		const childRun = `arun_${child}_1`
 		await reaches(childRun, { status: "waiting" })
-		await reaches(parent, { status: "waiting" })
+		// a run that waits for its child shows as running
+		await reaches(parent, { status: "running" })
 		const answered = await answer(childRun, "approved")
 		expect(answered.status, JSON.stringify(answered.body)).toBe(200)
 		await reaches(childRun, { status: "succeeded", result: "Approved" })
