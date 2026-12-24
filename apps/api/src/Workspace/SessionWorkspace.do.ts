@@ -222,7 +222,7 @@ const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
 const AWAKE_MACHINE = "awake-machine"
 /** How soon a machine that was busy at its check is looked at again. */
-const BUSY_CHECK_MS = 60_000
+const RECHECK_MS = 60_000
 const FINISH_SAVE = "finish-save"
 const CHECK_WAKES = "check-wakes"
 const REPORT_MACHINE_USES = "report-machine-uses"
@@ -966,7 +966,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						const now = Date.now()
 						storage.kv.put(AWAKE_MACHINE, {
 							reportedTo: now,
-							processes: false,
+							processes: "none",
 							work: [],
 							...awakeMachine(),
 							workedAt: now,
@@ -979,13 +979,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return
 						}
 						const now = Date.now()
+						const running = ran.some((process) => process.running)
 						storage.kv.put(AWAKE_MACHINE, {
 							...awake,
 							reportedTo: now,
-							processes: ran.some(({ running }) => running),
+							processes: running ? "running" : "none",
 							work: [],
 						} satisfies AwakeMachine)
-						for (const { from, to } of unreportedStretches(ran, awake, now)) {
+						// The agent can write the files that say when a process started, so they do not
+						// shorten the time between two looks that both saw one running.
+						const times =
+							running && awake.processes === "running" ? [{ from: awake.reportedTo, to: now }] : ran
+						for (const { from, to } of unreportedStretches(times, awake, now)) {
 							machineUses.add({
 								reason: "background_process",
 								turn: preparedEnvironment()?.turn ?? 1,
@@ -1405,7 +1410,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const processStarted = (): void => {
 					const awake = awakeMachine()
 					if (awake !== undefined) {
-						storage.kv.put(AWAKE_MACHINE, { ...awake, processes: true } satisfies AwakeMachine)
+						storage.kv.put(AWAKE_MACHINE, {
+							...awake,
+							processes: awake.processes === "running" ? "running" : "started",
+						} satisfies AwakeMachine)
 					}
 				}
 				const machineScript: MachineScript = (script, args, options, signal) =>
@@ -1878,7 +1886,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const reportProcesses = async (): Promise<void> => {
 					const awake = awakeMachine()
 					if (
-						awake?.processes === true &&
+						awake !== undefined &&
+						awake.processes !== "none" &&
 						machine.awake() &&
 						Date.now() - awake.reportedTo >= MACHINE_USE_REPORT_MS
 					) {
@@ -1892,10 +1901,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return false
 					})
 				/** How long until the machine is looked at again, or undefined when it is to sleep now. */
-				const nextCheck = async (held: boolean): Promise<number | undefined> => {
+				const nextCheck = async (
+					held: Awaited<ReturnType<typeof machine.shouldStayAwake>>,
+				): Promise<number | undefined> => {
 					const { idleMs } = machineSize()
-					if (machine.busy()) {
-						return Math.min(idleMs, BUSY_CHECK_MS)
+					if (machine.busy() || held === "unanswered") {
+						return Math.min(idleMs, RECHECK_MS)
 					}
 					const quietMs = Date.now() - (awakeMachine()?.workedAt ?? 0)
 					if (quietMs < idleMs) {
@@ -1913,28 +1924,56 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					await runPromise(Effect.logInfo("Machine stopped with processes running", sessionId))
 					return undefined
 				}
+				/** Starts the record of a machine that was awake before this version kept one. */
+				const noteAwake = (): void => {
+					if (machine.awake() && awakeMachine() === undefined) {
+						const now = Date.now()
+						storage.kv.put(AWAKE_MACHINE, {
+							workedAt: now,
+							reportedTo: now,
+							processes: "started",
+							work: [],
+						} satisfies AwakeMachine)
+					}
+				}
 				// The next check is scheduled outside this run: the scheduler takes a schedule made inside it for
 				// a retry, and spaces those further and further apart.
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.promise(async () => {
+						noteAwake()
 						const next = await nextCheck(await machine.shouldStayAwake())
-						await runPromise(next === undefined ? putToSleep : sleepAfter(Duration.millis(next)))
+						if (next !== undefined) {
+							await runPromise(sleepAfter(Duration.millis(next)))
+						} else if (await tellWakes()) {
+							// The turn that starts now reads what the process left in this machine.
+							await runPromise(
+								sleepAfter(Duration.millis(Math.min(machineSize().idleMs, RECHECK_MS))),
+							)
+						} else {
+							await runPromise(putToSleep)
+						}
 					}),
 				)
 
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
-					const end = await processEnd(
-						process.id,
-						machine.awake() ? passiveScript : undefined,
-						new AbortController().signal,
-					)
+					const end =
+						process.end ??
+						(await processEnd(
+							process.id,
+							machine.awake() ? passiveScript : undefined,
+							new AbortController().signal,
+						))
 					if (end === undefined) {
 						return "done"
 					}
 					if (end === "running") {
 						return "waiting"
 					}
+					storage.kv.put(
+						WAKING,
+						waking().map((held) => (held.id === process.id ? { ...held, end } : held)),
+					)
 					const taken = await call(
 						api.wakeSession(sessionId, {
 							process_id: process.id,
@@ -1944,19 +1983,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 					return taken ? "done" : "waiting"
 				}
+				/** Tells the session of each process that ended, and whether it was told of one. */
+				const tellWakes = async (): Promise<boolean> => {
+					let told = false
+					for (const process of waking()) {
+						const answer = await tellEnded(process).catch((error: unknown) => {
+							void runPromise(
+								Effect.logWarning("Process end not told", sessionId, process.id, error),
+							)
+							return "waiting" as const
+						})
+						if (answer === "done") {
+							dropWake(process.id)
+							told = true
+						}
+					}
+					return told
+				}
 				const wakeCheck = yield* makeCallback(CHECK_WAKES, (_: null) =>
 					Effect.promise(async () => {
-						for (const process of waking()) {
-							const answer = await tellEnded(process).catch((error: unknown) => {
-								void runPromise(
-									Effect.logWarning("Process end not told", sessionId, process.id, error),
-								)
-								return "waiting" as const
-							})
-							if (answer === "done") {
-								dropWake(process.id)
-							}
-						}
+						await tellWakes()
 						if (waking().length > 0) {
 							await runPromise(checkWakesAfter(WAKE_CHECK_MS))
 						}

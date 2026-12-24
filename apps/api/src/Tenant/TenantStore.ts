@@ -17,6 +17,7 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import {
+	AUDIT_RECORD_COLUMNS,
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 	makeTenantControlPlaneStore,
 } from "./TenantControlPlaneStore.ts"
@@ -1184,12 +1185,7 @@ ORDER BY 1 LIMIT ?`,
 
 	const insertAuditChainRow = (row: TenantAuditChainRow): void => {
 		sql.exec(
-			`INSERT INTO audit_records (
-				id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-				previous_head_hash, content_hash, head_hash,
-				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-				occurred_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO audit_records (${AUDIT_RECORD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (workspace_id, sequence) DO NOTHING`,
 			row.id,
 			row.workspace_id,
@@ -1222,11 +1218,7 @@ ORDER BY 1 LIMIT ?`,
 		bindings.push(limit + 1)
 		const fetched = sqlAll(
 			sql,
-			`SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-				previous_head_hash, content_hash, head_hash,
-				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-				occurred_at_ms
-			FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence DESC LIMIT ?`,
+			`SELECT ${AUDIT_RECORD_COLUMNS} FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence DESC LIMIT ?`,
 			...bindings,
 		)
 		const hasMore = fetched.length > limit
@@ -1251,11 +1243,7 @@ ORDER BY 1 LIMIT ?`,
 		bindings.push(limit + 1)
 		const fetched = sqlAll(
 			sql,
-			`SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-				previous_head_hash, content_hash, head_hash,
-				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-				occurred_at_ms
-			FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence ASC LIMIT ?`,
+			`SELECT ${AUDIT_RECORD_COLUMNS} FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence ASC LIMIT ?`,
 			...bindings,
 		)
 		const hasMore = fetched.length > limit
