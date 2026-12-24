@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { allProviders } from "../src/Host/Providers.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import {
+	CUT_OFF_CALL_PROMPT,
 	LENGTH_CONTINUATION_PROMPT,
 	LIVE_STREAM_LOOP_OPTIONS,
 	MODEL_STREAM_IDLE,
@@ -247,7 +248,7 @@ describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => 
 			return {
 				...makeAssistantReply(model, null, "", 10, 5),
 				content: [{ type: "toolCall", id: "call_trunc", name: "read", arguments: {} }],
-				stopReason: "length",
+				stopReason: "stop",
 			}
 		})
 		const backend = await createInMemoryPiDurableBackend(models)
@@ -281,7 +282,7 @@ describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => 
 			)
 			expect(truncatedOutcome.ok).toBe(false)
 			if (!truncatedOutcome.ok && truncatedOutcome.error._tag === "TurnFailed") {
-				expect(truncatedOutcome.error.message).toContain("length limit while emitting a tool call")
+				expect(truncatedOutcome.error.message).toContain("unexecuted tool call")
 			}
 		} finally {
 			await backend.close()
@@ -319,6 +320,63 @@ describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => 
 		} finally {
 			await backend.close()
 		}
+	})
+
+	it("tells the model when its reply was cut off inside a tool call, and fails after two more in a row", async () => {
+		const run = async (cutOff: number) => {
+			const prompts: Array<string> = []
+			const callsSent: Array<number> = []
+			const models = makeScriptedPiModels(async (model, context) => {
+				prompts.push(extractLastUserText(context))
+				callsSent.push(
+					context.messages.filter(
+						(message) =>
+							message.role === "assistant" &&
+							message.content.some((block) => block.type === "toolCall"),
+					).length,
+				)
+				return prompts.length <= cutOff
+					? {
+							...makeAssistantReply(model, null, "", 10, 5),
+							content: [{ type: "toolCall", id: "call_cut", name: "write", arguments: {} }],
+							stopReason: "length",
+						}
+					: makeAssistantReply(model, null, "Wrote it in parts.", 18, 9)
+			})
+			const backend = await createInMemoryPiDurableBackend(models)
+			try {
+				const outcome = await Effect.runPromise(
+					runPiDurableTurn(backend, {
+						operationId: "rv:cut-call",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "Write a long file",
+					}),
+				)
+				return { outcome, prompts, callsSent }
+			} finally {
+				await backend.close()
+			}
+		}
+
+		const recovered = await run(2)
+		expect(recovered.outcome).toMatchObject({ ok: true, reply: { text: "Wrote it in parts." } })
+		expect(recovered.prompts).toEqual([
+			"Write a long file",
+			CUT_OFF_CALL_PROMPT,
+			CUT_OFF_CALL_PROMPT,
+		])
+		expect(recovered.callsSent).toEqual([0, 0, 0])
+
+		const failed = await run(5)
+		expect(failed.prompts).toHaveLength(3)
+		expect(failed.outcome).toMatchObject({
+			ok: false,
+			error: { message: expect.stringContaining("length limit while emitting a tool call") },
+		})
 	})
 
 	it("aborts a repetitive text stream mid-flight while exempting repetitive tool-argument streams", async () => {

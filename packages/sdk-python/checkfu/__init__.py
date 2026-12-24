@@ -1,11 +1,13 @@
 """Checkfu synchronous and asynchronous clients."""
 
+import asyncio
 import base64
 import binascii
 import hashlib
 import hmac
 import json
 import os
+import random
 import re
 import time
 from collections.abc import Mapping
@@ -130,6 +132,36 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
     return dict(method=method, url=path, params=params, json=body, headers=headers)
 
 
+def _retry_wait(attempt, request, outcome):
+    """Seconds to wait before sending a request again, or None when its outcome stands."""
+    if request["method"] not in ("GET", "PUT", "DELETE") and "Idempotency-Key" not in request["headers"]:
+        return None
+    if isinstance(outcome, httpx.Response):
+        advice = outcome.headers.get("x-should-retry")
+        status = outcome.status_code
+        if advice == "false" or not (advice == "true" or status in (408, 429) or status >= 500):
+            return None
+        told = outcome.headers.get("retry-after", "")
+        if told.isdecimal():
+            return min(int(told), 60)
+    return min(0.5 * 2**attempt, 8) * random.uniform(0.75, 1)
+
+
+def _upload_parts(upload, data):
+    size = upload["part_size"]
+    for number, at in enumerate(range(0, len(data), size), 1):
+        path = f"/v1/files/{upload['id']}/parts/{number}"
+        headers = {"Content-Type": "application/octet-stream"}
+        yield dict(method="PUT", url=path, headers=headers, content=data[at:at + size])
+
+
+def _upload_end(data):
+    return {"sha256": hashlib.sha256(data).hexdigest()}
+
+
+_CONTENT = ("GET", "/v1/files/{file_id}/content", "query", False)
+
+
 def _check_stream(response):
     _check(response)
     media = response.headers.get("content-type", "").partition(";")[0].strip()
@@ -177,7 +209,8 @@ def _setting(name, value):
 
 
 class _Client:
-    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=600):
+    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=600, max_retries=2):
+        self._max_retries = max_retries
         url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
         if not key.isascii() or not key.isprintable():
@@ -210,6 +243,8 @@ class _Client:
                 resource = getattr(resource, group)
             call = self._stream if route[2] == "stream" else self._call
             setattr(resource, operation, partial(call, route))
+        self.files.upload = self._upload
+        self.files.download = self._download
 
 
 class Checkfu(_Client):
@@ -224,8 +259,43 @@ class Checkfu(_Client):
     def close(self):
         self._http.close()
 
+    def _send(self, request):
+        for attempt in range(self._max_retries):
+            try:
+                outcome = self._http.request(**request)
+            except httpx.TransportError as error:
+                outcome = error
+            wait = _retry_wait(attempt, request, outcome)
+            if wait is None:
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            time.sleep(wait)
+        return self._http.request(**request)
+
     def _call(self, *args, **kwargs):
-        return _decode(self._http.request(**_request(*args, **kwargs)))
+        return _decode(self._send(_request(*args, **kwargs)))
+
+    def pages(self, method, *ids, params=None):
+        """Yield every item of a list method, reading its pages as they are needed."""
+        page = method(*ids, params=params)
+        yield from page["data"]
+        while page.get("next_page") is not None:
+            page = method(*ids, params={**(params or {}), "page": page["next_page"]})
+            yield from page["data"]
+
+    def _upload(self, data, **fields):
+        """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
+        upload = self.files.create_upload(body={**fields, "size": len(data)})
+        for part in _upload_parts(upload, data):
+            _check(self._send(part))
+        return self.files.complete_upload(upload["id"], body=_upload_end(data))
+
+    def _download(self, file_id):
+        """Return a file's bytes."""
+        response = self._send(_request(_CONTENT, file_id))
+        _check(response)
+        return response.content
 
     def _stream(self, *args, **kwargs):
         with self._http.stream(**_request(*args, **kwargs)) as response:
@@ -252,8 +322,45 @@ class AsyncCheckfu(_Client):
     async def aclose(self):
         await self._http.aclose()
 
+    async def _send(self, request):
+        for attempt in range(self._max_retries):
+            try:
+                outcome = await self._http.request(**request)
+            except httpx.TransportError as error:
+                outcome = error
+            wait = _retry_wait(attempt, request, outcome)
+            if wait is None:
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            await asyncio.sleep(wait)
+        return await self._http.request(**request)
+
     async def _call(self, *args, **kwargs):
-        return _decode(await self._http.request(**_request(*args, **kwargs)))
+        return _decode(await self._send(_request(*args, **kwargs)))
+
+    async def pages(self, method, *ids, params=None):
+        """Yield every item of a list method, reading its pages as they are needed."""
+        page = await method(*ids, params=params)
+        for item in page["data"]:
+            yield item
+        while page.get("next_page") is not None:
+            page = await method(*ids, params={**(params or {}), "page": page["next_page"]})
+            for item in page["data"]:
+                yield item
+
+    async def _upload(self, data, **fields):
+        """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
+        upload = await self.files.create_upload(body={**fields, "size": len(data)})
+        for part in _upload_parts(upload, data):
+            _check(await self._send(part))
+        return await self.files.complete_upload(upload["id"], body=_upload_end(data))
+
+    async def _download(self, file_id):
+        """Return a file's bytes."""
+        response = await self._send(_request(_CONTENT, file_id))
+        _check(response)
+        return response.content
 
     async def _stream(self, *args, **kwargs):
         async with self._http.stream(**_request(*args, **kwargs)) as response:

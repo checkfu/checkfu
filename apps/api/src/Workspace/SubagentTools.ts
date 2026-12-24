@@ -107,7 +107,11 @@ export const subagentRequestOf = (name: string, args: unknown): string | undefin
 export const runSubagentTool = async (
 	name: string,
 	args: unknown,
-	ask: (body: string) => Promise<{ readonly text: string; readonly is_error: boolean }>,
+	ask: (body: string) => Promise<{
+		readonly text: string
+		readonly is_error: boolean
+		readonly subagent_session_id?: string
+	}>,
 ): Promise<WorkspaceToolResult> => {
 	const body = subagentRequestOf(name, args)
 	if (body === undefined) {
@@ -117,5 +121,11 @@ export const runSubagentTool = async (
 		}
 	}
 	const reply = await ask(body)
-	return { content: [{ type: "text", text: reply.text }], isError: reply.is_error }
+	return {
+		content: [{ type: "text", text: reply.text }],
+		isError: reply.is_error,
+		...(reply.subagent_session_id === undefined
+			? {}
+			: { subagentSessionId: reply.subagent_session_id }),
+	}
 }

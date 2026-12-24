@@ -1,7 +1,5 @@
 import { DEPLOY_CONFIG_REQUIREMENTS } from "@checkfu/pi/config-manifest"
-import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { RELEASE_VERSION } from "@checkfu/sdk/Api"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Clock from "effect/Clock"
@@ -24,9 +22,7 @@ import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import { activeConnection } from "../SavedConnection.ts"
 
-const DOCTOR_HARNESSES: ReadonlyArray<AgentHarness> = AGENT_HARNESSES
-
-interface HarnessProbeReport {
+interface ProbeReport {
 	readonly status: "ok" | "failed" | "timed_out"
 	readonly model: string
 	readonly duration_ms: number
@@ -40,46 +36,38 @@ const PROBE_FILE = "checkfu-doctor-probe.txt"
 const NOT_SAVED =
 	"The probe session's workspace recorded no commit, so saves are not reaching its history."
 
-interface HarnessDoctorReport {
-	readonly harness: AgentHarness
+interface ModelReport {
 	readonly status: "ready" | "unconfigured" | "unreachable" | "ok" | "failed" | "timed_out"
 	readonly sample_models: ReadonlyArray<string>
 	readonly error_message?: string
-	readonly probe?: HarnessProbeReport
+	readonly probe?: ProbeReport
 }
 
 const doctorFlags = {
 	probe: Flag.Boolean("probe").pipe(
 		Flag.withDefault(false),
-		Flag.withDescription(
-			"Run a live no-op turn on each ready harness (or --harness) and clean up temporary resources",
-		),
-	),
-	harness: Flag.Literals("harness", DOCTOR_HARNESSES).pipe(
-		Flag.withDescription("Limit checks or live probes to a single harness"),
-		Flag.optional,
+		Flag.withDescription("Run a live no-op turn and clean up temporary resources"),
 	),
 	model: Flag.String("model").pipe(
 		Flag.withMetavar("MODEL"),
-		Flag.withDescription("Model ID to use with --probe --harness <harness>"),
+		Flag.withDescription("Model ID to use with --probe (defaults to the first runnable model)"),
 		Flag.optional,
 	),
 	workspace: Flag.Boolean("workspace").pipe(
 		Flag.withDefault(false),
 		Flag.withDescription(
-			"With --probe, have each probe session write a file and require its workspace to save a commit",
+			"With --probe, have the probe session write a file and require its workspace to save a commit",
 		),
 	),
 	timeout: Flag.Int("timeout").pipe(
 		Flag.withDefault(90),
 		Flag.withMetavar("SECONDS"),
-		Flag.withDescription("Per-harness timeout in seconds when --probe is set (default: 90)"),
+		Flag.withDescription("Timeout in seconds when --probe is set (default: 90)"),
 	),
 }
 
-const probeHarness = (
+const runProbe = (
 	client: CheckfuClient,
-	harness: AgentHarness,
 	model: string,
 	timeoutSeconds: number,
 	workspace: boolean,
@@ -104,7 +92,7 @@ const probeHarness = (
 					client.api.environments
 						.create({
 							headers: {},
-							payload: { name: `doctor-probe-${harness}-${stamp}` },
+							payload: { name: `doctor-probe-${stamp}` },
 						})
 						.pipe(Effect.mapError(formatClientError)),
 					({ id }) =>
@@ -119,8 +107,7 @@ const probeHarness = (
 						.create({
 							headers: {},
 							payload: {
-								name: `doctor-probe-${harness}-${stamp}`,
-								harness,
+								name: `doctor-probe-${stamp}`,
 								model,
 							},
 						})
@@ -139,7 +126,7 @@ const probeHarness = (
 							payload: {
 								agent: agent.id,
 								environment_id: env.id,
-								title: `Doctor probe (${harness})`,
+								title: "Doctor probe",
 								initial_events: [
 									{
 										type: "user.message",
@@ -175,7 +162,7 @@ const probeHarness = (
 
 				const duration_ms = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
 				if (Option.isNone(settled)) {
-					const timedOut: HarnessProbeReport = {
+					const timedOut: ProbeReport = {
 						status: "timed_out",
 						model,
 						duration_ms,
@@ -215,7 +202,7 @@ const probeHarness = (
 					(lastStopReason === "end_turn" || sawReply)
 				const ok = replied && workspaceCommits !== 0
 
-				const outcome: HarnessProbeReport = {
+				const outcome: ProbeReport = {
 					status: ok ? "ok" : "failed",
 					model,
 					duration_ms,
@@ -230,7 +217,7 @@ const probeHarness = (
 				return outcome
 			}).pipe(
 				Effect.catch((error) =>
-					Effect.map(Clock.currentTimeMillis, (now): HarnessProbeReport => ({
+					Effect.map(Clock.currentTimeMillis, (now): ProbeReport => ({
 						status: "failed",
 						model,
 						duration_ms: Math.max(0, now - startedAt),
@@ -258,9 +245,6 @@ const probeHarness = (
 
 export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 	Effect.gen(function* () {
-		if (Option.isSome(input.model) && Option.isNone(input.harness)) {
-			return yield* usageError("Pass --harness <name> when specifying --model.")
-		}
 		if (Option.isSome(input.model) && !input.probe) {
 			return yield* usageError("Pass --probe when specifying --model.")
 		}
@@ -300,55 +284,23 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 				),
 			)
 
-		const selectedHarnesses: ReadonlyArray<AgentHarness> = Option.match(input.harness, {
-			onNone: () => DOCTOR_HARNESSES,
-			onSome: (harness) => [harness],
-		})
-
-		const harnesses = yield* Effect.forEach(selectedHarnesses, (harness) =>
-			Effect.gen(function* () {
-				const listed = yield* Effect.result(
-					client.api.models.list({ query: { harness, limit: 5 } }),
-				)
-				if (Result.isFailure(listed)) {
-					return {
-						harness,
-						status: "unreachable" as const,
-						sample_models: [],
-						error_message: formatClientError(listed.failure).message,
-					} satisfies HarnessDoctorReport
-				}
-				const sample_models = listed.success.data.map(({ id }) => id)
-				const probeModel = Option.getOrUndefined(input.model) ?? sample_models[0]
-				if (!input.probe) {
-					return {
-						harness,
-						status: sample_models.length > 0 ? ("ready" as const) : ("unconfigured" as const),
-						sample_models,
-					} satisfies HarnessDoctorReport
-				}
-				if (probeModel === undefined) {
-					return {
-						harness,
-						status: "unconfigured" as const,
-						sample_models,
-					} satisfies HarnessDoctorReport
-				}
-				const probe = yield* probeHarness(
-					client,
-					harness,
-					probeModel,
-					input.timeout,
-					input.workspace,
-				)
-				return {
-					harness,
-					status: probe.status,
-					sample_models,
-					probe,
-				} satisfies HarnessDoctorReport
-			}),
-		)
+		const listed = yield* Effect.result(client.api.models.list({ query: { limit: 5 } }))
+		const sampleModels = Result.isFailure(listed) ? [] : listed.success.data.map(({ id }) => id)
+		const probeModel = Option.getOrUndefined(input.model) ?? sampleModels[0]
+		const probe =
+			input.probe && Result.isSuccess(listed) && probeModel !== undefined
+				? yield* runProbe(client, probeModel, input.timeout, input.workspace)
+				: undefined
+		const models: ModelReport = {
+			status: Result.isFailure(listed)
+				? "unreachable"
+				: (probe?.status ?? (probeModel === undefined ? "unconfigured" : "ready")),
+			sample_models: sampleModels,
+			...(Result.isFailure(listed)
+				? { error_message: formatClientError(listed.failure).message }
+				: {}),
+			...(probe === undefined ? {} : { probe }),
+		}
 
 		const report = {
 			base_url: baseUrl,
@@ -367,37 +319,31 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 			...(credentialsResult.warning === undefined
 				? {}
 				: { provider_credentials_warning: credentialsResult.warning }),
-			harnesses,
+			models,
 		}
 		yield* renderOutput(report)
 
-		const failed = harnesses.filter(
-			(item) =>
-				item.status === "failed" || item.status === "timed_out" || item.status === "unreachable",
-		)
-		if (failed.length > 0) {
-			const summary = failed
-				.map(
-					(item) =>
-						`${item.harness}: ${item.error_message ?? item.probe?.error_message ?? item.probe?.error_type ?? item.status}`,
-				)
-				.join("; ")
-			return yield* failure(`Harness check failed (${summary}).`)
+		if (Result.isFailure(listed)) {
+			return yield* failure(`Models could not be listed: ${models.error_message}`)
+		}
+		if (probe !== undefined && probe.status !== "ok") {
+			return yield* failure(
+				`The probe turn failed: ${probe.error_message ?? probe.error_type ?? probe.status}`,
+			)
 		}
 	}),
 ).pipe(
 	Command.withDescription(
-		"Check deployment connectivity, saved provider credentials, and harness readiness",
+		"Check deployment connectivity, saved provider credentials, and runnable models",
 	),
 	Command.withExamples([
 		{
 			command: `${COMMAND} doctor`,
-			description: "Verify API auth, saved provider credentials, and runnable models per harness",
+			description: "Verify API auth, saved provider credentials, and runnable models",
 		},
 		{
 			command: `${COMMAND} doctor --probe`,
-			description:
-				"Run a live no-op turn on the configured Pi model and clean up temporary resources",
+			description: "Run a live no-op turn and clean up temporary resources",
 		},
 		{
 			command: `${COMMAND} doctor --probe --workspace`,

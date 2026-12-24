@@ -448,6 +448,7 @@ describe("the fetch client", () => {
 			["artifacts.versions.file", ["file"]],
 			["codingTasks.taskArtifacts", ["kind"]],
 			["evalRuns.compare", ["with"]],
+			["sessions.workspace.deleteFile", ["path"]],
 			["sessions.workspace.readFile", ["path"]],
 			["sessions.workspace.search", ["query"]],
 		])

@@ -726,6 +726,53 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 		reset: () => void
 	}
 
+	it.each([
+		["a reply cut off in a call", undefined],
+		["a corrected reply", { schema: { type: "integer" }, retries: 2 }],
+	])("reports the tool calls made after the run continued %s", async (_name, outputSchema) => {
+		const registry = createCheckfuRegistry()
+		installEchoExtension(registry)
+		let step = 0
+		const models = makeScriptedPiModels(async (model) => {
+			step += 1
+			if (step === 1) {
+				return outputSchema === undefined
+					? {
+							...makeToolCallReply(model, null, [{ id: "cut", name: "echo", arguments: {} }]),
+							stopReason: "length",
+						}
+					: makeAssistantReply(model, null, "seven", 10, 5)
+			}
+			return step === 2
+				? makeToolCallReply(model, null, [{ id: "tc", name: "echo", arguments: { text: "hi" } }])
+				: makeAssistantReply(model, null, "7", 10, 5)
+		})
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+			model: (provider, modelId) => models.getModel(provider, modelId),
+		})
+		try {
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "op:continued",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Use echo",
+					...(outputSchema === undefined ? {} : { output: outputSchema }),
+				}),
+			)
+			expect(outcome).toMatchObject({
+				ok: true,
+				reply: { text: "7" },
+				tool_events: [{ type: "tool_use", input: { text: "hi" } }, { type: "tool_result" }],
+			})
+		} finally {
+			await backend.close()
+		}
+	})
+
 	it("scans root turnEntries in a single pass on completion and recovery while preserving reply, thinking, and tool events", async () => {
 		let step = 0
 		const registry = createCheckfuRegistry()

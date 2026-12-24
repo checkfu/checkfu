@@ -73,6 +73,12 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"session.error": ["error"],
 	"session.status_terminated": [],
 	"session.archived": [],
+	"session.subagent_idle": [
+		"subagent_session_id",
+		"subagent_turn",
+		"subagent_stop_reason",
+		"subagent_usage",
+	],
 } as const satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 type KnownSessionEventType = keyof typeof SESSION_EVENT_REQUIRED_FIELDS

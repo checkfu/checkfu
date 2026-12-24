@@ -25,6 +25,8 @@ export interface CustodyRows {
 
 export const makeCustodyDatabase = (path = ":memory:") => {
 	const db = new DatabaseSync(path)
+	// Every statement outside a transaction waits for the disk otherwise, seconds in all on a busy one.
+	db.exec("PRAGMA synchronous = OFF")
 	let failNext: string | undefined
 	let failNextCommit = false
 	const node = makeNodeDoSql(db)

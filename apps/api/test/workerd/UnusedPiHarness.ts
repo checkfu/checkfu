@@ -55,7 +55,7 @@ export const unusedPiHarnessRoutes = {
 	interruptWorkspace: unavailable,
 	checkpointWorkspace: unavailable,
 	verifyWorkspace: unavailable,
-	writeWorkspaceFile: unavailable,
+	editWorkspaceFile: unavailable,
 	restoreWorkspace: unavailable,
 	discardWorkspace: unavailable,
 	leaseWork: unavailable,

@@ -11908,6 +11908,14 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "connect",
+			flagName: "connect",
+			wireName: "connect",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "mcpServerCredentials",
 			flagName: "mcp-server-credentials",
 			wireName: "mcp_server_credentials",
@@ -11990,6 +11998,13 @@ const sessionsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connect: FlagString("connect").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Let the agent offer to connect an account. Its request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -12159,6 +12174,22 @@ const sessionsForkCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "overrides",
+			flagName: "overrides",
+			wireName: "overrides",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "modelSpendLimitMicroUsd",
+			flagName: "model-spend-limit-micro-usd",
+			wireName: "model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -12183,6 +12214,20 @@ const sessionsForkCommand = CommandMake(
 		),
 		title: FlagString("title").pipe(
 			FlagWithDescription("Optional title for the forked session."),
+			FlagOptional,
+		),
+		overrides: FlagString("overrides").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"What the fork runs instead of its source: model, reasoning effort, system prompt, MCP servers or tools, as on session create. Anything left out stays as the source has it. The source does not change. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The fork's own model spend limit in micro-USD. Defaults to the source's; null for none.",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -14191,6 +14236,77 @@ const sessionsUsageRequestsListCommand = CommandMake(
 	),
 )
 
+const sessionsWorkspaceDeleteFileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace delete-file",
+	apiGroup: "sessions",
+	apiEndpoint: "deleteWorkspaceFile",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "path",
+			flagName: "path",
+			wireName: "path",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "expectedCommit",
+			flagName: "expected-commit",
+			wireName: "expected_commit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expectedSha256",
+			flagName: "expected-sha256",
+			wireName: "expected_sha256",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsWorkspaceDeleteFileCommand = CommandMake(
+	"delete-file",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		path: FlagString("path").pipe(
+			FlagWithDescription("Required. Absolute path of the file, under /workspace"),
+		),
+		expectedCommit: FlagString("expected-commit").pipe(
+			FlagWithDescription(
+				"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+		expectedSha256: FlagString("expected-sha256").pipe(
+			FlagWithDescription(
+				"The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceDeleteFileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+	),
+)
+
 const sessionsWorkspaceListCommitsCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:workspace list-commits",
 	apiGroup: "sessions",
@@ -14318,6 +14434,92 @@ const sessionsWorkspaceListFilesCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+	),
+)
+
+const sessionsWorkspaceMoveFileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace move-file",
+	apiGroup: "sessions",
+	apiEndpoint: "moveWorkspaceFile",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expectedCommit",
+			flagName: "expected-commit",
+			wireName: "expected_commit",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expectedSha256",
+			flagName: "expected-sha256",
+			wireName: "expected_sha256",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsWorkspaceMoveFileCommand = CommandMake(
+	"move-file",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		from: FlagString("from").pipe(
+			FlagWithDescription("Required. Absolute path of the file, under /workspace"),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Required. Absolute path under /workspace to move it to, where nothing is yet",
+			),
+			FlagOptional,
+		),
+		expectedCommit: FlagString("expected-commit").pipe(
+			FlagWithDescription(
+				"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+		expectedSha256: FlagString("expected-sha256").pipe(
+			FlagWithDescription(
+				"The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceMoveFileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14543,6 +14745,14 @@ const sessionsWorkspaceWriteFileCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "expectedSha256",
+			flagName: "expected-sha256",
+			wireName: "expected_sha256",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -14569,7 +14779,13 @@ const sessionsWorkspaceWriteFileCommand = CommandMake(
 		),
 		expectedCommit: FlagString("expected-commit").pipe(
 			FlagWithDescription(
-				"The workspace commit the caller last read. The write is refused with 409 when the workspace has moved on.",
+				"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+		expectedSha256: FlagString("expected-sha256").pipe(
+			FlagWithDescription(
+				"The sha256 the caller last read the file with, or null to write only a new file. Refused with 409 when the file has changed, whatever else has.",
 			),
 			FlagOptional,
 		),
@@ -17666,8 +17882,10 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("sessions:workspace").pipe(
 			CommandWithDescription("Read and restore the files a session saved in its workspace"),
 			CommandWithSubcommands([
+				sessionsWorkspaceDeleteFileCommand,
 				sessionsWorkspaceListCommitsCommand,
 				sessionsWorkspaceListFilesCommand,
+				sessionsWorkspaceMoveFileCommand,
 				sessionsWorkspaceReadFileCommand,
 				sessionsWorkspaceRestoreCommand,
 				sessionsWorkspaceSearchCommand,

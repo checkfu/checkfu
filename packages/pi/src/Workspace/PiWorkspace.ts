@@ -71,6 +71,15 @@ const OUTPUT_CUT_KEY = "checkfu_output_cut"
 export const outputCutIn = (details: unknown): boolean =>
 	Predicate.hasProperty(details, OUTPUT_CUT_KEY) && details[OUTPUT_CUT_KEY] === true
 
+const SUBAGENT_SESSION_KEY = "checkfu_subagent_session"
+
+/** The session a subagent call's result says it started, if any. */
+export const subagentSessionIn = (details: unknown): string | undefined =>
+	Predicate.hasProperty(details, SUBAGENT_SESSION_KEY) &&
+	typeof details[SUBAGENT_SESSION_KEY] === "string"
+		? details[SUBAGENT_SESSION_KEY]
+		: undefined
+
 const INTERRUPTED: ToolExecutionResult = {
 	output: [{ type: "text", text: "The turn was interrupted before this call ran." }],
 	isError: true,
@@ -105,20 +114,20 @@ export const piWorkspaceExtension = (
 			if (context.abortSignal?.aborted === true) {
 				return INTERRUPTED
 			}
-			const { content, isError, machine, truncated } = await run(
+			const { content, isError, machine, subagentSessionId, truncated } = await run(
 				{ id: api.callId, name: tool.name, arguments: args },
 				context.abortSignal,
 				api.taskId,
 			)
-			const cut = truncated === true ? { [OUTPUT_CUT_KEY]: true } : undefined
+			const reported = {
+				...(truncated === true ? { [OUTPUT_CUT_KEY]: true } : {}),
+				...(subagentSessionId === undefined ? {} : { [SUBAGENT_SESSION_KEY]: subagentSessionId }),
+			}
+			const details = machine === undefined ? reported : withMachineTime(reported, machine)
 			return {
 				output: content,
 				isError,
-				...(machine === undefined
-					? cut === undefined
-						? {}
-						: { details: cut }
-					: { details: withMachineTime(cut, machine) }),
+				...(Object.keys(details).length === 0 ? {} : { details }),
 			}
 		},
 	})),

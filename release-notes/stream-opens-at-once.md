@@ -1,5 +1,5 @@
-# An idle session's event stream opens at once behind a proxy
+# A session's event stream opens at once
 
-`GET /v1/sessions/{session_id}/events/stream` now sends its first `: keepalive` comment when it opens, then one every 15 seconds. Before, the first came after 15 seconds, and a proxy that waits for the first byte held back the response until then. The Dashboard's Worker did this, so its live connection to an idle session took 15 seconds to open.
+`GET /v1/sessions/{session_id}/events/stream` sends a keepalive comment as soon as it opens. Before, the stream of a session with nothing to report sent its first byte after 15 seconds, and a client behind a proxy that holds a response's headers until its body starts, such as the dashboard, saw no stream until then.
 
-Config changes: none
+Config changes: none.

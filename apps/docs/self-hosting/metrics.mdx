@@ -115,6 +115,40 @@ GROUP BY aggregate, rejection
 ORDER BY rejections DESC
 ```
 
+## Alert on these
+
+Analytics Engine has no alerts of its own. Run each query on a schedule, every 5 to 15 minutes, and alert when it returns a row. The thresholds are starting points: raise or lower them once you know your normal week.
+
+A delivery that has failed 11 times. Budgets and usage reports are behind until it goes through, so any row matters:
+
+```sql
+SELECT blob2 AS object, blob3 AS item, SUM(_sample_interval) AS failures
+FROM checkfu_production_metrics
+WHERE index1 = 'outbox_delivery_stuck' AND timestamp > NOW() - INTERVAL '1' HOUR
+GROUP BY object, item
+```
+
+More than 1 in 50 turns `unreachable`. `SessionHostWorker` is not answering; look at its logs and at the last deploy. Change `unreachable` to `failed`, with a threshold of 1 in 10, to notice a model provider that is down:
+
+```sql
+SELECT SUM(IF(blob3 = 'unreachable', _sample_interval, 0)) / SUM(_sample_interval) AS share
+FROM checkfu_production_metrics
+WHERE index1 = 'turn_finished' AND timestamp > NOW() - INTERVAL '15' MINUTE
+HAVING share > 0.02
+```
+
+A tool that failed more than 50 times in an hour. `unavailable` points at the server behind the tool, `unconfirmed` at calls cut off before their answer:
+
+```sql
+SELECT blob2 AS tool, blob3 AS reason, SUM(_sample_interval) AS failures
+FROM checkfu_production_metrics
+WHERE index1 = 'tool_call_failed' AND timestamp > NOW() - INTERVAL '1' HOUR
+GROUP BY tool, reason
+HAVING failures > 50
+```
+
+See [When something fails](/concepts/failure-handling) for what Checkfu does by itself in each case.
+
 ## Where a machine's start goes
 
 A session's machine writes its start to the logs of the Worker that hosts it, with every time in milliseconds:

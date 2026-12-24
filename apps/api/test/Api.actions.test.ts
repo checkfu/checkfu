@@ -29,6 +29,7 @@ import {
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionBrowserSource } from "../src/Http/SessionBrowserSource.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
@@ -1325,6 +1326,50 @@ describe("tool calls that wait on an answer", () => {
 						.status,
 				).toBe(404)
 			}),
+		)
+	}, 30_000)
+
+	it("says which page each of a session's browser tabs shows", async () => {
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const agent = yield* call("POST", "/v1/agents", { name: "Web", model: "gpt-4o-mini" })
+					const session = yield* call("POST", "/v1/sessions", { agent: agent.body.id })
+					expect(
+						yield* call("POST", `/v1/sessions/${session.body.id}/browser/live_view`, {}),
+					).toMatchObject({
+						status: 200,
+						body: {
+							url: "https://live.example/1",
+							tabs: [
+								{
+									id: "t1",
+									url: "https://live.example/1",
+									page_url: "https://shop.example/cart",
+									title: "Cart",
+								},
+								{ id: "t2", url: "https://live.example/2", page_url: null, title: null },
+							],
+						},
+					})
+				}),
+			(make) =>
+				make.pipe(
+					Effect.provideService(SessionBrowserSource, () =>
+						Effect.succeed({
+							tabs: [
+								{
+									id: "t1",
+									url: "https://live.example/1",
+									page_url: "https://shop.example/cart",
+									title: "Cart",
+								},
+								{ id: "t2", url: "https://live.example/2" },
+							],
+							expires_in_ms: 60_000,
+						}),
+					),
+				),
 		)
 	}, 30_000)
 
@@ -2684,6 +2729,18 @@ describe("custom tools", () => {
 					model: "gpt-4o-mini",
 					mcp_servers: [DOCS],
 				})
+				expect(
+					(yield* call("POST", "/v1/agents", {
+						name: "Lead of connected",
+						model: "gpt-4o-mini",
+						subagents: { max_concurrent: 1, agents: [{ agent_id: connected.body.id }] },
+					})).status,
+				).toBe(201)
+				const answered = yield* call("POST", "/v1/agents", {
+					name: "Answered",
+					model: "gpt-4o-mini",
+					tools: [LOOKUP],
+				})
 				const quiet = yield* call("POST", "/v1/agents", {
 					name: "Quiet",
 					model: "gpt-4o-mini",
@@ -2709,8 +2766,8 @@ describe("custom tools", () => {
 					})
 				yield* refused({ replies_only: true, subagents: { max_concurrent: 1 } }, "replies_only")
 				yield* refused(
-					{ subagents: { max_concurrent: 1, agents: [{ agent_id: connected.body.id }] } },
-					"only built-in tools",
+					{ subagents: { max_concurrent: 1, agents: [{ agent_id: answered.body.id }] } },
+					"custom tool with no url",
 				)
 				yield* refused(
 					{ subagents: { max_concurrent: 1, agents: [{ agent_id: quiet.body.id }] } },
