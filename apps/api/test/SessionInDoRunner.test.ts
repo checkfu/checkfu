@@ -25,7 +25,9 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
 import type { SessionEventRow } from "../src/Session/SessionStore.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
+import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { killedAtWrite } from "./helpers/KilledWrites.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("wksp_in_do_runner")
 const NOOP_ALARM = { setAlarm: () => {}, deleteAlarm: () => {} }
@@ -817,6 +819,73 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			}
 		},
 	)
+
+	it("counts a settled request's cost in the session's spend wherever the object dies", async () => {
+		const settleKilledAt = async (at: number) => {
+			const db = new DatabaseSync(":memory:")
+			const now = () => 1_700_800_000_000
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_killed_settle")
+			const killed = killedAtWrite(db, at)
+			const open = (sql: DoSql) =>
+				makeSessionObjectController({
+					sql,
+					alarmPlatform: NOOP_ALARM,
+					now,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: makeStubHarness(() => Effect.never),
+				})
+			let object = open(killed.sql)
+			const rpc = makeSimulatedDoRpcClient(() => object)
+			try {
+				return await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						const request = { ...ids, request_id: "req_killed", model: "gpt-4o-mini" }
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({ ...ids, text: "one" })
+						yield* runner.beginModelUsage({ ...request, provider: "openai", turn: 1 })
+						const settle = Effect.suspend(() =>
+							runner.settleModelUsage({
+								...request,
+								agent_id: "agnt_in_do",
+								status: "settled",
+								input_tokens: 12,
+								output_tokens: 8,
+								total_tokens: 20,
+								cost_micro_usd: 500,
+								priced: true,
+							}),
+						)
+						killed.arm()
+						yield* Effect.exit(settle)
+						const died = killed.disarm()
+						if (died) {
+							object = open(makeNodeDoSql(db))
+							yield* settle
+						}
+						const state = yield* object.getState()
+						return { died, spent: state.spend.settledMicroUsd }
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		}
+		const spent: Array<number> = []
+		for (let at = 1, died = true; died; at += 1) {
+			const run = await settleKilledAt(at)
+			spent.push(run.spent)
+			died = run.died
+		}
+		expect(spent.length).toBeGreaterThan(1)
+		expect(spent).toEqual(spent.map(() => 500))
+	})
 
 	it("answers a confirmation nobody gave by its deadline from the object's alarm and finishes the turn", async () => {
 		const db = new DatabaseSync(":memory:")

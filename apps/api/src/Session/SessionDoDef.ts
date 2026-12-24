@@ -57,6 +57,7 @@ import type {
 	SessionForkExportOptions,
 	SessionForkSnapshot,
 	SessionMeta,
+	SettledModelRequest,
 	SessionSlot,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
@@ -454,7 +455,7 @@ export type SessionObjectShape = {
 		readonly priced: boolean
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
-	}) => Effect.Effect<SessionModelRequestRecord | null>
+	}) => Effect.Effect<SettledModelRequest | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {
 		readonly order?: "asc" | "desc"
