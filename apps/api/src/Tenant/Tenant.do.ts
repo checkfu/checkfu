@@ -238,7 +238,6 @@ export type TenantObjectShape = {
 		workspaceId: string,
 		options?: TenantAuditChainChronologicalOptions,
 	) => Effect.Effect<TenantAuditChainChronologicalPage>
-	readonly deleteAuditChainRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
 	/** Writes a model request's usage row and debits the budgets it falls under; a repeat changes nothing. */
 	/** Writes the usage row, debits the budgets once per request, and returns the alerts it raised. */
 	readonly recordUsageSettlement: (
@@ -376,9 +375,8 @@ export type TenantObjectShape = {
 		filter: TenantUsageLedgerFilter,
 		granularity: TenantUsageSeriesGranularity,
 	) => Effect.Effect<TenantUsageSeriesResult>
-	readonly deleteUsageLedgerRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
-	/** Erases every record of the workspace this object belongs to. Never called on the directory. */
-	readonly eraseWorkspaceRecords: () => Effect.Effect<void>
+	/** Erases every record in this object, which must be the workspace's own and never the directory. */
+	readonly eraseWorkspaceRecords: (workspaceId: string) => Effect.Effect<void>
 
 	// --- Control Plane (Workspaces, Named API Keys, Audit Chain, Budgets, Erasure, Webhooks) ---
 	readonly getWorkspace: (id: string) => Effect.Effect<TenantWorkspaceRecord | null>
@@ -1334,8 +1332,6 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listAuditChainRows(workspaceId, options)),
 				listAuditChainRowsChronological: (workspaceId, options) =>
 					Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, options)),
-				deleteAuditChainRowsByWorkspace: (workspaceId) =>
-					Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
 				recordUsageSettlement: (entry) =>
 					Effect.promise(async () => {
 						const settled = store().recordUsageSettlement(entry)
@@ -1402,9 +1398,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
 				aggregateUsageLedgerSeries: (filter, granularity) =>
 					Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
-				eraseWorkspaceRecords: () => Effect.sync(() => store().eraseWorkspaceRecords()),
-				deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
-					Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
+				eraseWorkspaceRecords: (workspaceId) =>
+					Effect.sync(() => store().eraseWorkspaceRecords(workspaceId)),
 
 				// Control Plane
 				getWorkspace: (id) => Effect.sync(() => store().getWorkspace(id)),

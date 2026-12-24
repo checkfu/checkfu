@@ -417,8 +417,7 @@ it(
 									forTenant: () => ({
 										...tenant,
 										deleteVault: (input) => cut(tenant.deleteVault(input)),
-										deleteUsageLedgerRowsByWorkspace: (id) =>
-											cut(tenant.deleteUsageLedgerRowsByWorkspace(id)),
+										eraseWorkspaceRecords: (id) => cut(tenant.eraseWorkspaceRecords(id)),
 									}),
 								}),
 							)
@@ -605,9 +604,7 @@ it.each(["refused", "committed", "unlisted"])(
 					owner.pruneExpiredRetentionData(now + 31 * 86_400_000)
 				}
 				expect(owner.pendingSessionCleanup(workspace)).toEqual([id])
-				expect(() => owner.deleteUsageLedgerRowsByWorkspace(workspace)).toThrow(
-					"Session cleanup pending",
-				)
+				expect(() => owner.eraseWorkspaceRecords(workspace)).toThrow("Session cleanup pending")
 				const replay = () => runWorkspaceDeletionStep(page)
 				expect(Exit.isFailure(yield* Effect.exit(replay()))).toBe(true)
 				const pending = (yield* tenants.directory.getWorkspace(workspace))?.status

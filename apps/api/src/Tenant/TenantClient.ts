@@ -260,8 +260,6 @@ const makeTenantClientLayer = <E, R>(
 						call("listAuditChainRowsChronological", (s) =>
 							s.listAuditChainRowsChronological(wsId, options),
 						),
-					deleteAuditChainRowsByWorkspace: (wsId) =>
-						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
 					recordUsageSettlement: (entry) =>
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
@@ -317,12 +315,8 @@ const makeTenantClientLayer = <E, R>(
 						call("aggregateUsageLedgerSeries", (s) =>
 							s.aggregateUsageLedgerSeries(filter, granularity),
 						),
-					eraseWorkspaceRecords: () =>
-						call("eraseWorkspaceRecords", (s) => s.eraseWorkspaceRecords()),
-					deleteUsageLedgerRowsByWorkspace: (wsId) =>
-						call("deleteUsageLedgerRowsByWorkspace", (s) =>
-							s.deleteUsageLedgerRowsByWorkspace(wsId),
-						),
+					eraseWorkspaceRecords: (wsId) =>
+						call("eraseWorkspaceRecords", (s) => s.eraseWorkspaceRecords(wsId)),
 					getWorkspace: (id) => call("getWorkspace", (s) => s.getWorkspace(id)),
 					ensureDefaultWorkspace: () =>
 						call("ensureDefaultWorkspace", (s) => s.ensureDefaultWorkspace()),
@@ -688,8 +682,6 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().listAuditChainRows(wsId, options)),
 			listAuditChainRowsChronological: (wsId, options) =>
 				Effect.sync(() => s().listAuditChainRowsChronological(wsId, options)),
-			deleteAuditChainRowsByWorkspace: (wsId) =>
-				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
 			recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
 			recordRunIndex: (row) =>
@@ -740,9 +732,7 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>
 				Effect.sync(() => s().aggregateUsageLedgerSeries(filter, granularity)),
-			eraseWorkspaceRecords: () => Effect.sync(() => s().eraseWorkspaceRecords()),
-			deleteUsageLedgerRowsByWorkspace: (wsId) =>
-				Effect.sync(() => s().deleteUsageLedgerRowsByWorkspace(wsId)),
+			eraseWorkspaceRecords: (wsId) => Effect.sync(() => s().eraseWorkspaceRecords(wsId)),
 			getWorkspace: (id) => Effect.sync(() => s().getWorkspace(id)),
 			ensureDefaultWorkspace: () =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().ensureDefaultWorkspace(nowMs)),

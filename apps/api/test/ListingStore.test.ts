@@ -800,7 +800,6 @@ describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
 				occurred_at_ms: 1000,
 			})
 			expect(store.listAuditChainRows("ws_1").records).toHaveLength(1)
-			expect(store.deleteAuditChainRowsByWorkspace("ws_1")).toBe(1)
 
 			store.recordUsageSettlement({
 				id: "req_1",
@@ -816,7 +815,9 @@ describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
 			})
 			const usage = store.listUsageLedgerRows({ workspace_id: "ws_1" })
 			expect(usage.totals.total_tokens).toBe(150)
-			expect(store.deleteUsageLedgerRowsByWorkspace("ws_1")).toBe(1)
+			store.eraseWorkspaceRecords("ws_1")
+			expect(store.listAuditChainRows("ws_1").records).toEqual([])
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(0)
 		} finally {
 			testSql.close()
 		}

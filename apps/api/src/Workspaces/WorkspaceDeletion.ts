@@ -193,9 +193,7 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 		)
 		return next("records")
 	}
-	yield* tenant.deleteUsageLedgerRowsByWorkspace(workspaceId)
-	yield* tenant.deleteAuditChainRowsByWorkspace(workspaceId)
-	yield* tenant.eraseWorkspaceRecords()
+	yield* tenant.eraseWorkspaceRecords(workspaceId)
 	yield* lifecycleBoundary("workspace_delete.directory", workspaceId)
 	yield* tenants.directory.completeWorkspaceErasure(workspaceId)
 	return null
