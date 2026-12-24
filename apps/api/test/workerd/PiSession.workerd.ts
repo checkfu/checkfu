@@ -3154,6 +3154,33 @@ describe("PiSession real Durable Object under workerd", () => {
 			.toBe(true)
 	}, 360_000)
 
+	it("records the machine time of a command the session is archived in the middle of", async () => {
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? { kind: "tool_call", name: "bash", arguments: { command: "echo started; sleep 300" } }
+				: { kind: "reply", text: "Done." },
+		)
+		const session = await createSession()
+		await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage("Build it.")] },
+		})
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).some((event) => event.type === "agent.tool_use"),
+				{ timeout: 120_000, interval: 500 },
+			)
+			.toBe(true)
+		await sleep(15_000)
+		expect((await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })).status).toBe(
+			200,
+		)
+		const events = await listAllEvents(session.id)
+		const reported = events.reduce((sum, event) => sum + Number(event.machine?.duration_ms ?? 0), 0)
+		expect(reported, JSON.stringify(events.slice(-6))).toBeGreaterThanOrEqual(5000)
+	}, 240_000)
+
 	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
 		fakeOpenAI.setHandler((req) =>
 			req.toolOutputs.length === 0
