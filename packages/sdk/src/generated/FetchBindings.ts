@@ -15109,6 +15109,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15235,6 +15236,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15373,6 +15375,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15531,6 +15534,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly stopping?: true
 				readonly agent: {
 					readonly id: string
 					readonly type: "agent"
@@ -15654,6 +15658,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15780,6 +15785,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -15906,6 +15912,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
@@ -16026,6 +16033,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly stopping?: true
 			readonly agent: {
 				readonly id: string
 				readonly type: "agent"
