@@ -71,6 +71,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_getAgentByKey",
+		title: "Get an agent by your own key",
+		description: "Get the active agent made with this key.",
+		method: "GET",
+		path: "/v1/agents/by-key/{key}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "agents_getProfile",
 		title: "Read the current agent version and profile generation",
 		description:
@@ -145,6 +155,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
+	},
+	{
+		name: "agents_putAgentByKey",
+		title: "Create or update an agent by your own key",
+		description:
+			"Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID.",
+		method: "PUT",
+		path: "/v1/agents/by-key/{key}",
+		readOnly: false,
+		idempotent: true,
+		destructive: false,
 	},
 	{
 		name: "agents_rollbackAgent",

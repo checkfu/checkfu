@@ -2183,6 +2183,100 @@
 					}
 				}
 			},
+			"GET /v1/agents/by-key/{key}": {
+				"operationId": "agents.getByKey",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "key",
+						"required": true,
+						"schemaHash": "6c1bce457c7d38d6583e077be49d3069cf12d70eeb9de5c711ef7ad80aa9e641"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"archived_at",
+							"created_at",
+							"default_model_spend_limit_micro_usd",
+							"description",
+							"draft",
+							"git_identity",
+							"handoff_tools",
+							"harness",
+							"id",
+							"max_identical_tool_calls",
+							"mcp_servers",
+							"memory_stores",
+							"metadata",
+							"model",
+							"name",
+							"replies_only",
+							"requires_action_timeout_seconds",
+							"skills",
+							"stream_idle_timeout_seconds",
+							"subagents",
+							"system",
+							"tools",
+							"turn_timeout_seconds",
+							"type",
+							"updated_at",
+							"version",
+							"warnings"
+						],
+						"requiredFields": [
+							"archived_at",
+							"created_at",
+							"description",
+							"harness",
+							"id",
+							"mcp_servers",
+							"metadata",
+							"model",
+							"name",
+							"system",
+							"tools",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/api_keys": {
 				"operationId": "api_keys.list",
 				"parameters": [
@@ -2887,6 +2981,18 @@
 					},
 					{
 						"in": "query",
+						"name": "actor_id",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "from",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -2894,6 +3000,18 @@
 					{
 						"in": "query",
 						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "resource_id",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "to",
 						"required": false,
 						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
 					}
@@ -2945,6 +3063,30 @@
 					{
 						"in": "query",
 						"name": "action",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "actor_id",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "from",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "resource_id",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "to",
 						"required": false,
 						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
 					}
@@ -20858,6 +21000,135 @@
 					}
 				}
 			},
+			"PUT /v1/agents/by-key/{key}": {
+				"operationId": "agents.putByKey",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "key",
+						"required": true,
+						"schemaHash": "6c1bce457c7d38d6583e077be49d3069cf12d70eeb9de5c711ef7ad80aa9e641"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": [
+						"default_model_spend_limit_micro_usd",
+						"description",
+						"git_identity",
+						"handoff_tools",
+						"harness",
+						"max_identical_tool_calls",
+						"mcp_servers",
+						"memory_stores",
+						"metadata",
+						"model",
+						"name",
+						"replies_only",
+						"requires_action_timeout_seconds",
+						"skills",
+						"stream_idle_timeout_seconds",
+						"subagents",
+						"system",
+						"tools",
+						"turn_timeout_seconds"
+					],
+					"requiredFields": ["model", "name"],
+					"schemaHash": "0997fd56334f41b7e58f12768fc7cddb15f72b75700e7e788f1b6bacca6a6370"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"archived_at",
+							"created_at",
+							"default_model_spend_limit_micro_usd",
+							"description",
+							"draft",
+							"git_identity",
+							"handoff_tools",
+							"harness",
+							"id",
+							"max_identical_tool_calls",
+							"mcp_servers",
+							"memory_stores",
+							"metadata",
+							"model",
+							"name",
+							"replies_only",
+							"requires_action_timeout_seconds",
+							"skills",
+							"stream_idle_timeout_seconds",
+							"subagents",
+							"system",
+							"tools",
+							"turn_timeout_seconds",
+							"type",
+							"updated_at",
+							"version",
+							"warnings"
+						],
+						"requiredFields": [
+							"archived_at",
+							"created_at",
+							"description",
+							"harness",
+							"id",
+							"mcp_servers",
+							"metadata",
+							"model",
+							"name",
+							"system",
+							"tools",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "3e66e72ff427ce0b7473c57171c972a06f235fae13183ec97946eb1d6789642f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"PUT /v1/automations/{automation_id}/draft": {
 				"operationId": "automations.saveDraft",
 				"parameters": [
@@ -22965,6 +23236,7 @@
 					"AgentMessageParams",
 					"AgentMoveProfileParams",
 					"AgentPublishParams",
+					"AgentPutByKeyParams",
 					"AgentRetrieveParams",
 					"AgentRollbackParams",
 					"AgentSuggestInstructionsParams",
@@ -23283,6 +23555,7 @@
 					"ArtifactVersionFromString",
 					"ArtifactVersionResource",
 					"ArtifactVersionSummaryResource",
+					"AuditFilterQuery",
 					"Authentication",
 					"AutomationApprovals",
 					"AutomationBatchItem",
@@ -23812,6 +24085,7 @@
 					"ArtifactVersionFromString",
 					"ArtifactVersionResource",
 					"ArtifactVersionSummaryResource",
+					"AuditFilterQuery",
 					"Authentication",
 					"AutomationApprovals",
 					"AutomationBatchItem",
@@ -25041,6 +25315,7 @@
 					"AgentModelWithCredential",
 					"AgentMoveProfileParams",
 					"AgentPublishParams",
+					"AgentPutByKeyParams",
 					"AgentRetrieveParams",
 					"AgentRollbackParams",
 					"AgentSkills",
@@ -25550,12 +25825,14 @@
 					"agentsCreate",
 					"agentsCreateProfile",
 					"agentsExperiment",
+					"agentsGetByKey",
 					"agentsGetProfile",
 					"agentsList",
 					"agentsListProfiles",
 					"agentsMessage",
 					"agentsMoveProfile",
 					"agentsPublish",
+					"agentsPutByKey",
 					"agentsRetrieve",
 					"agentsRollback",
 					"agentsSuggestEvalCases",
@@ -26906,6 +27183,11 @@
 				"path": "/v1/agents/{agent_id}/experiment",
 				"kind": "unary"
 			},
+			"agents.getByKey": {
+				"httpMethod": "GET",
+				"path": "/v1/agents/by-key/{key}",
+				"kind": "unary"
+			},
 			"agents.getProfile": {
 				"httpMethod": "GET",
 				"path": "/v1/agents/{agent_id}/profiles/{name}",
@@ -26934,6 +27216,11 @@
 			"agents.publish": {
 				"httpMethod": "POST",
 				"path": "/v1/agents/{agent_id}/publish",
+				"kind": "unary"
+			},
+			"agents.putByKey": {
+				"httpMethod": "PUT",
+				"path": "/v1/agents/by-key/{key}",
 				"kind": "unary"
 			},
 			"agents.retrieve": {
@@ -28522,6 +28809,18 @@
 				}
 			]
 		},
+		"checkfu agents get-by-key": {
+			"command": "checkfu agents get-by-key",
+			"args": [],
+			"flags": [
+				{
+					"name": "key",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu agents get-profile": {
 			"command": "checkfu agents get-profile",
 			"args": [],
@@ -28672,6 +28971,132 @@
 				},
 				{
 					"name": "current-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				}
+			]
+		},
+		"checkfu agents put-by-key": {
+			"command": "checkfu agents put-by-key",
+			"args": [],
+			"flags": [
+				{
+					"name": "default-model-spend-limit-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "description",
+					"aliases": [],
+					"required": false,
+					"type": "TEXT|@FILE"
+				},
+				{
+					"name": "git-identity",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "handoff-tools",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "harness",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "key",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "max-identical-tool-calls",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "mcp-servers",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "memory-stores",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "metadata",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "model",
+					"aliases": [],
+					"required": false,
+					"type": "VALUE|JSON|@FILE"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "replies-only",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
+					"name": "requires-action-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "skills",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "stream-idle-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "subagents",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "system",
+					"aliases": [],
+					"required": false,
+					"type": "TEXT|@FILE"
+				},
+				{
+					"name": "tools",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "turn-timeout-seconds",
 					"aliases": [],
 					"required": false,
 					"type": "INT"
@@ -29372,6 +29797,30 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "actor-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "from",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "resource-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "to",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
@@ -29386,6 +29835,18 @@
 					"type": "string"
 				},
 				{
+					"name": "actor-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "from",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
 					"name": "limit",
 					"aliases": [],
 					"required": false,
@@ -29393,6 +29854,18 @@
 				},
 				{
 					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "resource-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "to",
 					"aliases": [],
 					"required": false,
 					"type": "string"
@@ -36444,6 +36917,13 @@
 				"idempotent": true,
 				"destructive": false
 			},
+			"agents_getAgentByKey": {
+				"method": "GET",
+				"path": "/v1/agents/by-key/{key}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"agents_getProfile": {
 				"method": "GET",
 				"path": "/v1/agents/{agent_id}/profiles/{name}",
@@ -36492,6 +36972,13 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true
+			},
+			"agents_putAgentByKey": {
+				"method": "PUT",
+				"path": "/v1/agents/by-key/{key}",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": false
 			},
 			"agents_rollbackAgent": {
 				"method": "POST",
