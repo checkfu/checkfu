@@ -148,9 +148,9 @@ it.skipIf(!required && !chrome)(
 										)
 										await send("Page.navigate", { url: `${origin}/sessions/${saved.id}` })
 										await click("Schedule this session", "a")
-										await text(`The source session uses Pi with ${overrides.model.id}.`)
+										await text(`The source session uses ${overrides.model.id}.`)
 										await text(
-											`Scheduled runs use agent v${agent.version} with Pi and ${original.model.id}.`,
+											`Scheduled runs use agent v${agent.version} with ${original.model.id}.`,
 										)
 										await text(
 											"Scheduled runs use the Agent’s saved instructions and reasoning effort.",

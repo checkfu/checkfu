@@ -1,4 +1,4 @@
-import { makeTestObjectState } from "@checkfu/pi/testing/durable-object-state"
+import { makeTestObjectState } from "../../../packages/pi/test/helpers/DurableObjectState.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as PiMcpModule from "@checkfu/pi/mcp"
 import type { PiHarnessSession } from "@checkfu/pi/pi"
