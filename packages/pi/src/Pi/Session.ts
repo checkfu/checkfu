@@ -20,7 +20,7 @@ import { canonicalSessionOf } from "../Harness/RuntimeConversation.ts"
 import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import { REPEATED_CALLS_KEY, toolLimitLog } from "../Harness/ToolLimit.ts"
 import { replayAnswersExtension, replayGateExtension, replayLog } from "./PiReplay.ts"
-import { repeatedCallsExtension } from "./PiRepeatedCalls.ts"
+import { endAtLimitExtension, repeatedCallsExtension } from "./PiRepeatedCalls.ts"
 import {
 	makeKeyedProviderUsageReceipts,
 	makeProviderUsageReceipts,
@@ -455,10 +455,6 @@ export const makePiSession = (
 		const repeatedCalls = toolLimitLog(rawCtx.storage.kv, REPEATED_CALLS_KEY)
 		const turnTiming = turnTimingLog(rawCtx.storage.kv)
 		const replay = replayLog(rawCtx.storage.kv)
-		const currentToolLimitReached = () => {
-			const operation = currentOperationId()
-			return operation !== null && toolLimit.reached(operation)
-		}
 		const previews = yield* PubSub.sliding<PreviewPacket>(128)
 		const turnCalls = turnCallLog({
 			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
@@ -676,6 +672,14 @@ export const makePiSession = (
 					reached: repeatedCalls.mark,
 				}),
 			)
+			registry.install(
+				endAtLimitExtension(() => {
+					const operation = currentOperationId()
+					return (
+						operation !== null && (toolLimit.reached(operation) || repeatedCalls.reached(operation))
+					)
+				}),
+			)
 			registry.install(subagentExtension(() => admittedExecution()?.subagents))
 			registry.install(
 				actionsExtension(
@@ -781,7 +785,6 @@ export const makePiSession = (
 												storedProviders: storedProviders(),
 											}),
 										meteredUsage,
-										currentToolLimitReached,
 									),
 								),
 							),

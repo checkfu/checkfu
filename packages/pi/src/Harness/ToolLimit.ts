@@ -1,11 +1,8 @@
 import type { DurableObjectStorage } from "@cloudflare/workers-types"
-import type { ModelUsage } from "../Protocol/SessionFields.ts"
-import { failedHarnessTurn } from "./HarnessTurn.ts"
+import { MAX_TOOL_CALLS_PER_TURN } from "../Protocol/SessionFields.ts"
 
-export const TOOL_LIMIT_MESSAGE = "The harness reached its tool call limit."
-
-export const toolLimitFailure = (usage?: ModelUsage) =>
-	failedHarnessTurn("tool_limit", TOOL_LIMIT_MESSAGE, false, usage)
+/** The reply of a turn ended at its tool call limit. */
+export const TOOL_LIMIT_MESSAGE = `I stopped: this turn reached its limit of ${MAX_TOOL_CALLS_PER_TURN} tool calls. Send another message and I will continue from here.`
 
 /** The reply of a turn ended for making the same tool call with the same result too many times in a row. */
 export const REPEATED_CALLS_MESSAGE =

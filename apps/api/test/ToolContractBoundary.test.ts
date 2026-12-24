@@ -91,11 +91,7 @@ const buildTranscript = (options: {
 		})
 		push({ type: "session.status_idle", stop_reason: { type: "end_turn" } })
 	} else {
-		push({
-			type: "session.error",
-			error: { type: "tool_limit", retry_status: { type: "exhausted" } },
-		})
-		push({ type: "session.status_idle", stop_reason: { type: "retries_exhausted" } })
+		push({ type: "session.status_idle", stop_reason: { type: "tool_limit" } })
 	}
 
 	return events

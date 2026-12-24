@@ -19,16 +19,22 @@ export interface ModelRetryPolicy {
 	readonly maxRetries: number
 	/** Backoff before the first retry; it doubles for each later one, then half of it is jittered. */
 	readonly baseDelayMs: number
+	/** The longest backoff, before a `Retry-After` that asks for more. */
+	readonly maxDelayMs: number
 	/** The longest `Retry-After` honoured. A provider that asks for more is not retried. */
 	readonly maxRetryAfterMs: number
 	readonly random: () => number
 }
 
-/** Two retries, about 1 s and 2 s apart, waiting at most 20 s when the provider asks. */
+/**
+ * Eight retries over two to three minutes, and up to five minutes for one that the provider asks to wait. The turn's
+ * deadline still ends the wait.
+ */
 export const MODEL_RETRY_POLICY: ModelRetryPolicy = {
-	maxRetries: 2,
+	maxRetries: 8,
 	baseDelayMs: 1000,
-	maxRetryAfterMs: 20_000,
+	maxDelayMs: 60_000,
+	maxRetryAfterMs: 300_000,
 	random: Math.random,
 }
 
@@ -70,7 +76,7 @@ export const modelRetryDelayMs = (
 	if (asked > policy.maxRetryAfterMs) {
 		return undefined
 	}
-	const backoff = policy.baseDelayMs * 2 ** (attempt - 1)
+	const backoff = Math.min(policy.baseDelayMs * 2 ** (attempt - 1), policy.maxDelayMs)
 	return Math.max(asked, Math.round(backoff / 2 + (policy.random() * backoff) / 2))
 }
 
