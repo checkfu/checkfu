@@ -42,8 +42,13 @@ export type SessionStopReason =
 	| "recovery_exhausted"
 	| "error"
 
+/** The stop reasons that keep queued messages waiting until the session gets another one. */
+export type HoldingStopReason = "refusal" | "budget_reached" | "budget_unavailable"
+
 /** Returns true when queued `pending_inputs` should auto-drain after a turn stops with `reason`. */
-export const isAutoDrainableStopReason = (reason: SessionStopReason | null): boolean =>
+export const isAutoDrainableStopReason = (
+	reason: SessionStopReason | null,
+): reason is Exclude<SessionStopReason, HoldingStopReason> | null =>
 	reason === null ||
 	reason === "end_turn" ||
 	reason === "interrupted" ||

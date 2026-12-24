@@ -41,7 +41,7 @@ import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
-import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import * as Mac from "effect/crypto/Mac"
@@ -65,6 +65,7 @@ import {
 	InboundSubscription,
 	makeInboundSubscription,
 } from "../src/Incoming/InboundSubscription.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
 import {
 	extractLastUserText,
@@ -1759,6 +1760,77 @@ it(
 			)
 			expect(yield* request("DELETE", bindingPath)).toMatchObject({ status: 200 })
 			expect(yield* post(events)).toMatchObject({ status: 404 })
+		})
+		try {
+			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"refuses an incoming event for a workspace that is being deleted",
+	{ timeout: 60_000 },
+	async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(() =>
+			Promise.reject(new Error("An end-only workflow should not call a model.")),
+		)
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const context = yield* Layer.build(
+				InboundObjectsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSecrets, {
+							seal: (_, value) => Effect.succeed(value),
+							open: (_, value) => Effect.succeed(value),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(Inbound, Context.get(context, Inbound)),
+			)
+			const post = (path: string, body: JsonObject, headers: Record<string, string>) =>
+				Effect.gen(function* () {
+					const response = yield* sendRequest(fetch, { method: "POST", path, headers, body })
+					return {
+						status: response.status,
+						body: (yield* Effect.promise(() => response.json())) as {
+							readonly id: string
+							readonly path: string
+							readonly signing_secret: string
+						},
+					}
+				})
+			const key = { authorization: `Bearer ${TEST_API_KEY}` }
+			const workspace = (yield* post("/v1/workspaces", { name: "Leaving" }, key)).body.id
+			const owner = { ...key, [WORKSPACE_HEADER]: workspace }
+			const automation = yield* post(
+				"/v1/automations",
+				{ name: "W", start: "done", nodes: { done: { type: "end", result: "Done" } } },
+				owner,
+			)
+			const binding = yield* post(
+				"/v1/inbound_bindings",
+				{ type: "webhook", automation_id: automation.body.id },
+				{ ...owner, "idempotency-key": "leaving" },
+			)
+			expect(binding.status, JSON.stringify(binding.body)).toBe(201)
+			const deliver = (id: string) =>
+				Effect.gen(function* () {
+					const at = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+					const body = { text: "New item" }
+					return yield* post(
+						binding.body.path,
+						body,
+						signedWebhookHeaders(binding.body.signing_secret, id, at, JSON.stringify(body)),
+					)
+				})
+			expect((yield* deliver("before")).status).toBe(200)
+			yield* (yield* TenantClient).directory.beginWorkspaceErasure(workspace, false)
+			expect(yield* deliver("after")).toEqual({ status: 409, body: { error: "workspace_paused" } })
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
@@ -4798,6 +4870,7 @@ const approvalFixture =
 			readonly session: (sender: number) => Effect.Effect<string>
 			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
 			readonly confirm: (session: string, toolUseId: string) => Effect.Effect<number>
+			readonly deleteWorkspace: Effect.Effect<void>
 			readonly expire: (session: string) => Effect.Effect<void>
 		}) => Effect.Effect<void>,
 	) =>
@@ -4891,18 +4964,24 @@ const approvalFixture =
 					const { fetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
 					)
+					let workspace = DEFAULT_WORKSPACE_ID
 					const api = (method: string, path: string, body?: unknown) =>
 						sendRequest(fetch, {
 							method,
 							path,
 							body,
-							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+							headers: {
+								authorization: `Bearer ${TEST_API_KEY}`,
+								[WORKSPACE_HEADER]: workspace,
+							},
 						})
 					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
 						const response = yield* api("POST", path, body)
 						expect(response.status).toBe(201)
 						return (yield* Effect.promise(() => response.json())) as { id: string; path: string }
 					})
+					const { directory } = yield* TenantClient
+					workspace = WorkspaceId.make((yield* create("/v1/workspaces", { name: "Approvals" })).id)
 					const agent = yield* create("/v1/agents", {
 						name: "Approval agent",
 						model: "gpt-4o-mini",
@@ -4998,13 +5077,10 @@ const approvalFixture =
 								}),
 								(response) => response.status,
 							),
+						deleteWorkspace: Effect.asVoid(directory.beginWorkspaceErasure(workspace, false)),
 						expire: (session) =>
 							Effect.flatMap(Clock.currentTimeMillis, (now) =>
-								runner.expireUnansweredActions(
-									SessionId.make(session),
-									DEFAULT_WORKSPACE_ID,
-									now + 61_000,
-								),
+								runner.expireUnansweredActions(SessionId.make(session), workspace, now + 61_000),
 							),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -5068,6 +5144,22 @@ it(
 				text: "This request was already answered.",
 			})
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
+		}),
+	),
+)
+
+it(
+	"runs no call approved by a press once the workspace is being deleted",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until, deleteWorkspace }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Report this")
+			yield* until(() => prompts.length === 1)
+			yield* deleteWorkspace
+			yield* press(654_321, 654_321, "cbq-gone", prompts[0]?.actions[0]?.id ?? "")
+			yield* until(() => updates.length === 1)
+			expect(updates).toMatchObject([{ text: "This request can no longer be answered." }])
+			expect(replies).toEqual([])
 		}),
 	),
 )
