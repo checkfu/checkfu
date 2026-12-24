@@ -600,6 +600,19 @@ assert.equal(
 )
 await listed(["vaults:credentials", "list", ...vaultId], credential.id)
 await run(["vaults:credentials", "archive", ...credentialId])
+await fails(
+	[
+		"vaults:tool-calls",
+		"create",
+		...credentialId,
+		"--mcp-server-url",
+		"https://mcp.example.com/mcp",
+		"--name",
+		"search",
+	],
+	1,
+	/not found/,
+)
 await run(["vaults:credentials", "delete", ...credentialId])
 
 const providerKey = await run(["provider-credentials", "create"], {

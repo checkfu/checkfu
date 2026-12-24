@@ -1340,6 +1340,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/vaults/{vault_id}/credentials/{credential_id}",
 			},
+			{
+				group: "vaults:tool-calls",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/vaults/{vault_id}/tool_calls",
+			},
 			{ group: "webhooks", name: "create", httpMethod: "POST", path: "/v1/webhooks" },
 			{
 				group: "webhooks",
