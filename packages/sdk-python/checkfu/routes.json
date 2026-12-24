@@ -310,6 +310,20 @@
 		"body",
 		false
 	],
+	"sessions.processes.list": ["GET", "/v1/sessions/{session_id}/processes", "query", false],
+	"sessions.processes.start": ["POST", "/v1/sessions/{session_id}/processes", "body", false],
+	"sessions.processes.output": [
+		"GET",
+		"/v1/sessions/{session_id}/processes/{process_id}/output",
+		"query",
+		false
+	],
+	"sessions.processes.stop": [
+		"POST",
+		"/v1/sessions/{session_id}/processes/{process_id}/stop",
+		"query",
+		false
+	],
 	"sessions.workspace.search": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/search",

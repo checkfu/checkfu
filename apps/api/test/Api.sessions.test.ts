@@ -4071,6 +4071,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					subagent_usage: { input_tokens: 3, output_tokens: 4 },
 				},
 			},
+			{
+				event: {
+					_tag: "session.machine_used",
+					reason: "background_process",
+					machine: { started_at: at, duration_ms: 1200 },
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_25`,
+					seq: 25,
+					type: "session.machine_used",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					reason: "background_process",
+					machine: { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1200 },
+				},
+			},
 		]
 
 		const expectedTags = [...SessionEventTypes.value.literals].toSorted()

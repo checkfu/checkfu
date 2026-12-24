@@ -1239,6 +1239,8 @@ export type EnvironmentInstanceType = typeof EnvironmentInstanceType.Type
 
 export const MIN_MACHINE_IDLE_TIMEOUT_SECONDS = 60
 export const MAX_MACHINE_IDLE_TIMEOUT_SECONDS = 3600
+export const DEFAULT_MACHINE_MAX_AWAKE_SECONDS = 21_600
+export const MAX_MACHINE_MAX_AWAKE_SECONDS = 86_400
 
 export const EnvironmentMachine = Schema.Struct({
 	instance_type: Schema.optionalKey(EnvironmentInstanceType),
@@ -1251,6 +1253,16 @@ export const EnvironmentMachine = Schema.Struct({
 		).annotate({
 			description:
 				"How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting.",
+		}),
+	),
+	max_awake_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isBetween({
+				minimum: MIN_MACHINE_IDLE_TIMEOUT_SECONDS,
+				maximum: MAX_MACHINE_MAX_AWAKE_SECONDS,
+			}),
+		).annotate({
+			description: `How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to ${DEFAULT_MACHINE_MAX_AWAKE_SECONDS} seconds.`,
 		}),
 	),
 }).annotate({
@@ -1800,6 +1812,29 @@ const SubagentId = Schema.optionalKey(
 	}),
 )
 
+/** Why a session's machine worked outside a tool call. */
+export const MachineUseReason = Schema.Literals([
+	"request",
+	"background_process",
+	"verify",
+	"prepare",
+]).annotate({
+	description:
+		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call.",
+})
+
+/** Time a session's machine worked. */
+export const MachineTime = Schema.Struct({
+	started_at: Schema.DateTimeUtc,
+	duration_ms: NonNegativeInt,
+	setup_ms: Schema.optionalKey(
+		NonNegativeInt.annotate({
+			description:
+				"Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up",
+		}),
+	),
+})
+
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
@@ -1864,16 +1899,7 @@ export const SessionEventFields = {
 			}),
 		),
 		machine: Schema.optionalKey(
-			Schema.Struct({
-				started_at: Schema.DateTimeUtc,
-				duration_ms: NonNegativeInt,
-				setup_ms: Schema.optionalKey(
-					NonNegativeInt.annotate({
-						description:
-							"Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up",
-					}),
-				),
-			}).annotate({
+			MachineTime.annotate({
 				description:
 					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
@@ -1973,6 +1999,10 @@ export const SessionEventFields = {
 				"Why the subagent stopped, as its own session.status_idle says; null when its session was ended.",
 		}),
 		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
+	},
+	"session.machine_used": {
+		reason: MachineUseReason,
+		machine: MachineTime,
 	},
 } as const
 

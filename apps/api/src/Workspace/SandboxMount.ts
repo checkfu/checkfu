@@ -181,6 +181,8 @@ const MAKE_ROOT = `[ -e "$1" ] || [ -L "$1" ] || { mkdir -p -- "$1" 2>/dev/null 
 export interface SandboxCallOptions {
 	readonly internal?: true
 	readonly retainOutcome?: true
+	/** Only looks at the machine: it sleeps when it would have without this call. */
+	readonly passive?: true
 }
 
 export type InSandbox = <A>(

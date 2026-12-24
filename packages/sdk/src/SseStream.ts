@@ -79,6 +79,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 		"subagent_stop_reason",
 		"subagent_usage",
 	],
+	"session.machine_used": ["reason", "machine"],
 } as const satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 type KnownSessionEventType = keyof typeof SESSION_EVENT_REQUIRED_FIELDS
