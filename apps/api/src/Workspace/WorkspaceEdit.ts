@@ -29,6 +29,18 @@ export const WorkspaceEdit = Schema.Union([
 ])
 export type WorkspaceEdit = typeof WorkspaceEdit.Type
 
+/** The message of the commit that saves an edit. */
+export const editMessage = (edit: WorkspaceEdit): string => {
+	switch (edit.type) {
+		case "write":
+			return `Wrote ${edit.path}`
+		case "delete":
+			return `Deleted ${edit.path}`
+		case "move":
+			return `Moved ${edit.path} to ${edit.to}`
+	}
+}
+
 export interface PathKinds {
 	readonly lstat: (
 		path: string,

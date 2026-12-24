@@ -3249,12 +3249,13 @@ describe("PiSession real Durable Object under workerd", () => {
 			return (await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")
 				?.content?.[0]?.text
 		}
-		const commits = async () =>
+		const saved = async () =>
 			(
-				await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
-					`/v1/sessions/${session.id}/workspace/commits`,
-				)
-			).body.data.map(({ id }) => id)
+				await apiJson<{
+					readonly data: ReadonlyArray<{ readonly id: string; readonly message: string }>
+				}>(`/v1/sessions/${session.id}/workspace/commits`)
+			).body.data
+		const commits = async () => (await saved()).map(({ id }) => id)
 		await turn("Start.")
 		const before = await commits()
 		const written = await apiJson<{ readonly commit: { readonly id: string } | null }>(
@@ -3303,6 +3304,12 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await change("POST", "/move", moved)).toBe(404)
 		expect(await change("DELETE", `?path=${encodeURIComponent(moved.to)}`)).toBe(200)
 		expect(await change("DELETE", `?path=${encodeURIComponent(moved.to)}`)).toBe(404)
+		expect((await saved()).slice(0, 4).map(({ message }) => message)).toEqual([
+			`Deleted ${moved.to}`,
+			`Moved ${moved.from} to ${moved.to}`,
+			`Wrote ${draft}`,
+			"Wrote /workspace/input/handoff.txt",
+		])
 		expect(await turn("Look.")).toContain("handoff.txt\nfrom the caller")
 
 		const send = async (event: unknown) =>
@@ -3320,6 +3327,8 @@ describe("PiSession real Durable Object under workerd", () => {
 		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 3, 60_000)
 		release.resolve(null)
 		expect(await change("POST", "", { path: draft, content: "after" })).toBe(200)
+		// The machine is awake by now, so it saves this one.
+		expect((await saved())[0]?.message).toBe(`Wrote ${draft}`)
 	}, 240_000)
 
 	it("searches the session's past messages and tool results through its full-text index", async () => {
