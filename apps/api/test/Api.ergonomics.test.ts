@@ -2,6 +2,7 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Layer from "effect/Layer"
@@ -10,7 +11,7 @@ import { AgentsLive } from "../src/Http/AgentsHandlers.ts"
 import { CheckfuApi } from "../src/Http/Api.ts"
 import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
-import { SessionsLive } from "../src/Http/SessionsHandlers.ts"
+import { SessionsLive, SseKeepaliveInterval } from "../src/Http/SessionsHandlers.ts"
 import {
 	resolveSessionTokenSigningSecret,
 	SessionTokenSigningSecret,
@@ -25,6 +26,7 @@ import {
 } from "../src/Webhooks/WebhookSigning.ts"
 import {
 	AUTH_HEADERS,
+	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -151,30 +153,18 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 		}
 	})
 
-	it("revokes a session's tokens: every earlier one answers 401, a later one works, and a token cannot revoke (KIR-871)", async () => {
+	it("revokes a session's tokens: every earlier one answers 401 and its open stream ends, a later one works, and a token cannot revoke", async () => {
 		const world = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "Answer: 42", 8, 4),
 		)
+		const keepalive = Layer.succeed(SseKeepaliveInterval, "50 millis")
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(SessionTokenSigningSecret, "test-revoke-session-token-secret"),
 					)
-					const agentRes = yield* sendRequest(fetch, {
-						method: "POST",
-						path: "/v1/agents",
-						headers: AUTH_HEADERS,
-						body: { name: "Revoke Agent", model: "claude-sonnet-4-6" },
-					})
-					const agent = (yield* Effect.promise(() => agentRes.json())) as { readonly id: string }
-					const sessRes = yield* sendRequest(fetch, {
-						method: "POST",
-						path: "/v1/sessions",
-						headers: AUTH_HEADERS,
-						body: { agent: agent.id, title: "Revoke" },
-					})
-					const sess = (yield* Effect.promise(() => sessRes.json())) as { readonly id: string }
+					const sess = yield* createIdleSession(fetch)
 					const mint = Effect.gen(function* () {
 						const minted = yield* sendRequest(fetch, {
 							method: "POST",
@@ -186,15 +176,14 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 						return ((yield* Effect.promise(() => minted.json())) as { readonly token: string })
 							.token
 					})
+					const get = (token: string, path: string) =>
+						sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${sess.id}/${path}`,
+							headers: { authorization: `Bearer ${token}` },
+						})
 					const read = (token: string) =>
-						Effect.map(
-							sendRequest(fetch, {
-								method: "GET",
-								path: `/v1/sessions/${sess.id}/events`,
-								headers: { authorization: `Bearer ${token}` },
-							}),
-							(response) => response.status,
-						)
+						Effect.map(get(token, "events"), (response) => response.status)
 					const revoke = (headers: Readonly<Record<string, string>>) =>
 						sendRequest(fetch, {
 							method: "POST",
@@ -208,6 +197,11 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					expect((yield* revoke({ authorization: `Bearer ${earlier}` })).status).toBe(403)
 					expect(yield* read(earlier)).toBe(200)
 
+					const open = yield* get(earlier, "events/stream")
+					expect(open.status).toBe(200)
+					const ended = yield* Effect.forkChild(Effect.promise(() => open.text()))
+					yield* Effect.sleep("200 millis")
+					expect(ended.pollUnsafe()).toBeUndefined()
 					const revoked = yield* revoke(AUTH_HEADERS)
 					expect(revoked.status).toBe(200)
 					const said = (yield* Effect.promise(() => revoked.json())) as {
@@ -216,11 +210,12 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					}
 					expect(said).toMatchObject({ type: "session_token_revocation", session_id: sess.id })
 					expect(yield* read(earlier)).toBe(401)
+					yield* Fiber.join(ended).pipe(Effect.timeout("3 seconds"))
 
 					const later = yield* mint
 					expect(yield* read(later)).toBe(200)
 					expect(yield* read(earlier)).toBe(401)
-				}).pipe(Effect.provide(world.layer), Effect.scoped),
+				}).pipe(Effect.scoped, Effect.provide([world.layer, keepalive])),
 			)
 		} finally {
 			await world.closeAll()

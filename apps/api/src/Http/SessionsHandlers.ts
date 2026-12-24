@@ -5905,7 +5905,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Duration.fromInputUnsafe(sseMaxConnectionDuration),
 									Duration.millis(Math.max(0, grant.exp * 1000 - (yield* Clock.currentTimeMillis))),
 								)
-					// A stream opened with an API key ends once the key no longer authenticates, checked at each keepalive.
+					// A stream ends once the key or session token that opened it no longer authenticates, checked at each keepalive.
 					const keyCheck = yield* CallerKeyCheck
 					const keyArchived =
 						keyCheck === null
