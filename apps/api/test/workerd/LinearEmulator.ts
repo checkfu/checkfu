@@ -34,6 +34,7 @@ export async function startLinearEmulator(signingSecret: string) {
 	const writeToken = randomBytes(32).toString("base64url")
 	const emulator = createServer(linearPlugin)
 	const deliveries: Array<Delivery> = []
+	const answers: Array<Promise<Response>> = []
 	let receive: ((delivery: Delivery) => Promise<Response>) | undefined
 	const relay = serve({
 		hostname: "127.0.0.1",
@@ -42,7 +43,9 @@ export async function startLinearEmulator(signingSecret: string) {
 			const delivery = { body: await request.arrayBuffer(), headers: new Headers(request.headers) }
 			deliveries.push(delivery)
 			assert.ok(receive, "Point the webhook relay at the test endpoint before sending a delivery.")
-			return receive(delivery)
+			const answer = receive(delivery)
+			answers.push(answer)
+			return answer
 		},
 	})
 	const server = serve({ hostname: "127.0.0.1", port: 0, fetch: emulator.app.fetch })
@@ -101,6 +104,8 @@ export async function startLinearEmulator(signingSecret: string) {
 		return {
 			organizationId,
 			deliveries,
+			/** Linear gives up on a delivery after 10 s and hides why it failed; this waits and throws. */
+			answered: () => Promise.all(answers),
 			forwardDeliveries: (handler: (delivery: Delivery) => Promise<Response>) => {
 				receive = handler
 			},
