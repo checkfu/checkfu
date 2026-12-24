@@ -59,6 +59,7 @@ import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
+import { makeKeyedLock } from "../KeyedLock.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
@@ -338,20 +339,19 @@ const inboundObject = Effect.gen(function* () {
 					(route) => route ?? ("event" in binding ? binding : undefined),
 				)
 
+			const oneStart = makeKeyedLock()
 			const start = Effect.fnUntraced(function* (
 				id: InboundBinding["automation_id"],
 				workspaceId: WorkspaceId,
-				bindingId: string,
-				deliveryId: string,
+				commandId: string,
 				incoming_event?: IncomingAutomationEvent,
 				delivery?: AutomationDelivery,
 			): Effect.fn.Return<
 				| RunRef
-				| { readonly limited: true; readonly retry_at: number }
+				| { readonly limited: "at_capacity" | "starting"; readonly retry_at: number }
 				| { readonly paused: "workspace" | "automation" }
 				| null
 			> {
-				const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
 				const cached = yield* storage.get<RunRef>(deliveryKey(commandId))
 				if (cached !== undefined) {
 					return cached
@@ -374,7 +374,7 @@ const inboundObject = Effect.gen(function* () {
 					return { paused: "workspace" as const }
 				}
 				if (started.status === "at_capacity" || started.status === "starting") {
-					return { limited: true as const, retry_at: started.retry_at_ms }
+					return { limited: started.status, retry_at: started.retry_at_ms }
 				}
 				if (started.status === "duplicate") {
 					const ref: RunRef = {
@@ -400,10 +400,20 @@ const inboundObject = Effect.gen(function* () {
 				incoming?: IncomingAutomationEvent,
 				received?: AutomationDelivery,
 			) {
-				const run = yield* start(automation, workspaceId, id, delivery, incoming, received)
+				const commandId = yield* idempotentCommandId(digest, "inbound-run", [id, delivery])
+				// A copy that arrives while the first is still starting its run waits for that run.
+				const run = yield* oneStart(
+					commandId,
+					start(automation, workspaceId, commandId, incoming, received),
+				)
 				if (run !== null && "limited" in run) {
 					return {
-						...response(429, { error: "This automation reached its firing limit." }),
+						...response(429, {
+							error:
+								run.limited === "at_capacity"
+									? "This automation reached its firing limit."
+									: "The run for this delivery is still starting.",
+						}),
 						retry_at: run.retry_at,
 					}
 				}

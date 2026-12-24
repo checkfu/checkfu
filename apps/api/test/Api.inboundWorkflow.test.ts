@@ -1619,8 +1619,21 @@ it(
 	"routes signed batches by authenticated item and deduplicates a redelivery",
 	{ timeout: 90_000 },
 	async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(() =>
-			Promise.reject(new Error("An end-only workflow should not call a model.")),
+		const { layer, closeAll } = makePiDurableTestLayer(
+			() => Promise.reject(new Error("An end-only workflow should not call a model.")),
+			{
+				// A run object answers later than the delivery that starts it, so two deliveries overlap.
+				wrapAutomationClient: (client) => ({
+					...client,
+					forRun: (id) => {
+						const run = client.forRun(id)
+						return {
+							...run,
+							initRun: (input) => Effect.andThen(Effect.sleep("50 millis"), run.initRun(input)),
+						}
+					},
+				}),
+			},
 		)
 		const test = Effect.gen(function* () {
 			const host = yield* callbackHost
@@ -1723,7 +1736,10 @@ it(
 			)
 			const redelivered = { ...first, data: { fixture: "changed retry body" } }
 			const events = [redelivered, second, otherCompany, unrelated]
-			expect(yield* post(events)).toEqual(accepted)
+			// Two copies at once, while the run of the second item is still starting.
+			expect(yield* Effect.all([post(events), post(events)], { concurrency: "unbounded" })).toEqual(
+				[accepted, accepted],
+			)
 			expect(yield* post(events)).toEqual(accepted)
 			const runs = yield* request<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
 				"GET",
