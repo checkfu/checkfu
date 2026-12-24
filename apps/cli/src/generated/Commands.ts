@@ -279,6 +279,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "maxToolCallsPerTurn",
+			flagName: "max-tool-calls-per-turn",
+			wireName: "max_tool_calls_per_turn",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "handoffTools",
 			flagName: "handoff-tools",
 			wireName: "handoff_tools",
@@ -406,6 +414,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		maxToolCallsPerTurn: FlagInt("max-tool-calls-per-turn").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -1105,6 +1120,14 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "maxToolCallsPerTurn",
+			flagName: "max-tool-calls-per-turn",
+			wireName: "max_tool_calls_per_turn",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "handoffTools",
 			flagName: "handoff-tools",
 			wireName: "handoff_tools",
@@ -1228,6 +1251,13 @@ const agentsPutByKeyCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		maxToolCallsPerTurn: FlagInt("max-tool-calls-per-turn").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -1650,6 +1680,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "maxToolCallsPerTurn",
+			flagName: "max-tool-calls-per-turn",
+			wireName: "max_tool_calls_per_turn",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "handoffTools",
 			flagName: "handoff-tools",
 			wireName: "handoff_tools",
@@ -1776,6 +1814,13 @@ const agentsUpdateCommand = CommandMake(
 		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Replacement limit of identical tool calls in a row. null turns it off."),
+			FlagOptional,
+		),
+		maxToolCallsPerTurn: FlagInt("max-tool-calls-per-turn").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Replacement limit of tool calls in a turn. null gives turns the usual limit again.",
+			),
 			FlagOptional,
 		),
 		handoffTools: FlagString("handoff-tools").pipe(

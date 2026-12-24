@@ -100,15 +100,18 @@ export type McpToolOf = (name: string) =>
 	| undefined
 
 export interface TurnCalls {
+	/** How many calls the turn may make. */
+	readonly limit: number
 	readonly admit: (taskId: number) => boolean
 	readonly admitted: () => ReadonlyArray<number>
 }
 
-export const turnCalls = (): TurnCalls => {
+export const turnCalls = (limit: number = MAX_TOOL_CALLS_PER_TURN): TurnCalls => {
 	const places = new Set<number>()
 	return {
+		limit,
 		admit: (taskId) => {
-			if (!places.has(taskId) && places.size < MAX_TOOL_CALLS_PER_TURN) {
+			if (!places.has(taskId) && places.size < limit) {
 				places.add(taskId)
 			}
 			return places.has(taskId)
@@ -260,7 +263,7 @@ export const boundToolEvents = (
 			}
 			if (placed === undefined) {
 				const places = calls.admitted()
-				placed = places.length >= MAX_TOOL_CALLS_PER_TURN ? places : undefined
+				placed = places.length >= calls.limit ? places : undefined
 			}
 			return placed !== undefined && placed.every((taskId) => settled.has(taskId))
 		},

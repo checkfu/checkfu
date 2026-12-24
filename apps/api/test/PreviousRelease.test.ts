@@ -177,7 +177,7 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 				),
 			getAgentV2: (...args) =>
 				Effect.map(object.getAgentV2(...args), (agent) =>
-					agent === null ? null : without(agent, "model_fallbacks"),
+					agent === null ? null : without(agent, "model_fallbacks", "max_tool_calls_per_turn"),
 				),
 		}
 	},

@@ -67,6 +67,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(PositiveInt),
 	stream_idle_timeout_seconds: Schema.optionalKey(PositiveInt),
 	max_identical_tool_calls: Schema.optionalKey(PositiveInt),
+	max_tool_calls_per_turn: Schema.optionalKey(PositiveInt),
 	handoff_tools: Schema.optionalKey(Schema.Array(Schema.String)),
 	metadata: AgentMetadata,
 	created_at: Schema.DateTimeUtc,
