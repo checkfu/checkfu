@@ -123,10 +123,11 @@ const dir = PROCESS_DIRECTORY
 
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
-// A process given a time limit is stopped by a watchdog in its own group, which leaves timeout's exit code.
+// A process given a time limit is stopped by a watchdog in its own group, which leaves timeout's exit code. The
+// watchdog outlives a command that ends sooner, to stop what that command left running.
 const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; [ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
 mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; printf '%s' "$by" >"$d/$id.by"; : >"$d/$id.log"
-setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
+setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`
 
 // A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
