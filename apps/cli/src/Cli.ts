@@ -81,7 +81,7 @@ const withNestedGroups = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
 	Stream.make(text).pipe(Stream.run(sink), Effect.ignore)
 
-export const StdioPresenterLive = Layer.effect(
+const StdioPresenterLive = Layer.effect(
 	CliOutput.Presenter,
 	Effect.gen(function* () {
 		const stdio = yield* Stdio.Stdio
