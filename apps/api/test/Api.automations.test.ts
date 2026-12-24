@@ -733,6 +733,41 @@ it(
 					expect(followUpIdOf(hostedReplay.content[0].text)).toEqual(
 						followUpIdOf(standalone.content[0].text),
 					)
+					const tenants = yield* TenantClient
+					// a workspace object on the release before this one, whose listing write answers nothing
+					const laggingResponds = yield* makeSessionAutomationMcp.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspaceId) => {
+								const tenant = tenants.forTenant(workspaceId)
+								return {
+									...tenant,
+									recordListingRows: (rows, links) =>
+										Effect.as(
+											tenant.recordListingRows(rows, links),
+											undefined as unknown as boolean,
+										),
+								}
+							},
+						}),
+					)
+					const lagging = yield* invoke(
+						second,
+						"create_follow_up",
+						definition("lagging", second.id),
+						laggingResponds,
+					)
+					expect(lagging.isError, lagging.content[0].text).toBe(false)
+					const laggingReplay = yield* invoke(
+						second,
+						"create_follow_up",
+						definition("lagging", second.id),
+						standaloneResponds,
+					)
+					expect(laggingReplay.isError, laggingReplay.content[0].text).toBe(false)
+					expect(followUpIdOf(laggingReplay.content[0].text)).toEqual(
+						followUpIdOf(lagging.content[0].text),
+					)
 					const standaloneReceipts = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
 						apiFetch,
 						"GET",
@@ -740,7 +775,7 @@ it(
 					)
 					expect(
 						standaloneReceipts.body.data.filter(({ type }) => type === "agent.mcp_tool_result"),
-					).toHaveLength(1)
+					).toHaveLength(2)
 
 					const automation = yield* call(apiFetch, "GET", `/v1/automations/${id}`)
 					expect(automation.body).toMatchObject({
@@ -1094,6 +1129,109 @@ it(
 			undefined,
 			undefined,
 			network,
+		)
+	},
+)
+
+it(
+	"resumes past finished agent steps, inline ones included, without running or paying for them again",
+	{ timeout: 45_000 },
+	() => {
+		let reads = 0
+		const network = (async () =>
+			(reads += 1) === 1
+				? new Response(null, { status: 503 })
+				: Response.json({ state: "published" })) as typeof fetch
+		const prompts: Array<string> = []
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const agentStep = (prompt: string, done: string) => ({
+						type: "agent",
+						agent: { type: "agent", id: agentId, version: 1 },
+						environment_id: environmentId,
+						prompt,
+						then: { done, needs_action: null, error: null },
+					})
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Write, review and verify",
+						start: "write",
+						nodes: {
+							write: agentStep("Write it", "checks"),
+							checks: {
+								type: "parallel",
+								branches: {
+									review: { type: "inline", start: "review" },
+									live: { type: "inline", start: "check" },
+								},
+								then: { out: "done", error: null },
+							},
+							review: agentStep("Review it", "reviewed"),
+							reviewed: { type: "end", result: "{{nodes.review.output.text}}" },
+							check: {
+								type: "http",
+								method: "GET",
+								url: "https://publisher.example.com/articles/42",
+								then: { out: "checked", error: null },
+							},
+							checked: { type: "end", result: "{{nodes.check.output.body.state}}" },
+							done: {
+								type: "end",
+								result:
+									"{{nodes.write.output.text}}; {{nodes.checks.output.review.result}}; {{nodes.checks.output.live.result}}",
+							},
+						},
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const fired = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${created.body.id}/run`,
+					)
+					const source = `/v1/automation_runs/${fired.body.id}`
+					const failed = yield* readSettledRun(call<RunBody>(apiFetch, "GET", source))
+					expect(failed.body, JSON.stringify(failed.body)).toMatchObject({
+						status: "failed",
+						recoverable_step: { node: "checks", branch: { node: "check" } },
+					})
+					const spent = () =>
+						Effect.gen(function* () {
+							const sessions = yield* call<{ data: ReadonlyArray<{ id: string }> }>(
+								apiFetch,
+								"GET",
+								"/v1/sessions",
+							)
+							const usage = yield* call(apiFetch, "GET", "/v1/usage")
+							expect(usage.status, JSON.stringify(usage.body)).toBe(200)
+							return { sessions: sessions.body.data.length, usage: usage.body }
+						})
+					const before = yield* spent()
+					expect(before.sessions).toBe(2)
+					const queued = yield* call<RunBody>(apiFetch, "POST", `${source}/recover`)
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					const resumed = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+					expect(resumed.body, JSON.stringify(resumed.body)).toMatchObject({
+						status: "succeeded",
+						steps: [{ node: "checks", reused_branches: ["review"] }, { node: "done" }],
+						result: "Done: Write it; Done: Review it; published",
+					})
+					expect([...prompts].sort()).toEqual(["Review it", "Write it"])
+					expect(yield* spent()).toEqual(before)
+				}),
+			undefined,
+			undefined,
+			network,
+			undefined,
+			{
+				respond: async (model, context) => {
+					const prompt = extractLastUserText(context)
+					prompts.push(prompt)
+					return makeAssistantReply(model, null, `Done: ${prompt}`, 4, 2)
+				},
+			},
 		)
 	},
 )

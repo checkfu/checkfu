@@ -108,7 +108,13 @@ export type AdmitRunResult =
 			/** runs admitted a while ago, now and then, to check that each still runs */
 			readonly unchecked: ReadonlyArray<string>
 	  }
-	| { readonly admitted: false; readonly reason: "duplicate"; readonly runId: string }
+	| {
+			readonly admitted: false
+			readonly reason: "duplicate"
+			readonly runId: string
+			/** when the run took the slot, while it has not ended: its object may not exist yet */
+			readonly admittedAt?: number
+	  }
 
 export interface ForkBranchSettleResult {
 	readonly allSettled: boolean
@@ -142,6 +148,20 @@ type Publication = RevisionGuard & {
 	readonly allowArchived: boolean
 	readonly draft?: DraftGuard
 }
+
+const ERASED_TABLES = [
+	"automation_meta",
+	"automation_details",
+	"automation_versions",
+	"automation_draft",
+	"automation_state_kv",
+	"automation_sample_pin",
+	"automation_decision_feedback",
+	"automation_session_cursors",
+	"mcp_event_firings",
+	"polling_cursors",
+	"admission_runs",
+]
 
 export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) => {
 	// Only live calls can finish writing. After a restart the next read can safely repair the index.
@@ -362,13 +382,15 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	/**
 	 * Admits a run. Without `runId` the run takes the next run number, so starts that arrive
 	 * together never share a number. A slot, such as a webhook delivery or a scheduled instant,
-	 * admits one run: a later start for it names the first.
+	 * admits one run: a later start for it names the first, or takes it over when `cutAdmittedAt`
+	 * says that the start admitted at that time never made its run.
 	 */
 	const admitRun = (input: {
 		readonly runId?: string
 		readonly slotId?: string | null
 		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
+		readonly cutAdmittedAt?: number
 	}): AdmitRunResult =>
 		sql.transaction((): AdmitRunResult => {
 			const config = getConfig()
@@ -397,15 +419,18 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			if (input.slotId !== undefined && input.slotId !== null) {
 				const first = sqlOne(
 					sql,
-					"SELECT run_id, status FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
+					"SELECT run_id, status, admitted_at FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
 					input.slotId,
 				)
 				if (first !== undefined) {
 					const runId = rowString(first, "run_id")
-					if (rowString(first, "status") === "unstarted") {
-						const activeCount = activeRunCount()
-						if (activeCount >= config.maxConcurrency) {
-							return atCapacity(activeCount)
+					const status = rowString(first, "status")
+					const admittedAt = rowNumber(first, "admitted_at")
+					const cut = status === "running" && admittedAt === input.cutAdmittedAt
+					if (status === "unstarted" || cut) {
+						const others = activeRunCount() - (cut ? 1 : 0)
+						if (others >= config.maxConcurrency) {
+							return atCapacity(others)
 						}
 						sql.exec(
 							"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ?",
@@ -415,7 +440,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 						const position = automationRunPosition(runId)
 						return {
 							admitted: true,
-							activeCount: activeCount + 1,
+							activeCount: others + 1,
 							runId,
 							...(position === undefined ? {} : { runNumber: position.run }),
 							restarted: true,
@@ -435,7 +460,12 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 							}
 						}
 					}
-					return { admitted: false, reason: "duplicate", runId }
+					return {
+						admitted: false,
+						reason: "duplicate",
+						runId,
+						...(status === "running" ? { admittedAt } : {}),
+					}
 				}
 			}
 			const currentActive = activeRunCount()
@@ -514,11 +544,14 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {
-			runtimeStore.eraseRuntimeTables()
-			sql.exec("DELETE FROM polling_cursors")
-			sql.exec("DELETE FROM admission_runs")
 			sql.exec("DELETE FROM alarm_jobs")
-			sql.exec("DELETE FROM automation_meta")
+			for (const table of ERASED_TABLES) {
+				sql.exec(`DELETE FROM ${table}`)
+				// Refuses whatever a run or a request still at work writes later.
+				sql.exec(
+					`CREATE TRIGGER IF NOT EXISTS erased_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'automation erased'); END`,
+				)
+			}
 		})
 	}
 

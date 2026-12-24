@@ -74,6 +74,7 @@ import {
 } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
+import { isJsonArray, isJsonObject } from "./Json.ts"
 
 /** A webhook is deleted rather than archived, so a live one has no archive time. */
 type ProjectWebhook = Webhook & { readonly archived_at: DateTime.Utc | null }
@@ -121,12 +122,8 @@ export const budgetCreateFields: ReadonlyArray<string> = [
 	"window_kind",
 ]
 
-const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex")
 
-const isJsonArray = (value: unknown): value is Schema.JsonArray => Array.isArray(value)
 const decodeAgentTool = Schema.decodeUnknownOption(AgentToolInput)
 
 const projectToolForm = (entry: Schema.JsonObject): Schema.JsonObject => {
