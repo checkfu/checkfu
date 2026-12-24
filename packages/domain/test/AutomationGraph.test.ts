@@ -4,7 +4,10 @@ import type { AutomationGraph, AutomationQuestion, AutomationRunStep } from "@ch
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type * as Schema from "effect/Schema"
-import { MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationEffects } from "../src/Automation/Graph.ts"
 import {
 	DEFAULT_GRAPH,
@@ -461,12 +464,14 @@ it.effect("maps and filters a list in order while preserving the JSON types of m
 		expect(yield* itemsMessage(Array.from({ length: 73 }, (_, id) => ({ id })))).toBe(
 			"{{trigger.body}} resolved to a list of 73 items; a node takes at most 50.",
 		)
-		const oversized = yield* walkGraph(
-			graph,
-			() => ({ ...issue, body: [{ id: 7, ready: true, tags: ["x".repeat(16_384)] }] }),
-			() => Effect.die(new Error("The transform called a model.")),
-		)
-		expect(oversized).toMatchObject({
+		const withTag = (bytes: number) =>
+			walkGraph(
+				graph,
+				() => ({ ...issue, body: [{ id: 7, ready: true, tags: ["x".repeat(bytes)] }] }),
+				() => Effect.die(new Error("The transform called a model.")),
+			)
+		expect(yield* withTag(16_384)).toMatchObject({ kind: "completed" })
+		expect(yield* withTag(MAX_AUTOMATION_STORED_OUTPUT_BYTES)).toMatchObject({
 			kind: "failed",
 			error_type: "workflow_transform_output_too_large",
 			steps: [{ node: "select", exit: "error" }],
