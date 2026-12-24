@@ -93,6 +93,8 @@ export type SessionPreviewKind = string
 export interface StreamSessionEventsParams {
 	readonly after?: number | undefined
 	readonly event_deltas?: ReadonlyArray<SessionPreviewKind> | undefined
+	/** `thinking` returns the text of finished `agent.thinking` events. */
+	readonly include?: "thinking" | undefined
 }
 
 export interface SessionStreamOptions extends SseStreamOptions, SessionTransportOptions {
@@ -1016,6 +1018,7 @@ export async function* streamSessionEvents(
 						path,
 						query: [
 							...(eventDeltas ?? []).map((kind) => ["event_deltas[]", kind] as const),
+							...(params?.include === undefined ? [] : [["include", params.include] as const]),
 							...(sendAfterOnFirstOpen && !reconnect && cursor !== undefined
 								? [["after", cursor] as const]
 								: []),

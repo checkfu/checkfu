@@ -477,6 +477,7 @@ export const invokeGeneratedStream = (
 						...(deltaTypes === undefined
 							? {}
 							: { event_deltas: deltaTypes as ReadonlyArray<"agent.message" | "agent.thinking"> }),
+						...(parts.query["include"] === "thinking" ? { include: "thinking" } : {}),
 					},
 					Object.keys(parts.headers).length > 0 ? { headers: parts.headers } : undefined,
 				)

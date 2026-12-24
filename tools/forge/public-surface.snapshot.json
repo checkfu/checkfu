@@ -7962,6 +7962,12 @@
 					},
 					{
 						"in": "query",
+						"name": "include",
+						"required": false,
+						"schemaHash": "d88b043bd3f5d0b59c68564f937f81b567618e02cbf1220d11c1f5e9e86ef075"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -8046,6 +8052,12 @@
 						"name": "event_deltas[]",
 						"required": false,
 						"schemaHash": "e5c5df2e670cbba82c37ddcb2197dc9b147db565078c98185aba1d2106aed908"
+					},
+					{
+						"in": "query",
+						"name": "include",
+						"required": false,
+						"schemaHash": "d88b043bd3f5d0b59c68564f937f81b567618e02cbf1220d11c1f5e9e86ef075"
 					}
 				],
 				"responses": {
@@ -22107,7 +22119,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "edc3c0e5e80e65ee95056fa1038ca9491b89b642689ac4ab863f7dbe8ebd4007"
+				"schemaHash": "519c01e920a3eb6cabcaa4ee3139095b473200a5f6773064515f278838d41d48"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -22373,9 +22385,9 @@
 				"schemaHash": "f642ded616abe2fa3cc3b35473b3beff81e3f8cf35c76ffdf25ce3b4b7ccbf2e"
 			},
 			"agent.thinking": {
-				"fields": ["created_at", "id", "processed_at", "seq", "type"],
+				"fields": ["content", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "86f6b15e425296389bd87e2bfebc62f24495adfb5da5460abcccf966c333ccd7"
+				"schemaHash": "8877e02279f72e039cc96bd30c2cc9ae6c86df3425b797ba3d55bbb9895202ea"
 			},
 			"agent.tool_result": {
 				"fields": [

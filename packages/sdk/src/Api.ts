@@ -4877,6 +4877,13 @@ export const SessionStreamEvent = Schema.Union([SessionEvent, SessionEventPrevie
 /** Decoded union type of items emitted by a session event stream. */
 export type SessionStreamEvent = typeof SessionStreamEvent.Type
 
+const SessionEventInclude = Schema.optionalKey(
+	Schema.Literals(["thinking"]).annotate({
+		description:
+			"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+	}),
+)
+
 const SessionPreviewTypes = Schema.Array(SessionPreviewType)
 	.check(Schema.isMaxLength(100))
 	.annotate({ description: "Event types to preview on this connection." })
@@ -9617,6 +9624,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				types: Schema.optionalKey(
 					SessionEventTypes.annotate({ description: "Return events with one of these types." }),
 				),
+				include: SessionEventInclude,
 				"created_at[gt]": EventTimestampBound,
 				"created_at[gte]": EventTimestampBound,
 				"created_at[lt]": EventTimestampBound,
@@ -9654,6 +9662,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			params: sessionParams,
 			query: {
 				"event_deltas[]": Schema.optionalKey(SessionPreviewTypes),
+				include: SessionEventInclude,
 				after: Schema.optionalKey(
 					Schema.String.annotate({
 						description: "Resume stream strictly after this sequence number",

@@ -3671,7 +3671,7 @@ describe("@checkfu/sdk", () => {
 			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
 			try {
 				const { data, response, request_id, status } = await client.sessions.events
-					.stream("sess_1", { after: 3, event_deltas: ["agent.message"] })
+					.stream("sess_1", { after: 3, event_deltas: ["agent.message"], include: "thinking" })
 					.withResponse()
 				expect(request_id).toBe("req_stream_1")
 				expect(status).toBe(200)
@@ -3686,7 +3686,7 @@ describe("@checkfu/sdk", () => {
 				const opened = await client.sessions.events.stream("sess_2").asResponse()
 				expect(opened.headers.get("request-id")).toBe("req_stream_1")
 				expect(urls).toEqual([
-					"/v1/sessions/sess_1/events/stream?event_deltas%5B%5D=agent.message&after=3",
+					"/v1/sessions/sess_1/events/stream?event_deltas%5B%5D=agent.message&include=thinking&after=3",
 					"/v1/sessions/sess_2/events/stream",
 				])
 			} finally {

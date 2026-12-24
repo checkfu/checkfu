@@ -68,6 +68,8 @@ export interface StreamSseOptions {
 export type StreamSessionEventsParams = {
 	readonly after?: number | undefined
 	readonly event_deltas?: ReadonlyArray<SessionPreviewType> | undefined
+	/** `thinking` returns the text of finished `agent.thinking` events. */
+	readonly include?: "thinking" | undefined
 }
 
 export interface StreamSessionEventsOptions extends StreamSseOptions {
@@ -840,6 +842,7 @@ export function streamSessionEvents(
 								? { after: cursor }
 								: {}),
 							...(eventDeltas === undefined ? {} : { "event_deltas[]": eventDeltas }),
+							...(params?.include === undefined ? {} : { include: params.include }),
 						},
 						responseMode: "response-only",
 					}),
