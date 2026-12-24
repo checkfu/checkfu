@@ -57,6 +57,18 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says in help which flags a command needs, whether they fill the path or the body", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const { stdout } = yield* cli.run(["memory-stores:memories", "update", "--help"])
+				expect(stdout).toMatch(/--memory-id ID +Required\./u)
+				const task = (yield* cli.run(["coding-tasks", "delegate-task", "--help"])).stdout
+				expect(task).toMatch(/--budget-micro-usd INT +Required\./u)
+				expect(task).toMatch(/--checkout JSON\|YAML\|@FILE +Branch or commit/u)
+			}),
+		),
+	)
 	it.live("suggests the flag for an ID given on its own, and only for an ID", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

@@ -52,7 +52,10 @@ const agentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 const agentsArchiveCommand = CommandMake(
 	"archive",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription(
@@ -108,9 +111,12 @@ const agentsChangeExperimentCommandSpec: GeneratedOperationDescriptor = {
 const agentsChangeExperimentCommand = CommandMake(
 	"change-experiment",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		type: FlagLiterals("type", ["plan", "apply", "promote", "discard", "undo"]).pipe(
-			FlagWithDescription("Experiment action"),
+			FlagWithDescription("Required. Experiment action"),
 			FlagOptional,
 		),
 		share: FlagInt("share").pipe(
@@ -302,7 +308,10 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 const agentsCreateCommand = CommandMake(
 	"create",
 	{
-		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. Human-readable agent name"),
+			FlagOptional,
+		),
 		repliesOnly: FlagBoolean("replies-only").pipe(
 			FlagWithDescription(
 				"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
@@ -316,7 +325,7 @@ const agentsCreateCommand = CommandMake(
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				"Model ID string or an object with an ID and optional provider credential (accepts value, JSON/YAML object, or @file)",
+				"Required. Model ID string or an object with an ID and optional provider credential (accepts value, JSON/YAML object, or @file)",
 			),
 			FlagOptional,
 		),
@@ -486,7 +495,10 @@ const agentsCreateProfileCommandSpec: GeneratedOperationDescriptor = {
 const agentsCreateProfileCommand = CommandMake(
 	"create-profile",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		version: FlagInt("at-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Published version to pin instead of following latest"),
@@ -496,7 +508,10 @@ const agentsCreateProfileCommand = CommandMake(
 			FlagWithDescription("Follow each new published version instead of pinning one"),
 			FlagOptional,
 		),
-		name: FlagString("name").pipe(FlagWithDescription("Agent profile name"), FlagOptional),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. Agent profile name"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(agentsCreateProfileCommandSpec, flags),
 ).pipe(
@@ -533,7 +548,10 @@ const agentsExperimentCommandSpec: GeneratedOperationDescriptor = {
 const agentsExperimentCommand = CommandMake(
 	"experiment",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		experimentId: FlagString("experiment-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Experiment ID, defaults to the latest"),
@@ -575,8 +593,14 @@ const agentsGetProfileCommandSpec: GeneratedOperationDescriptor = {
 const agentsGetProfileCommand = CommandMake(
 	"get-profile",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
-		name: FlagString("name").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent profile name")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
+		name: FlagString("name").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent profile name"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(agentsGetProfileCommandSpec, flags),
 ).pipe(
@@ -690,7 +714,10 @@ const agentsListProfilesCommandSpec: GeneratedOperationDescriptor = {
 const agentsListProfilesCommand = CommandMake(
 	"list-profiles",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(agentsListProfilesCommandSpec, flags),
 ).pipe(
@@ -751,8 +778,14 @@ const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
 const agentsMessageCommand = CommandMake(
 	"message",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
-		input: FlagString("input").pipe(FlagWithDescription("The message to send."), FlagOptional),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
+		input: FlagString("input").pipe(
+			FlagWithDescription("Required. The message to send."),
+			FlagOptional,
+		),
 		key: FlagString("key").pipe(
 			FlagWithDescription(
 				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
@@ -830,8 +863,14 @@ const agentsMoveProfileCommandSpec: GeneratedOperationDescriptor = {
 const agentsMoveProfileCommand = CommandMake(
 	"move-profile",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
-		name: FlagString("name").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent profile name")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
+		name: FlagString("name").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent profile name"),
+		),
 		version: FlagInt("at-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Published version to pin instead of following latest"),
@@ -843,7 +882,7 @@ const agentsMoveProfileCommand = CommandMake(
 		),
 		generation: FlagInt("generation").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Expected profile generation"),
+			FlagWithDescription("Required. Expected profile generation"),
 			FlagOptional,
 		),
 	},
@@ -882,7 +921,10 @@ const agentsPublishCommandSpec: GeneratedOperationDescriptor = {
 const agentsPublishCommand = CommandMake(
 	"publish",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Publish only if the agent is still at this version"),
@@ -925,7 +967,10 @@ const agentsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const agentsRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		version: FlagInt("at-version").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Agent version. Omit to retrieve the latest version."),
@@ -971,15 +1016,18 @@ const agentsRollbackCommandSpec: GeneratedOperationDescriptor = {
 const agentsRollbackCommand = CommandMake(
 	"rollback",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current published version of the agent"),
+			FlagWithDescription("Required. Current published version of the agent"),
 			FlagOptional,
 		),
 		toVersion: FlagInt("to-version").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Earlier version to restore as a new version"),
+			FlagWithDescription("Required. Earlier version to restore as a new version"),
 			FlagOptional,
 		),
 	},
@@ -1010,7 +1058,10 @@ const agentsSuggestEvalCasesCommandSpec: GeneratedOperationDescriptor = {
 const agentsSuggestEvalCasesCommand = CommandMake(
 	"suggest-eval-cases",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(agentsSuggestEvalCasesCommandSpec, flags),
 ).pipe(
@@ -1047,7 +1098,10 @@ const agentsSuggestInstructionsCommandSpec: GeneratedOperationDescriptor = {
 const agentsSuggestInstructionsCommand = CommandMake(
 	"suggest-instructions",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		evalSetId: FlagString("eval-set-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Show how each change did on this eval set."),
@@ -1097,10 +1151,13 @@ const agentsTestInstructionSuggestionsCommandSpec: GeneratedOperationDescriptor 
 const agentsTestInstructionSuggestionsCommand = CommandMake(
 	"test-instruction-suggestions",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		evalSetId: FlagString("eval-set-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval set ID"),
+			FlagWithDescription("Required. Eval set ID"),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
@@ -1306,7 +1363,10 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 const agentsUpdateCommand = CommandMake(
 	"update",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Apply the update only if the agent is still at this version"),
@@ -1475,7 +1535,10 @@ const agentsVersionsListCommandSpec: GeneratedOperationDescriptor = {
 const agentsVersionsListCommand = CommandMake(
 	"list",
 	{
-		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Agent ID"),
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque cursor returned by the previous page."),
 			FlagOptional,
@@ -1511,7 +1574,7 @@ const apiKeysArchiveCommand = CommandMake(
 	{
 		apiKeyId: FlagString("api-key-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("API key ID"),
+			FlagWithDescription("Required. API key ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(apiKeysArchiveCommandSpec, flags),
@@ -1579,7 +1642,7 @@ const apiKeysCreateCommand = CommandMake(
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(
-			FlagWithDescription("A name that says where the key is used."),
+			FlagWithDescription("Required. A name that says where the key is used."),
 			FlagOptional,
 		),
 		workspaceId: FlagString("workspace-id").pipe(
@@ -1716,7 +1779,7 @@ const apiKeysRetrieveCommand = CommandMake(
 	{
 		apiKeyId: FlagString("api-key-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("API key ID"),
+			FlagWithDescription("Required. API key ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(apiKeysRetrieveCommandSpec, flags),
@@ -1770,7 +1833,7 @@ const artifactsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(
-			FlagWithDescription("Human-readable artifact name"),
+			FlagWithDescription("Required. Human-readable artifact name"),
 			FlagOptional,
 		),
 		files: FlagString("file").pipe(
@@ -1853,20 +1916,20 @@ const artifactsCreateLinkCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Artifact version number"),
+			FlagWithDescription("Required. Artifact version number"),
 			FlagOptional,
 		),
 		file: FlagString("file").pipe(
-			FlagWithDescription("Path of the file inside the version"),
+			FlagWithDescription("Required. Path of the file inside the version"),
 			FlagOptional,
 		),
 		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Seconds until the link expires (900 to 86400)"),
+			FlagWithDescription("Required. Seconds until the link expires (900 to 86400)"),
 			FlagOptional,
 		),
 	},
@@ -1899,7 +1962,7 @@ const artifactsDeleteCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(artifactsDeleteCommandSpec, flags),
@@ -1939,7 +2002,7 @@ const artifactsInspectSkillCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 		version: FlagString("at-version").pipe(
 			FlagWithDescription("Artifact version number"),
@@ -2046,7 +2109,7 @@ const artifactsRetrieveCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(artifactsRetrieveCommandSpec, flags),
@@ -2101,11 +2164,11 @@ const artifactsVersionsCreateCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current artifact version for optimistic concurrency"),
+			FlagWithDescription("Required. Current artifact version for optimistic concurrency"),
 			FlagOptional,
 		),
 		files: FlagString("file").pipe(
@@ -2168,14 +2231,14 @@ const artifactsVersionsFileCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 		version: FlagString("at-version").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact version number"),
+			FlagWithDescription("Required. Artifact version number"),
 		),
 		file: FlagString("file").pipe(
-			FlagWithDescription("Path of the file inside the version, for example index.html"),
+			FlagWithDescription("Required. Path of the file inside the version, for example index.html"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(artifactsVersionsFileCommandSpec, flags),
@@ -2225,7 +2288,7 @@ const artifactsVersionsListCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque cursor returned by the previous page."),
@@ -2274,11 +2337,11 @@ const artifactsVersionsRetrieveCommand = CommandMake(
 	{
 		artifactId: FlagString("artifact-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact ID"),
+			FlagWithDescription("Required. Artifact ID"),
 		),
 		version: FlagString("at-version").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Artifact version number"),
+			FlagWithDescription("Required. Artifact version number"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(artifactsVersionsRetrieveCommandSpec, flags),
@@ -2444,9 +2507,9 @@ const automationRunsBatchItemsCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Required. Node")),
 		visit: FlagString("visit").pipe(
 			FlagWithDescription("The step's visit; its newest when absent."),
 			FlagOptional,
@@ -2517,7 +2580,7 @@ const automationRunsCancelCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		node: FlagString("node").pipe(
 			FlagWithDescription("Cancel only this node's active wait, not the whole run."),
@@ -2561,7 +2624,7 @@ const automationRunsDeleteDeliveryCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsDeleteDeliveryCommandSpec, flags),
@@ -2593,7 +2656,7 @@ const automationRunsDeliveryCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsDeliveryCommandSpec, flags),
@@ -2641,11 +2704,11 @@ const automationRunsLabelDecisionCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Required. Node")),
 		expectedExit: FlagString("expected-exit").pipe(
-			FlagWithDescription("The exit the decision should have taken in this run."),
+			FlagWithDescription("Required. The exit the decision should have taken in this run."),
 			FlagOptional,
 		),
 	},
@@ -2886,7 +2949,7 @@ const automationRunsRecoverCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
@@ -2939,7 +3002,7 @@ const automationRunsRerunCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		start: FlagString("start").pipe(
 			FlagWithDescription(
@@ -3014,14 +3077,14 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		node: FlagString("node").pipe(
-			FlagWithDescription("Workflow node the run is waiting at."),
+			FlagWithDescription("Required. Workflow node the run is waiting at."),
 			FlagOptional,
 		),
 		resolution: FlagLiterals("resolution", ["approved", "declined"]).pipe(
-			FlagWithDescription("Whether to approve or decline the waiting step."),
+			FlagWithDescription("Required. Whether to approve or decline the waiting step."),
 			FlagOptional,
 		),
 		visit: FlagInt("visit").pipe(
@@ -3092,10 +3155,10 @@ const automationRunsResumeCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		node: FlagString("node").pipe(
-			FlagWithDescription("Workflow node the run is waiting at."),
+			FlagWithDescription("Required. Workflow node the run is waiting at."),
 			FlagOptional,
 		),
 		visit: FlagInt("visit").pipe(
@@ -3150,7 +3213,7 @@ const automationRunsRetrieveCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
@@ -3204,7 +3267,7 @@ const automationRunsSignalTokenCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
@@ -3255,11 +3318,11 @@ const automationRunsStepOutputCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation run ID"),
+			FlagWithDescription("Required. Automation run ID"),
 		),
 		position: FlagString("position").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Step position starting at 1"),
+			FlagWithDescription("Required. Step position starting at 1"),
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
@@ -3305,7 +3368,7 @@ const automationsArchiveCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("N"),
@@ -3346,9 +3409,9 @@ const automationsCalibrationCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Required. Node")),
 	},
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
@@ -3387,9 +3450,9 @@ const automationsClearDecisionLabelsCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Required. Node")),
 	},
 	(flags) => invokeGeneratedOperation(automationsClearDecisionLabelsCommandSpec, flags),
 ).pipe(CommandWithDescription("Clear a workflow node's calibration labels"))
@@ -3561,7 +3624,7 @@ const automationsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(
-			FlagWithDescription("Human-readable automation name"),
+			FlagWithDescription("Required. Human-readable automation name"),
 			FlagOptional,
 		),
 		description: FlagString("description").pipe(
@@ -3721,11 +3784,11 @@ const automationsDiscardDraftCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
 			FlagOptional,
 		),
 	},
@@ -3854,7 +3917,7 @@ const automationsPauseCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsPauseCommandSpec, flags),
@@ -3894,11 +3957,11 @@ const automationsPublishDraftCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
 			FlagOptional,
 		),
 	},
@@ -3931,7 +3994,7 @@ const automationsResetStateCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsResetStateCommandSpec, flags),
@@ -3983,21 +4046,21 @@ const automationsRestoreDraftCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
 			FlagOptional,
 		),
 		baseRevision: FlagInt("base-revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current published revision."),
+			FlagWithDescription("Required. Current published revision."),
 			FlagOptional,
 		),
 		sourceRevision: FlagInt("source-revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Earlier published revision to restore."),
+			FlagWithDescription("Required. Earlier published revision to restore."),
 			FlagOptional,
 		),
 	},
@@ -4030,7 +4093,7 @@ const automationsRetrieveCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveCommandSpec, flags),
@@ -4058,7 +4121,7 @@ const automationsRetrieveDraftCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveDraftCommandSpec, flags),
@@ -4090,7 +4153,7 @@ const automationsRetrieveSampleCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveSampleCommandSpec, flags),
@@ -4120,7 +4183,7 @@ const automationsRetrieveStateCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveStateCommandSpec, flags),
@@ -4156,11 +4219,11 @@ const automationsRetrieveVersionCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagString("revision").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Published Automation revision"),
+			FlagWithDescription("Required. Published Automation revision"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveVersionCommandSpec, flags),
@@ -4196,7 +4259,7 @@ const automationsRunCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
@@ -4256,11 +4319,13 @@ const automationsRunWithInputCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		input: FlagString("input").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("JSON value the run reads as trigger.body. (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Required. JSON value the run reads as trigger.body. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -4322,22 +4387,22 @@ const automationsSaveDraftCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
 			FlagOptional,
 		),
 		baseRevision: FlagInt("base-revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Published revision this draft was made from."),
+			FlagWithDescription("Required. Published revision this draft was made from."),
 			FlagOptional,
 		),
 		definition: FlagString("definition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"A complete workflow document: the fields of create without metadata. (JSON, YAML, or @file)",
+				"Required. A complete workflow document: the fields of create without metadata. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -4425,13 +4490,15 @@ const automationsTestCommand = CommandMake(
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
-			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
+			FlagWithDescription(
+				"Required. Name of the first workflow node. Supply start and nodes together.",
+			),
 			FlagOptional,
 		),
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -4458,7 +4525,7 @@ const automationsTestCommand = CommandMake(
 		trigger: FlagString("trigger").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at. (JSON, YAML, or @file)",
+				"Required. Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -4514,13 +4581,15 @@ const automationsTestToolsCommand = CommandMake(
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
-			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
+			FlagWithDescription(
+				"Required. Name of the first workflow node. Supply start and nodes together.",
+			),
 			FlagOptional,
 		),
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -4554,7 +4623,7 @@ const automationsUnpauseCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsUnpauseCommandSpec, flags),
@@ -4740,7 +4809,7 @@ const automationsUpdateCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
@@ -4905,19 +4974,19 @@ const automationsUpdateSampleCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Current sample revision, as reading the sample returns it. The update fails if it has changed.",
+				"Required. Current sample revision, as reading the sample returns it. The update fails if it has changed.",
 			),
 			FlagOptional,
 		),
 		runId: FlagString("run-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription(
-				"Run of this Automation whose retained delivery becomes the sample, or null to clear it.",
+				"Required. Run of this Automation whose retained delivery becomes the sample, or null to clear it.",
 			),
 			FlagOptional,
 		),
@@ -4993,7 +5062,7 @@ const automationsRunsListCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		status: FlagLiterals("status", [
 			"queued",
@@ -5074,11 +5143,11 @@ const automationsRunsRetrieveCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
+			FlagWithDescription("Required. Automation ID"),
 		),
 		run: FlagString("run").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Run number as a positive integer"),
+			FlagWithDescription("Required. Run number as a positive integer"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRunsRetrieveCommandSpec, flags),
@@ -5108,7 +5177,10 @@ const budgetsArchiveCommandSpec: GeneratedOperationDescriptor = {
 const budgetsArchiveCommand = CommandMake(
 	"archive",
 	{
-		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+		budgetId: FlagString("budget-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Budget ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsArchiveCommandSpec, flags),
 ).pipe(CommandWithDescription("Archive a budget permanently."))
@@ -5190,7 +5262,7 @@ const budgetsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(
-			FlagWithDescription("Human-readable name for the budget."),
+			FlagWithDescription("Required. Human-readable name for the budget."),
 			FlagOptional,
 		),
 		scopeKind: FlagLiterals("scope-kind", ["workspace", "agent", "session"]).pipe(
@@ -5227,7 +5299,9 @@ const budgetsCreateCommand = CommandMake(
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Maximum threshold in metric units before the configured action fires."),
+			FlagWithDescription(
+				"Required. Maximum threshold in metric units before the configured action fires.",
+			),
 			FlagOptional,
 		),
 		action: FlagLiterals("action", ["alert", "block"]).pipe(
@@ -5329,7 +5403,10 @@ const budgetsPauseCommandSpec: GeneratedOperationDescriptor = {
 const budgetsPauseCommand = CommandMake(
 	"pause",
 	{
-		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+		budgetId: FlagString("budget-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Budget ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsPauseCommandSpec, flags),
 ).pipe(CommandWithDescription("Pause enforcement for a budget."))
@@ -5354,7 +5431,10 @@ const budgetsResumeCommandSpec: GeneratedOperationDescriptor = {
 const budgetsResumeCommand = CommandMake(
 	"resume",
 	{
-		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+		budgetId: FlagString("budget-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Budget ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsResumeCommandSpec, flags),
 ).pipe(CommandWithDescription("Resume enforcement for a paused budget."))
@@ -5379,7 +5459,10 @@ const budgetsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const budgetsRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+		budgetId: FlagString("budget-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Budget ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a budget in the current workspace by ID."))
@@ -5436,7 +5519,10 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 const budgetsUpdateCommand = CommandMake(
 	"update",
 	{
-		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+		budgetId: FlagString("budget-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Budget ID"),
+		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated budget name."), FlagOptional),
 		softLimit: FlagInt("soft-limit").pipe(
 			FlagWithMetavar("INT"),
@@ -5567,7 +5653,7 @@ const catalogEntriesRetrieveCommand = CommandMake(
 	{
 		catalogEntryId: FlagString("catalog-entry-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Catalog entry ID. Percent-encode the slash in an indexed ID."),
+			FlagWithDescription("Required. Catalog entry ID. Percent-encode the slash in an indexed ID."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(catalogEntriesRetrieveCommandSpec, flags),
@@ -5615,7 +5701,7 @@ const catalogEntriesOpenapiDocumentRetrieveCommand = CommandMake(
 	{
 		catalogEntryId: FlagString("catalog-entry-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("ID of a curated catalog entry with an API"),
+			FlagWithDescription("Required. ID of a curated catalog entry with an API"),
 		),
 		action: FlagString("action").pipe(
 			FlagWithDescription(
@@ -5728,7 +5814,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 			FlagOptional,
 		),
 		agent: FlagString("agent").pipe(
-			FlagWithDescription("Agent ID for the coding task"),
+			FlagWithDescription("Required. Agent ID for the coding task"),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
@@ -5739,7 +5825,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 			FlagOptional,
 		),
 		repository: FlagString("repository").pipe(
-			FlagWithDescription("HTTPS repository URL to clone"),
+			FlagWithDescription("Required. HTTPS repository URL to clone"),
 			FlagOptional,
 		),
 		checkout: FlagString("checkout").pipe(
@@ -5750,19 +5836,19 @@ const codingTasksDelegateTaskCommand = CommandMake(
 			FlagOptional,
 		),
 		task: FlagString("task").pipe(
-			FlagWithDescription("Change to make and how to check it"),
+			FlagWithDescription("Required. Change to make and how to check it"),
 			FlagOptional,
 		),
 		mode: FlagLiterals("mode", ["patch", "pr"]).pipe(
 			FlagWithDescription(
-				"Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
+				"Required. Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
 			),
 			FlagOptional,
 		),
 		budgetMicroUsd: FlagInt("budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
+				"Required. The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
 			),
 			FlagOptional,
 		),
@@ -5809,10 +5895,10 @@ const codingTasksTaskArtifactsCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		kind: FlagLiterals("kind", ["diff", "patch"]).pipe(
-			FlagWithDescription("Choose diff for git apply or patch for git am"),
+			FlagWithDescription("Required. Choose diff for git apply or patch for git am"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(codingTasksTaskArtifactsCommandSpec, flags),
@@ -5844,7 +5930,7 @@ const codingTasksTaskStatusCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(codingTasksTaskStatusCommandSpec, flags),
@@ -5884,7 +5970,7 @@ const custodyRewrapCommand = CommandMake(
 	{
 		direction: FlagLiterals("direction", ["seal", "rotate"]).pipe(
 			FlagWithDescription(
-				'"rotate" seals every secret again under the first key of CHECKFU_VAULT_ENCRYPTION_KEYS when an older key sealed it. "seal" encrypts secrets still stored in plaintext.',
+				'Required. "rotate" seals every secret again under the first key of CHECKFU_VAULT_ENCRYPTION_KEYS when an older key sealed it. "seal" encrypts secrets still stored in plaintext.',
 			),
 			FlagOptional,
 		),
@@ -5939,7 +6025,7 @@ const decisionsCreateCommand = CommandMake(
 		decisions: FlagString("decisions").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The questions to answer, 1 to 20, each on its own input. (JSON, YAML, or @file)",
+				"Required. The questions to answer, 1 to 20, each on its own input. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -5995,7 +6081,7 @@ const environmentsArchiveCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("N"),
@@ -6061,7 +6147,7 @@ const environmentsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(
-			FlagWithDescription("Human-readable environment name"),
+			FlagWithDescription("Required. Human-readable environment name"),
 			FlagOptional,
 		),
 		description: FlagString("description").pipe(
@@ -6123,7 +6209,7 @@ const environmentsCreateRunnerKeyCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(environmentsCreateRunnerKeyCommandSpec, flags),
@@ -6155,7 +6241,7 @@ const environmentsDeleteCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(environmentsDeleteCommandSpec, flags),
@@ -6183,7 +6269,7 @@ const environmentsDeleteRunnerKeyCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(environmentsDeleteRunnerKeyCommandSpec, flags),
@@ -6231,7 +6317,7 @@ const environmentsImportDockerfileCommand = CommandMake(
 	{
 		dockerfile: FlagString("dockerfile").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
-			FlagWithDescription("The Dockerfile's text (supports @file)"),
+			FlagWithDescription("Required. The Dockerfile's text (supports @file)"),
 			FlagOptional,
 		),
 		strict: FlagBoolean("strict").pipe(
@@ -6368,7 +6454,7 @@ const environmentsRebuildCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(environmentsRebuildCommandSpec, flags),
@@ -6400,7 +6486,7 @@ const environmentsRetrieveCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(environmentsRetrieveCommandSpec, flags),
@@ -6468,7 +6554,7 @@ const environmentsUpdateCommand = CommandMake(
 	{
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID"),
+			FlagWithDescription("Required. Environment ID"),
 		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
@@ -6533,9 +6619,11 @@ const evalRunsCompareCommand = CommandMake(
 	{
 		evalRunId: FlagString("eval-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval run ID"),
+			FlagWithDescription("Required. Eval run ID"),
 		),
-		with: FlagString("with").pipe(FlagWithDescription("The other run of the same eval set.")),
+		with: FlagString("with").pipe(
+			FlagWithDescription("Required. The other run of the same eval set."),
+		),
 	},
 	(flags) => invokeGeneratedOperation(evalRunsCompareCommandSpec, flags),
 ).pipe(
@@ -6606,7 +6694,7 @@ const evalRunsCreateCommand = CommandMake(
 	{
 		evalSetId: FlagString("eval-set-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval set ID"),
+			FlagWithDescription("Required. Eval set ID"),
 			FlagOptional,
 		),
 		evalSetVersion: FlagInt("eval-set-version").pipe(
@@ -6616,7 +6704,7 @@ const evalRunsCreateCommand = CommandMake(
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The agent to run the cases against."),
+			FlagWithDescription("Required. The agent to run the cases against."),
 			FlagOptional,
 		),
 		agentVersion: FlagInt("agent-version").pipe(
@@ -6667,7 +6755,7 @@ const evalRunsRetrieveCommand = CommandMake(
 	{
 		evalRunId: FlagString("eval-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval run ID"),
+			FlagWithDescription("Required. Eval run ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(evalRunsRetrieveCommandSpec, flags),
@@ -6713,16 +6801,18 @@ const evalSetsCreateCommandSpec: GeneratedOperationDescriptor = {
 const evalSetsCreateCommand = CommandMake(
 	"create",
 	{
-		name: FlagString("name").pipe(FlagWithDescription("The set's name."), FlagOptional),
+		name: FlagString("name").pipe(FlagWithDescription("Required. The set's name."), FlagOptional),
 		cases: FlagString("cases").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("The set's cases, 1 to 100, each id used once. (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Required. The set's cases, 1 to 100, each id used once. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		graders: FlagString("graders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file)",
+				"Required. How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -6811,7 +6901,7 @@ const evalSetsRetrieveCommand = CommandMake(
 	{
 		evalSetId: FlagString("eval-set-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval set ID"),
+			FlagWithDescription("Required. Eval set ID"),
 		),
 		version: FlagString("at-version").pipe(
 			FlagWithDescription("The version to read (default the latest)."),
@@ -6871,7 +6961,7 @@ const evalSetsUpdateCommand = CommandMake(
 	{
 		evalSetId: FlagString("eval-set-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval set ID"),
+			FlagWithDescription("Required. Eval set ID"),
 		),
 		name: FlagString("name").pipe(
 			FlagWithDescription("A new name; the version stays."),
@@ -6937,7 +7027,7 @@ const evalSetsRunsListCommand = CommandMake(
 	{
 		evalSetId: FlagString("eval-set-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Eval set ID"),
+			FlagWithDescription("Required. Eval set ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque page token from the previous response's next_page."),
@@ -6984,10 +7074,13 @@ const filesCompleteUploadCommandSpec: GeneratedOperationDescriptor = {
 const filesCompleteUploadCommand = CommandMake(
 	"complete-upload",
 	{
-		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		fileId: FlagString("file-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. File ID"),
+		),
 		sha256: FlagString("sha256").pipe(
 			FlagWithDescription(
-				"The SHA-256 of the whole file; the upload is refused when the parts differ",
+				"Required. The SHA-256 of the whole file; the upload is refused when the parts differ",
 			),
 			FlagOptional,
 		),
@@ -7027,10 +7120,13 @@ const filesCreateLinkCommandSpec: GeneratedOperationDescriptor = {
 const filesCreateLinkCommand = CommandMake(
 	"create-link",
 	{
-		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		fileId: FlagString("file-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. File ID"),
+		),
 		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Seconds until the link expires (900 to 86400)"),
+			FlagWithDescription("Required. Seconds until the link expires (900 to 86400)"),
 			FlagOptional,
 		),
 	},
@@ -7085,14 +7181,17 @@ const filesCreateUploadCommandSpec: GeneratedOperationDescriptor = {
 const filesCreateUploadCommand = CommandMake(
 	"create-upload",
 	{
-		filename: FlagString("filename").pipe(FlagWithDescription("The file's name"), FlagOptional),
+		filename: FlagString("filename").pipe(
+			FlagWithDescription("Required. The file's name"),
+			FlagOptional,
+		),
 		contentType: FlagString("content-type").pipe(
 			FlagWithDescription("Media type; inferred from the filename extension when omitted"),
 			FlagOptional,
 		),
 		size: FlagInt("size").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("The file's exact size in bytes, at most 524288000"),
+			FlagWithDescription("Required. The file's exact size in bytes, at most 524288000"),
 			FlagOptional,
 		),
 		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
@@ -7128,7 +7227,10 @@ const filesDeleteCommandSpec: GeneratedOperationDescriptor = {
 const filesDeleteCommand = CommandMake(
 	"delete",
 	{
-		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		fileId: FlagString("file-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. File ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(filesDeleteCommandSpec, flags),
 ).pipe(CommandWithDescription("Delete a file and its bytes. This cannot be undone."))
@@ -7239,7 +7341,10 @@ const filesRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const filesRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		fileId: FlagString("file-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. File ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(filesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a file's name, type, size and sha256"))
@@ -7264,7 +7369,10 @@ const filesRetrieveUploadCommandSpec: GeneratedOperationDescriptor = {
 const filesRetrieveUploadCommand = CommandMake(
 	"retrieve-upload",
 	{
-		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		fileId: FlagString("file-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. File ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(filesRetrieveUploadCommandSpec, flags),
 ).pipe(
@@ -7311,14 +7419,17 @@ const goalsCreateCommand = CommandMake(
 	{
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The agent whose runs to measure."),
+			FlagWithDescription("Required. The agent whose runs to measure."),
 			FlagOptional,
 		),
-		name: FlagString("name").pipe(FlagWithDescription("A name for the outcome."), FlagOptional),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. A name for the outcome."),
+			FlagOptional,
+		),
 		matcher: FlagString("matcher").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file)",
+				"Required. Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -7350,7 +7461,10 @@ const goalsDeleteCommandSpec: GeneratedOperationDescriptor = {
 const goalsDeleteCommand = CommandMake(
 	"delete",
 	{
-		goalId: FlagString("goal-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("The goal ID.")),
+		goalId: FlagString("goal-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The goal ID."),
+		),
 	},
 	(flags) => invokeGeneratedOperation(goalsDeleteCommandSpec, flags),
 ).pipe(
@@ -7399,7 +7513,10 @@ const goalsRateCommandSpec: GeneratedOperationDescriptor = {
 const goalsRateCommand = CommandMake(
 	"rate",
 	{
-		goalId: FlagString("goal-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("The goal ID.")),
+		goalId: FlagString("goal-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The goal ID."),
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
 			FlagOptional,
@@ -7434,7 +7551,7 @@ const historyStoresDeleteCommand = CommandMake(
 	{
 		historyStoreId: FlagString("history-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The reader session ID, also the ID of its history store."),
+			FlagWithDescription("Required. The reader session ID, also the ID of its history store."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(historyStoresDeleteCommandSpec, flags),
@@ -7478,16 +7595,16 @@ const historyStoresReadCommand = CommandMake(
 	{
 		historyStoreId: FlagString("history-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The reader session ID, also the ID of its history store."),
+			FlagWithDescription("Required. The reader session ID, also the ID of its history store."),
 		),
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The session ID returned by search."),
+			FlagWithDescription("Required. The session ID returned by search."),
 			FlagOptional,
 		),
 		seq: FlagInt("seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Event sequence returned by search."),
+			FlagWithDescription("Required. Event sequence returned by search."),
 			FlagOptional,
 		),
 	},
@@ -7520,7 +7637,7 @@ const historyStoresRetrieveCommand = CommandMake(
 	{
 		historyStoreId: FlagString("history-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The reader session ID, also the ID of its history store."),
+			FlagWithDescription("Required. The reader session ID, also the ID of its history store."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(historyStoresRetrieveCommandSpec, flags),
@@ -7558,9 +7675,12 @@ const historyStoresSearchCommand = CommandMake(
 	{
 		historyStoreId: FlagString("history-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The reader session ID, also the ID of its history store."),
+			FlagWithDescription("Required. The reader session ID, also the ID of its history store."),
 		),
-		query: FlagString("query").pipe(FlagWithDescription("Words to search for."), FlagOptional),
+		query: FlagString("query").pipe(
+			FlagWithDescription("Required. Words to search for."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(historyStoresSearchCommandSpec, flags),
 ).pipe(
@@ -7623,23 +7743,26 @@ const historyStoresSetCommand = CommandMake(
 	{
 		historyStoreId: FlagString("history-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The reader session ID, also the ID of its history store."),
+			FlagWithDescription("Required. The reader session ID, also the ID of its history store."),
 		),
-		name: FlagString("name").pipe(FlagWithDescription("History store name."), FlagOptional),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. History store name."),
+			FlagOptional,
+		),
 		description: FlagString("description").pipe(
 			FlagWithDescription("What this store shares."),
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(
 			FlagWithDescription(
-				"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
+				"Required. The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
 			),
 			FlagOptional,
 		),
 		members: FlagString("members").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"One to 50 sources, each with a type (agent or session) and id. (JSON, YAML, or @file)",
+				"Required. One to 50 sources, each with a type (agent or session) and id. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -7673,7 +7796,7 @@ const inboundBindingsConfirmCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsConfirmCommandSpec, flags),
@@ -7785,10 +7908,10 @@ const inboundBindingsCreateCommand = CommandMake(
 			"polar",
 			"resend",
 			"stripe",
-		]).pipe(FlagWithDescription("Source that delivers the events."), FlagOptional),
+		]).pipe(FlagWithDescription("Required. Source that delivers the events."), FlagOptional),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation the incoming events start."),
+			FlagWithDescription("Required. Automation the incoming events start."),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -7906,22 +8029,24 @@ const inboundBindingsCreateMcpEventSubscriptionCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Active automation the events start."),
+			FlagWithDescription("Required. Active automation the events start."),
 			FlagOptional,
 		),
 		mcpServerUrl: FlagString("mcp-server-url").pipe(
-			FlagWithDescription("URL of the webhook-capable MCP server."),
+			FlagWithDescription("Required. URL of the webhook-capable MCP server."),
 			FlagOptional,
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
+				"Required. Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
 		event: FlagString("event").pipe(
-			FlagWithDescription("Event to subscribe to, as discovering the server's events lists it."),
+			FlagWithDescription(
+				"Required. Event to subscribe to, as discovering the server's events lists it.",
+			),
 			FlagOptional,
 		),
 		arguments: FlagString("arguments").pipe(
@@ -7971,13 +8096,13 @@ const inboundBindingsDiscoverMcpEventsCommand = CommandMake(
 	"discover-mcp-events",
 	{
 		mcpServerUrl: FlagString("mcp-server-url").pipe(
-			FlagWithDescription("URL of the webhook-capable MCP server."),
+			FlagWithDescription("Required. URL of the webhook-capable MCP server."),
 			FlagOptional,
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
+				"Required. Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -8122,19 +8247,19 @@ const inboundBindingsRegisterSubscriptionCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workspace Vault credential that creates the subscription at the source: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
+				"Required. Workspace Vault credential that creates the subscription at the source: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
 		events: FlagString("events").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Events to subscribe to: the one event the endpoint was created for. (JSON, YAML, or @file)",
+				"Required. Events to subscribe to: the one event the endpoint was created for. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -8182,7 +8307,7 @@ const inboundBindingsRetrieveCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRetrieveCommandSpec, flags),
@@ -8210,7 +8335,7 @@ const inboundBindingsRetrieveMcpEventSubscriptionCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) =>
@@ -8239,7 +8364,7 @@ const inboundBindingsRevokeCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRevokeCommandSpec, flags),
@@ -8267,7 +8392,7 @@ const inboundBindingsRevokeMcpEventSubscriptionCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRevokeMcpEventSubscriptionCommandSpec, flags),
@@ -8295,7 +8420,7 @@ const inboundBindingsSetSigningSecretCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsSetSigningSecretCommandSpec, flags),
@@ -8327,7 +8452,7 @@ const inboundBindingsSetupCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsSetupCommandSpec, flags),
@@ -8367,7 +8492,7 @@ const inboundBindingsUpdateCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Binding ID"),
+			FlagWithDescription("Required. Binding ID"),
 		),
 		metadata: FlagString("metadata").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -8541,17 +8666,17 @@ const inboundChannelsCreateCommand = CommandMake(
 	"create",
 	{
 		type: FlagString("type").pipe(
-			FlagWithDescription("A channel identifier listed in the integration catalog."),
+			FlagWithDescription("Required. A channel identifier listed in the integration catalog."),
 			FlagOptional,
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Agent that answers the channel's conversations."),
+			FlagWithDescription("Required. Agent that answers the channel's conversations."),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment each conversation's session runs in."),
+			FlagWithDescription("Required. Environment each conversation's session runs in."),
 			FlagOptional,
 		),
 		applicationId: FlagString("application-id").pipe(
@@ -8760,7 +8885,7 @@ const inboundChannelsListConversationsCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
@@ -8823,7 +8948,7 @@ const inboundChannelsListEventsCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
@@ -8864,7 +8989,7 @@ const inboundChannelsRetrieveCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsRetrieveCommandSpec, flags),
@@ -8892,7 +9017,7 @@ const inboundChannelsRevokeCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsRevokeCommandSpec, flags),
@@ -8936,15 +9061,15 @@ const inboundChannelsSendMessageCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		conversationId: FlagString("conversation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Conversation ID"),
+			FlagWithDescription("Required. Conversation ID"),
 		),
 		text: FlagString("text").pipe(
 			FlagWithDescription(
-				"The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+				"Required. The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
 			),
 			FlagOptional,
 		),
@@ -8994,10 +9119,12 @@ const inboundChannelsTestCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		text: FlagString("text").pipe(
-			FlagWithDescription("Message the channel's agent answers, without posting to the channel."),
+			FlagWithDescription(
+				"Required. Message the channel's agent answers, without posting to the channel.",
+			),
 			FlagOptional,
 		),
 		timeoutMs: FlagInt("timeout-ms").pipe(
@@ -9083,7 +9210,7 @@ const inboundChannelsUpdateCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
@@ -9171,18 +9298,18 @@ const inboundChannelsIdentitiesCreateCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		sender: FlagString("sender").pipe(
 			FlagWithDescription(
-				"The vendor's ID for the person, as its deliveries name them: a user ID, or a phone number for a text message channel. The same value senders.listed.ids matches.",
+				"Required. The vendor's ID for the person, as its deliveries name them: a user ID, or a phone number for a text message channel. The same value senders.listed.ids matches.",
 			),
 			FlagOptional,
 		),
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -9224,11 +9351,11 @@ const inboundChannelsIdentitiesDeleteCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		identityId: FlagString("identity-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Identity ID"),
+			FlagWithDescription("Required. Identity ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesDeleteCommandSpec, flags),
@@ -9278,7 +9405,7 @@ const inboundChannelsIdentitiesListCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
@@ -9323,11 +9450,11 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Channel ID"),
+			FlagWithDescription("Required. Channel ID"),
 		),
 		identityId: FlagString("identity-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Identity ID"),
+			FlagWithDescription("Required. Identity ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
@@ -9439,7 +9566,10 @@ const issuesRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const issuesRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		issueId: FlagString("issue-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Issue ID")),
+		issueId: FlagString("issue-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Issue ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(issuesRetrieveCommandSpec, flags),
 ).pipe(
@@ -9484,10 +9614,13 @@ const issuesUpdateCommandSpec: GeneratedOperationDescriptor = {
 const issuesUpdateCommand = CommandMake(
 	"update",
 	{
-		issueId: FlagString("issue-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Issue ID")),
+		issueId: FlagString("issue-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Issue ID"),
+		),
 		status: FlagLiterals("status", ["open", "resolved", "ignored"]).pipe(
 			FlagWithDescription(
-				"open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.",
+				"Required. open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.",
 			),
 			FlagOptional,
 		),
@@ -9535,7 +9668,7 @@ const memoryStoresArchiveCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
 		configurationSha256: FlagString("configuration-sha256").pipe(
 			FlagWithDescription("Archive only if the current configuration has this SHA-256."),
@@ -9591,7 +9724,10 @@ const memoryStoresCreateCommandSpec: GeneratedOperationDescriptor = {
 const memoryStoresCreateCommand = CommandMake(
 	"create",
 	{
-		name: FlagString("name").pipe(FlagWithDescription("Name shown to the agent"), FlagOptional),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. Name shown to the agent"),
+			FlagOptional,
+		),
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("What the store holds. Shown to the agent. (supports @file)"),
@@ -9644,7 +9780,7 @@ const memoryStoresDeleteCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresDeleteCommandSpec, flags),
@@ -9743,7 +9879,7 @@ const memoryStoresRetrieveCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresRetrieveCommandSpec, flags),
@@ -9803,7 +9939,7 @@ const memoryStoresUpdateCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
 		precondition: FlagString("precondition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -9871,15 +10007,15 @@ const memoryStoresMemoriesCreateCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
 		path: FlagString("path").pipe(
-			FlagWithDescription("Path inside the store, such as /notes/todo.md"),
+			FlagWithDescription("Required. Path inside the store, such as /notes/todo.md"),
 			FlagOptional,
 		),
 		content: FlagString("content").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
-			FlagWithDescription("Text of the memory, up to 100 kB (supports @file)"),
+			FlagWithDescription("Required. Text of the memory, up to 100 kB (supports @file)"),
 			FlagOptional,
 		),
 	},
@@ -9928,9 +10064,12 @@ const memoryStoresMemoriesDeleteCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
-		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		memoryId: FlagString("memory-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Memory ID"),
+		),
 		expectedContentSha256: FlagString("expected-content-sha256").pipe(
 			FlagWithDescription("Delete only if the stored content still has this SHA-256"),
 			FlagOptional,
@@ -9995,7 +10134,7 @@ const memoryStoresMemoriesListCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
@@ -10070,11 +10209,14 @@ const memoryStoresMemoriesRedactCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
-		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		memoryId: FlagString("memory-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Memory ID"),
+		),
 		reason: FlagString("reason").pipe(
-			FlagWithDescription("Why the content is hidden. Shown with the redacted version."),
+			FlagWithDescription("Required. Why the content is hidden. Shown with the redacted version."),
 			FlagOptional,
 		),
 		versionId: FlagString("version-id").pipe(
@@ -10122,9 +10264,12 @@ const memoryStoresMemoriesRetrieveCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
-		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		memoryId: FlagString("memory-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Memory ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a memory with its content"))
@@ -10175,12 +10320,15 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
-		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		memoryId: FlagString("memory-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Memory ID"),
+		),
 		content: FlagString("content").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
-			FlagWithDescription("New text of the memory (supports @file)"),
+			FlagWithDescription("Required. New text of the memory (supports @file)"),
 			FlagOptional,
 		),
 		precondition: FlagString("precondition").pipe(
@@ -10246,9 +10394,12 @@ const memoryStoresMemoriesVersionsListCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
-		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		memoryId: FlagString("memory-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Memory ID"),
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
 				"Token from the previous response's next_page. Keep the same path filters.",
@@ -10306,12 +10457,15 @@ const memoryStoresMemoriesVersionsRetrieveCommand = CommandMake(
 	{
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory store ID"),
+			FlagWithDescription("Required. Memory store ID"),
 		),
-		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		memoryId: FlagString("memory-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Memory ID"),
+		),
 		versionId: FlagString("version-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Memory version ID"),
+			FlagWithDescription("Required. Memory version ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesVersionsRetrieveCommandSpec, flags),
@@ -10430,7 +10584,10 @@ const modelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const modelsRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		modelId: FlagString("model-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Model ID")),
+		modelId: FlagString("model-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Model ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(modelsRetrieveCommandSpec, flags),
 ).pipe(
@@ -10508,12 +10665,14 @@ const oauthClientsCreateCommand = CommandMake(
 	"create",
 	{
 		service: FlagString("service").pipe(
-			FlagWithDescription("Catalog entry ID of a service whose API accepts OAuth, such as github"),
+			FlagWithDescription(
+				"Required. Catalog entry ID of a service whose API accepts OAuth, such as github",
+			),
 			FlagOptional,
 		),
 		clientId: FlagString("client-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The client ID the service issued"),
+			FlagWithDescription("Required. The client ID the service issued"),
 			FlagOptional,
 		),
 		settings: FlagString("settings").pipe(
@@ -10574,7 +10733,7 @@ const oauthClientsDeleteCommand = CommandMake(
 	{
 		oauthClientId: FlagString("oauth-client-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("OAuth client ID"),
+			FlagWithDescription("Required. OAuth client ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(oauthClientsDeleteCommandSpec, flags),
@@ -10661,7 +10820,7 @@ const oauthClientsRetrieveCommand = CommandMake(
 	{
 		oauthClientId: FlagString("oauth-client-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("OAuth client ID"),
+			FlagWithDescription("Required. OAuth client ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(oauthClientsRetrieveCommandSpec, flags),
@@ -10731,7 +10890,7 @@ const oauthClientsUpdateCommand = CommandMake(
 	{
 		oauthClientId: FlagString("oauth-client-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("OAuth client ID"),
+			FlagWithDescription("Required. OAuth client ID"),
 		),
 		clientId: FlagString("client-id").pipe(
 			FlagWithMetavar("ID"),
@@ -10821,25 +10980,25 @@ const otelExportersCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(
-			FlagWithDescription("Display name for this collector."),
+			FlagWithDescription("Required. Display name for this collector."),
 			FlagOptional,
 		),
 		endpoint: FlagString("endpoint").pipe(
-			FlagWithDescription("Full public HTTPS trace ingestion URL, including its path."),
+			FlagWithDescription("Required. Full public HTTPS trace ingestion URL, including its path."),
 			FlagOptional,
 		),
 		protocol: FlagLiterals("protocol", ["otlp_http_json"]).pipe(
-			FlagWithDescription("Send trace data as JSON over HTTPS."),
+			FlagWithDescription("Required. Send trace data as JSON over HTTPS."),
 			FlagOptional,
 		),
 		enabled: FlagBoolean("enabled").pipe(
-			FlagWithDescription("Export sampled turns automatically."),
+			FlagWithDescription("Required. Export sampled turns automatically."),
 			FlagOptional,
 		),
 		sampleRate: FlagString("sample-rate").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Fraction of completed turns to export, from 0 to 1. (JSON, YAML, or @file)",
+				"Required. Fraction of completed turns to export, from 0 to 1. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -10873,7 +11032,7 @@ const otelExportersDeleteCommand = CommandMake(
 	{
 		exporterId: FlagString("exporter-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The trace exporter ID."),
+			FlagWithDescription("Required. The trace exporter ID."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(otelExportersDeleteCommandSpec, flags),
@@ -10921,7 +11080,7 @@ const otelExportersRetrieveCommand = CommandMake(
 	{
 		exporterId: FlagString("exporter-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The trace exporter ID."),
+			FlagWithDescription("Required. The trace exporter ID."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(otelExportersRetrieveCommandSpec, flags),
@@ -10953,7 +11112,7 @@ const otelExportersTestCommand = CommandMake(
 	{
 		exporterId: FlagString("exporter-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The trace exporter ID."),
+			FlagWithDescription("Required. The trace exporter ID."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(otelExportersTestCommandSpec, flags),
@@ -11064,12 +11223,12 @@ const providerCredentialsCreateCommand = CommandMake(
 	{
 		provider: FlagString("provider").pipe(
 			FlagWithDescription(
-				"Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own.",
+				"Required. Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own.",
 			),
 			FlagOptional,
 		),
 		displayName: FlagString("display-name").pipe(
-			FlagWithDescription("Human-readable credential name"),
+			FlagWithDescription("Required. Human-readable credential name"),
 			FlagOptional,
 		),
 		definition: FlagString("definition").pipe(
@@ -11119,7 +11278,7 @@ const providerCredentialsDeleteCommand = CommandMake(
 	{
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Provider credential ID"),
+			FlagWithDescription("Required. Provider credential ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(providerCredentialsDeleteCommandSpec, flags),
@@ -11198,7 +11357,7 @@ const providerCredentialsRetrieveCommand = CommandMake(
 	{
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Provider credential ID"),
+			FlagWithDescription("Required. Provider credential ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(providerCredentialsRetrieveCommandSpec, flags),
@@ -11242,7 +11401,7 @@ const providerCredentialsUpdateCommand = CommandMake(
 	{
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Provider credential ID"),
+			FlagWithDescription("Required. Provider credential ID"),
 		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Updated credential name"),
@@ -11334,7 +11493,7 @@ const runsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
+				'Required. Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -11353,7 +11512,7 @@ const runsCreateCommand = CommandMake(
 			FlagOptional,
 		),
 		prompt: FlagString("prompt").pipe(
-			FlagWithDescription("User prompt to submit to the session."),
+			FlagWithDescription("Required. User prompt to submit to the session."),
 			FlagOptional,
 		),
 		outputSchema: FlagString("output-schema").pipe(
@@ -11610,7 +11769,7 @@ const sessionsArchiveCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsArchiveCommandSpec, flags),
@@ -11646,7 +11805,7 @@ const sessionsCompactCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		instructions: FlagString("instructions").pipe(
 			FlagWithDescription("What the summary should keep, for the model that writes it."),
@@ -11773,7 +11932,7 @@ const sessionsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
+				'Required. Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
 			),
 			FlagOptional,
 		),
@@ -11899,7 +12058,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -11943,7 +12102,7 @@ const sessionsDeleteCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsDeleteCommandSpec, flags),
@@ -11999,7 +12158,7 @@ const sessionsForkCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
@@ -12077,18 +12236,18 @@ const sessionsImportHistoryCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		messages: FlagString("messages").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The conversation, oldest first, up to 1000 messages a call. (JSON, YAML, or @file)",
+				"Required. The conversation, oldest first, up to 1000 messages a call. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
 		append: FlagBoolean("append").pipe(
 			FlagWithDescription(
-				"false starts the import: the messages become the start of a session that has no turn yet. true adds them after the previous call's, and needs that call's cursor.",
+				"Required. false starts the import: the messages become the start of a session that has no turn yet. true adds them after the previous call's, and needs that call's cursor.",
 			),
 			FlagOptional,
 		),
@@ -12399,11 +12558,11 @@ const sessionsReplayTurnCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		turn: FlagInt("turn").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("The turn to replay. It must have ended."),
+			FlagWithDescription("Required. The turn to replay. It must have ended."),
 			FlagOptional,
 		),
 	},
@@ -12444,7 +12603,7 @@ const sessionsResetContextCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		summary: FlagString("summary").pipe(
 			FlagWithDescription(
@@ -12482,7 +12641,7 @@ const sessionsRetrieveCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsRetrieveCommandSpec, flags),
@@ -12510,7 +12669,7 @@ const sessionsRevokeTokensCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsRevokeTokensCommandSpec, flags),
@@ -12558,16 +12717,16 @@ const sessionsSelectRuntimeCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Agent harness for future turns."),
+			FlagWithDescription("Required. Agent harness for future turns."),
 			FlagOptional,
 		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Model for future turns: a model ID string or an object with an ID. (JSON, YAML, or @file)",
+				"Required. Model for future turns: a model ID string or an object with an ID. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -12649,7 +12808,7 @@ const sessionsUpdateCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		title: FlagString("title").pipe(
 			FlagWithDescription("New session title, or null to clear it"),
@@ -12720,7 +12879,7 @@ const sessionsBrowserCreateLiveViewCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsBrowserCreateLiveViewCommandSpec, flags),
@@ -12819,7 +12978,7 @@ const sessionsEventsListCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
@@ -12910,11 +13069,11 @@ const sessionsEventsSendCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		events: FlagString("event").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Event payload as JSON, YAML, or @file (repeatable, up to 8)"),
+			FlagWithDescription("Required. Event payload as JSON, YAML, or @file (repeatable, up to 8)"),
 			FlagBetween(0, 8),
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -12981,7 +13140,7 @@ const sessionsEventsStreamCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		eventDeltas: FlagString("event-deltas").pipe(
 			FlagWithDescription("Event types to preview on this connection."),
@@ -13041,11 +13200,11 @@ const sessionsInputsCancelCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		inputId: FlagString("input-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The ID of the queued message's user.message event"),
+			FlagWithDescription("Required. The ID of the queued message's user.message event"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsInputsCancelCommandSpec, flags),
@@ -13077,7 +13236,7 @@ const sessionsInputsListCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsInputsListCommandSpec, flags),
@@ -13135,7 +13294,7 @@ const sessionsOutputsHistoryCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
@@ -13180,7 +13339,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
@@ -13243,15 +13402,15 @@ const sessionsResourcesAddCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		type: FlagLiterals("type", ["file"]).pipe(
-			FlagWithDescription("Resource kind: always `file`"),
+			FlagWithDescription("Required. Resource kind: always `file`"),
 			FlagOptional,
 		),
 		fileId: FlagString("file-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("File to place in the session's uploads directory, read-only"),
+			FlagWithDescription("Required. File to place in the session's uploads directory, read-only"),
 			FlagOptional,
 		),
 		mountPath: FlagString("mount-path").pipe(
@@ -13298,11 +13457,11 @@ const sessionsResourcesDeleteCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		resourceId: FlagString("resource-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session resource ID"),
+			FlagWithDescription("Required. Session resource ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsResourcesDeleteCommandSpec, flags),
@@ -13350,7 +13509,7 @@ const sessionsResourcesListCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		limit: FlagString("limit").pipe(
 			FlagWithDescription(
@@ -13400,11 +13559,11 @@ const sessionsResourcesRetrieveCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		resourceId: FlagString("resource-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session resource ID"),
+			FlagWithDescription("Required. Session resource ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsResourcesRetrieveCommandSpec, flags),
@@ -13440,11 +13599,11 @@ const sessionsResourcesUpdateCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		resourceId: FlagString("resource-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session resource ID"),
+			FlagWithDescription("Required. Session resource ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsResourcesUpdateCommandSpec, flags),
@@ -13572,10 +13731,10 @@ const sessionsRunsCreateCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		prompt: FlagString("prompt").pipe(
-			FlagWithDescription("User prompt to submit to the session."),
+			FlagWithDescription("Required. User prompt to submit to the session."),
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(
@@ -13684,9 +13843,12 @@ const sessionsRunsDiffCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
-		runId: FlagString("run-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Session run ID")),
+		runId: FlagString("run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session run ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsRunsDiffCommandSpec, flags),
 ).pipe(
@@ -13751,7 +13913,7 @@ const sessionsRunsListCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
@@ -13810,9 +13972,12 @@ const sessionsRunsRetrieveCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
-		runId: FlagString("run-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Session run ID")),
+		runId: FlagString("run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session run ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsRunsRetrieveCommandSpec, flags),
 ).pipe(
@@ -13851,9 +14016,12 @@ const sessionsTurnsTraceCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
-		turn: FlagString("turn").pipe(FlagWithMetavar("ID"), FlagWithDescription("Turn number")),
+		turn: FlagString("turn").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Turn number"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsTurnsTraceCommandSpec, flags),
 ).pipe(
@@ -13884,7 +14052,7 @@ const sessionsUsageRetrieveCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsUsageRetrieveCommandSpec, flags),
@@ -13942,7 +14110,7 @@ const sessionsUsageRequestsListCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
@@ -14005,7 +14173,7 @@ const sessionsWorkspaceListCommitsCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
@@ -14072,7 +14240,7 @@ const sessionsWorkspaceListFilesCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		path: FlagString("path").pipe(
 			FlagWithDescription("Absolute path of the directory to list. Defaults to /."),
@@ -14133,9 +14301,11 @@ const sessionsWorkspaceReadFileCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
-		path: FlagString("path").pipe(FlagWithDescription("Absolute path of the file to read")),
+		path: FlagString("path").pipe(
+			FlagWithDescription("Required. Absolute path of the file to read"),
+		),
 		atCommit: FlagString("at-commit").pipe(
 			FlagWithDescription(
 				"A commit ID from the workspace's commits: read the file as it was at that commit. Defaults to the latest save.",
@@ -14180,11 +14350,13 @@ const sessionsWorkspaceRestoreCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		commitId: FlagString("commit-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("A commit of this session's workspace to put its files back to"),
+			FlagWithDescription(
+				"Required. A commit of this session's workspace to put its files back to",
+			),
 			FlagOptional,
 		),
 	},
@@ -14243,10 +14415,12 @@ const sessionsWorkspaceSearchCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		query: FlagString("query").pipe(
-			FlagWithDescription("Text to find, matched exactly and case-sensitively within a line"),
+			FlagWithDescription(
+				"Required. Text to find, matched exactly and case-sensitively within a line",
+			),
 		),
 		path: FlagString("path").pipe(
 			FlagWithDescription("Absolute path of a directory or file to search. Defaults to /."),
@@ -14319,14 +14493,16 @@ const sessionsWorkspaceWriteFileCommand = CommandMake(
 	{
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
+			FlagWithDescription("Required. Session ID"),
 		),
 		path: FlagString("path").pipe(
-			FlagWithDescription("Absolute path under /workspace, such as /workspace/input/data.json"),
+			FlagWithDescription(
+				"Required. Absolute path under /workspace, such as /workspace/input/data.json",
+			),
 			FlagOptional,
 		),
 		content: FlagString("content").pipe(
-			FlagWithDescription("The file's content, at most 1048576 bytes once decoded."),
+			FlagWithDescription("Required. The file's content, at most 1048576 bytes once decoded."),
 			FlagOptional,
 		),
 		encoding: FlagLiterals("encoding", ["utf8", "base64"]).pipe(
@@ -14599,7 +14775,10 @@ const vaultsArchiveCommandSpec: GeneratedOperationDescriptor = {
 const vaultsArchiveCommand = CommandMake(
 	"archive",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		configurationSha256: FlagString("configuration-sha256").pipe(
 			FlagWithDescription("Archive only if the current configuration has this SHA-256."),
 			FlagOptional,
@@ -14649,7 +14828,7 @@ const vaultsCreateCommand = CommandMake(
 	"create",
 	{
 		displayName: FlagString("display-name").pipe(
-			FlagWithDescription("Human-readable vault name"),
+			FlagWithDescription("Required. Human-readable vault name"),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -14690,7 +14869,10 @@ const vaultsDeleteCommandSpec: GeneratedOperationDescriptor = {
 const vaultsDeleteCommand = CommandMake(
 	"delete",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsDeleteCommandSpec, flags),
 ).pipe(
@@ -14790,7 +14972,10 @@ const vaultsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const vaultsRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a vault by ID"))
@@ -14839,7 +15024,10 @@ const vaultsUpdateCommandSpec: GeneratedOperationDescriptor = {
 const vaultsUpdateCommand = CommandMake(
 	"update",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		precondition: FlagString("precondition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -14930,10 +15118,16 @@ const vaultsCatalogCredentialsCreateCommandSpec: GeneratedOperationDescriptor = 
 const vaultsCatalogCredentialsCreateCommand = CommandMake(
 	"create",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
-		service: FlagString("service").pipe(FlagWithDescription("Catalog entry ID"), FlagOptional),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
+		service: FlagString("service").pipe(
+			FlagWithDescription("Required. Catalog entry ID"),
+			FlagOptional,
+		),
 		credential: FlagString("credential").pipe(
-			FlagWithDescription("ID of one of the entry's checkable API credentials"),
+			FlagWithDescription("Required. ID of one of the entry's checkable API credentials"),
 			FlagOptional,
 		),
 		settings: FlagString("settings").pipe(
@@ -15011,7 +15205,10 @@ const vaultsConnectSessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 const vaultsConnectSessionsCreateCommand = CommandMake(
 	"create",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		services: FlagString("services").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -15066,10 +15263,13 @@ const vaultsCredentialsArchiveCommandSpec: GeneratedOperationDescriptor = {
 const vaultsCredentialsArchiveCommand = CommandMake(
 	"archive",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Credential ID"),
+			FlagWithDescription("Required. Credential ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsCredentialsArchiveCommandSpec, flags),
@@ -15123,7 +15323,10 @@ const vaultsCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 const vaultsCredentialsCreateCommand = CommandMake(
 	"create",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable credential name."),
 			FlagOptional,
@@ -15174,10 +15377,13 @@ const vaultsCredentialsDeleteCommandSpec: GeneratedOperationDescriptor = {
 const vaultsCredentialsDeleteCommand = CommandMake(
 	"delete",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Credential ID"),
+			FlagWithDescription("Required. Credential ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsCredentialsDeleteCommandSpec, flags),
@@ -15239,7 +15445,10 @@ const vaultsCredentialsListCommandSpec: GeneratedOperationDescriptor = {
 const vaultsCredentialsListCommand = CommandMake(
 	"list",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque page token from the previous response's next_page."),
 			FlagOptional,
@@ -15292,10 +15501,13 @@ const vaultsCredentialsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 const vaultsCredentialsRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Credential ID"),
+			FlagWithDescription("Required. Credential ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsCredentialsRetrieveCommandSpec, flags),
@@ -15345,10 +15557,13 @@ const vaultsCredentialsUpdateCommandSpec: GeneratedOperationDescriptor = {
 const vaultsCredentialsUpdateCommand = CommandMake(
 	"update",
 	{
-		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
 		credentialId: FlagString("credential-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Credential ID"),
+			FlagWithDescription("Required. Credential ID"),
 		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Updated credential name, or null to clear it"),
@@ -15423,7 +15638,7 @@ const webhooksCreateCommand = CommandMake(
 	{
 		url: FlagString("url").pipe(
 			FlagWithDescription(
-				"Public HTTPS destination URL that receives signed webhook POST requests",
+				"Required. Public HTTPS destination URL that receives signed webhook POST requests",
 			),
 			FlagOptional,
 		),
@@ -15434,7 +15649,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Required. Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -15487,7 +15702,7 @@ const webhooksDeleteCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksDeleteCommandSpec, flags),
@@ -15592,7 +15807,7 @@ const webhooksPauseCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksPauseCommandSpec, flags),
@@ -15620,7 +15835,7 @@ const webhooksResumeCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksResumeCommandSpec, flags),
@@ -15652,7 +15867,7 @@ const webhooksRetrieveCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksRetrieveCommandSpec, flags),
@@ -15688,7 +15903,7 @@ const webhooksRotateSecretCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
@@ -15725,7 +15940,7 @@ const webhooksTestCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksTestCommandSpec, flags),
@@ -15795,7 +16010,7 @@ const webhooksUpdateCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 		url: FlagString("url").pipe(
 			FlagWithDescription("New public HTTPS destination URL"),
@@ -15871,7 +16086,7 @@ const webhooksDeliveriesListCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque page token from the previous response's next_page."),
@@ -15918,11 +16133,11 @@ const webhooksDeliveriesRedeliverCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 		deliveryId: FlagString("delivery-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook delivery ID"),
+			FlagWithDescription("Required. Webhook delivery ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksDeliveriesRedeliverCommandSpec, flags),
@@ -15962,11 +16177,11 @@ const webhooksDeliveriesRetrieveCommand = CommandMake(
 	{
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook ID"),
+			FlagWithDescription("Required. Webhook ID"),
 		),
 		deliveryId: FlagString("delivery-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Webhook delivery ID"),
+			FlagWithDescription("Required. Webhook delivery ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksDeliveriesRetrieveCommandSpec, flags),
@@ -15994,7 +16209,7 @@ const workspacesArchiveCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesArchiveCommandSpec, flags),
@@ -16049,7 +16264,7 @@ const workspacesCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(
-			FlagWithDescription("Human-readable workspace name."),
+			FlagWithDescription("Required. Human-readable workspace name."),
 			FlagOptional,
 		),
 		description: FlagString("description").pipe(
@@ -16096,7 +16311,7 @@ const workspacesDeleteCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesDeleteCommandSpec, flags),
@@ -16213,7 +16428,7 @@ const workspacesRestoreCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesRestoreCommandSpec, flags),
@@ -16241,7 +16456,7 @@ const workspacesRetrieveCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesRetrieveCommandSpec, flags),
@@ -16317,7 +16532,7 @@ const workspacesUpdateCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated workspace name."), FlagOptional),
 		description: FlagString("description").pipe(
@@ -16406,10 +16621,10 @@ const workspacesInvitesCreateCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		identifier: FlagString("identifier").pipe(
-			FlagWithDescription("A distinct name or email in this workspace."),
+			FlagWithDescription("Required. A distinct name or email in this workspace."),
 			FlagOptional,
 		),
 		displayName: FlagString("display-name").pipe(
@@ -16417,7 +16632,7 @@ const workspacesInvitesCreateCommand = CommandMake(
 			FlagOptional,
 		),
 		role: FlagLiterals("role", ["owner", "admin", "member", "viewer"]).pipe(
-			FlagWithDescription("The permissions this member has."),
+			FlagWithDescription("Required. The permissions this member has."),
 			FlagOptional,
 		),
 	},
@@ -16458,11 +16673,11 @@ const workspacesInvitesDeleteCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		inviteId: FlagString("invite-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The invitation ID."),
+			FlagWithDescription("Required. The invitation ID."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesInvitesDeleteCommandSpec, flags),
@@ -16494,7 +16709,7 @@ const workspacesInvitesListCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesInvitesListCommandSpec, flags),
@@ -16550,18 +16765,18 @@ const workspacesMembersCreateCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		identifier: FlagString("identifier").pipe(
-			FlagWithDescription("A distinct name or email in this workspace."),
+			FlagWithDescription("Required. A distinct name or email in this workspace."),
 			FlagOptional,
 		),
 		displayName: FlagString("display-name").pipe(
-			FlagWithDescription("Name to show in the members list."),
+			FlagWithDescription("Required. Name to show in the members list."),
 			FlagOptional,
 		),
 		role: FlagLiterals("role", ["owner", "admin", "member", "viewer"]).pipe(
-			FlagWithDescription("The permissions this member has."),
+			FlagWithDescription("Required. The permissions this member has."),
 			FlagOptional,
 		),
 	},
@@ -16602,11 +16817,11 @@ const workspacesMembersDeleteCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		memberId: FlagString("member-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The workspace member ID."),
+			FlagWithDescription("Required. The workspace member ID."),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesMembersDeleteCommandSpec, flags),
@@ -16638,7 +16853,7 @@ const workspacesMembersListCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesMembersListCommandSpec, flags),
@@ -16694,22 +16909,22 @@ const workspacesMembersSyncCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current membership revision."),
+			FlagWithDescription("Required. Current membership revision."),
 			FlagOptional,
 		),
 		watermark: FlagInt("watermark").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Increasing source sequence number."),
+			FlagWithDescription("Required. Increasing source sequence number."),
 			FlagOptional,
 		),
 		members: FlagString("members").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Complete active membership, replacing the previous list. (JSON, YAML, or @file)",
+				"Required. Complete active membership, replacing the previous list. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -16759,14 +16974,14 @@ const workspacesMembersUpdateCommand = CommandMake(
 	{
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Workspace ID"),
+			FlagWithDescription("Required. Workspace ID"),
 		),
 		memberId: FlagString("member-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The workspace member ID."),
+			FlagWithDescription("Required. The workspace member ID."),
 		),
 		role: FlagLiterals("role", ["owner", "admin", "member", "viewer"]).pipe(
-			FlagWithDescription("The permissions this member has."),
+			FlagWithDescription("Required. The permissions this member has."),
 			FlagOptional,
 		),
 	},
