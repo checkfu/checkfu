@@ -8,6 +8,7 @@ const CAPTURES_OUTPUTS = {
 	budget_reached: true,
 	budget_unavailable: true,
 	refusal: true,
+	tool_limit: true,
 	requires_action: false,
 } satisfies Record<IdleStopReason["type"], boolean>
 

@@ -1,5 +1,4 @@
 import { DatabaseSync } from "node:sqlite"
-import type { SQLInputValue } from "node:sqlite"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { ROOT_CONVERSATION_ID, defineExtension, defineTool } from "@earendil-works/pi-durable"
@@ -209,250 +208,13 @@ import { makePiSession } from "../src/Pi/Session.ts"
 import type { PiSessionOptions } from "../src/Pi/Session.ts"
 import { SqliteTurnFence } from "../src/Pi/TurnFence.ts"
 import type { SqlExecutor } from "../src/Pi/TurnFence.ts"
+import { bindSqliteValue, makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import type { StoredProviderAddress } from "../src/Providers/Credentials.ts"
 import { MAX_TOOL_CALLS_PER_TURN } from "../src/Protocol/SessionFields.ts"
 import type { ToolEvent } from "../src/Protocol/SessionFields.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
-
-const bindSqliteValue = (value: unknown): SQLInputValue => {
-	if (ArrayBuffer.isView(value)) {
-		return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-	}
-	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
-		return new Uint8Array(value as ArrayBuffer)
-	}
-	return value as SQLInputValue
-}
-
-interface FakeDoStateHandle {
-	readonly state: WorkerObjectState
-	readonly kvStore: Map<string, unknown>
-	readonly kvGets: Map<string, number>
-	readonly kvPuts: Map<string, number>
-	readonly kvDeletes: Map<string, number>
-	readonly sqlQueries: Array<string>
-	readonly totalKvGets: () => number
-	readonly getsFor: (key: string) => number
-	readonly resetKvCounters: () => void
-	readonly deleteAllCount: () => number
-	readonly close: () => void
-}
-
-const createFakeDurableObjectState = (
-	name: string,
-	initialKv: ReadonlyArray<readonly [string, unknown]> = [],
-): FakeDoStateHandle => {
-	const db = new DatabaseSync(":memory:")
-	const kvStore = new Map<string, unknown>(
-		initialKv.map(([key, value]) => [key, structuredClone(value)]),
-	)
-	const kvGets = new Map<string, number>()
-	const kvPuts = new Map<string, number>()
-	const kvDeletes = new Map<string, number>()
-	const sqlQueries: Array<string> = []
-	const asyncStorage = new Map<string, unknown>()
-	let alarm: number | null = null
-	let deleteAllCalls = 0
-	let txDepth = 0
-
-	const bump = (map: Map<string, number>, key: string) => {
-		map.set(key, (map.get(key) ?? 0) + 1)
-	}
-
-	const execSql = <T extends Record<string, unknown>>(
-		query: string,
-		...bindings: Array<unknown>
-	) => {
-		let rows: Array<T> = []
-		const trimmed = query.trim()
-		sqlQueries.push(trimmed)
-		if (bindings.length === 0 && trimmed.includes(";")) {
-			db.exec(query)
-		} else {
-			const statement = db.prepare(query)
-			const params = bindings.map(bindSqliteValue)
-			if (statement.columns().length > 0) {
-				rows = statement.all(...params) as Array<T>
-			} else {
-				statement.run(...params)
-			}
-		}
-		let index = 0
-		const cursor = {
-			columnNames: [] as Array<string>,
-			rowsRead: rows.length,
-			rowsWritten: 0,
-			next: (): IteratorResult<T, undefined> => {
-				const value = rows[index]
-				if (value !== undefined) {
-					index += 1
-					return { done: false, value }
-				}
-				return { done: true, value: undefined }
-			},
-			toArray: () => rows.slice(index),
-			one: () => {
-				const value = rows[index]
-				if (value === undefined) {
-					throw new Error("Expected one SQLite row")
-				}
-				index += 1
-				return value
-			},
-			close: () => {
-				index = rows.length
-			},
-			raw: () => {
-				let rawIndex = index
-				const iter = {
-					next: (): IteratorResult<Array<unknown>, undefined> => {
-						const row = rows[rawIndex]
-						if (row !== undefined) {
-							rawIndex += 1
-							return { done: false, value: Object.values(row) }
-						}
-						return { done: true, value: undefined }
-					},
-					[Symbol.iterator]() {
-						return iter
-					},
-				}
-				return iter
-			},
-			[Symbol.iterator]() {
-				return cursor
-			},
-		}
-		return cursor
-	}
-
-	const kv = {
-		get: <T = unknown>(key: string): T | undefined => {
-			bump(kvGets, key)
-			const found = kvStore.get(key)
-			return found === undefined ? undefined : (structuredClone(found) as T)
-		},
-		put: <T = unknown>(key: string, value: T): void => {
-			bump(kvPuts, key)
-			kvStore.set(key, structuredClone(value))
-		},
-		delete: (key: string): boolean => {
-			bump(kvDeletes, key)
-			return kvStore.delete(key)
-		},
-		list: <T = unknown>(options?: { readonly prefix?: string }) => {
-			const prefix = options?.prefix ?? ""
-			const matched: Array<[string, T]> = []
-			for (const [key, value] of kvStore.entries()) {
-				if (key.startsWith(prefix)) {
-					matched.push([key, structuredClone(value) as T])
-				}
-			}
-			return matched[Symbol.iterator]()
-		},
-	}
-
-	const storage = {
-		sql: {
-			exec: execSql,
-			databaseSize: 0,
-		},
-		kv,
-		get: async <T = unknown>(key: string): Promise<T | undefined> => {
-			const found = asyncStorage.get(key)
-			return found === undefined ? undefined : (structuredClone(found) as T)
-		},
-		put: async (key: string, value: unknown): Promise<void> => {
-			asyncStorage.set(key, structuredClone(value))
-		},
-		delete: async (key: string): Promise<boolean> => asyncStorage.delete(key),
-		list: async () => new Map(asyncStorage),
-		deleteAll: async (): Promise<void> => {
-			deleteAllCalls += 1
-			kvStore.clear()
-			asyncStorage.clear()
-			alarm = null
-			const tables = db
-				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-				.all() as Array<{ readonly name: string }>
-			for (const table of tables) {
-				db.exec(`DROP TABLE IF EXISTS "${table.name.replaceAll('"', '""')}"`)
-			}
-		},
-		transaction: async <T>(closure: () => Promise<T>): Promise<T> => {
-			const savepoint = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-			try {
-				const result = await closure()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
-				return result
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		transactionSync: <T>(closure: () => T): T => {
-			const savepoint = `sp_${txDepth}`
-			txDepth += 1
-			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-			try {
-				const result = closure()
-				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
-				return result
-			} catch (error) {
-				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
-				throw error
-			} finally {
-				txDepth -= 1
-			}
-		},
-		getAlarm: async () => alarm,
-		setAlarm: async (scheduledTime: number | Date) => {
-			alarm = typeof scheduledTime === "number" ? scheduledTime : scheduledTime.getTime()
-		},
-		deleteAlarm: async () => {
-			alarm = null
-		},
-		sync: async () => undefined,
-	}
-
-	const state = {
-		id: { name },
-		storage,
-		waitUntil: (promise: Promise<unknown>) => {
-			void promise.catch(() => undefined)
-		},
-		blockConcurrencyWhile: <T>(callback: () => Promise<T>) => callback(),
-		abort: (reason?: string) => {
-			throw new Error(reason ?? "Durable Object aborted")
-		},
-	} as unknown as WorkerObjectState
-
-	return {
-		state,
-		kvStore,
-		kvGets,
-		kvPuts,
-		kvDeletes,
-		sqlQueries,
-		totalKvGets: () => [...kvGets.values()].reduce((sum, count) => sum + count, 0),
-		getsFor: (key: string) => kvGets.get(key) ?? 0,
-		resetKvCounters: () => {
-			kvGets.clear()
-			kvPuts.clear()
-			kvDeletes.clear()
-		},
-		deleteAllCount: () => deleteAllCalls,
-		close: () => {
-			db.close()
-		},
-	}
-}
 
 const makeToolCallReply = (
 	model: Model<Api>,
@@ -582,7 +344,7 @@ describe("toolLimitLog KV read caching", () => {
 
 describe("PiSession KV read efficiency and cache consistency", () => {
 	it("reads admittedExecution, storedAddresses, agentTools, and toolLimit from KV at most once per cold read across turns with tools", async () => {
-		const fakeDo = createFakeDurableObjectState("sess_kv_cache")
+		const fakeDo = makeTestObjectState("sess_kv_cache")
 		let modelStep = 0
 		const workspaceCalls: Array<{ readonly turn: number; readonly name: string }> = []
 		const storedProviderCounts: Array<number> = []
@@ -716,7 +478,7 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 	})
 
 	it("looks up only the turn's own credential: a listed subagent runs as a session of its own and resolves its own", async () => {
-		const fakeDo = createFakeDurableObjectState("sess_subagent_address")
+		const fakeDo = makeTestObjectState("sess_subagent_address")
 		const models = makeScriptedPiModels(async (model) =>
 			makeAssistantReply(model, null, "delegation ready", 12, 4),
 		)
@@ -777,7 +539,7 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 	})
 
 	it("invalidates every in-memory KV cache on eraseConversation() and matches cold reopen semantics", async () => {
-		const fakeDo = createFakeDurableObjectState("sess_kv_erase", [
+		const fakeDo = makeTestObjectState("sess_kv_erase", [
 			[
 				"workspace-execution",
 				{
@@ -864,7 +626,7 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 
 			// eraseConversation must wipe storage and invalidate all in-memory caches.
 			await Effect.runPromise(session.eraseConversation())
-			expect(fakeDo.deleteAllCount()).toBe(1)
+			expect(fakeDo.deleteAllCalls()).toBe(1)
 			expect(fakeDo.kvStore.size).toBe(0)
 
 			// Re-reading after erase (e.g. recoverTurn for old op) must hit KV fresh, not stale cache.
@@ -1303,13 +1065,14 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 				(call) =>
 					call.minEntryId !== undefined && call.maxEntryId === call.minEntryId && call.limit === 1,
 			)
-			// Note: 64 tool calls + 1 user + 3 assistants + 65 tool results = ~69 entries => 9 pages in 1 pass (vs 18 pages in 2 passes).
+			// One user, three assistant and a result entry for every call and the overflow, eight to a page, read once.
+			const onePass = Math.ceil((MAX_TOOL_CALLS_PER_TURN + 5) / 8)
 			const ascendingRangeScans = rootScans.filter(
 				(call) => call.order === "ascending" && call.minEntryId !== undefined,
 			)
 			expect(headLookups).toHaveLength(0)
 			expect(singleAnswerLookups).toHaveLength(0)
-			expect(ascendingRangeScans.length).toBeLessThanOrEqual(11)
+			expect(ascendingRangeScans.length).toBeLessThanOrEqual(onePass + 2)
 		} finally {
 			await backend.close()
 		}
@@ -2043,7 +1806,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 		await sessionMcp.dispose()
 
 		// PiSession.eraseConversation() must invoke mcp.dispose() before clearing mcp.
-		const fakeDo = createFakeDurableObjectState("sess_mcp_dispose")
+		const fakeDo = makeTestObjectState("sess_mcp_dispose")
 		const models = makeScriptedPiModels(async (model) =>
 			makeAssistantReply(model, null, "ok", 4, 2),
 		)
@@ -2097,7 +1860,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 	})
 
 	it("resets turnCalls and fence caches when PiHarness reopens after a storage error", async () => {
-		const fakeDo = createFakeDurableObjectState("sess_reopen_cache")
+		const fakeDo = makeTestObjectState("sess_reopen_cache")
 		const models = makeScriptedPiModels(async (model) =>
 			makeAssistantReply(model, null, "ok", 4, 2),
 		)

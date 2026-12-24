@@ -54,6 +54,7 @@ const FirstTurn = Schema.Struct({
 			"budget_reached",
 			"budget_unavailable",
 			"refusal",
+			"tool_limit",
 			"requires_action",
 		]),
 	),

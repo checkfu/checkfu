@@ -148,3 +148,14 @@ HAVING failures > 50
 ```
 
 See [When something fails](/concepts/failure-handling) for what Checkfu does by itself in each case.
+
+## Where a machine's start goes
+
+A session's machine writes its start to the logs of the Worker that hosts it, with every time in milliseconds:
+
+| Log message                                               | Fields                                                                                                                                       |
+| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace.machine.started`, `workspace.machine.restored` | `open_ms` until the platform gave a machine, `duration_ms` to put the workspace's files in it, `bytes` moved. `restored` is a saved session. |
+| `workspace.machine.set_up`                                | `duration_ms` of the environment's packages and setup script, or of restoring their snapshot, and whether it was `ok`.                       |
+
+In Workers Logs, filter on the message and take a percentile of the field to see which part to shorten.

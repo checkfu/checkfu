@@ -27006,14 +27006,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -29043,14 +29043,14 @@
 									"turn_timeout_seconds": {
 										"type": "integer",
 										"minimum": 30,
-										"maximum": 3600,
-										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										"maximum": 43200,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 									},
 									"stream_idle_timeout_seconds": {
 										"type": "integer",
 										"minimum": 5,
 										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 									},
 									"max_identical_tool_calls": {
 										"type": "integer",
@@ -30330,14 +30330,14 @@
 													"turn_timeout_seconds": {
 														"type": "integer",
 														"minimum": 30,
-														"maximum": 3600,
-														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+														"maximum": 43200,
+														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 													},
 													"stream_idle_timeout_seconds": {
 														"type": "integer",
 														"minimum": 5,
 														"maximum": 600,
-														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 													},
 													"max_identical_tool_calls": {
 														"type": "integer",
@@ -32036,14 +32036,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -33713,14 +33713,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -35800,8 +35800,8 @@
 											{
 												"type": "integer",
 												"minimum": 30,
-												"maximum": 3600,
-												"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+												"maximum": 43200,
+												"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 											},
 											{
 												"type": "null"
@@ -35815,7 +35815,7 @@
 												"type": "integer",
 												"minimum": 5,
 												"maximum": 600,
-												"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+												"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 											},
 											{
 												"type": "null"
@@ -37078,14 +37078,14 @@
 													"turn_timeout_seconds": {
 														"type": "integer",
 														"minimum": 30,
-														"maximum": 3600,
-														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+														"maximum": 43200,
+														"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 													},
 													"stream_idle_timeout_seconds": {
 														"type": "integer",
 														"minimum": 5,
 														"maximum": 600,
-														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+														"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 													},
 													"max_identical_tool_calls": {
 														"type": "integer",
@@ -38777,14 +38777,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -40563,14 +40563,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -42367,14 +42367,14 @@
 										"turn_timeout_seconds": {
 											"type": "integer",
 											"minimum": 30,
-											"maximum": 3600,
-											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+											"maximum": 43200,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 										},
 										"stream_idle_timeout_seconds": {
 											"type": "integer",
 											"minimum": 5,
 											"maximum": 600,
-											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 										},
 										"max_identical_tool_calls": {
 											"type": "integer",
@@ -60801,10 +60801,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -79127,10 +79144,27 @@
 												"additionalProperties": false
 											},
 											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["pull_request"]
+													},
+													"number": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991,
+														"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+													}
+												},
+												"required": ["type", "number"],
+												"additionalProperties": false
+											},
+											{
 												"type": "null"
 											}
 										],
-										"description": "Branch or commit to check out. Defaults to the default branch."
+										"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 									},
 									"task": {
 										"type": "string",
@@ -82684,6 +82718,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -85064,10 +85115,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -87848,6 +87916,23 @@
 																						}
 																					},
 																					"required": ["type", "sha"],
+																					"additionalProperties": false
+																				},
+																				{
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["pull_request"]
+																						},
+																						"number": {
+																							"type": "integer",
+																							"minimum": 1,
+																							"maximum": 9007199254740991,
+																							"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																						}
+																					},
+																					"required": ["type", "number"],
 																					"additionalProperties": false
 																				},
 																				{
@@ -90981,6 +91066,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -94056,6 +94158,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -99015,6 +99134,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -124565,6 +124701,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -127770,6 +127923,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -132129,6 +132299,23 @@
 																			}
 																		},
 																		"required": ["type", "sha"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
 																		"additionalProperties": false
 																	},
 																	{
@@ -138523,6 +138710,23 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																]
@@ -139353,6 +139557,23 @@
 																}
 															},
 															"required": ["type", "sha"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
 															"additionalProperties": false
 														},
 														{
@@ -140791,6 +141012,23 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													]
@@ -141613,6 +141851,23 @@
 																}
 															},
 															"required": ["type", "sha"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
 															"additionalProperties": false
 														},
 														{
@@ -143957,10 +144212,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -145230,10 +145502,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -146031,10 +146320,27 @@
 																					"additionalProperties": false
 																				},
 																				{
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["pull_request"]
+																						},
+																						"number": {
+																							"type": "integer",
+																							"minimum": 1,
+																							"maximum": 9007199254740991,
+																							"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																						}
+																					},
+																					"required": ["type", "number"],
+																					"additionalProperties": false
+																				},
+																				{
 																					"type": "null"
 																				}
 																			],
-																			"description": "Branch or commit to check out. Defaults to the default branch."
+																			"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 																		},
 																		"depth": {
 																			"type": "integer",
@@ -147353,10 +147659,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -148642,10 +148965,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -149937,10 +150277,27 @@
 																	"additionalProperties": false
 																},
 																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["pull_request"]
+																		},
+																		"number": {
+																			"type": "integer",
+																			"minimum": 1,
+																			"maximum": 9007199254740991,
+																			"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																		}
+																	},
+																	"required": ["type", "number"],
+																	"additionalProperties": false
+																},
+																{
 																	"type": "null"
 																}
 															],
-															"description": "Branch or commit to check out. Defaults to the default branch."
+															"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 														},
 														"depth": {
 															"type": "integer",
@@ -155815,10 +156172,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -157106,10 +157480,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -158407,10 +158798,27 @@
 																		"additionalProperties": false
 																	},
 																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["pull_request"]
+																			},
+																			"number": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 9007199254740991,
+																				"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																			}
+																		},
+																		"required": ["type", "number"],
+																		"additionalProperties": false
+																	},
+																	{
 																		"type": "null"
 																	}
 																],
-																"description": "Branch or commit to check out. Defaults to the default branch."
+																"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 															},
 															"depth": {
 																"type": "integer",
@@ -161076,6 +161484,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -162009,6 +162418,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -162916,6 +163326,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -170519,6 +170930,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -171568,6 +171980,9 @@
 				"x-checkfu-mcp": false,
 				"x-forge-group-name": "artifacts",
 				"x-forge-method-name": "createLink",
+				"x-checkfu-cli": {
+					"versionFlag": "at-version"
+				},
 				"x-checkfu-endpoint": {
 					"group": "artifacts",
 					"endpoint": "createLink"
@@ -220828,10 +221243,27 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													],
-													"description": "Branch or commit to check out. Defaults to the default branch."
+													"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 												},
 												"depth": {
 													"type": "integer",
@@ -224291,10 +224723,27 @@
 													"additionalProperties": false
 												},
 												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["pull_request"]
+														},
+														"number": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+														}
+													},
+													"required": ["type", "number"],
+													"additionalProperties": false
+												},
+												{
 													"type": "null"
 												}
 											],
-											"description": "Branch or commit to check out. Defaults to the default branch."
+											"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 										},
 										"depth": {
 											"type": "integer",
@@ -224782,10 +225231,27 @@
 															"additionalProperties": false
 														},
 														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["pull_request"]
+																},
+																"number": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+																}
+															},
+															"required": ["type", "number"],
+															"additionalProperties": false
+														},
+														{
 															"type": "null"
 														}
 													],
-													"description": "Branch or commit to check out. Defaults to the default branch."
+													"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 												},
 												"depth": {
 													"type": "integer",
@@ -228053,10 +228519,27 @@
 													"additionalProperties": false
 												},
 												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["pull_request"]
+														},
+														"number": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "The pull request's newest commit is checked out on a local branch named pull/<number>, also when it comes from a fork."
+														}
+													},
+													"required": ["type", "number"],
+													"additionalProperties": false
+												},
+												{
 													"type": "null"
 												}
 											],
-											"description": "Branch or commit to check out. Defaults to the default branch."
+											"description": "Branch, commit or pull request to check out. Defaults to the default branch."
 										},
 										"depth": {
 											"type": "integer",
@@ -229718,7 +230201,8 @@
 													"retries_exhausted",
 													"budget_reached",
 													"budget_unavailable",
-													"refusal"
+													"refusal",
+													"tool_limit"
 												]
 											}
 										},
@@ -230580,7 +231064,8 @@
 											"retries_exhausted",
 											"budget_reached",
 											"budget_unavailable",
-											"refusal"
+											"refusal",
+											"tool_limit"
 										]
 									}
 								},
@@ -233370,8 +233855,8 @@
 									{
 										"type": "integer",
 										"minimum": 30,
-										"maximum": 3600,
-										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										"maximum": 43200,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 									},
 									{
 										"type": "null"
@@ -233385,7 +233870,7 @@
 										"type": "integer",
 										"minimum": 5,
 										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
 									},
 									{
 										"type": "null"
