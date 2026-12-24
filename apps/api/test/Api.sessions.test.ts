@@ -1100,11 +1100,14 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						Effect.sync(() => body.getReader()),
 						(reader) => Effect.promise(() => reader.cancel()),
 					)
-					const first = yield* Effect.promise(() => reader.read()).pipe(
-						Effect.timeout("10 seconds"),
-					)
-					expect(first.done).toBe(false)
-					expect(new TextDecoder().decode(first.value)).toContain("event: session.error")
+					let received = ""
+					while (!received.includes("event: session.error")) {
+						const next = yield* Effect.promise(() => reader.read()).pipe(
+							Effect.timeout("10 seconds"),
+						)
+						expect(next.done).toBe(false)
+						received += new TextDecoder().decode(next.value)
+					}
 					yield* Deferred.await(waiting).pipe(Effect.timeout("10 seconds"))
 					expect(Deferred.isDoneUnsafe(subscribed)).toBe(false)
 					delayed = false
@@ -2283,7 +2286,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("sends SSE keepalive comments while idle and ends the stream once the session is archived", async () => {
+	it("opens an idle stream at once with a keepalive comment and ends it once the session is archived", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
@@ -2353,7 +2356,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(
-						Layer.succeed(SseKeepaliveInterval, "20 millis").pipe(Layer.provideMerge(layer)),
+						Layer.succeed(SseKeepaliveInterval, "1 hour").pipe(Layer.provideMerge(layer)),
 					),
 				),
 			)
