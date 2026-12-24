@@ -153,7 +153,7 @@ export type AutomationObjectShape = {
 	readonly releaseRun: (
 		runId: string,
 		status: "completed" | "failed" | "cancelled",
-	) => Effect.Effect<void>
+	) => Effect.Effect<boolean>
 	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
