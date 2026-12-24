@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema"
 const operation = Schema.Struct({
 	"x-forge-group-name": Schema.optionalKey(Schema.String),
 	"x-forge-method-name": Schema.optionalKey(Schema.String),
+	"x-checkfu-idempotent": Schema.optionalKey(Schema.Boolean),
 	parameters: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ name: Schema.String, in: Schema.String })),
 	),
@@ -23,7 +24,7 @@ const decode = Schema.decodeUnknownSync(
 )
 const snake = (name: string) => name.replaceAll(/[A-Z]/gu, (c) => "_" + c.toLowerCase())
 export const pythonClient = (document: string) => {
-	const routes = new Map<string, readonly [string, string, string, boolean]>()
+	const routes = new Map<string, readonly [string, string, string, boolean, boolean]>()
 	for (const [path, methods] of Object.entries(decode(document).paths)) {
 		for (const [method, op] of Object.entries(methods)) {
 			const group = op["x-forge-group-name"]
@@ -48,6 +49,7 @@ export const pythonClient = (document: string) => {
 				op.parameters?.some(
 					(p) => p.in === "header" && p.name.toLowerCase() === "idempotency-key",
 				) ?? false,
+				op["x-checkfu-idempotent"] ?? ["get", "put", "delete"].includes(method),
 			])
 		}
 	}
