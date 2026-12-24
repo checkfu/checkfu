@@ -382,7 +382,7 @@ interface Conversation {
 }
 
 /** One step of a delivery through the channel. It never holds message content. */
-export interface ChannelEvent {
+interface ChannelEvent {
 	readonly id: string
 	readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
 	readonly at: number

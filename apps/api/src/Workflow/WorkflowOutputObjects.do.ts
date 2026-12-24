@@ -76,7 +76,7 @@ interface WorkflowOutputObjectsShape {
 	) => Effect.Effect<void, WorkflowOutputRefused, RuntimeContext>
 }
 
-export class WorkflowOutputObjects extends Cloudflare.DurableObject<
+class WorkflowOutputObjects extends Cloudflare.DurableObject<
 	WorkflowOutputObjects,
 	WorkflowOutputObjectsShape
 >()("WorkflowOutputObjects") {}

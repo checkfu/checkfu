@@ -32,7 +32,7 @@ const MAX_MEMORY_READ_BATCH_BYTES = 512 * 1024
 const MAX_MEMORY_READ_BATCH_FILES = 32
 const textDecoder = new TextDecoder()
 
-export interface MaterializedSkill {
+interface MaterializedSkill {
 	readonly name: string
 	readonly content: string
 	readonly files?: ReadonlyArray<MaterializedFile>
@@ -49,7 +49,7 @@ const fitsPosixPathSegments = (relativePath: string): boolean =>
 		.every((segment) => textEncoder.encode(segment).byteLength <= MAX_POSIX_SEGMENT_BYTES)
 
 /** A mounted file's bytes left in storage, read in bounded parts while it is written. */
-export interface StoredContent {
+interface StoredContent {
 	readonly _tag: "Stored"
 	readonly size: number
 	readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array | null, SandboxError>
@@ -57,17 +57,17 @@ export interface StoredContent {
 
 type MountContent = string | Uint8Array | StoredContent
 
-export interface MaterializedFile {
+interface MaterializedFile {
 	readonly relativePath: string
 	readonly content: MountContent
 }
 
-export interface MaterializedMountEntry {
+interface MaterializedMountEntry {
 	readonly name: string
 	readonly files: ReadonlyArray<MaterializedFile>
 }
 
-export interface MaterializedMemoryStore {
+interface MaterializedMemoryStore {
 	readonly name: string
 	readonly access: "read_write" | "read_only"
 	readonly files: ReadonlyArray<{

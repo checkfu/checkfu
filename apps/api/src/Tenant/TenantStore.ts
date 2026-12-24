@@ -44,7 +44,7 @@ export * from "./TenantResourceStore.ts"
 export * from "./TenantVaultStore.ts"
 
 /** Prefix prepended to tenant-routed API keys (`cfk_<tenantId>.<secret>`). */
-export const TENANT_KEY_PREFIX = "cfk_"
+const TENANT_KEY_PREFIX = "cfk_"
 /** Retention window in milliseconds for workspace audit hash-chain records (30 days). */
 export const AUDIT_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for tenant control-plane idempotency keys (24 hours). */
@@ -56,7 +56,7 @@ export const USAGE_LEDGER_RETENTION_DAYS = 35
 /** Days of `usage_day_totals` rollup rows kept. */
 export const USAGE_DAILY_RETENTION_DAYS = 400
 /** Most groups one grouped usage read returns. */
-export const MAX_USAGE_GROUPS = 100
+const MAX_USAGE_GROUPS = 100
 /** Grace window in milliseconds before soft-deleted `listing` tombstones are pruned (30 days). */
 export const LISTING_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for superseded or deleted webhook subscription history rows (30 days). */
@@ -70,7 +70,7 @@ export const TENANT_RETENTION_CONTINUATION_DELAY_MS = 5000
 /** Alarm job kind used by `TenantDO` to expire rotated previous webhook secrets. */
 export const TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
 /** Workspaces whose storage one pass of the daily storage count measures. */
-export const TENANT_STORAGE_COUNT_BATCH = 20
+const TENANT_STORAGE_COUNT_BATCH = 20
 /** Alarm job kind used by `TenantDO` for the daily count of each workspace's stored bytes. */
 export const TENANT_STORAGE_COUNT_JOB_KIND = "tenant_storage_count"
 /**
@@ -89,11 +89,11 @@ const KEPT_AFTER_ERASURE = new Set([
 ])
 
 /** Singleton `alarm_jobs` identifier for the daily storage count. */
-export const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
+const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 /** Alarm job kind used by `TenantDO` for recurring retention pruning. */
-export const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
+const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
-export const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
+const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
 
 /** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
@@ -242,7 +242,7 @@ export interface TenantUsageLedgerRow {
 
 /** Time a session's machine spent running one tool call, recorded once per call. */
 /** What a time usage row measured: a session's machine running a tool call, or its agent running a turn. */
-export type TenantTimeMeter = "machine" | "agent"
+type TenantTimeMeter = "machine" | "agent"
 
 const TIME_USAGE_TABLE = {
 	machine: "machine_usage",
@@ -279,10 +279,10 @@ export interface TenantUsageListOptions {
 }
 
 /** Dimension a usage read can be grouped by. */
-export type TenantUsageGroupBy = "agent" | "model" | "session" | "actor"
+type TenantUsageGroupBy = "agent" | "model" | "session" | "actor"
 
 /** Totals of one group of a grouped usage read; an empty key is a request with no such resource. */
-export interface TenantUsageGroup extends TenantUsageTotals {
+interface TenantUsageGroup extends TenantUsageTotals {
 	readonly key: string
 }
 

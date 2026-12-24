@@ -10,7 +10,7 @@ import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.
 const STOP_PAGE_SIZE = 25
 const UNSETTLED_RUNS = ["queued", "running", "waiting"]
 /** How long after the pause a turn that began before it can take to show as running in the listing. */
-export const WORKSPACE_STOP_SETTLE_MS = 5000
+const WORKSPACE_STOP_SETTLE_MS = 5000
 
 /** One page of a workspace stop: which listing it walks and where the last page ended. */
 export const WorkspaceStopStep = Schema.Struct({

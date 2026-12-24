@@ -116,9 +116,9 @@ export const DELETION_CLEANUP_JOB_ID = "session:deletion-cleanup"
 /** Stable `alarm_jobs.kind` for a session's durable deletion cleanup alarm. */
 export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 /** Stable `alarm_jobs.job_id` for stopping an archived session's turn and discarding its workspace. */
-export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
+const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 /** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
-export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
 const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
@@ -143,9 +143,9 @@ const sha256Hex = async (text: string): Promise<string> =>
 const callbackToken = (): string =>
 	`tcb_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 /** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
-export const CREATION_JOB_ID = "session:creation"
+const CREATION_JOB_ID = "session:creation"
 /** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
-export const CREATION_JOB_KIND = "session_creation"
+const CREATION_JOB_KIND = "session_creation"
 // An operation still running in this isolate finishes its own teardown; its alarm job waits this
 // long before taking over, and takes over at once in an isolate that never saw the operation.
 const INLINE_TEARDOWN_HOLD_MS = 120_000

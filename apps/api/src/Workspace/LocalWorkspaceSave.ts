@@ -45,7 +45,7 @@ export const localIsWorkspace = (save: LocalSave | undefined, agentCommit: strin
 	agentCommit === undefined ||
 	(save !== undefined && (save._tag === "Saved" ? save.commit : save.base) === agentCommit)
 
-export interface LocalSaveRepo {
+interface LocalSaveRepo {
 	readonly unsentBlobs: (
 		refName: string,
 		shas: ReadonlyArray<string>,

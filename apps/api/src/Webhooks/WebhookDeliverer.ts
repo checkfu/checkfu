@@ -27,17 +27,13 @@ import {
 import type {
 	EnqueueWebhookDeliveryInput,
 	ListWebhookDeliveriesQuery,
-	WebhookDispatchGuardFn,
 } from "./WebhookDeliveryStore.ts"
 import type * as WebhookEgressModule from "./WebhookEgress.ts"
 import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
-export { WebhookDispatchGuard }
-export type { WebhookDispatchGuardFn }
+const WEBHOOK_DELIVERER_CLASS = "WebhookDeliverer"
 
-export const WEBHOOK_DELIVERER_CLASS = "WebhookDeliverer"
-
-export const WebhookDeliveryRequiresProxy = Context.Reference(
+const WebhookDeliveryRequiresProxy = Context.Reference(
 	"@checkfu/api/Webhooks/DeliveryRequiresProxy",
 	{ defaultValue: () => false },
 )

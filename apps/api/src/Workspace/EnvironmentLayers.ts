@@ -17,7 +17,7 @@ const LAYER_MS = 15 * 60 * 1000
 const BUILD_SUFFIX = "/layer-build"
 const MARKER = "/var/lib/checkfu-layer-start"
 /** Where a machine keeps its base image's fingerprint, read once before its first setup. */
-export const BASE_IMAGE_RECORD = "/var/lib/checkfu-base-image"
+const BASE_IMAGE_RECORD = "/var/lib/checkfu-base-image"
 const STAGING = "/tmp/checkfu-layer-"
 const PRUNED = [
 	"/proc",
@@ -74,14 +74,14 @@ export const LayerManifest = Schema.Struct({
 export type LayerManifest = typeof LayerManifest.Type
 
 /** Stored record of a layer whose build failed, and when it may be built again. */
-export const LayerFailure = Schema.Struct({
+const LayerFailure = Schema.Struct({
 	step: Schema.Literals(["start", ...SETUP_PACKAGE_MANAGERS, "script"]),
 	tail: Schema.String,
 	failures: Schema.Int,
 	retry_at: Schema.Int,
 })
 /** Stored record of a layer whose build failed. */
-export type LayerFailure = typeof LayerFailure.Type
+type LayerFailure = typeof LayerFailure.Type
 
 const StoredSnapshot = Schema.Struct({
 	id: Schema.NonEmptyString,
@@ -110,7 +110,7 @@ export interface LayerStore {
 }
 
 /** A stored layer lost a part, as when its objects expire one by one; it counts as missing. */
-export class LayerPartMissing extends Data.TaggedError("LayerPartMissing")<{
+class LayerPartMissing extends Data.TaggedError("LayerPartMissing")<{
 	readonly message: string
 }> {}
 
@@ -161,14 +161,14 @@ export const layerPrefix = (environmentId: string, plan: string, fingerprint: st
 	`${ENVIRONMENT_LAYER_ROOT}${environmentId}/${plan}/${fingerprint}/`
 
 /** Name of the stored object holding one part of a layer. */
-export const layerPartKey = (prefix: string, part: number): string =>
+const layerPartKey = (prefix: string, part: number): string =>
 	`${prefix}part-${String(part).padStart(6, "0")}`
 
 /** Name of the stored object holding a layer's manifest. */
-export const layerManifestKey = (prefix: string): string => `${prefix}manifest.json`
+const layerManifestKey = (prefix: string): string => `${prefix}manifest.json`
 
 /** Name of the stored object recording a layer's failed build. */
-export const layerFailureKey = (prefix: string): string => `${prefix}failure.json`
+const layerFailureKey = (prefix: string): string => `${prefix}failure.json`
 
 /** Content digest of what setup installs; equal plans share one layer. */
 export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
@@ -346,10 +346,7 @@ export const buildLayer = async (
 }
 
 /** Packs every file changed since the layer marker, in parts small enough for one machine call. */
-export async function* captureLayer(
-	sandbox: Sandbox,
-	signal?: AbortSignal,
-): AsyncGenerator<Uint8Array> {
+async function* captureLayer(sandbox: Sandbox, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
 	const staging = `${STAGING}${crypto.randomUUID()}`
 	try {
 		const packed = await run(
@@ -372,7 +369,7 @@ export async function* captureLayer(
 }
 
 /** Unpacks a stored layer over a machine of the same base image. */
-export const restoreLayer = async (
+const restoreLayer = async (
 	sandbox: Sandbox,
 	parts: AsyncIterable<Uint8Array>,
 	signal?: AbortSignal,

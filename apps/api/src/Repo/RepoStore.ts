@@ -31,19 +31,19 @@ export const MAX_CACHED_BLOB_BYTES = 256 * 1024
 /** Largest blob a lineage stores (512 MiB). A blob over `MAX_CACHED_BLOB_BYTES` streams to R2. */
 export const MAX_BLOB_BYTES = 512 * 1024 * 1024
 /** Default per-lineage SQLite blob LRU cache budget (256 MiB). */
-export const DEFAULT_MAX_SQLITE_CACHE_BYTES = 256 * 1024 * 1024
+const DEFAULT_MAX_SQLITE_CACHE_BYTES = 256 * 1024 * 1024
 /** Maximum concurrent R2 requests permitted within a single `RepoLineageDO` invocation. */
 export const MAX_R2_CONCURRENCY = 6
 /** Maximum number of R2 outbox uploads drained per alarm tick. */
-export const MAX_R2_OUTBOX_BATCH = 500
+const MAX_R2_OUTBOX_BATCH = 500
 /** Default cap on R2 blob fetches during a single `grepRef` scan. */
-export const DEFAULT_GREP_MAX_R2_FETCHES = 24
+const DEFAULT_GREP_MAX_R2_FETCHES = 24
 /** Default cap on total bytes scanned during a single `grepRef` call (4 MiB). */
-export const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
+const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
 /** How far back in a ref's history `restoreCommit` looks for its target. */
 const MAX_RESTORE_HISTORY = 10_000
 /** Default maximum matching lines returned by `grepRef`. */
-export const DEFAULT_GREP_MAX_MATCHES = 200
+const DEFAULT_GREP_MAX_MATCHES = 200
 
 /**
  * Maximum UTF-8 size of a tree's root, the list of its chunks. A root is one SQLite row, and a
@@ -276,7 +276,7 @@ export interface RefRecord {
 const holdsGitData = (path: string) => path.split("/").includes(".git")
 
 /** Single matching line returned by `grepRef`. */
-export interface GrepMatch {
+interface GrepMatch {
 	readonly path: string
 	readonly line: number
 	readonly text: string
@@ -342,7 +342,7 @@ export interface ApplyFileChangesInput {
 export type OutboxFlushReport = SqlOutboxDrainResult
 
 /** Runs an async worker over `items` with concurrency bounded by `MAX_R2_CONCURRENCY`. */
-export const runBoundedConcurrency = async <T, R>(
+const runBoundedConcurrency = async <T, R>(
 	items: ReadonlyArray<T>,
 	limit: number,
 	worker: (item: T) => Promise<R>,

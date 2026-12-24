@@ -6,13 +6,11 @@ import {
 	workspaceOutputLimits,
 } from "@checkfu/pi/workspace"
 export {
-	WORKSPACE_EXTENSION,
 	toolParameters,
 	MAX_INLINE_IMAGE_BYTES,
 	COMMAND_HEAD_BYTES,
 	COMMAND_TAIL_BYTES,
 	COMMAND_OUTPUT_LINES,
-	READ_PAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
 	workspaceOutputLimits,
 } from "@checkfu/pi/workspace"
@@ -428,7 +426,7 @@ export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined 
 }
 
 /** The directories the file tools and the machine both see; anywhere else, only bash reaches the machine. */
-export const SHARED_FILE_ROOTS = [
+const SHARED_FILE_ROOTS = [
 	WORKING_DIRECTORY,
 	SESSION_OUTPUTS_PATH,
 	FILE_MOUNT_ROOT,
