@@ -259,4 +259,85 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			close()
 		}
 	})
+
+	it("reads rare events, a fork's cut and spilled results through indexes, not the whole log", async () => {
+		const { sql, db, close } = makeCountedDoSql()
+		const plans: Array<string> = []
+		const store = makeSessionStore({
+			...sql,
+			exec: (query, ...bindings) => {
+				if (/^(SELECT|WITH)/.test(query)) {
+					for (const row of db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...bindings)) {
+						plans.push(String(row["detail"]))
+					}
+				}
+				return sql.exec(query, ...bindings)
+			},
+		})
+		const plansOf = <A>(run: () => A) => {
+			plans.length = 0
+			run()
+			return plans.join("\n")
+		}
+		try {
+			store.initSession(initInput("sess_plans"))
+			await store.appendEvent({
+				eventId: "evt_1",
+				turn: 1,
+				type: "user.message",
+				payload: { content: [{ type: "text", text: "hello" }] },
+			})
+			expect(
+				plansOf(() => store.listEvents({ types: ["session.error"], order: "desc" })),
+			).toContain("events_sparse_idx")
+			expect(plansOf(() => store.listEvents({ types: ["user.message"], afterSeq: 0 }))).toContain(
+				"events_sparse_idx",
+			)
+			expect(plansOf(() => store.latestTerminatedEvent())).toContain("events_sparse_idx")
+			const fork = plansOf(() => store.exportForkSnapshot(1))
+			expect(fork).toContain("events_commit_idx")
+			expect(fork).toContain("events_sparse_idx")
+			expect(plansOf(() => store.searchHistory({ terms: ["hello"] }))).toContain(
+				"events_spilled_idx",
+			)
+		} finally {
+			close()
+		}
+	})
+
+	it("stops reading a page of large events at its byte budget", async () => {
+		const { sql, close } = makeCountedDoSql()
+		let read = 0
+		const counted = function* <A>(rows: Iterable<A>) {
+			for (const row of rows) {
+				read += 1
+				yield row
+			}
+		}
+		const store = makeSessionStore({
+			...sql,
+			exec: (query, ...bindings) => counted(sql.exec(query, ...bindings)),
+		})
+		try {
+			store.initSession(initInput("sess_page"))
+			for (let index = 0; index < 20; index += 1) {
+				await store.appendEvent({
+					eventId: `evt_${index}`,
+					turn: 1,
+					type: "agent.message",
+					payload: { text: "x".repeat(1000) },
+				})
+			}
+			read = 0
+			const page = store.listEvents({ limit: 20, maxBytes: 2500 })
+			expect(page.data.map((event) => event.seq)).toEqual([1, 2])
+			expect(page).toMatchObject({ hasMore: true, nextAfterSeq: 2 })
+			expect(read).toBe(3)
+			const rest = store.listEvents({ limit: 18, afterSeq: 2 })
+			expect(rest.data).toHaveLength(18)
+			expect(rest).toMatchObject({ hasMore: false, nextAfterSeq: null })
+		} finally {
+			close()
+		}
+	})
 })
