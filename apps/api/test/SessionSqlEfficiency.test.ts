@@ -321,13 +321,11 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			expect(store.getTurnActor(4)).toBe("due")
 			end()
 
-			// Waiting without an event of its own, so the turn is the first stored message's.
+			// Waiting without an event of its own, so it has no sender and its turn is nobody else's.
 			await send("no_event", { awaitingAdmission: true, eventPayload: undefined })
-			expect(await send("frank")).toMatchObject({
-				turn: 5,
-				priorInputs: [{ event_id: "no_event" }],
-			})
-			expect(store.getTurnActor(5)).toBe("frank")
+			expect(await send("frank")).toMatchObject({ status: "queued", turn: 6, startsWaiting: true })
+			expect(store.getTurnActor(5)).toBeNull()
+			expect(store.getTurnActor(6)).toBe("frank")
 		} finally {
 			close()
 		}
