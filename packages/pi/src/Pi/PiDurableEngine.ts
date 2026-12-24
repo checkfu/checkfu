@@ -97,6 +97,7 @@ import type {
 	ContextChangeResult,
 	ConversationCut,
 	McpServerError,
+	ModelFallback,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 } from "../Harness/TurnContract.ts"
@@ -157,6 +158,8 @@ export interface PiDurableBackend {
 	) => Promise<A>
 	readonly mcpToolOf?: McpToolOf
 	readonly mcpErrors?: (turn: number) => ReadonlyArray<McpServerError>
+	/** The moves to a backup model the operation made in its current segment. */
+	readonly modelFallbacks?: (operationId: string) => ReadonlyArray<ModelFallback>
 }
 
 type InputSubmission = Extract<SubmissionRecord, { readonly type: "input" }>
@@ -1596,7 +1599,11 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				}
 			})
 			const timing = backend.turnTiming?.report(operationId)
+			const model_fallbacks = (backend.modelFallbacks?.(operationId) ?? []).map(
+				({ from, to, error_type }) => ({ from, to, error_type }),
+			)
 			const reports = {
+				...(model_fallbacks.length === 0 ? {} : { model_fallbacks }),
 				...(tool_events.length === 0 ? {} : { tool_events }),
 				...(mcp_errors.length === 0 ? {} : { mcp_errors }),
 				...(timing === undefined ? {} : { timing }),

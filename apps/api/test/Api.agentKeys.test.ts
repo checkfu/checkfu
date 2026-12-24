@@ -74,6 +74,13 @@ it("keeps one agent under a caller's key and saves a version only for a change",
 				expect(changed.body.model.effort ?? null).toBeNull()
 				expect((yield* call("GET", path)).body).toEqual(changed.body)
 				expect((yield* call("GET", `/v1/agents/${first.body.id}`)).body).toEqual(changed.body)
+				const fallbacks = [{ id: "gpt-4.1" }]
+				const backed = yield* call("PUT", path, {
+					...body,
+					model: { id: "gpt-4o-mini", fallbacks },
+				})
+				expect(backed.body.model).toMatchObject({ fallbacks })
+				expect((yield* call("PUT", path, body)).body.model).not.toHaveProperty("fallbacks")
 				expect((yield* call("PUT", "/v1/agents/by-key/other", body)).body.id).not.toBe(
 					first.body.id,
 				)

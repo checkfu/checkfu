@@ -58,6 +58,7 @@ import {
 	AgentEffort,
 	BudgetStop,
 	DEFAULT_WORKSPACE_ID,
+	MachineUseReason,
 	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_SESSION_ARTIFACTS,
 	MAX_SESSION_FILES,
@@ -74,6 +75,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
+	AgentModelWithFallbacks,
 	SessionAgentOverrides,
 	ContentBlock,
 	SessionEventType,
@@ -187,7 +189,8 @@ import {
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
 import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
-import { UsageStore } from "../Usage/UsageStore.ts"
+import type { ProcessCall } from "../Workspace/WorkspaceShapes.ts"
+import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
@@ -210,6 +213,7 @@ import { makeSessionInputs, repositoryName, withAgentMounts } from "../Session/S
 import {
 	CheckfuApi,
 	CursorFromString,
+	DEFAULT_PROCESS_SECONDS,
 	SendSessionEventReceipt,
 	SessionEvent,
 	SessionEventTypes,
@@ -319,6 +323,9 @@ const decodeCursor = Schema.decodeEffect(CursorFromString)
 
 const SSE_KEEPALIVE_FRAME = ": keepalive\n\n"
 const reusedEventId = reject(409, "Event id was already used for a different event.")
+const noProcess = (id: string) =>
+	reject(404, `The session's machine has no background process ${id}.`, { resource_id: id })
+
 const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: number) =>
 	reject(
 		429,
@@ -742,10 +749,14 @@ export type DomainSessionEvent = {
 	readonly rejected?: unknown
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
+	readonly reason?: unknown
 	readonly subagent_session_id?: unknown
 	readonly subagent_turn?: unknown
 	readonly subagent_stop_reason?: unknown
 	readonly subagent_usage?: unknown
+	readonly from?: unknown
+	readonly to?: unknown
+	readonly error_type?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
@@ -760,6 +771,7 @@ export type DomainSessionEvent = {
 }
 
 const decodeMachineTime = Schema.decodeUnknownOption(MachineTime)
+const isMachineUseReason = Schema.is(MachineUseReason)
 const machineTime = (stored: unknown) =>
 	Option.match(decodeMachineTime(stored), {
 		onNone: () => ({}),
@@ -1240,6 +1252,14 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.model_fallback":
+			return {
+				...base,
+				type,
+				from: typeof parsed.from === "string" ? parsed.from : "",
+				to: typeof parsed.to === "string" ? parsed.to : "",
+				error_type: typeof parsed.error_type === "string" ? parsed.error_type : "unknown_error",
+			}
 		case "session.subagent_idle":
 			return {
 				...base,
@@ -1252,6 +1272,14 @@ const storedEventOf = (
 						? null
 						: { type: normalizeIdleStopType(extractStopReasonType(parsed.subagent_stop_reason)) },
 				subagent_usage: extractModelUsage(parsed.subagent_usage),
+			}
+		case "session.machine_used":
+			return {
+				...base,
+				type,
+				reason: isMachineUseReason(parsed.reason) ? parsed.reason : "request",
+				machine: { started_at: base.processed_at, duration_ms: 0 },
+				...machineTime(parsed.machine),
 			}
 		case "session.error": {
 			const errVal = parsed.error
@@ -1901,6 +1929,45 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
+		const processOf = (id: SessionId, call: ProcessCall) =>
+			Effect.gen(function* () {
+				const session = yield* existing(id)
+				if (session.status === "terminated") {
+					return yield* reject(409, `Session ${id} is terminated.`)
+				}
+				if (Option.isNone(workspaces)) {
+					return yield* reject(503, "The session's workspace cannot be reached here.")
+				}
+				const answer = yield* workspaces.value
+					.workspaceProcess(id, { turn: session.turn }, call)
+					.pipe(
+						Effect.catchTag("HarnessCallFailed", () =>
+							reject(503, "The session's machine could not be reached. Try again."),
+						),
+					)
+				if (answer.type === "refused") {
+					return yield* reject(409, answer.message)
+				}
+				return answer
+			})
+		// Machine time started here is refused by a spent budget, as a turn that would use it is.
+		const requireMachineBudget = (id: SessionId) =>
+			Effect.gen(function* () {
+				const session = yield* existing(id)
+				const admission = yield* workspaceBudgetAdmission({
+					workspaceId: session.workspace_id,
+					agentId: session.agent_id,
+					sessionId: id,
+					nowMs: yield* Clock.currentTimeMillis,
+				})
+				if (admission === "blocked") {
+					return yield* reject(429, "A budget that applies to the session is spent.")
+				}
+				if (admission === "unavailable" || admission === "unpriced") {
+					return yield* reject(503, "The session's budgets could not be read. Try again.")
+				}
+			})
+
 		const existingWithDetails = (id: SessionId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2069,6 +2136,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
+		const checkOverrideModel = (
+			selectedHarness: AgentHarness,
+			model: typeof AgentModelWithFallbacks.Type,
+			agent: AgentVersionSnapshot,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.forEach(
+				[model, ...(model.fallbacks ?? [])],
+				({ id }) => checkRuntime(selectedHarness, id, agent, workspaceId),
+				{ discard: true },
+			)
+
 		/** A session's overrides with what is asked put over them, key by key, and checked. */
 		const mergeOverrides = (
 			session: SessionViewSnapshot,
@@ -2096,7 +2175,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const withChoices = {
 					...rest,
 					...(effort === undefined || effort === null ? {} : { effort }),
-					...(model === undefined ? {} : { model: { id: model.id } }),
+					...(model === undefined ? {} : { model }),
 					...(asked.system === undefined ? {} : { system: asked.system }),
 				}
 				if (!toolsAsked && model === undefined) {
@@ -2112,7 +2191,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
 				}
 				if (model !== undefined) {
-					yield* checkRuntime(selectedHarness, model.id, agent, session.workspace_id)
+					yield* checkOverrideModel(selectedHarness, model, agent, session.workspace_id)
 				}
 				if (!toolsAsked) {
 					return { overrides: encodeSessionOverrides(withChoices) ?? null, model }
@@ -2459,7 +2538,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? undefined
 						: normalizeAgentModel(askedOverrides.model)
 				const chosen = {
-					...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
+					...(overrideModel === undefined ? {} : { model: overrideModel }),
 					...(askedOverrides?.effort === undefined ? {} : { effort: askedOverrides.effort }),
 					...(askedOverrides?.system === undefined ? {} : { system: askedOverrides.system }),
 				}
@@ -2738,7 +2817,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (!isAgentHarness(pinnedReady.harness)) {
 						return yield* reject(400, `Agent ${agentId} has no available harness.`)
 					}
-					yield* checkRuntime(pinnedReady.harness, overrideModel.id, pinnedReady, workspaceId)
+					yield* checkOverrideModel(pinnedReady.harness, overrideModel, pinnedReady, workspaceId)
 				}
 				let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 				if (imageCount > 0) {
@@ -5345,6 +5424,66 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						sha256: yield* Effect.promise(() => sha256Of(content)),
 						commit,
 					}
+				}).pipe(handled),
+			)
+			.handle("listProcesses", ({ params }) =>
+				Effect.gen(function* () {
+					const answer = yield* processOf(params.session_id, { type: "list" })
+					return {
+						data: (answer.type === "list" ? answer.processes : []).map((process) => ({
+							type: "session_process" as const,
+							id: process.id,
+							command: process.command,
+							started_by: process.startedBy,
+							status: process.status,
+							exit_code: process.exitCode,
+						})),
+					}
+				}).pipe(handled),
+			)
+			.handle("startProcess", ({ params, payload }) =>
+				Effect.gen(function* () {
+					yield* requireMachineBudget(params.session_id)
+					const answer = yield* processOf(params.session_id, {
+						type: "start",
+						command: payload.command,
+						...(payload.cwd === undefined ? {} : { cwd: payload.cwd }),
+						maxSeconds: payload.max_seconds ?? DEFAULT_PROCESS_SECONDS,
+					})
+					return answer.type === "started"
+						? { type: "session_process_started" as const, id: answer.id }
+						: yield* reject(500, "The process could not be started.")
+				}).pipe(handled),
+			)
+			.handle("readProcessOutput", ({ params, query }) =>
+				Effect.gen(function* () {
+					const answer = yield* processOf(params.session_id, {
+						type: "read",
+						id: params.process_id,
+						offset: Number(query.after ?? 0),
+					})
+					return answer.type === "output"
+						? {
+								type: "session_process_output" as const,
+								id: params.process_id,
+								status: answer.status,
+								exit_code: answer.exitCode,
+								text: answer.text,
+								next: answer.next,
+								size: answer.size,
+							}
+						: yield* noProcess(params.process_id)
+				}).pipe(handled),
+			)
+			.handle("stopProcess", ({ params }) =>
+				Effect.gen(function* () {
+					const answer = yield* processOf(params.session_id, {
+						type: "stop",
+						id: params.process_id,
+					})
+					return answer.type === "stopped"
+						? { type: "session_process_stopped" as const, id: params.process_id }
+						: yield* noProcess(params.process_id)
 				}).pipe(handled),
 			)
 			.handle("deleteWorkspaceFile", ({ params, query }) =>

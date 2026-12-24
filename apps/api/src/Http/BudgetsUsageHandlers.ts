@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Schema from "effect/Schema"
+import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
@@ -13,7 +14,7 @@ import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import type { UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, randomId, reject, rejectArchived } from "./HttpHelpers.ts"
+import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
@@ -68,6 +69,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 		const tenants = yield* TenantClient
 		const runner = yield* SessionRunner
 		const random = yield* SecureRandom.SecureRandom
+		const digest = yield* Digest.Digest
 
 		const requireTarget = (kind: "agent" | "session", id: string, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -100,7 +102,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 			})
 
 		return handlers
-			.handle("create", ({ payload }) =>
+			.handle("create", ({ headers, payload }) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
@@ -141,10 +143,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						}
 						const windowKind = payload.window_kind ?? "monthly"
 						const nowMs = yield* Clock.currentTimeMillis
-						const id = BudgetId.make(yield* randomId(random, "bdg"))
-						const result = yield* tenants.forTenant(workspaceId).createWorkspaceBudget({
-							id,
-							workspace_id: workspaceId,
+						const definition = {
 							name,
 							scope_kind: scopeKind,
 							scope_resource_id: scopeResourceId,
@@ -153,17 +152,44 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							soft_limit: softLimit,
 							hard_limit: hardLimit,
 							action: payload.action ?? "alert",
+						} as const
+						const key = headers["idempotency-key"]
+						const claim =
+							key === undefined
+								? undefined
+								: {
+										idempotency_key_hash: yield* sha256Json(digest, [
+											"budget-create-key",
+											workspaceId,
+											key,
+										]),
+										fingerprint: yield* sha256Json(digest, definition),
+									}
+						const id = BudgetId.make(
+							claim === undefined
+								? yield* randomId(random, "bdg")
+								: `bdg_${claim.idempotency_key_hash.slice(0, 24)}`,
+						)
+						const result = yield* tenants.forTenant(workspaceId).createWorkspaceBudget({
+							id,
+							workspace_id: workspaceId,
+							...definition,
 							period_key: budgetPeriodKey(windowKind, nowMs),
+							...claim,
 						})
 						if (!result.ok) {
-							return yield* rejectBudgetMutation(id, result.error)
+							return yield* result.error === "idempotency_reused"
+								? reusedKey
+								: rejectBudgetMutation(id, result.error)
 						}
-						yield* appendWorkspaceAudit({
-							workspace_id: workspaceId,
-							action: "budget.created",
-							resource_id: id,
-							detail: { name, scope_kind: scopeKind, hard_limit: hardLimit },
-						})
+						if (result.created) {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "budget.created",
+								resource_id: id,
+								detail: { name, scope_kind: scopeKind, hard_limit: hardLimit },
+							})
+						}
 						return budgetResource(result.budget, nowMs)
 					}),
 				),
