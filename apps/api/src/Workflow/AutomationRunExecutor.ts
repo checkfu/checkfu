@@ -4092,6 +4092,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					delivery: input.delivery,
 					slot_id: input.receipt_id,
 				}),
+				Effect.map(
+					tenants.forTenant(input.workspace_id).getMcpEventSubscription(input.subscription_id),
+					(current) =>
+						current !== null && current.status !== "revoked" && current.status !== "erased",
+				),
 			)
 			if (started.status === "not_found" || started.status === "archived") {
 				return { status: "not_found" as const }

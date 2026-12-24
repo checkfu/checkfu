@@ -468,12 +468,30 @@ const firedEvent = Effect.fnUntraced(function* () {
 		reuseKey: null,
 		scheduleCron: null,
 	})
+	const subscription_id = "inb_mcp_copies"
+	const tenant = (yield* TenantClient).forTenant(workspace_id)
+	yield* tenant.configureMcpEventSubscription({
+		id: subscription_id,
+		configuration: {
+			automation_id,
+			workspace_id,
+			vault_id: VaultId.make("vlt_copies"),
+			credential_id: CredentialId.make("vcrd_copies"),
+			event: "record.updated",
+			address: "https://tools.example.com/mcp",
+			callback_url: "https://hooks.example.com/mcp",
+			arguments_json: "{}",
+			credential_revision: "revision-one",
+			reconcile_by_subscribe: false,
+		},
+	})
 	const executor = yield* AutomationRunExecutor
 	return {
 		automation,
+		revoke: tenant.revokeMcpEventSubscription(subscription_id),
 		fire: executor.fireMcpEvent({
 			receipt_id: "mcp_event_copied",
-			subscription_id: "inb_mcp_copies",
+			subscription_id,
 			automation_id,
 			workspace_id,
 			delivery_digest: "digest",
@@ -499,6 +517,43 @@ it.live("starts one run for two copies of an event that arrive at once", () => {
 		expect(first.status).toBe("fired")
 		expect(copy).toEqual(first)
 		expect((yield* automation.getDetails()).runs_count).toBe(1)
+	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
+})
+
+it.live("starts no run for a copy whose subscription was revoked while it waited", () => {
+	const started = Deferred.makeUnsafe<void>()
+	const waiting = Deferred.makeUnsafe<void>()
+	const lost = Deferred.makeUnsafe<void>()
+	const env = makeCallbackTestLayer(Date.now, (client) => ({
+		...client,
+		forRun: (id) => {
+			const run = client.forRun(id)
+			return {
+				...run,
+				getRun: () => Effect.tap(run.getRun(), () => Deferred.succeed(waiting, undefined)),
+				initRun: (input) =>
+					Effect.gen(function* () {
+						if (yield* Deferred.isDone(lost)) {
+							return yield* run.initRun(input)
+						}
+						yield* Deferred.succeed(started, undefined)
+						yield* Deferred.await(lost)
+						return yield* Effect.die(new Error("The run object was reset"))
+					}),
+			}
+		},
+	}))
+	return Effect.gen(function* () {
+		const { automation, fire, revoke } = yield* firedEvent()
+		const failing = yield* Effect.forkChild(Effect.exit(fire))
+		yield* Deferred.await(started)
+		const copy = yield* Effect.forkChild(fire)
+		yield* Deferred.await(waiting)
+		yield* revoke
+		yield* Deferred.succeed(lost, undefined)
+		expect((yield* Fiber.join(failing))._tag).toBe("Failure")
+		expect(yield* Fiber.join(copy)).toEqual({ status: "not_found" })
+		expect(yield* automation.listMcpEventFirings("inb_mcp_copies", 500)).toEqual([])
 	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 })
 

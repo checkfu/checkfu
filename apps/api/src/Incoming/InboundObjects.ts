@@ -365,6 +365,7 @@ const inboundObject = Effect.gen(function* () {
 						...(delivery === undefined ? {} : { delivery }),
 						slot_id: commandId,
 					}),
+					Effect.map(loadBinding(bindingId), (current) => (current ?? null) !== null),
 				)
 				if (started.status === "not_found" || started.status === "archived") {
 					return null
@@ -422,11 +423,12 @@ const inboundObject = Effect.gen(function* () {
 								: "This automation is paused.",
 					})
 				}
-				return run === null
-					? response(404, { error: "Automation not found." })
-					: response(200, {
-							run_id: run.runId ?? automationRunId(automation, run.number),
-						})
+				if (run === null) {
+					return ((yield* loadBinding(id)) ?? null) === null
+						? missing
+						: response(404, { error: "Automation not found." })
+				}
+				return response(200, { run_id: run.runId ?? automationRunId(automation, run.number) })
 			})
 
 			const dispatchCatalogBatch = Effect.fnUntraced(function* (
