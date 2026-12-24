@@ -30,7 +30,8 @@ const correctionPrompt = (
 ): string =>
 	`${CORRECTION_PREFIX}${correction} of ${retries}).\n${errors.map((error) => `- ${error}`).join("\n")}\nReply again with only the corrected JSON value.`
 
-const correctionNumber = (text: string): number => {
+/** Which correction a user message is, or 0 when the run did not send it. */
+export const correctionNumber = (text: string): number => {
 	if (!text.startsWith(CORRECTION_PREFIX)) {
 		return 0
 	}
