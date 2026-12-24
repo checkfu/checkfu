@@ -193,6 +193,8 @@ const automationClientLayer = AutomationClientLive.pipe(
 const unavailableRunExecutor = () =>
 	Effect.die(new Error("Unexpected AutomationRunExecutor call in ScheduleArmingFixture."))
 
+const readPoll = (url: string) => fetch(url)
+
 const fixtureExecutorLayer = Layer.effect(
 	AutomationRunExecutor,
 	Effect.gen(function* () {
@@ -209,8 +211,13 @@ const fixtureExecutorLayer = Layer.effect(
 			eraseAutomation: unavailableRunExecutor,
 			eraseRun: unavailableRunExecutor,
 			recoverRun: unavailableRunExecutor,
-
-			pollAutomation: unavailableRunExecutor,
+			// Each poll reads the test's provider, which can hold it, and asks for no other poll of its own.
+			pollAutomation: ({ pollingJson, scheduledAt }) =>
+				Effect.gen(function* () {
+					const provider = yield* Config.String("OAUTH_PROVIDER_URL").pipe(Effect.orDie)
+					yield* Effect.promise(() => readPoll(`${provider}/${pollingJson}`))
+					return { type: "arm", dueAt: scheduledAt + 3_600_000 } as const
+				}),
 			fireMcpEvent: (input) =>
 				Effect.gen(function* () {
 					const stub = automations.forAutomation(input.automation_id)
@@ -410,6 +417,15 @@ export default ScheduleArmingFixture.make(
 							cleanup: state?.cleanup ?? "idle",
 							lease: state?.lease ?? null,
 						})
+					}
+					case "/polling": {
+						const automation = automations.forAutomation(callbackConfiguration.automation_id)
+						if ((yield* automation.getConfig()) === null) {
+							yield* configureFixtures
+						}
+						yield* automation.patchDetails({ polling_json: yield* request.text })
+						yield* automation.armPolling((yield* Clock.currentTimeMillis) + 250)
+						return HttpServerResponse.empty({ status: 202 })
 					}
 					default:
 						return HttpServerResponse.empty({ status: 404 })

@@ -146,6 +146,14 @@ const restore = (database: RecordedDatabase) => {
 	return store
 }
 
+/** Each table's columns, as SQLite describes them. */
+const columnsOf = (db: ReturnType<typeof makeTestDoSql>["db"]) =>
+	db
+		.prepare(
+			'SELECT t.name AS "table", c.name, c.type, c."notnull", c.dflt_value, c.pk FROM sqlite_schema t, pragma_table_info(t.name) c WHERE t.type = \'table\' ORDER BY t.name, c.cid',
+		)
+		.all()
+
 const recorded = releases.flatMap(({ release, databases }) =>
 	databases.map((database) => ({ release, database, name: classOf(database) })),
 )
@@ -184,14 +192,18 @@ describe("a release's storage round trips through this code and back", () => {
 			const list = roundTrip.migrations
 			const before = database.schemaVersion ?? 0
 			const store = restore(database)
+			const fresh = makeTestDoSql()
 			try {
 				expect(currentSchemaVersion(store.sql)).toBe(before)
 				expect(applyMigrations(store.sql, list).currentVersion).toBe(list.length)
+				applyMigrations(fresh.sql, list)
+				expect(columnsOf(store.db)).toEqual(columnsOf(fresh.db))
 
 				expect(() => applyMigrations(store.sql, list.slice(0, before))).not.toThrow()
 				readAndWriteBack(store.db, database)
 			} finally {
 				store.close()
+				fresh.close()
 			}
 		})
 	}

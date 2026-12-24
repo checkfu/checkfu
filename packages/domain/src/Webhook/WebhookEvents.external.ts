@@ -12,6 +12,7 @@ export const WebhookResourceType = Schema.Literals([
 	"session",
 	"automation",
 	"automation_run",
+	"eval_run",
 	"artifact",
 	"vault",
 	"vault_credential",

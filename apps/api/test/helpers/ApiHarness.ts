@@ -128,6 +128,7 @@ import { restoreWorkspace } from "../../src/Workspace/WorkspaceRestore.ts"
 import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WORKSPACE_COMMIT_STEP } from "../../src/Session/SessionStore.ts"
 import type {
+	MachineStatus,
 	ProcessAnswer,
 	ProcessCall,
 	RepositoryMount,
@@ -462,6 +463,7 @@ export const makePiDurableTestLayer = (
 		workflowModelDispatch,
 		verify,
 		processes,
+		machineStatus,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
@@ -486,6 +488,8 @@ export const makePiDurableTestLayer = (
 		readonly verify?: (step: RunVerifyStep) => RunVerification
 		/** Answers calls about the machine's background processes; without it, the machine has none. */
 		readonly processes?: (call: ProcessCall, turn: number) => Promise<ProcessAnswer>
+		/** What a session's machine is doing; without it, sessions use none. */
+		readonly machineStatus?: () => MachineStatus
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -1095,6 +1099,7 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
+			...(machineStatus === undefined ? {} : { machineStatus: () => Effect.sync(machineStatus) }),
 			workspaceProcess: (_sessionId, token, call) =>
 				processes === undefined
 					? Effect.succeed({ type: "missing" as const })
