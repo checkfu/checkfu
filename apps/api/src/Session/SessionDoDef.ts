@@ -273,6 +273,8 @@ export type SessionObjectShape = {
 		input: Parameters<SessionStore["initSession"]>[0] & {
 			/** Writes, with the session, a job that undoes the fork unless its events all arrive. */
 			readonly pendingFork?: boolean
+			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
+			readonly opening?: boolean
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
@@ -493,6 +495,8 @@ export type SessionObjectShape = {
 	readonly finishPublish: () => Effect.Effect<void>
 	/** Undoes a fork whose events never all arrived; its alarm retries what fails. */
 	readonly abandonFork: () => Effect.Effect<boolean>
+	/** Erases a new session that has not reached `beginPublish`; false when there is none to erase. */
+	readonly abandonOpen: () => Effect.Effect<boolean>
 	readonly beginDeletion: (input?: {
 		readonly workspaceId?: string
 	}) => Effect.Effect<BeginDeletionResult>
