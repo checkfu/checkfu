@@ -141,8 +141,21 @@ class _Events:
     def __init__(self):
         self.data = []
         self.first_line = True
+        self.partial = b""
+        self.after_cr = False
 
-    def feed(self, line):
+    def feed(self, chunk):
+        # Only CR and LF end a line. Text helpers also split on characters JSON strings may hold.
+        if self.after_cr:
+            chunk = chunk.removeprefix(b"\n")
+        self.after_cr = chunk.endswith(b"\r")
+        *lines, self.partial = re.split(rb"\r\n|\r|\n", self.partial + chunk)
+        for line in lines:
+            event = self._line(line.decode())
+            if event is not None:
+                yield event
+
+    def _line(self, line):
         if self.first_line:
             self.first_line = False
             line = line.removeprefix("\ufeff")
@@ -164,7 +177,7 @@ def _setting(name, value):
 
 
 class _Client:
-    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=60):
+    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=600):
         url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
         if not key.isascii() or not key.isprintable():
@@ -222,9 +235,8 @@ class Checkfu(_Client):
                 return
             _check_stream(response)
             events = _Events()
-            for line in response.iter_lines():
-                event = events.feed(line)
-                if event is not None:
+            for chunk in response.iter_bytes():
+                for event in events.feed(chunk):
                     yield event
 
 
@@ -251,7 +263,6 @@ class AsyncCheckfu(_Client):
                 return
             _check_stream(response)
             events = _Events()
-            async for line in response.aiter_lines():
-                event = events.feed(line)
-                if event is not None:
+            async for chunk in response.aiter_bytes():
+                for event in events.feed(chunk):
                     yield event

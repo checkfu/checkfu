@@ -66,8 +66,6 @@ export const AutomationClientLive = Layer.effect(
 				armMcpEventRecovery: (input) =>
 					call("armMcpEventRecovery", (s) => s.armMcpEventRecovery(input)),
 				armPolling: (dueAtMs) => call("armPolling", (s) => s.armPolling(dueAtMs)),
-				claimScheduledSlot: (input) =>
-					call("claimScheduledSlot", (s) => s.claimScheduledSlot(input)),
 				getPollingCursor: (cursorKey) =>
 					call("getPollingCursor", (s) => s.getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>
@@ -204,7 +202,6 @@ export const makeAutomationClientFromStores = (
 			armNextSchedule: () => Effect.void,
 			armMcpEventRecovery: () => Effect.void,
 			armPolling: () => Effect.void,
-			claimScheduledSlot: (input) => runSync(() => s().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => runSync(() => s().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
