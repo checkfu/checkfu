@@ -287,6 +287,78 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("reads only the chunks a listed directory or a changed file is in", async () => {
+		const testSql = makeTestDoSql()
+		try {
+			let chunkReads = 0
+			const store = makeRepoStore(
+				{
+					...testSql.sql,
+					exec: (query, ...bindings) => {
+						if (query.includes("SELECT entries_json FROM tree_chunks")) {
+							chunkReads += 1
+						}
+						return testSql.sql.exec(query, ...bindings)
+					},
+				},
+				makeMemoryR2().port,
+			)
+			store.ensureLineage("t_tree", "lin_tree")
+			const text = (value: string) => new TextEncoder().encode(value)
+			const { sha256 } = await store.putBlob(text("x"))
+			const file = (path: string): TreeEntry => ({ path, sha256, size: 1, mode: 0o644 })
+			const many = (directory: string) =>
+				Array.from({ length: 5000 }, (_, index) =>
+					file(`${directory}/f${String(index).padStart(5, "0")}`),
+				)
+			const treeId = await store.createTree([
+				...many("a/deep"),
+				...many("b"),
+				file("c/\u{1F600}"),
+				file("c/\uFF5E"),
+				file("c-d/one"),
+				...many("c/z"),
+				file("c0"),
+			])
+			const from = await store.commitRef({
+				refName: "refs/heads/main",
+				treeId,
+				author: "agent",
+				message: "many",
+			})
+			const to = await store.applyFileChanges({
+				refName: "refs/heads/main",
+				author: "agent",
+				message: "one",
+				writes: [{ path: "b/f02500", bytes: text("y") }],
+			})
+			const counted = <A>(read: () => A) => {
+				chunkReads = 0
+				return { result: read(), chunkReads }
+			}
+			const list = (path: string) =>
+				store
+					.listDirectoryAtRef({ refName: "refs/heads/main", path, limit: 10_000 })
+					?.entries.map(({ name }) => name)
+
+			const root = counted(() => list(""))
+			expect(root.result).toEqual(["a", "b", "c", "c-d", "c0"])
+			expect(root.chunkReads).toBeLessThan(12)
+			const mixed = counted(() => list("c"))
+			expect(mixed.result).toEqual(["z", "\u{1F600}", "\uFF5E"])
+			expect(mixed.chunkReads).toBeLessThan(8)
+			expect(list("b")).toHaveLength(5000)
+			expect(list("c-d")).toEqual(["one"])
+			expect(list("c/missing")).toBeUndefined()
+
+			const diff = counted(() => store.diffCommits(from.commit.commitId, to.commit.commitId))
+			expect(diff.result).toMatchObject([{ path: "b/f02500", status: "modified" }])
+			expect(diff.chunkReads).toBeLessThan(5)
+		} finally {
+			testSql.close()
+		}
+	})
+
 	it("searches a cloned repository's files and not its git data, unless the search starts inside it", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
