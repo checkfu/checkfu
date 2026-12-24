@@ -402,11 +402,11 @@ export const sessionsUpdate =
 export const sessionsBrowserCreateLiveView =
 	"sessions.browser.createLiveView POST /v1/sessions/{session_id}/browser/live_view 0" as SdkFetchRoute<"sessions.browser.createLiveView">
 export const sessionsEventsList =
-	"sessions.events.list GET /v1/sessions/{session_id}/events 0 page limit types created_at[gt] created_at[gte] created_at[lt] created_at[lte] order" as SdkFetchRoute<"sessions.events.list">
+	"sessions.events.list GET /v1/sessions/{session_id}/events 0 page limit types include created_at[gt] created_at[gte] created_at[lt] created_at[lte] order" as SdkFetchRoute<"sessions.events.list">
 export const sessionsEventsSend =
 	"sessions.events.send POST /v1/sessions/{session_id}/events 26" as SdkFetchRoute<"sessions.events.send">
 export const sessionsEventsStream =
-	"sessions.events.stream GET /v1/sessions/{session_id}/events/stream 1 event_deltas[] after" as SdkFetchRoute<"sessions.events.stream">
+	"sessions.events.stream GET /v1/sessions/{session_id}/events/stream 1 event_deltas[] include after" as SdkFetchRoute<"sessions.events.stream">
 export const sessionsInputsCancel =
 	"sessions.inputs.cancel DELETE /v1/sessions/{session_id}/inputs/{input_id} 0" as SdkFetchRoute<"sessions.inputs.cancel">
 export const sessionsInputsList =

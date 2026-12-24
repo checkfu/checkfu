@@ -7964,7 +7964,7 @@
 						"in": "query",
 						"name": "include",
 						"required": false,
-						"schemaHash": "d88b043bd3f5d0b59c68564f937f81b567618e02cbf1220d11c1f5e9e86ef075"
+						"schemaHash": "a391c9d4f20b8160eb07dd3551d56d05eec85ebc43ac8da75c6a05a77fb285f2"
 					},
 					{
 						"in": "query",
@@ -8057,7 +8057,7 @@
 						"in": "query",
 						"name": "include",
 						"required": false,
-						"schemaHash": "d88b043bd3f5d0b59c68564f937f81b567618e02cbf1220d11c1f5e9e86ef075"
+						"schemaHash": "a391c9d4f20b8160eb07dd3551d56d05eec85ebc43ac8da75c6a05a77fb285f2"
 					}
 				],
 				"responses": {
@@ -34162,6 +34162,12 @@
 					"type": "string"
 				},
 				{
+					"name": "include",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
 					"name": "limit",
 					"aliases": [],
 					"required": false,
@@ -34232,6 +34238,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "include",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "session-id",

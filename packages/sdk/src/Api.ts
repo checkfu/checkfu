@@ -4878,7 +4878,7 @@ export const SessionStreamEvent = Schema.Union([SessionEvent, SessionEventPrevie
 export type SessionStreamEvent = typeof SessionStreamEvent.Type
 
 const SessionEventInclude = Schema.optionalKey(
-	Schema.Literals(["thinking"]).annotate({
+	Schema.Literal("thinking").annotate({
 		description:
 			"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
 	}),

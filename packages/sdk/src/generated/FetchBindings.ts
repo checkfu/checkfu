@@ -4015,6 +4015,7 @@ export class SessionsEventsResource {
 					"page",
 					"limit",
 					"types",
+					"include",
 					"created_at[gt]",
 					"created_at[gte]",
 					"created_at[lt]",
@@ -9917,6 +9918,7 @@ export type JsonAgentThinkingSessionEvent = {
 	readonly type: "agent.thinking"
 	readonly created_at: string
 	readonly processed_at: string | null
+	readonly content?: ReadonlyArray<JsonTextBlock>
 }
 export type JsonAgentMessageSessionEvent = {
 	readonly id: string
@@ -15622,6 +15624,7 @@ export interface PromiseOperationTypes {
 						| "session.archived"
 				  >
 				| undefined
+			readonly include?: "thinking" | undefined
 			readonly "created_at[gt]"?: string | undefined
 			readonly "created_at[gte]"?: string | undefined
 			readonly "created_at[lt]"?: string | undefined
@@ -15800,6 +15803,7 @@ export interface PromiseOperationTypes {
 						readonly type: "agent.thinking"
 						readonly created_at: string
 						readonly processed_at: string | null
+						readonly content?: ReadonlyArray<JsonTextBlock>
 				  }
 				| {
 						readonly id: string
@@ -15932,6 +15936,7 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly session_id: string }
 		readonly query: {
 			readonly "event_deltas[]"?: ReadonlyArray<"agent.message" | "agent.thinking"> | undefined
+			readonly include?: "thinking" | undefined
 			readonly after?: string | undefined
 		}
 		readonly body: never
