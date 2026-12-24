@@ -5,7 +5,6 @@ import type {
 	OpenAICompletionsCompat,
 	OpenAIResponsesCompat,
 } from "@earendil-works/pi-ai"
-import { hasApi } from "@earendil-works/pi-ai/models"
 import {
 	ZERO_COST,
 	getIndexedOpenAICompletionsCompat,
@@ -16,6 +15,9 @@ import type { ResolvedProviderModelPlan } from "./ModelResolution.ts"
 import { assertRuntimeProviderSpec, resolveRouteBaseUrl } from "./RuntimeEndpoints.ts"
 import { DEFAULT_MIN_CONTEXT_WINDOW, DEFAULT_SYNTHESIZED_MAX_TOKENS } from "./Types.ts"
 import type { ProviderRuntimeConfig, ProviderSpec, WireFormat } from "./Types.ts"
+
+/** The library's own `hasApi` brings its provider clients, which the public Worker must not load. */
+const hasApi = <A extends Api>(model: Model<Api>, api: A): model is Model<A> => model.api === api
 
 export const isWireFormatModel = (model: Model<Api>): model is Model<WireFormat> =>
 	hasApi(model, "anthropic-messages") ||
