@@ -12,6 +12,8 @@ export const resourceKinds = [
 	"automation",
 	"memory_store",
 	"vault",
+	"webhook",
+	"budget",
 ] as const
 export type ResourceKind = (typeof resourceKinds)[number]
 

@@ -48,10 +48,12 @@ describe("public surface freeze", () => {
 		expect(Object.keys(snapshot.yaml).sort()).toEqual([
 			"agent",
 			"automation",
+			"budget",
 			"channel",
 			"environment",
 			"memory_store",
 			"vault",
+			"webhook",
 		])
 		expect(Object.keys(snapshot.mcp.codeModeTools).sort()).toEqual([
 			"execute_read",

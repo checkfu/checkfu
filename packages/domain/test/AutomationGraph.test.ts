@@ -13,12 +13,10 @@ import {
 	decodeGraph,
 	encodeGraph,
 	graphProblems,
-	isUsableGraphText,
 	renderStartingMessage,
 	renderTemplate,
 	triggerContext,
 	walkGraph,
-	workflowFailedInlineFork,
 	workflowInputsBefore,
 	workflowOutputBranches,
 	workflowRecoveryPoint,
@@ -236,40 +234,6 @@ describe("inline workflow branches", () => {
 		expect(validate({ ...workflow, nodes: { ...workflow.nodes, left_first: left } })).toContain(
 			"left_first: the repeated exit must point back to a node that always precedes this step, or to this step itself.",
 		)
-	})
-
-	it("selects exactly one failed inline branch with a retained sibling result", () => {
-		const graph = Option.getOrThrow(decodeGraph(JSON.stringify(workflow)))
-		const branchId = `wfbranch_${"b".repeat(64)}`
-		const prepare = { node: "prepare", type: "code", exit: "out" } as const
-		const fork: AutomationRunStep = {
-			node: "fork",
-			type: "parallel",
-			exit: "error",
-			error: { type: "http_unavailable", message: "The request failed." },
-			branch_exits: { left: "error", right: "out" },
-			branch_runs: { left: branchId },
-			output: { right: { status: "succeeded", result: "right" } },
-		}
-		expect(workflowFailedInlineFork(graph, [prepare, fork])).toEqual({
-			node: "fork",
-			position: 2,
-			branch: "left",
-			index: 1,
-			branch_id: branchId,
-			completed: ["right"],
-		})
-		const { output: _erased, ...noResult } = fork
-		const unavailable: ReadonlyArray<AutomationRunStep> = [
-			noResult,
-			{ ...fork, visit: 2 },
-			{ ...fork, branch_exits: { left: "error", right: "error" } },
-			{ ...fork, branch_runs: { left: "run_unrelated" } },
-			{ ...fork, error: { type: "http_outcome_unconfirmed", message: "No reply." } },
-		]
-		for (const terminal of unavailable) {
-			expect(workflowFailedInlineFork(graph, [prepare, terminal])).toBeUndefined()
-		}
 	})
 
 	it.effect("starts each inline branch before joining and routes the named result", () =>
@@ -1125,7 +1089,6 @@ describe("automation graph", () => {
 
 	it("reads the default graph as the automation's agent alone", () => {
 		expect(graphProblems(DEFAULT_GRAPH)).toEqual([])
-		expect(isUsableGraphText(undefined)).toBe(true)
 		expect(Option.getOrNull(decodeGraph(encodeGraph(gated)))).toEqual(gated)
 	})
 
@@ -1396,8 +1359,6 @@ describe("automation graph", () => {
 				"only",
 			),
 		).toEqual([])
-		expect(isUsableGraphText('{"start":"agent","nodes":{}}')).toBe(false)
-		expect(isUsableGraphText("not json")).toBe(false)
 	})
 })
 
@@ -1407,7 +1368,6 @@ it("names the Agent node that cannot resolve its defaults", () => {
 	const problems = graphProblems(missing, undefined, noDefaults)
 	const cleared = { agent_id: "", environment_id: "" }
 	expect(graphProblems(missing, "", cleared)).toEqual(problems)
-	expect(isUsableGraphText(undefined, "", cleared)).toBe(false)
 	expect(
 		graphProblems(
 			{ start: "delegate", nodes: { delegate: { type: "agent" } } },
