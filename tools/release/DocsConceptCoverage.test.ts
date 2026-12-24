@@ -38,3 +38,19 @@ it("says a subagent Session's parent link is Checkfu's alone and that it is arch
 	expect(agents).toContain("Checkfu alone writes that key")
 	expect(agents).toContain("Archiving or deleting the parent archives its subagent Sessions")
 })
+
+it("lists every name GET /v1/capabilities can answer", async () => {
+	const source = await readFile(
+		new URL("../../apps/api/src/Http/Capabilities.ts", import.meta.url),
+		"utf8",
+	)
+	const names = Array.from(
+		source.matchAll(/(?:^\t|\[)"([a-z_]+)"|, "([a-z_]+)"\]/gmu),
+		(match) => match[1] ?? match[2],
+	)
+	const section = (await page("reference/http-api.mdx")).split("## What a server can do")[1] ?? ""
+	const listed = Array.from(section.matchAll(/^\| `([a-z_]+)`/gmu), (match) => match[1])
+	expect(names).toContain("workspace_write")
+	expect(names).toContain("mcp_events")
+	expect(new Set(listed)).toEqual(new Set(names))
+})

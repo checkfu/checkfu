@@ -120,6 +120,10 @@ await client.sessions.update(session.id, {
 })
 ```
 
+### Change the effort mid-Session
+
+`client.sessions.update(sessionId, { effort: "high" })` sets how hard the model thinks from the next turn on, and `null` goes back to the Agent version's level. It answers `409` while a turn runs.
+
 ### Switch models mid-Session
 
 Switch the model on an idle Session (returns `409` while running or waiting on `requires_action`). `"pi"` is the only harness:
@@ -253,6 +257,7 @@ const { token, expires_at } = await client.sessions.createToken(session.id, {
 | `events:read`     | List and stream events; list and retrieve runs.                                                                |
 | `events:write`    | Send `user.message` and `user.interrupt`; create runs, though not a run with `verify`, which needs an API key. |
 | `actions:respond` | Answer `requires_action` with `user.tool_confirmation` and `user.custom_tool_result`.                          |
+| `processes:write` | List, start, read and stop the processes of the Session's machine. Not granted unless asked for.               |
 
 Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. To end every token of a Session before it expires, call `POST /v1/sessions/{session_id}/token/revoke` with an API key: each token minted before the call answers `401`, and one minted after it works. A caller that holds only a token cannot revoke.
 
@@ -274,7 +279,7 @@ flowchart LR
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
 ```
 
-The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
+The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
 
 ## Filesystem and workspace history
 
@@ -297,6 +302,12 @@ Both file tools and `bash` read every mount directly. The file tools work only i
 - `GET /v1/sessions/{session_id}/workspace/commits` — commit log, newest first
 
 Write one file into `/workspace` with `POST /v1/sessions/{session_id}/workspace/files {path, content, encoding?, expected_commit?}`. It takes up to 1 MiB, as `utf8` or `base64`, and saves the file as a commit, so the agent's next command sees it and the commit log lists it. A write made while a run is going waits up to 30 seconds for the run to stop. A path outside `/workspace` answers `400`, and an `expected_commit` the workspace has moved on from answers `409`.
+
+`DELETE /v1/sessions/{session_id}/workspace/files?path=...` deletes one file, and `POST /v1/sessions/{session_id}/workspace/files/move {from, to}` moves or renames one. Each saves a commit too, so restoring an earlier commit undoes it.
+
+To edit a file only if nobody else has, pass the `sha256` you read as `expected_sha256` when you write, delete or move it. A different file answers `409`; changes elsewhere in the workspace do not. On a write, `expected_sha256: null` means that the file must be new.
+
+Run a command in the Session's machine without a turn, such as the project's own server, with `POST /v1/sessions/{session_id}/processes {command, cwd?, max_seconds?}`. `GET …/processes` lists what runs, the Agent's own background processes included; `GET …/processes/{process_id}/output?after=` reads output from a byte offset; `POST …/processes/{process_id}/stop` stops one. A process outlives turns and ends at `max_seconds` (default 1 hour) or when the machine sleeps. Starting one wakes the machine, which costs machine time, and a spent budget refuses it with `429`.
 
 Restore an idle Session to any saved commit with `POST /v1/sessions/{session_id}/workspace/restore` (creates a new commit so restores are reversible; returns `409` while running). Called right after a run ends, it waits for that turn's saves, such as its outputs, before it restores. Inside a turn, the agent has matching `workspace_history`, `workspace_diff`, and `workspace_restore` tools.
 
