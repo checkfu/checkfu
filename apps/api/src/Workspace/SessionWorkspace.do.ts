@@ -1,7 +1,12 @@
 import { READ_ONLY_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
-import { SCRIPT_OUTPUT, SESSION_STATE_IGNORE, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
+import {
+	MAX_WAKING_PROCESSES,
+	SCRIPT_OUTPUT,
+	SESSION_STATE_IGNORE,
+	WORKING_DIRECTORY,
+} from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentGitIdentity, DEFAULT_MACHINE_MAX_AWAKE_SECONDS } from "@checkfu/sdk/Schemas"
 import type {
@@ -137,6 +142,7 @@ import type { LocalSave } from "./LocalWorkspaceSave.ts"
 import { PENDING_SAVE_RETRY_MS, checkpointSave, finishPendingSave } from "./WorkspaceSave.ts"
 import { applyEdit, editRefusal, machineWriteRefusal, writeFileIn } from "./WorkspaceEdit.ts"
 import type { PathKinds, WorkspaceEdit } from "./WorkspaceEdit.ts"
+import type { WakingProcess } from "./ProcessWakes.ts"
 import type { WorkspaceSave, WorkspaceSaveStore } from "./WorkspaceSave.ts"
 import type {
 	WorkspaceStorageConfig,
@@ -199,6 +205,11 @@ const SLEEP = "sleep"
 /** When background processes began to be all that keeps the machine awake. */
 const HELD_SINCE = "machine-held-since"
 const FINISH_SAVE = "finish-save"
+const CHECK_WAKES = "check-wakes"
+/** How often a machine is asked whether a process the session waits for has ended. */
+const WAKE_CHECK_MS = 15_000
+/** The processes whose end the session asked to be told of. */
+const WAKING = "waking-processes"
 const WORKSPACE_SAVE = "workspace-save"
 const MEMORY_ROOT = "/mnt/memory"
 const TOKEN_PREFIX = "token:"
@@ -1324,6 +1335,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const machineScript: MachineScript = (script, args, options, signal) =>
 					machine.script(["bash", "-c", script, "bash", ...args], options, signal)
 
+				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
+				const holdWake = (process: WakingProcess): boolean => {
+					const held = waking()
+					if (held.length >= MAX_WAKING_PROCESSES) {
+						return false
+					}
+					storage.kv.put(WAKING, [...held, { ...process, command: process.command.slice(0, 200) }])
+					fork(checkWakesAfter(WAKE_CHECK_MS))
+					return true
+				}
+				const dropWake = (id: string): void => {
+					const held = waking()
+					if (held.some((process) => process.id === id)) {
+						storage.kv.put(
+							WAKING,
+							held.filter((process) => process.id !== id),
+						)
+					}
+				}
+
 				let wasInMachine = false
 				const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
 					const inMachine = filesInMachine()
@@ -1472,6 +1503,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									workingDirectory: WORKING_DIRECTORY,
 									newId: newProcessId,
 									sleep: pause,
+									wake: (id, command) => holdWake({ id, command, turn }),
+									sawEnd: dropWake,
 								},
 								signal,
 							).catch((error: unknown) => failed(messageOf(error)))
@@ -1631,6 +1664,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const slept = await machine.sleep()
 					if (slept) {
 						clearPersistedMountState(storage.kv)
+						if (waking().length > 0) {
+							await runPromise(checkWakesAfter(0))
+						}
 					}
 					return slept
 				}
@@ -1718,6 +1754,58 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							: putToSleep,
 					),
 				)
+
+				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
+					const end = await processEnd(
+						process.id,
+						machine.awake()
+							? (script, args, options, signal) =>
+									machine.script(
+										["bash", "-c", script, "bash", ...args],
+										{ ...options, internal: true },
+										signal,
+									)
+							: undefined,
+						new AbortController().signal,
+					)
+					if (end === undefined) {
+						return "done"
+					}
+					if (end === "running") {
+						return "waiting"
+					}
+					const taken = await call(
+						api.wakeSession(sessionId, {
+							process_id: process.id,
+							turn: process.turn,
+							text: wakeMessage(process, end),
+						}),
+					)
+					return taken ? "done" : "waiting"
+				}
+				const wakeCheck = yield* makeCallback(CHECK_WAKES, (_: null) =>
+					Effect.promise(async () => {
+						for (const process of waking()) {
+							const answer = await tellEnded(process).catch((error: unknown) => {
+								void runPromise(
+									Effect.logWarning("Process end not told", sessionId, process.id, error),
+								)
+								return "waiting" as const
+							})
+							if (answer === "done") {
+								dropWake(process.id)
+							}
+						}
+						if (waking().length > 0) {
+							await runPromise(checkWakesAfter(WAKE_CHECK_MS))
+						}
+					}),
+				)
+				const checkWakesAfter = (ms: number) =>
+					wakeCheck
+						.schedule(CHECK_WAKES, { after: Duration.millis(ms), payload: null })
+						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 
 				const checkpointAt = (token: TurnToken) =>
 					Effect.promise(async () => {
@@ -2100,6 +2188,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							fence.stop()
 							yield* idle
 								.cancel(SLEEP)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+							yield* wakeCheck
+								.cancel(CHECK_WAKES)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* pendingSave
 								.cancel(FINISH_SAVE)

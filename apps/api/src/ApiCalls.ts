@@ -91,6 +91,14 @@ export const ApiCalls = {
 	},
 	/** Whether the operator paused new work in the session's workspace, asked before a machine starts. */
 	newWorkPaused: { args: Schema.Tuple([Schema.String]), result: Schema.Boolean },
+	/** Sends a session word that a process it waited for ended, once an id; false while it cannot be taken. */
+	wakeSession: {
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.Struct({ process_id: Schema.String, turn: Schema.Finite, text: Schema.String }),
+		]),
+		result: Schema.Boolean,
+	},
 	storeWorkBody: {
 		args: Schema.Tuple([Schema.Uint8Array, Schema.optionalKey(Schema.String)]),
 		result: Schema.NullOr(Schema.String),

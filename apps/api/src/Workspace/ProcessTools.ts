@@ -1,5 +1,9 @@
 import * as Option from "effect/Option"
-import { SESSION_STATE_DIRECTORY, SESSION_STATE_IGNORE } from "./WorkspacePolicy.ts"
+import {
+	MAX_WAKING_PROCESSES,
+	SESSION_STATE_DIRECTORY,
+	SESSION_STATE_IGNORE,
+} from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
@@ -39,6 +43,12 @@ export const ProcessToolArguments = {
 		cwd: Schema.optionalKey(
 			Schema.String.check(Schema.isMinLength(1)).annotate({
 				description: "The directory to run in, /workspace when left out.",
+			}),
+		),
+		wake_on_exit: Schema.optionalKey(
+			Schema.Boolean.annotate({
+				description:
+					"Send the session a message when the command ends, which starts a turn if none is running. Set it for a long build or test run, then end your turn instead of waiting.",
 			}),
 		),
 	}),
@@ -277,6 +287,10 @@ export const runProcessTool = async (
 		readonly workingDirectory: string
 		readonly newId: () => string
 		readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
+		/** Holds a turn for a process's end; false when as many as may wait already do. */
+		readonly wake: (id: string, command: string) => boolean
+		/** The agent has seen that a process ended, so nothing need tell it. */
+		readonly sawEnd: (id: string) => void
 	},
 	signal: AbortSignal,
 ): Promise<WorkspaceToolResult> => {
@@ -287,6 +301,12 @@ export const runProcessTool = async (
 				return badArguments(name)
 			}
 			const id = options.newId()
+			const wakes = decoded.wake_on_exit === true
+			if (wakes && !options.wake(id, decoded.command)) {
+				return failed(
+					`${MAX_WAKING_PROCESSES} processes already wait to wake this session. Start it without wake_on_exit, or stop one of them.`,
+				)
+			}
 			const refused = await startProcess(
 				run,
 				{
@@ -298,11 +318,13 @@ export const runProcessTool = async (
 				},
 				signal,
 			)
-			return refused === undefined
-				? answered(
-						`Started background process ${id}. Its output goes to ${PROCESS_DIRECTORY}/${id}.log; read it with process_read, wait for a line with process_watch.`,
-					)
-				: failed(`The process did not start: ${refused}`)
+			if (refused !== undefined) {
+				options.sawEnd(id)
+				return failed(`The process did not start: ${refused}`)
+			}
+			return answered(
+				`Started background process ${id}. Its output goes to ${PROCESS_DIRECTORY}/${id}.log; read it with process_read, wait for a line with process_watch.${wakes ? " A message will tell you when it ends, so you may end your turn." : ""}`,
+			)
 		}
 		case "process_read": {
 			const decoded = Option.getOrUndefined(decoders.process_read(args))
@@ -313,6 +335,9 @@ export const runProcessTool = async (
 			const read = await readProcess(run, decoded.process_id, offset, signal)
 			if (read._tag === "Gone") {
 				return goneAnswer(decoded.process_id, read.gone)
+			}
+			if (read.state !== "running") {
+				options.sawEnd(decoded.process_id)
 			}
 			return answered(
 				[
@@ -397,6 +422,7 @@ export const runProcessTool = async (
 					)
 				}
 				if (read.state !== "running") {
+					options.sawEnd(decoded.process_id)
 					return answered(
 						`${decoded.process_id} ${read.state} before printing a matching line.\nOutput since the watch began (from offset ${from}):\n${tail}`,
 					)

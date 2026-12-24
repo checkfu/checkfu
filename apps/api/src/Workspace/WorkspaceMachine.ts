@@ -1434,10 +1434,12 @@ export const makeWorkspaceMachine = (options: {
 		/** Runs a short script as the agent and returns its standard output, without saving the workspace after it. */
 		script: async (
 			argv: ReadonlyArray<string>,
-			settings: { readonly cwd: string; readonly seconds: number },
+			settings: { readonly cwd: string; readonly seconds: number; readonly internal?: true },
 			signal: AbortSignal | undefined,
 		): Promise<{ readonly ok: boolean; readonly output: string }> => {
-			await setUp(signal)
+			if (settings.internal !== true) {
+				await setUp(signal)
+			}
 			const { exitCode, stdout } = await inMachine(
 				(sandbox) =>
 					sandbox.exec([...argv], {
@@ -1453,6 +1455,7 @@ export const makeWorkspaceMachine = (options: {
 						user: AGENT_UNIX_USER,
 					}),
 				signal,
+				settings,
 			)
 			return { ok: exitCode === 0, output: stdout }
 		},

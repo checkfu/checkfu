@@ -19,6 +19,8 @@ const options = {
 	workingDirectory: "/workspace",
 	newId: () => "p0123456789ab",
 	sleep: async () => {},
+	wake: () => true,
+	sawEnd: () => {},
 }
 
 describe("background process tools", () => {

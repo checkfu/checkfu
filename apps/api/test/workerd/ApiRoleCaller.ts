@@ -86,6 +86,8 @@ const probes: Record<
 	memoryMounts: (api, session) => probe(api.memoryMounts(session)),
 	machineCredentials: (api, session) => probe(api.machineCredentials(session)),
 	newWorkPaused: (api, session) => probe(api.newWorkPaused(session)),
+	wakeSession: (api, session) =>
+		probe(api.wakeSession(session, { process_id: "p1", turn: 1, text: "It ended." })),
 	workspaceStorage: (api, session) =>
 		probe(Effect.map(api.workspaceStorage(session), ({ refName }) => refName)),
 	recordWorkspaceCommit: (api, session) =>
