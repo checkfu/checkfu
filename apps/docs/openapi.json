@@ -15733,7 +15733,7 @@
 						}
 					}
 				},
-				"description": "List budgets in the current workspace in creation order.",
+				"description": "List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true.",
 				"summary": "List budgets",
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "list",
@@ -16992,7 +16992,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991,
-										"description": "Updated soft threshold in metric units."
+										"description": "Updated soft threshold in metric units. Left out, a threshold at the default 80% of the old hard_limit moves to 80% of the new one, and any other value stays unless hard_limit is lower."
 									},
 									"hard_limit": {
 										"type": "integer",

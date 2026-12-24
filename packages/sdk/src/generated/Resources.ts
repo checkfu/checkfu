@@ -6027,7 +6027,7 @@ export class EffectBudgetsResource {
 		)
 	}
 
-	/** List budgets in the current workspace in creation order. */
+	/** List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"budgets", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -6064,7 +6064,7 @@ export class EffectBudgetsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List budgets in the current workspace in creation order. */
+	/** Auto-paginate pages for List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
 		options?: RequestOptions<never>,
@@ -6079,7 +6079,7 @@ export class EffectBudgetsResource {
 		})
 	}
 
-	/** Auto-paginate items for List budgets in the current workspace in creation order. */
+	/** Auto-paginate items for List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
 		options?: RequestOptions<never>,
