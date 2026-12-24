@@ -42,7 +42,7 @@ checkfu agents retrieve --agent-id "$AGENT_ID" --transform '{id,name}'
 
 ## Input and idempotency
 
-Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
+Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). When the flags are enough, the command does not wait for `stdin`. When you give no body flags and none is required, it waits two seconds for the first byte. Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
 
 In both project files and piped YAML, repeat values instead of using aliases. For example, replace `description: *agent` with `description: Review`. Quote keys that look like numbers or booleans, as in `metadata: { "2026": year }`.
 
