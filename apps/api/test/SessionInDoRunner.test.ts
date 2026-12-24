@@ -10,6 +10,7 @@ import * as Fiber from "effect/Fiber"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
@@ -1355,10 +1356,6 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						const first = alarm()
 						if (delivery === "fails") {
 							yield* Effect.promise(() => first)
-							const runs = yield* tenantMem.service
-								.forTenant(WORKSPACE_ID)
-								.listRunIndex({ workspace_id: WORKSPACE_ID }, null, 10)
-							expect(runs.data).toMatchObject([{ session_id: sessionId, turn: 1 }])
 						}
 						yield* runner.sendUserMessage({ ...ids, text: "two" })
 						expect(yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")).toMatchObject({
@@ -1376,6 +1373,111 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				)
 			} finally {
 				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
+	it.each(["hangs", "fails"] as const)(
+		"lists a run, settles its eval and tells its parent while its webhook %s",
+		async (delivery) => {
+			const db = new DatabaseSync(":memory:")
+			const parentDb = new DatabaseSync(":memory:")
+			const now = () => 1_701_100_000_000
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_child")
+			const parentId = SessionId.make("sesn_parent")
+			const evals: Array<string> = []
+			const parent = makeSessionObjectController({
+				sql: makeNodeDoSql(parentDb),
+				now,
+				alarmPlatform: NOOP_ALARM,
+			})
+			const controller: ReturnType<typeof makeSessionObjectController> =
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					now,
+					alarmPlatform: NOOP_ALARM,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					sessionClient: {
+						forSession: (id) =>
+							makeSimulatedDoRpcClient(() =>
+								id === parentId ? parent : controller,
+							).service.forSession(id),
+					},
+					evalSettlement: {
+						bind: () => {},
+						deliver: ({ evalRunId }) =>
+							Effect.sync(() => {
+								evals.push(evalRunId)
+							}),
+					},
+					harness: makeStubHarness(() => Effect.succeed(makeReply("Answer"))),
+					webhookEvents: {
+						publish: ({ event_type }) =>
+							event_type !== "session.status_idled"
+								? Effect.void
+								: delivery === "hangs"
+									? Effect.never
+									: Effect.die(new Error("The delivery queue is down")),
+					},
+				})
+			const rpc = makeSimulatedDoRpcClient(() => controller)
+			try {
+				parent.store.initSession({
+					sessionId: parentId,
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_in_do",
+					agentVersion: 1,
+					environmentId: "env_in_do",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+				})
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						yield* parent.recordSubagentSession(sessionId, 0)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						yield* runner.openSession({
+							...makeOpenSessionInput(sessionId),
+							metadata_json: JSON.stringify({
+								eval_run_id: "evrun_1",
+								parent_session_id: parentId,
+							}),
+						})
+						yield* runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "one",
+						})
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						void controller.fireAlarm(now())
+						const recorded = Effect.gen(function* () {
+							const runs = yield* tenantMem.service
+								.forTenant(WORKSPACE_ID)
+								.listRunIndex({ workspace_id: WORKSPACE_ID }, null, 10)
+							return {
+								runs: runs.data.map((run) => run.session_id),
+								evals: [...evals],
+								parent: parent.store.listEvents({ limit: 10 }).data.map((row) => row.type),
+							}
+						})
+						expect(
+							yield* recorded.pipe(
+								Effect.repeat({
+									until: (seen) => seen.parent.length > 0,
+									times: 100,
+									schedule: Schedule.spaced("5 millis"),
+								}),
+							),
+						).toEqual({ runs: [sessionId], evals: ["evrun_1"], parent: ["session.subagent_idle"] })
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				parentDb.close()
 				tenantMem.close()
 				repoMem.close()
 			}
