@@ -736,7 +736,6 @@ const SessionCoreStateSchema = Schema.Struct({
 		unpricedRequests: Schema.Finite,
 		tenantBudgetBlocked: Schema.Boolean,
 		turnSpendStop: Schema.optionalKey(Schema.Literals(["budget_reached", "budget_unavailable"])),
-		turnPendingMachineMs: Schema.optionalKey(Schema.Finite),
 	}),
 	lastStopReason: Schema.NullOr(
 		Schema.Literals([

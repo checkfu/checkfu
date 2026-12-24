@@ -221,7 +221,6 @@ export interface RunnerBeginModelUsageInput {
 	readonly model: string
 	readonly pricing_json?: string
 	readonly max_cost_micro_usd?: number
-	readonly turn_machine_ms?: number
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerBeginModelUsage`. */

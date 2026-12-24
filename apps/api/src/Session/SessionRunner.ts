@@ -400,8 +400,6 @@ export interface SessionRunnerService {
 		readonly model: string
 		readonly pricing_json?: string
 		readonly max_cost_micro_usd?: number
-		/** Machine time of the turn's tool calls that the session has not recorded yet. */
-		readonly turn_machine_ms?: number
 	}) => Effect.Effect<
 		| { readonly allowed: true }
 		| {
@@ -612,7 +610,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 		agentId: string,
 		sessionId: SessionId,
 		stop: "budget_reached" | "budget_unavailable",
-		pendingMachineMs?: number,
 	): Effect.Effect<BudgetStop | null> =>
 		tenants
 			.forTenant(WorkspaceId.make(workspaceId))
@@ -620,7 +617,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				workspace_id: workspaceId,
 				agent_id: agentId,
 				session_id: sessionId,
-				...(pendingMachineMs === undefined ? {} : { pending_machine_ms: pendingMachineMs }),
 			})
 			.pipe(
 				Effect.map((found): BudgetStop =>
@@ -1787,13 +1783,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						budgetStop !== null ? { type: budgetStop } : { type: "retries_exhausted" }
 					const stoppedBy =
 						budgetStop !== null && !terminal
-							? yield* budgetStopOf(
-									workspaceId,
-									snapshot.meta.agentId,
-									sessionId,
-									budgetStop,
-									state.spend.turnPendingMachineMs,
-								)
+							? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, budgetStop)
 							: null
 					yield* stub.patchDetails({
 						open_model_request_id: null,
@@ -3579,7 +3569,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				agentId,
 				sessionId: input.session_id,
 				nowMs,
-				...(input.turn_machine_ms === undefined ? {} : { pendingMachineMs: input.turn_machine_ms }),
 			})
 			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
 				// Refusing the call ends the turn through its failure; calls already sent finish.
@@ -3587,9 +3576,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				yield* stub.applyAction({
 					type: "spend_refused",
 					reason,
-					...(input.turn_machine_ms === undefined
-						? {}
-						: { pendingMachineMs: input.turn_machine_ms }),
 				})
 				return { allowed: false as const, reason }
 			}
