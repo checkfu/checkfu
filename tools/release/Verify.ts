@@ -35,7 +35,7 @@ const runGroup = (group: Group, full: boolean) => {
 			cwd,
 			script,
 			...files,
-			...(full ? [] : ["--tagsFilter", tag]),
+			...(full || tag === undefined ? [] : ["--tagsFilter", tag]),
 			...(reportDirectory === undefined
 				? []
 				: [

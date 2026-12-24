@@ -9,7 +9,9 @@ export const journeyTags = [
 export const clientGroup = (surface: string) =>
 	surface === "cli" || surface === "yaml" ? "coding-cli-yaml" : "coding-sdk-mcp"
 
-const workerd = (tag: string, files: ReadonlyArray<string>) => ({
+// A group without a tag runs every test in its files. A tag leaves out the tests that lack it, so a
+// group has one only where another CI job runs the rest.
+const workerd = (tag: string | undefined, files: ReadonlyArray<string>) => ({
 	cwd: "apps/api",
 	script: "test:workerd",
 	tag,
@@ -37,28 +39,28 @@ const workerdGroups = {
 		"MemoryStat",
 		"PiSession",
 	]),
-	"workflow-tools": workerd("acceptance", ["WorkflowTools"]),
+	"workflow-tools": workerd(undefined, ["WorkflowTools"]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
-	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
-	"harness-automations": workerd("acceptance", [
+	"self-hosted": workerd(undefined, ["SelfHostedRunner"]),
+	"harness-automations": workerd(undefined, [
 		"HarnessAutomations",
 		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
 	]),
-	"harness-recipes": workerd("acceptance", [
+	"harness-recipes": workerd(undefined, [
 		"HarnessAutomationRecipes",
 		"ScheduleArming",
 		"WorkerRetirement",
 	]),
-	"harness-connections": workerd("acceptance", [
+	"harness-connections": workerd(undefined, [
 		"HarnessOpenApi",
 		"CatalogOpenApiTools",
 		"ConnectSignInSessions",
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
 	]),
-	"tool-contract": workerd("acceptance", ["ToolContract"]),
-	"provider-turns": workerd("acceptance", [
+	"tool-contract": workerd(undefined, ["ToolContract"]),
+	"provider-turns": workerd(undefined, [
 		"ProviderCredentials",
 		"VaultKeyRotation",
 		"TurnExecutor",
@@ -66,14 +68,14 @@ const workerdGroups = {
 	]),
 	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
 	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
-	"workflow-workerd": workerd("acceptance", [
+	"workflow-workerd": workerd(undefined, [
 		"AutomationWorkflows",
 		"CatalogPolling",
 		"WorkflowJudgment",
 		"WorkflowModel",
 	]),
-	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
-	"workflow-long-delay": workerd("acceptance", ["AutomationLongDelay"]),
+	"workflow-restarts": workerd(undefined, ["AutomationWorkflowRestarts"]),
+	"workflow-long-delay": workerd(undefined, ["AutomationLongDelay"]),
 	// Kills, crashes and retries, each waiting on real alarms: the slowest files that had no group.
 	"crash-recovery": workerd("acceptance", [
 		"LifecycleKills",
@@ -83,8 +85,8 @@ const workerdGroups = {
 		"WebhookFanout",
 	]),
 	// Products built on the public SDK, run against the whole stack.
-	examples: workerd("acceptance", ["ExampleAssistant"]),
-	sandboxes: workerd("acceptance", [
+	examples: workerd(undefined, ["ExampleAssistant"]),
+	sandboxes: workerd(undefined, [
 		"Sandboxes",
 		"PlatformSandboxes",
 		"SandboxMount",
@@ -129,8 +131,8 @@ export const groups = {
 			"session-files",
 		].map((name) => `test/${name}.test.ts`),
 	},
-	browser: { cwd: "apps/app", script: "test", tag: "acceptance", files: browserFirst },
-	"browser-rest": { cwd: "apps/app", script: "test", tag: "acceptance", files: browserRest },
+	browser: { cwd: "apps/app", script: "test", tag: undefined, files: browserFirst },
+	"browser-rest": { cwd: "apps/app", script: "test", tag: undefined, files: browserRest },
 	conformance: {
 		cwd: "apps/api",
 		script: "test",
@@ -140,7 +142,7 @@ export const groups = {
 	mcp: {
 		cwd: "apps/mcp",
 		script: "test",
-		tag: "acceptance",
+		tag: undefined,
 		files: ["test/Mcp.interoperability.test.ts"],
 	},
 	api: {
