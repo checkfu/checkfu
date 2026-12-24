@@ -102,6 +102,7 @@ import type {
 	SessionStore,
 	SessionTerminatedEvent,
 } from "./SessionStore.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 export { SessionDO } from "./SessionDoDef.ts"
 export type { SessionObjectShape } from "./SessionDoDef.ts"
@@ -2604,6 +2605,6 @@ export const SessionDOLive = SessionDO.make(
 					beginModelUsage: controller.beginModelUsage,
 					settleModelUsage: controller.settleModelUsage,
 				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
-			}),
+			}).pipe(withObjectLogs(() => ({ session_id: state.raw.id.name }))),
 	),
 )
