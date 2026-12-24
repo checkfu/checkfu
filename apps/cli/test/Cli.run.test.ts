@@ -597,7 +597,7 @@ describe("checkfu run", () => {
 		),
 	)
 
-	it.live("validates the pi model before creating a Session by agent name or ID", () =>
+	it.live("validates the model before creating a Session by agent name or ID", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
@@ -610,7 +610,7 @@ describe("checkfu run", () => {
 				const { id } = JSON.parse(created.stdout) as { id: string }
 				yield* waitUntilAgentListed(cli.run(["agents", "list", "--name", name], { env }), name)
 				const run = (agent: string, model: string) =>
-					cli.run(["run", "--agent", agent, "--harness", "pi", "--model", model, "hello"], { env })
+					cli.run(["run", "--agent", agent, "--model", model, "hello"], { env })
 				for (const agent of [name, id]) {
 					const rejected = yield* run(agent, "no-such-model")
 					expect(rejected.stderr).toContain("400")
@@ -633,87 +633,83 @@ describe("checkfu run", () => {
 		),
 	)
 
-	it.live(
-		"supports --agent by name, --environment, --harness, --model, and terminal raw output",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const seenEnvironments: Array<string> = []
-					const cli = yield* makeTestServer({
-						generate: (args) =>
-							Effect.sync(() => {
-								seenEnvironments.push(args.environment_id)
-								return {
-									thinking: null,
-									text: `Handled: ${args.input.join(" ")}`,
-									input_tokens: 10,
-									output_tokens: 5,
-									stop_reason: { type: "end_turn" as const },
-								}
-							}),
-					})
-					const env = { CHECKFU_API_KEY: TEST_API_KEY }
-
-					const createdEnv = yield* cli.run(["environments", "create", "--name", "Custom Env"], {
-						env,
-					})
-					expect(createdEnv.exitCode, createdEnv.stderr).toBe(0)
-					const { id: envId } = JSON.parse(createdEnv.stdout) as { readonly id: string }
-
-					const missing = yield* cli.run(["run", "--agent", "Reviewr", "check this"], { env })
-					expect(missing.exitCode).toBe(4)
-					expect(missing.stderr).toContain("No agent is named Reviewr")
-					const createdAgent = yield* cli.run(
-						["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
-						{ env },
-					)
-					expect(createdAgent.exitCode, createdAgent.stderr).toBe(0)
-					const { id: reviewerId } = JSON.parse(createdAgent.stdout) as { readonly id: string }
-					yield* waitUntilAgentListed(
-						cli.run(["agents", "list", "--name", "Reviewer"], { env }),
-						"Reviewer",
-					)
-					const runResult = yield* cli.run(
-						[
-							"run",
-							"--agent",
-							"Reviewer",
-							"--environment",
-							envId,
-							"--harness",
-							"pi",
-							"--model",
-							"gpt-6.2-sol",
-							"--timeout",
-							"15",
-							"check this",
-						],
-						{ env, stdoutIsTerminal: true },
-					)
-					expect(runResult.exitCode, runResult.stderr).toBe(0)
-					expect(runResult.stderr).toBe("")
-					expect(runResult.stdout).toBe("Handled: check this\n")
-					expect(seenEnvironments).toEqual([envId])
-
-					const duplicate = yield* cli.run(
-						["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
-						{ env },
-					)
-					expect(duplicate.exitCode, duplicate.stderr).toBe(0)
-					const { id: duplicateId } = JSON.parse(duplicate.stdout) as { readonly id: string }
-					yield* cli.run(["agents", "list", "--name", "Reviewer"], { env }).pipe(
-						Effect.repeat({
-							schedule: Schedule.spaced("5 millis"),
-							times: 200,
-							until: (result) => listedAgents(result).length === 2,
+	it.live("supports --agent by name, --environment, --model, and terminal raw output", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const seenEnvironments: Array<string> = []
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.sync(() => {
+							seenEnvironments.push(args.environment_id)
+							return {
+								thinking: null,
+								text: `Handled: ${args.input.join(" ")}`,
+								input_tokens: 10,
+								output_tokens: 5,
+								stop_reason: { type: "end_turn" as const },
+							}
 						}),
-					)
-					const ambiguous = yield* cli.run(["run", "--agent", "Reviewer", "check this"], { env })
-					expect(ambiguous.exitCode).toBe(2)
-					expect(ambiguous.stderr).toContain(reviewerId)
-					expect(ambiguous.stderr).toContain(duplicateId)
-				}),
-			),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const createdEnv = yield* cli.run(["environments", "create", "--name", "Custom Env"], {
+					env,
+				})
+				expect(createdEnv.exitCode, createdEnv.stderr).toBe(0)
+				const { id: envId } = JSON.parse(createdEnv.stdout) as { readonly id: string }
+
+				const missing = yield* cli.run(["run", "--agent", "Reviewr", "check this"], { env })
+				expect(missing.exitCode).toBe(4)
+				expect(missing.stderr).toContain("No agent is named Reviewr")
+				const createdAgent = yield* cli.run(
+					["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
+					{ env },
+				)
+				expect(createdAgent.exitCode, createdAgent.stderr).toBe(0)
+				const { id: reviewerId } = JSON.parse(createdAgent.stdout) as { readonly id: string }
+				yield* waitUntilAgentListed(
+					cli.run(["agents", "list", "--name", "Reviewer"], { env }),
+					"Reviewer",
+				)
+				const runResult = yield* cli.run(
+					[
+						"run",
+						"--agent",
+						"Reviewer",
+						"--environment",
+						envId,
+						"--model",
+						"gpt-6.2-sol",
+						"--timeout",
+						"15",
+						"check this",
+					],
+					{ env, stdoutIsTerminal: true },
+				)
+				expect(runResult.exitCode, runResult.stderr).toBe(0)
+				expect(runResult.stderr).toBe("")
+				expect(runResult.stdout).toBe("Handled: check this\n")
+				expect(seenEnvironments).toEqual([envId])
+
+				const duplicate = yield* cli.run(
+					["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
+					{ env },
+				)
+				expect(duplicate.exitCode, duplicate.stderr).toBe(0)
+				const { id: duplicateId } = JSON.parse(duplicate.stdout) as { readonly id: string }
+				yield* cli.run(["agents", "list", "--name", "Reviewer"], { env }).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("5 millis"),
+						times: 200,
+						until: (result) => listedAgents(result).length === 2,
+					}),
+				)
+				const ambiguous = yield* cli.run(["run", "--agent", "Reviewer", "check this"], { env })
+				expect(ambiguous.exitCode).toBe(2)
+				expect(ambiguous.stderr).toContain(reviewerId)
+				expect(ambiguous.stderr).toContain(duplicateId)
+			}),
+		),
 	)
 
 	it.live(

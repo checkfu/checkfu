@@ -6,7 +6,7 @@ import { FAILURE_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 
 describe("checkfu doctor", () => {
-	it.live("reports deployment auth, credentials, and harness model readiness", () =>
+	it.live("reports deployment auth, credentials, and runnable models", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 			const env = { CHECKFU_API_KEY: TEST_API_KEY }
@@ -26,11 +26,7 @@ describe("checkfu doctor", () => {
 					provider_vars: ReadonlyArray<string>
 				}
 				provider_credentials: ReadonlyArray<unknown>
-				harnesses: ReadonlyArray<{
-					harness: string
-					status: string
-					sample_models: ReadonlyArray<string>
-				}>
+				models: { status: string; sample_models: ReadonlyArray<string> }
 			}
 			expect(report.auth).toBe("ok")
 			expect([report.cli_version, report.server_version]).toEqual([
@@ -43,34 +39,22 @@ describe("checkfu doctor", () => {
 			])
 			expect(report.config.required_secrets).toContain("CHECKFU_API_KEY")
 			expect(report.config.provider_secrets).toContain("OPENAI_API_KEY")
-			expect(report.harnesses.map((item) => item.harness)).toEqual(["pi"])
+			expect(report.models).toEqual({ status: "unconfigured", sample_models: [] })
 		}),
 	)
 
-	it.live("runs a live harness probe and cleans up temporary resources", () =>
+	it.live("runs a live probe and cleans up temporary resources", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 			const env = { CHECKFU_API_KEY: TEST_API_KEY }
 
 			const result = yield* cli.run(
-				[
-					"--format",
-					"json",
-					"doctor",
-					"--probe",
-					"--harness",
-					"pi",
-					"--model",
-					"gpt-4o-mini",
-					"--timeout",
-					"15",
-				],
+				["--format", "json", "doctor", "--probe", "--model", "gpt-4o-mini", "--timeout", "15"],
 				{ env },
 			)
 			expect(result.exitCode, result.stderr).toBe(0)
 			const report = JSON.parse(result.stdout) as {
-				harnesses: ReadonlyArray<{
-					harness: string
+				models: {
 					status: string
 					probe?: {
 						status: string
@@ -78,14 +62,12 @@ describe("checkfu doctor", () => {
 						duration_ms: number
 						stop_reason?: string
 					}
-				}>
+				}
 			}
-			expect(report.harnesses).toHaveLength(1)
-			expect(report.harnesses[0]?.harness).toBe("pi")
-			expect(report.harnesses[0]?.status).toBe("ok")
-			expect(report.harnesses[0]?.probe?.status).toBe("ok")
-			expect(report.harnesses[0]?.probe?.model).toBe("gpt-4o-mini")
-			expect(report.harnesses[0]?.probe?.stop_reason).toBe("end_turn")
+			expect(report.models.status).toBe("ok")
+			expect(report.models.probe?.status).toBe("ok")
+			expect(report.models.probe?.model).toBe("gpt-4o-mini")
+			expect(report.models.probe?.stop_reason).toBe("end_turn")
 
 			// Temporary probe session and environment should be cleaned up.
 			const envs = yield* cli.run(["--format", "json", "environments", "list"], { env })
@@ -115,8 +97,6 @@ describe("checkfu doctor", () => {
 						scenario === "acquisition" ? "pretty" : "json",
 						"doctor",
 						"--probe",
-						"--harness",
-						"pi",
 						"--model",
 						"gpt-4o-mini",
 					],
@@ -171,15 +151,13 @@ describe("checkfu doctor", () => {
 					expect(output).toContain("Probe setup failed")
 				} else {
 					expect(JSON.parse(result.stdout)).toMatchObject({
-						harnesses: [
-							{
+						models: {
+							status: "failed",
+							probe: {
 								status: "failed",
-								probe: {
-									status: "failed",
-									error_message: expect.stringContaining(`environment ${envId}`),
-								},
+								error_message: expect.stringContaining(`environment ${envId}`),
 							},
-						],
+						},
 					})
 				}
 				if (scenario === "session") {
@@ -197,7 +175,7 @@ describe("checkfu doctor", () => {
 			const polling = Promise.withResolvers<void>()
 			const released: Array<string> = []
 			const probe = yield* cli
-				.run(["doctor", "--probe", "--harness", "pi", "--model", "gpt-4o-mini"], {
+				.run(["doctor", "--probe", "--model", "gpt-4o-mini"], {
 					env: { CHECKFU_API_KEY: TEST_API_KEY },
 					interceptFetch: async (next, request) => {
 						const path = new URL(request.url).pathname
@@ -231,8 +209,6 @@ describe("checkfu doctor", () => {
 						"doctor",
 						"--probe",
 						"--workspace",
-						"--harness",
-						"pi",
 						"--model",
 						"gpt-4o-mini",
 						"--timeout",
@@ -251,18 +227,18 @@ describe("checkfu doctor", () => {
 					},
 				)
 			type Report = {
-				harnesses: ReadonlyArray<{
+				models: {
 					status: string
 					probe?: { status: string; error_message?: string; workspace_commits?: number }
-				}>
+				}
 			}
 
 			const unsaved = yield* probe([])
 			expect(unsaved.exitCode).toBe(FAILURE_EXIT_CODE)
-			const failed = (JSON.parse(unsaved.stdout) as Report).harnesses[0]
-			expect(failed?.status).toBe("failed")
-			expect(failed?.probe?.workspace_commits).toBe(0)
-			expect(failed?.probe?.error_message).toContain("recorded no commit")
+			const failed = (JSON.parse(unsaved.stdout) as Report).models
+			expect(failed.status).toBe("failed")
+			expect(failed.probe?.workspace_commits).toBe(0)
+			expect(failed.probe?.error_message).toContain("recorded no commit")
 			expect(prompts[0]).toContain("checkfu-doctor-probe.txt")
 
 			const saved = yield* probe([
@@ -274,9 +250,9 @@ describe("checkfu doctor", () => {
 				},
 			])
 			expect(saved.exitCode, saved.stderr).toBe(0)
-			const passed = (JSON.parse(saved.stdout) as Report).harnesses[0]
-			expect(passed?.status).toBe("ok")
-			expect(passed?.probe?.workspace_commits).toBe(1)
+			const passed = (JSON.parse(saved.stdout) as Report).models
+			expect(passed.status).toBe("ok")
+			expect(passed.probe?.workspace_commits).toBe(1)
 
 			const noProbe = yield* cli.run(["doctor", "--workspace"], { env })
 			expect(noProbe.exitCode).toBe(USAGE_EXIT_CODE)
@@ -312,19 +288,16 @@ describe("checkfu doctor", () => {
 			const report = JSON.parse(result.stdout) as {
 				auth: string
 				provider_credentials_warning?: string
-				harnesses: ReadonlyArray<{ harness: string; status: string; error_message?: string }>
+				models: { status: string; error_message?: string }
 			}
 			expect(report.auth).toBe("ok")
 			expect(report.provider_credentials_warning).toContain("could not be reached")
-			expect(report.harnesses).toEqual([
-				{
-					harness: "pi",
-					status: "unreachable",
-					sample_models: [],
-					error_message: expect.stringContaining("could not be reached"),
-				},
-			])
-			expect(result.errorMessage).toContain("pi: ")
+			expect(report.models).toEqual({
+				status: "unreachable",
+				sample_models: [],
+				error_message: expect.stringContaining("could not be reached"),
+			})
+			expect(result.errorMessage).toContain("Models could not be listed")
 		}),
 	)
 
@@ -333,11 +306,7 @@ describe("checkfu doctor", () => {
 			const cli = yield* makeTestServer()
 			const env = { CHECKFU_API_KEY: TEST_API_KEY }
 
-			const noHarness = yield* cli.run(["doctor", "--probe", "--model", "gpt-6.2-sol"], { env })
-			expect(noHarness.exitCode).toBe(USAGE_EXIT_CODE)
-			expect(noHarness.errorMessage).toContain("--harness")
-
-			const noProbe = yield* cli.run(["doctor", "--harness", "pi", "--model", "gpt-6.2-sol"], {
+			const noProbe = yield* cli.run(["doctor", "--model", "gpt-6.2-sol"], {
 				env,
 			})
 			expect(noProbe.exitCode).toBe(USAGE_EXIT_CODE)
@@ -349,7 +318,7 @@ describe("checkfu doctor", () => {
 		}),
 	)
 
-	it.live("exits non-zero with error details when a probed harness fails", () =>
+	it.live("exits non-zero with error details when the probe turn fails", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer({
 				generate: () =>
@@ -364,32 +333,20 @@ describe("checkfu doctor", () => {
 			const env = { CHECKFU_API_KEY: TEST_API_KEY }
 
 			const result = yield* cli.run(
-				[
-					"--format",
-					"json",
-					"doctor",
-					"--probe",
-					"--harness",
-					"pi",
-					"--model",
-					"gpt-4o-mini",
-					"--timeout",
-					"15",
-				],
+				["--format", "json", "doctor", "--probe", "--model", "gpt-4o-mini", "--timeout", "15"],
 				{ env },
 			)
 			expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
 			const report = JSON.parse(result.stdout) as {
-				harnesses: ReadonlyArray<{
-					harness: string
+				models: {
 					status: string
 					probe?: { status: string; error_type?: string; error_message?: string }
-				}>
+				}
 			}
-			expect(report.harnesses[0]?.status).toBe("failed")
-			expect(report.harnesses[0]?.probe?.error_type).toBe("native_harness_unavailable")
-			expect(report.harnesses[0]?.probe?.error_message).toContain("anthropic returned HTTP 400")
-			expect(result.errorMessage).toContain("Harness check failed")
+			expect(report.models.status).toBe("failed")
+			expect(report.models.probe?.error_type).toBe("native_harness_unavailable")
+			expect(report.models.probe?.error_message).toContain("anthropic returned HTTP 400")
+			expect(result.errorMessage).toContain("The probe turn failed")
 
 			// Temporary probe environment should still be cleaned up after failure.
 			const envs = yield* cli.run(["--format", "json", "environments", "list"], { env })
