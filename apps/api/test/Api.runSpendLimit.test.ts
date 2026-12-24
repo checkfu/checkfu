@@ -172,7 +172,10 @@ it("answers a waiting message at once when the turn before it stops at a spend l
 					provider: "openai",
 					pricing_json: '{"type":"unknown"}',
 				})
-				const second = Effect.map(request("GET", "/runs?order=desc&limit=1"), ({ data }) => data[0])
+				const second = Effect.map(
+					request("GET", "/runs?order=desc&limit=1"),
+					({ data }) => data?.[0],
+				)
 				const waiting = yield* Effect.forkChild(
 					request("POST", "/runs", { prompt: "Second", wait: true, timeout_ms: 20_000 }),
 				)
