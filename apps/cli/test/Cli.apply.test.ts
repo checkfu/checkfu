@@ -1335,7 +1335,9 @@ describe("YAML projects", () => {
 					expect(help.stdout).toContain("Memory Store")
 					expect(help.stdout).toContain("Vault, Webhook, Budget, and Channel definitions")
 					expect(help.stdout).toContain("checkfu apply . --dry-run")
-					expect(help.stdout).toContain("Archive tracked Agents, Environments, and Automations")
+					expect(help.stdout).toContain(
+						"Archive tracked Agents, Environments, Automations, and Budgets, delete tracked Webhooks",
+					)
 					const savedWrites: Array<string> = []
 					const apply = (...flags: ReadonlyArray<string>) =>
 						cli.run(["apply", "--lock-file", lockFile, ...flags, root], {
