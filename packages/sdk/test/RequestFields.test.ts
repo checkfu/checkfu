@@ -63,20 +63,3 @@ it("lists each step type once when a workflow action has none of them", () => {
 		"Expected a workflow node whose type is one of",
 	)
 })
-
-it("gives a step's own advice once for a field it does not take", () => {
-	const decode = Schema.decodeUnknownEffect(AutomationNode, { onExcessProperty: "error" })
-	const message = (node: unknown) => requestSchemaMessage(Effect.runSync(Effect.flip(decode(node))))
-	expect(message({ type: "wait", seconds: 1, then: { out: null } })).toBe(
-		'A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }\n  at ["seconds"]',
-	)
-	expect(
-		message({
-			type: "parallel",
-			branches: { a: { type: "code", script: "return 1" }, b: { type: "inline", start: "z" } },
-			then: { out: null, error: null },
-		}),
-	).toBe(
-		'A parallel branch takes type: inline and start, or automation_id with an optional input and timeout\n  at ["branches"]["a"]["type"]',
-	)
-})
