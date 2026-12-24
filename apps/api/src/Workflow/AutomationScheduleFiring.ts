@@ -71,6 +71,7 @@ export const scheduleRearm = (input: {
 	}
 	switch (started.status) {
 		case "at_capacity":
+		case "starting":
 			return following === null || started.retry_at_ms < following
 				? { type: "arm", dueAt: started.retry_at_ms, scheduledAt }
 				: next

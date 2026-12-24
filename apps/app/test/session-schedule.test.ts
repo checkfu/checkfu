@@ -58,7 +58,6 @@ it("names an untitled session by its short id when scheduling it or reusing its 
 			id: "agent_1",
 			version: 2,
 			name: "Developer",
-			harness: "pi",
 			model: { id: "fixture" },
 			system: null,
 			description: null,

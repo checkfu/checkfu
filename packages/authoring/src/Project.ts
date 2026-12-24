@@ -25,6 +25,14 @@ export const maxProjectSourceBytes = 2 * 1024 * 1024
 
 export const canonicalProjectJson = canonicalJson
 
+/** The text a lock file hashes. Lock files already saved hash every agent with this harness. */
+export const lockedProjectJson = (definition: { readonly kind: string; readonly body: object }) =>
+	canonicalJson(
+		definition.kind === "agent"
+			? { ...definition, body: { ...definition.body, harness: "pi" } }
+			: definition,
+	)
+
 export const agentProjectDefinition = (body: CreateAgentBody) => ({
 	kind: "agent" as const,
 	body: normalizeAgentCreateBody(body),

@@ -720,14 +720,11 @@ const selected = await run([
 	"sessions",
 	"select-runtime",
 	...sessionId,
-	"--harness",
-	"pi",
 	"--model",
 	"claude-sonnet-4-6",
 ])
 assert.equal(selected.agent.version, 2)
 assert.deepEqual(selected.runtime, {
-	harness: "pi",
 	model: { id: "claude-sonnet-4-6" },
 	generation: 1,
 })

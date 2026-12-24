@@ -109,7 +109,6 @@ export const verifyOpenApiApproval = async (
 		for (const entry of orderApprovalCases) {
 			const agent = await createResource("/v1/agents", {
 				name: "Order approval",
-				harness: entry.harness,
 				model: models[entry.harness],
 				tools: [
 					{

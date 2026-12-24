@@ -99,7 +99,6 @@ try {
 		try {
 			const agent = await client.agents.create({
 				name: "Local Canvas planner",
-				harness: "pi",
 				model: "gpt-4o-mini",
 				...(system === undefined ? {} : { system }),
 				replies_only: true,
@@ -110,7 +109,6 @@ try {
 			if (
 				readback.id !== agent.id ||
 				readback.version !== agent.version ||
-				readback.harness !== "pi" ||
 				readback.replies_only !== true ||
 				readback.tools.length !== 0 ||
 				readback.mcp_servers.length !== 0 ||

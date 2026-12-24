@@ -49,7 +49,6 @@ it(
 			).toMatchObject({ status: 200, body: { limits: { max_running_sessions: 1 } } })
 			const agent = await created("/v1/agents", {
 				name: "Limited",
-				harness: "pi",
 				model: "gpt-4o-mini",
 			})
 			const environment_id = await created("/v1/environments", { name: "Limited" })
@@ -165,7 +164,6 @@ it(
 			).toBe(200)
 			const agent = await created("/v1/agents", {
 				name: "Queued",
-				harness: "pi",
 				model: "gpt-4o-mini",
 			})
 			const environment_id = await created("/v1/environments", { name: "Queued" })

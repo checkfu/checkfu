@@ -50,7 +50,6 @@ it.skipIf(!required && !chrome)(
 			try {
 				const agent = await sdk.agents.create({
 					name: "Screenshot reviewer",
-					harness: "pi",
 					model: "openai/gpt-5.4",
 				})
 				const environment = await sdk.environments.create({ name: "Screenshot workspace" })

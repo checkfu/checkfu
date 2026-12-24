@@ -105,6 +105,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				admitted: false,
 				reason: "duplicate",
 				runId: "arun_auto_receipt_1",
+				admittedAt: 12_345,
 			})
 			expect(target().getDetails().runs_count).toBe(1)
 		} finally {
@@ -147,6 +148,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				admitted: false,
 				reason: "duplicate",
 				runId: "run_1",
+				admittedAt: 1_000_000,
 			})
 			expect(auto.admitRun({ runId: "run_2" })).toEqual({
 				admitted: true,

@@ -57,6 +57,8 @@ export type StartAutomationRunResult =
 	| { readonly status: "paused" }
 	| { readonly status: "workspace_paused" }
 	| { readonly status: "at_capacity"; readonly retry_at_ms: number }
+	/** Another request holds the slot, and its run does not exist yet. */
+	| { readonly status: "starting"; readonly retry_at_ms: number }
 	| { readonly status: "duplicate"; readonly run_id: string }
 
 export interface AutomationRunExecutorService {

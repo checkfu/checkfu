@@ -13,7 +13,6 @@ const open = (model: string) => {
 		type: "agent",
 		metadata: {},
 		draft: null,
-		harness: "pi",
 		id: "agent_fixture",
 		name: "Reports",
 		version: 2,
@@ -66,9 +65,7 @@ it("preserves manual entry and offers more authenticated model suggestions", asy
 			expect(page.container.querySelector('option[value="studio/report"]')).not.toBeNull(),
 		)
 		await type(input, "lab/unlisted")
-		await waitFor(() =>
-			expect(sent.at(-1)?.path).toBe("/v1/models?harness=pi&search=lab%2Funlisted"),
-		)
+		await waitFor(() => expect(sent.at(-1)?.path).toBe("/v1/models?search=lab%2Funlisted"))
 		expect(input.value).toBe("lab/unlisted")
 		expect(page.container.querySelector("#agent-model-suggestions option")).toBeNull()
 	} finally {

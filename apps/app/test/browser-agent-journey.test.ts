@@ -823,6 +823,23 @@ it.skipIf(!required && !chrome)(
 										"the recovered draft's initial message",
 									)
 									expect(message).toMatchObject({ content: [{ type: "text", text: task }] })
+
+									const unversioned = { ...workspace, agent: agent.id }
+									await send("Page.navigate", { url: origin + href(unversioned) })
+									await openWorkspace(unversioned)
+									await evaluate(`document.getElementById('session-task').focus()`)
+									await send("Input.insertText", { text: task })
+									await click("button", "Start session")
+									const current = await until(
+										async () =>
+											(await owner.sessions.list()).data.find(({ id }) => id !== saved.id),
+										"the Session started from a link without an Agent version",
+									)
+									expect(starts).toBe(2)
+									expect(await owner.sessions.retrieve(current.id)).toMatchObject({
+										agent: { id: agent.id, version: agent.version + 1 },
+										environment_id: environment.id,
+									})
 								}),
 							TEST_API_KEY,
 						)
@@ -1878,7 +1895,6 @@ it.skipIf(!required && !chrome)(
 						])
 						assert.ok(committed)
 						expect(await owner.agents.retrieve(committed, { version: 1 })).toMatchObject({
-							harness: "pi",
 							replies_only: true,
 						})
 						expect(await owner.agents.retrieve(committed, { version: 2 })).toMatchObject({
@@ -1894,7 +1910,6 @@ it.skipIf(!required && !chrome)(
 							max_identical_tool_calls: 5,
 						})
 						expect(await owner.agents.retrieve(committed)).toMatchObject({
-							harness: "pi",
 							replies_only: false,
 							draft: null,
 						})
@@ -2898,7 +2913,7 @@ it.skipIf(!required && !chrome)(
 											document.querySelector("#session-setup-agent")?.getClientRects().length > 0`),
 									"first-run workspace setup with optional Session settings closed",
 								)
-								const { data: starterModels } = await owner.models.list({ harness: "pi", limit: 3 })
+								const { data: starterModels } = await owner.models.list({ limit: 3 })
 								const [starterModel] = starterModels
 								assert.ok(starterModel)
 								modelId = starterModel.id

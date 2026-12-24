@@ -44,8 +44,6 @@ export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 			session.overrides?.model !== undefined ||
 			session.overrides?.effort !== undefined ||
 			session.overrides?.system !== undefined,
-		switchedRuntime:
-			runtime !== undefined &&
-			(runtime.harness !== session.agent.harness || runtime.model.id !== session.agent.model.id),
+		switchedRuntime: runtime !== undefined && runtime.model.id !== session.agent.model.id,
 	}
 }

@@ -63,7 +63,7 @@ export {
 } from "./AutomationPolling.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
-export { AGENT_HARNESSES, SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
+export { SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import { credentialHost } from "./CredentialTargetUrl.ts"
 import {
@@ -234,7 +234,7 @@ export const AgentModelWithCredential = Schema.Struct({
 	...AgentModelWithFallbacks.fields,
 	effort: Schema.optionalKey(Schema.NullOr(AgentEffort)).annotate({
 		description:
-			"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
+			"Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort.",
 	}),
 	provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
 		description:
@@ -971,7 +971,6 @@ export const AgentSnapshot = Schema.Struct({
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
-	harness: NonEmptyString,
 	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: AgentModelWithCredential,
 	system: Schema.NullOr(AgentSystem),
@@ -2417,14 +2416,8 @@ export const SessionMounts = Schema.Array(SessionMount).check(
 )
 export type SessionMounts = typeof SessionMounts.Type
 
-export const SessionRuntimeSelection = Schema.Struct({
-	harness: AgentHarness,
-	model: AgentModel,
-})
-export type SessionRuntimeSelection = typeof SessionRuntimeSelection.Type
-
 export const SessionRuntime = Schema.Struct({
-	...SessionRuntimeSelection.fields,
+	model: AgentModel,
 	generation: PositiveInt,
 })
 export type SessionRuntime = typeof SessionRuntime.Type

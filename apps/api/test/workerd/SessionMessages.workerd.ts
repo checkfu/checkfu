@@ -132,7 +132,7 @@ beforeAll(async () => {
 		throw new Error(`Workspace not created: ${JSON.stringify(made.body)}`)
 	}
 	workspace = made.body.id
-	agent = await created("/v1/agents", { name: "Reports", harness: "pi", model: "gpt-4o-mini" })
+	agent = await created("/v1/agents", { name: "Reports", model: "gpt-4o-mini" })
 	environment_id = await created("/v1/environments", { name: "Reports" })
 }, PI_WORKER_STARTUP_TIMEOUT_MS + 60_000)
 

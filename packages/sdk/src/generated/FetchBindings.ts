@@ -3599,7 +3599,7 @@ export class ModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	list(
 		params?: PromiseOperationTypes["models.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -3614,14 +3614,14 @@ export class ModelsResource {
 				method: "GET",
 				path: "/v1/models",
 				safety: "idempotent",
-				query: ["harness", "page", "limit", "search", "include_unusable"],
+				query: ["page", "limit", "search", "include_unusable"],
 			},
 			{ query: params },
 			options,
 		)
 	}
 
-	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID. */
+	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when the ID is not listed. */
 	retrieve(
 		modelId: PromiseOperationTypes["models.retrieve"]["path"]["model_id"],
 		options?: PromiseRequestOptions<never>,
@@ -6510,7 +6510,6 @@ export type JsonAgentDraft = {
 	readonly changes: {
 		readonly name?: string
 		readonly replies_only?: boolean
-		readonly harness?: "pi"
 		readonly model?:
 			| string
 			| {
@@ -6852,7 +6851,6 @@ export type JsonAgentMemoryStoreInput =
 export type JsonCreateAgentBodyInput = {
 	readonly name: string
 	readonly replies_only?: boolean | undefined
-	readonly harness?: "pi" | undefined
 	readonly model:
 		| string
 		| {
@@ -7001,7 +6999,6 @@ export type JsonUpdateAgentBodyInput = {
 	readonly target?: "published" | "draft" | undefined
 	readonly name?: string | undefined
 	readonly replies_only?: boolean | undefined
-	readonly harness?: "pi" | undefined
 	readonly model?:
 		| string
 		| {
@@ -10668,7 +10665,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10710,7 +10706,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10808,7 +10803,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10860,7 +10854,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly replies_only?: boolean
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
@@ -10930,7 +10923,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10964,7 +10956,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -10998,7 +10989,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -11032,7 +11022,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -11091,7 +11080,6 @@ export interface PromiseOperationTypes {
 			readonly type: "agent"
 			readonly version: number
 			readonly name: string
-			readonly harness: string
 			readonly replies_only?: boolean
 			readonly model: JsonAgentModelWithCredential
 			readonly system: string | null
@@ -11126,7 +11114,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly replies_only?: boolean
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
@@ -14677,7 +14664,6 @@ export interface PromiseOperationTypes {
 	"models.list": {
 		readonly path: never
 		readonly query: {
-			readonly harness?: "pi" | undefined
 			readonly page?: string | undefined
 			readonly limit?: number | undefined
 			readonly search?: string | undefined
@@ -15096,11 +15082,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -15132,7 +15114,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15227,11 +15208,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -15263,7 +15240,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15370,11 +15346,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -15406,7 +15378,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15530,11 +15501,7 @@ export interface PromiseOperationTypes {
 				readonly type: "session"
 				readonly status: JsonSessionStatus
 				readonly requires_action?: boolean
-				readonly runtime?: {
-					readonly harness: "pi"
-					readonly model: JsonAgentModel
-					readonly generation: number
-				}
+				readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 				readonly overrides?: {
 					readonly model?: {
 						readonly id: string
@@ -15569,7 +15536,6 @@ export interface PromiseOperationTypes {
 					readonly type: "agent"
 					readonly version: number
 					readonly name: string
-					readonly harness: string
 					readonly model: JsonAgentModelWithCredential
 					readonly system: string | null
 					readonly description: string | null
@@ -15661,11 +15627,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -15697,7 +15659,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15792,11 +15753,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -15828,7 +15785,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -15915,10 +15871,7 @@ export interface PromiseOperationTypes {
 	"sessions.selectRuntime": {
 		readonly path: { readonly session_id: string }
 		readonly query: never
-		readonly body: {
-			readonly harness?: "pi" | undefined
-			readonly model: string | JsonAgentModelInput
-		}
+		readonly body: { readonly model: string | JsonAgentModelInput }
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
@@ -15926,11 +15879,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -15962,7 +15911,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null
@@ -16051,11 +15999,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session"
 			readonly status: JsonSessionStatus
 			readonly requires_action?: boolean
-			readonly runtime?: {
-				readonly harness: "pi"
-				readonly model: JsonAgentModel
-				readonly generation: number
-			}
+			readonly runtime?: { readonly model: JsonAgentModel; readonly generation: number }
 			readonly overrides?: {
 				readonly model?: { readonly id: string; readonly fallbacks?: ReadonlyArray<JsonAgentModel> }
 				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
@@ -16087,7 +16031,6 @@ export interface PromiseOperationTypes {
 				readonly type: "agent"
 				readonly version: number
 				readonly name: string
-				readonly harness: string
 				readonly model: JsonAgentModelWithCredential
 				readonly system: string | null
 				readonly description: string | null

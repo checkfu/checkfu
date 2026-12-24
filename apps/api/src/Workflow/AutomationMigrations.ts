@@ -62,6 +62,11 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE automation_versions ADD COLUMN agent_profile TEXT",
 		],
 	},
+	{
+		version: 8,
+		name: "admission_runs_paused_at",
+		statements: ["ALTER TABLE admission_runs ADD COLUMN paused_at INTEGER"],
+	},
 ]
 
 const runSchemaThroughBatchItems = (withClaim: boolean): ReadonlyArray<DoMigration> => [

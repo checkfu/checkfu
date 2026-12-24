@@ -599,7 +599,7 @@ export const runProductJourney = async (
 	} = helpers
 	const agent = await createResource("/v1/agents", {
 		name: "Handoff agent",
-		...engine,
+		model: engine.model,
 		system: productJourneyInstructions,
 		mcp_servers: [{ type: "url", name: "handoff", url: mcp.url }],
 		tools: [
@@ -725,7 +725,7 @@ export const runProductJourney = async (
 		`/v1/sessions/${session}`,
 	)
 	expect(publishedSession).toMatchObject({
-		agent: { id: agent.id, version: 1, harness: engine.harness },
+		agent: { id: agent.id, version: 1 },
 		environment_id: environment.id,
 	})
 	expect(publishedSession.resources.find(({ type }) => type === "artifact")).toMatchObject({
@@ -947,7 +947,7 @@ export const verifyAutomationTriggers = async (
 	})
 	const agent = await createResource("/v1/agents", {
 		name: "Triggered report agent",
-		...engine,
+		model: engine.model,
 		mcp_servers: [{ type: "url", name: "trigger_docs", url: mcp.url }],
 		tools: [
 			{
@@ -989,7 +989,7 @@ export const verifyAutomationTriggers = async (
 		check(automation.upcoming_runs_at[0]).toBe(firing.toISOString())
 		const updated = await apiJson(`/v1/agents/${agent.id}`, {
 			method: "POST",
-			body: { harness: "pi", model: "gpt-4o" },
+			body: { model: "gpt-4o" },
 			signal,
 		})
 		check([200, 202], JSON.stringify(updated.body)).toContain(updated.status)
@@ -999,7 +999,7 @@ export const verifyAutomationTriggers = async (
 			15_000,
 			signal,
 		)
-		check(latest).toMatchObject({ version: 2, harness: "pi", model: { id: "gpt-4o" } })
+		check(latest).toMatchObject({ version: 2, model: { id: "gpt-4o" } })
 
 		const verifyRun = async (
 			run: Run,
@@ -1027,7 +1027,7 @@ export const verifyAutomationTriggers = async (
 				signal,
 			)
 			check(session).toMatchObject({
-				agent: { ...pinnedAgent, harness: engine.harness, model: { id: engine.model } },
+				agent: { ...pinnedAgent, model: { id: engine.model } },
 				environment_id: environment.id,
 				mcp_server_credentials: [expectedCredential],
 			})
@@ -1151,7 +1151,7 @@ export const verifyAutomationTriggers = async (
 				"/webhook.md": automationWebhookNote,
 			})
 			check((await apiJson(`/v1/sessions/${scheduledSession}`)).body).toMatchObject({
-				agent: { ...pinnedAgent, harness: engine.harness },
+				agent: pinnedAgent,
 				mcp_server_credentials: [scheduledCredential],
 			})
 			const runs = await apiJson<{ readonly data: ReadonlyArray<Run> }>(`${path}/runs`)
