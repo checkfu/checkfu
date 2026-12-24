@@ -127,6 +127,15 @@ it.skipIf(!required && !chrome)(
 									})()`),
 									`opening workflow step ${id}`,
 								)
+							// The server saves before the page hears about it; leaving in between asks to confirm.
+							const editorClosed = () =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Edit workflow')`,
+										),
+									"the workflow editor closing after the save",
+								)
 							await send("Page.navigate", { url: `${fixture.origin}/automations/${automation.id}` })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("Sign in")
@@ -220,8 +229,7 @@ it.skipIf(!required && !chrome)(
 								argument_fields: { text: ["string"] },
 								arguments: { text: "{{trigger.body.order}}" },
 							})
-							// The server saves before the page hears about it; reloading in between asks to leave.
-							await text("Edit workflow")
+							await editorClosed()
 							const savedDocument = await evaluate<number>("performance.timeOrigin")
 							await send("Page.reload")
 							await until(
@@ -250,6 +258,7 @@ it.skipIf(!required && !chrome)(
 							await expect
 								.poll(async () => (await retrieve()).revision)
 								.toBe(automation.revision + 2)
+							await editorClosed()
 							await send("Page.navigate", { url: `${fixture.origin}/automations/${batch.id}` })
 							await click("Edit workflow")
 							await selectStep("batch")
