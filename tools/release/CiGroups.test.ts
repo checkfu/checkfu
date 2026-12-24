@@ -127,65 +127,56 @@ it("gives candidate Workerd journeys at least the time they get on main", () => 
 	}
 })
 
-// The coding groups share files and select different tests from them by tag.
-const codingGroups = ["coding-sdk-mcp", "coding-cli-yaml"] as const
-const isCoding = (name: string) => codingGroups.some((coding) => coding === name)
+const isCoding = (name: string) => name === "coding-sdk-mcp" || name === "coding-cli-yaml"
 
 it("puts each Workerd file in one group, or in both coding groups", () => {
 	const runs = groupNames
 		.filter(isWorkerd)
 		.flatMap((name) =>
-			groups[name].files.map((file) => `${isCoding(name) ? groups[name].tag : ""} ${file}`),
+			groups[name].files.map((file) => `${isCoding(name) ? groups[name].filter : ""} ${file}`),
 		)
 	expect(runs.filter((run, index) => runs.indexOf(run) !== index)).toEqual([])
 })
 
-it("runs every test of a tagged Workerd group after merge, except where the coding groups split", () => {
+it("runs every test of a filtered Workerd group after merge, and splits the coding files whole", () => {
 	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
-	const tagged = groupNames.filter(
-		(name) => isWorkerd(name) && !isCoding(name) && groups[name].tag !== undefined,
+	const filtered = groupNames.filter(
+		(name) => isWorkerd(name) && !isCoding(name) && groups[name].filter !== undefined,
 	)
 	expect(legs.flatMap(({ group, mode }) => (mode === "--full" ? [group] : [])).toSorted()).toEqual(
-		tagged.toSorted(),
+		filtered.toSorted(),
 	)
+	const [rest, yaml] = [groups["coding-sdk-mcp"], groups["coding-cli-yaml"]]
+	expect(rest.filter).toBe(`!${yaml.filter}`)
+	expect(rest.files).toEqual(expect.arrayContaining([...yaml.files]))
 })
 
-const list = (
-	name: (typeof groupNames)[number],
-	files: ReadonlyArray<string>,
-	...options: ReadonlyArray<string>
-) => {
-	const config = isWorkerd(name) ? ["--config", "test/workerd/vitest.config.ts"] : []
-	const run = spawnSync(
-		"node_modules/.bin/vitest",
-		["list", ...config, "--json", ...options, ...files],
-		{ cwd: resolve(root, groups[name].cwd), encoding: "utf8" },
-	)
-	expect(run.status, `${name}: ${run.stderr}`).toBe(0)
-	return Schema.decodeSync(
-		Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String }))),
-	)(run.stdout).map((test) => test.name)
-}
-
-it.for(groupNames.filter((name) => groups[name].tag !== undefined))(
-	"leaves %s some tests to run under its tag",
+it.for(groupNames.filter((name) => groups[name].filter !== undefined))(
+	"leaves %s some tests to run under its filter",
 	{ timeout: 60_000 },
 	(name) => {
-		const { cwd, files, tag = "" } = groups[name]
+		const { cwd, files, filter = "" } = groups[name]
 		const tagged = files.filter((file) =>
 			readFileSync(resolve(root, cwd, file), "utf8").includes("tags:"),
 		)
 		expect(tagged).not.toEqual([])
-		expect(list(name, tagged, "--tagsFilter", tag)).not.toEqual([])
+		const run = spawnSync(
+			"node_modules/.bin/vitest",
+			[
+				"list",
+				...(isWorkerd(name) ? ["--config", "test/workerd/vitest.config.ts"] : []),
+				"--json",
+				"--tagsFilter",
+				filter,
+				...tagged,
+			],
+			{ cwd: resolve(root, cwd), encoding: "utf8" },
+		)
+		expect(run.status, run.stderr).toBe(0)
+		const listed = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.Unknown)))
+		expect(listed(run.stdout)).not.toEqual([])
 	},
 )
-
-// These files compute their tags, so they are loaded and not only parsed.
-it("runs every test of the coding files in a coding group", { timeout: 120_000 }, () => {
-	const neither = codingGroups.map((name) => `!${groups[name].tag}`).join(" && ")
-	const files = [...new Set(codingGroups.flatMap((name) => groups[name].files))]
-	expect(list("coding-sdk-mcp", files, "--staticParse=false", "--tagsFilter", neither)).toEqual([])
-})
 
 it("names a fixed runner image in every workflow", () => {
 	const dir = new URL("../../.github/workflows/", import.meta.url)

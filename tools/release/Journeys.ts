@@ -9,12 +9,12 @@ export const journeyTags = [
 export const clientGroup = (surface: string) =>
 	surface === "cli" || surface === "yaml" ? "coding-cli-yaml" : "coding-sdk-mcp"
 
-// A group without a tag runs every test in its files. A tag leaves out the tests that lack it, so a
-// group has one only where another CI job runs the rest.
-const workerd = (tag: string | undefined, files: ReadonlyArray<string>) => ({
+// A group without a filter runs every test in its files. A filter leaves some out, so a group has
+// one only where another CI job runs the rest.
+const workerd = (filter: string | undefined, files: ReadonlyArray<string>) => ({
 	cwd: "apps/api",
 	script: "test:workerd",
-	tag,
+	filter,
 	files: files.map((file) => `test/workerd/${file}.workerd.ts`),
 })
 
@@ -66,7 +66,8 @@ const workerdGroups = {
 		"TurnExecutor",
 		"SessionAdmission",
 	]),
-	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
+	// The coding groups split the same files: one takes the tag and the other every test without it.
+	"coding-sdk-mcp": workerd("!coding-cli-yaml", [...codingFiles, "ToolRecoveryClients"]),
 	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
 	"workflow-workerd": workerd(undefined, [
 		"AutomationWorkflows",
@@ -116,11 +117,16 @@ const browserRest = (existsSync(appTestDirectory) ? readdirSync(appTestDirectory
 	.toSorted()
 
 export const groups = {
-	clients: { cwd: "tools/release", script: "test", tag: "acceptance", files: ["Package.test.ts"] },
+	clients: {
+		cwd: "tools/release",
+		script: "test",
+		filter: "acceptance",
+		files: ["Package.test.ts"],
+	},
 	ui: {
 		cwd: "apps/app",
 		script: "test",
-		tag: "acceptance",
+		filter: "acceptance",
 		files: [
 			"oauth",
 			"vaults",
@@ -131,24 +137,24 @@ export const groups = {
 			"session-files",
 		].map((name) => `test/${name}.test.ts`),
 	},
-	browser: { cwd: "apps/app", script: "test", tag: undefined, files: browserFirst },
-	"browser-rest": { cwd: "apps/app", script: "test", tag: undefined, files: browserRest },
+	browser: { cwd: "apps/app", script: "test", filter: undefined, files: browserFirst },
+	"browser-rest": { cwd: "apps/app", script: "test", filter: undefined, files: browserRest },
 	conformance: {
 		cwd: "apps/api",
 		script: "test",
-		tag: "acceptance",
+		filter: "acceptance",
 		files: ["test/Mcp.conformance.test.ts"],
 	},
 	mcp: {
 		cwd: "apps/mcp",
 		script: "test",
-		tag: undefined,
+		filter: undefined,
 		files: ["test/Mcp.interoperability.test.ts"],
 	},
 	api: {
 		cwd: "apps/api",
 		script: "test",
-		tag: "acceptance",
+		filter: "acceptance",
 		files: [
 			"Api.webhooks",
 			"Api.inboundWorkflow",
