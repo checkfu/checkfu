@@ -12816,6 +12816,14 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "effort",
+			flagName: "effort",
+			wireName: "effort",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -12862,6 +12870,12 @@ const sessionsUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
+			),
+			FlagOptional,
+		),
+		effort: FlagLiterals("effort", ["low", "medium", "high", "xhigh", "max"]).pipe(
+			FlagWithDescription(
+				"How hard the model thinks from the next turn, or null to use the Agent version's level again. The conversation continues. A model without the level uses the nearest one it has.",
 			),
 			FlagOptional,
 		),

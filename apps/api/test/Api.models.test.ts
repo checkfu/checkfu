@@ -68,6 +68,7 @@ const Model = Schema.Struct({
 	unusable_reason: Schema.NullOr(Schema.Literal("provider_not_configured")),
 	context_window: Schema.NullOr(Schema.Int),
 	max_output_tokens: Schema.NullOr(Schema.Int),
+	efforts: Schema.Array(Schema.String),
 	pricing: Schema.Union([
 		Schema.Struct({
 			type: Schema.Literal("catalog"),
@@ -190,6 +191,7 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						unusable_reason: null,
 						context_window: 128_000,
 						max_output_tokens: 4096,
+						efforts: [],
 						pricing: { type: "unknown", reason: "custom_provider" },
 					})
 					const priced = yield* list(`/v1/models/${encodeURIComponent("lab/house-priced")}`)
@@ -211,6 +213,7 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						provider: "anthropic",
 						usable: true,
 						unusable_reason: null,
+						efforts: ["low", "medium", "high", "xhigh", "max"],
 						pricing: { type: "catalog", currency: "USD" },
 					})
 					const prefixed = yield* list(
