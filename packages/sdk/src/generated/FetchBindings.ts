@@ -1599,11 +1599,17 @@ export class BudgetsResource {
 	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
 	create(
 		params: PromiseOperationTypes["budgets.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["budgets.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "budgets.create", method: "POST", path: "/v1/budgets", safety: "pre-commit-only" },
+			{
+				id: "budgets.create",
+				method: "POST",
+				path: "/v1/budgets",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)

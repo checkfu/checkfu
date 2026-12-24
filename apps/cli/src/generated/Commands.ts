@@ -5691,6 +5691,14 @@ const budgetsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -5742,6 +5750,11 @@ const budgetsCreateCommand = CommandMake(
 		),
 		action: FlagLiterals("action", ["alert", "block"]).pipe(
 			FlagWithDescription('Action when hard_limit is reached: "alert" (default) or "block".'),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},
