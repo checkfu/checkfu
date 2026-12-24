@@ -302,13 +302,16 @@ const pendingRefusal = (channel: InboundChannel) =>
 const pendingLines = (name: string, channel: InboundChannel, manifestOut: string | undefined) =>
 	Effect.gen(function* () {
 		const manifest = channel.setup?.manifest
+		if (manifest === undefined) {
+			return channelStatusLines(name, channel).slice(1)
+		}
 		const lines: Array<string> = []
-		if (manifest?.create_url !== undefined) {
+		if (manifest.create_url !== undefined) {
 			lines.push(
 				`Open this link to create the ${name} app with everything set: ${manifest.create_url}`,
 			)
 		}
-		if (manifest !== undefined && manifestOut !== undefined) {
+		if (manifestOut !== undefined) {
 			const fs = yield* FileSystem.FileSystem
 			yield* fs
 				.writeFileString(manifestOut, `${manifest.body}\n`)
@@ -316,10 +319,8 @@ const pendingLines = (name: string, channel: InboundChannel, manifestOut: string
 					Effect.mapError(() => usageError(`Could not write the app manifest to ${manifestOut}.`)),
 				)
 			lines.push(`Wrote the ${name} app manifest to ${manifestOut}.`)
-		} else if (manifest !== undefined && manifest.create_url === undefined) {
+		} else if (manifest.create_url === undefined) {
 			lines.push(`Create the ${name} app from this manifest:`, manifest.body)
-		} else if (manifest === undefined) {
-			lines.push(...channelStatusLines(name, channel).slice(1))
 		}
 		lines.push(`Then install the app to your workspace and copy its bot token and signing secret.`)
 		if (channel.registration?.detail !== undefined) {

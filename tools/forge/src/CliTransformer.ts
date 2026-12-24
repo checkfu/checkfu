@@ -201,6 +201,10 @@ const RESERVED_GLOBAL_FLAG_NAMES = new Set([
 	"r",
 ])
 
+/** A path ID's help when the contract gives none: "automation run id" reads "Automation run ID". */
+const pathFlagHelp = (words: string): string =>
+	`${words.charAt(0).toUpperCase()}${words.slice(1)}`.replace(/ id$/u, " ID")
+
 const resolveCliFlagName = (
 	field: Field,
 	location: FlagSpec["location"],
@@ -358,7 +362,7 @@ const collectMethodFlags = (
 			location: "path",
 			kind: "string",
 			required: true,
-			description: field.description || `${field.name.toString()} parameter`,
+			description: field.description || pathFlagHelp(field.name.toString()),
 			metavar: "ID",
 		})
 	}
