@@ -2739,7 +2739,7 @@ describe("custom tools", () => {
 					readonly replies_only?: boolean
 					readonly tools?: ReadonlyArray<unknown>
 					readonly subagents?: {
-						readonly max_concurrent: number
+						readonly max_concurrent?: number
 						readonly agents?: ReadonlyArray<{ readonly agent_id: string }>
 					}
 				}
@@ -2765,6 +2765,9 @@ describe("custom tools", () => {
 					"not an active agent",
 				)
 				yield* refused({ subagents: { max_concurrent: 9 } }, "max_concurrent")
+				const defaulted = yield* create({ subagents: {} })
+				expect(defaulted.status).toBe(201)
+				expect(defaulted.body.subagents).toEqual({ max_concurrent: 4 })
 				yield* refused({ tools: [{ ...LOOKUP, name: "subagent" }] }, "taken by a built-in tool")
 
 				const lead = yield* create({

@@ -20,7 +20,6 @@
 		"./mcp-client": "./src/Pi/PiMcpCaller.ts",
 		"./workspace": "./src/Host/Workspace.ts",
 		"./pi": "./src/Host/Pi.ts",
-		"./testing/durable-object-state": "./test/helpers/DurableObjectState.ts",
 		"./testing/pi": "./src/Testing/Pi.ts",
 		"./testing/openai-responses": "./src/Testing/OpenAIResponses.ts"
 	},

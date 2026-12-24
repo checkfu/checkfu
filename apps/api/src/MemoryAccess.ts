@@ -140,12 +140,27 @@ export const MemoryVersions = Effect.gen(function* () {
 				})
 })
 
+/** Erases every saved version of a store's memories. The store's repository holds nothing else. */
+export const eraseMemoryVersions = Effect.fnUntraced(function* (store: TenantMemoryStoreRecord) {
+	if (store.lineage_id === "") {
+		return
+	}
+	const versions = (yield* RepoClient).forLineage(store.lineage_id)
+	const refs = yield* versions.listRefs()
+	yield* versions.deleteRefsAndGc(refs.map((ref) => ref.refName))
+})
+
 export const sessionAuthor = (sessionId: string) => `session:${sessionId}`
 export const automationRunAuthor = (runId: string) => `automation_run:${runId}`
 
 export const MemoryAccess = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const versionedStoreFor = yield* MemoryVersions
+	const repos = yield* RepoClient
+	// A version is saved before its memory. When the store was deleted in between, the deletion may
+	// not have seen that version, so the write that finds the store gone erases it.
+	const eraseLateVersion = (store: TenantMemoryStoreRecord) =>
+		eraseMemoryVersions(store).pipe(Effect.provideService(RepoClient, repos))
 
 	const resolveStore = (storeId: MemoryStoreId, workspaceId?: WorkspaceId) =>
 		workspaceId !== undefined
@@ -304,6 +319,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			}
 
 			if (result.status === "store_not_found") {
+				yield* eraseLateVersion(store)
 				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
 			}
 			if (result.status === "store_archived") {
@@ -399,6 +415,7 @@ export const MemoryAccess = Effect.gen(function* () {
 					: { expected_content_sha256: request.expected_content_sha256 }),
 			})
 			if (deleted.status === "store_not_found") {
+				yield* eraseLateVersion(store)
 				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
 			}
 			if (deleted.status === "store_archived") {
@@ -483,6 +500,11 @@ export const MemoryAccess = Effect.gen(function* () {
 				reason: input.reason,
 				author: input.author,
 			})
+			const kept = yield* resolveStore(storeId, input.workspaceId)
+			if (kept === null || kept.status === "deleted") {
+				yield* eraseLateVersion(store)
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
+			}
 		})
 
 	return {

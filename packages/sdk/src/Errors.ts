@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "./RequestFields.ts"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
@@ -77,7 +78,7 @@ export const mapRawClientError = (
 	}
 	if (Schema.isSchemaError(error)) {
 		return new APIConnectionError({
-			message: `Response validation failed: ${error.message}`,
+			message: `Response validation failed: ${requestSchemaMessage(error)}`,
 			cause: error,
 			transient: false,
 		})

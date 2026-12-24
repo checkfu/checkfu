@@ -3,7 +3,7 @@ import * as Command from "effect/cli/Command"
 import * as Effect from "effect/Effect"
 import * as Path from "effect/Path"
 import { usageError } from "../Errors.ts"
-import { decodeDefinition, fileType, readSource } from "../Project/Source.ts"
+import { decodeDefinition, fileType, readSource, withPendingSubagents } from "../Project/Source.ts"
 import { renderOutput } from "../RootCommand.ts"
 
 const infoCommand = Command.make(
@@ -24,8 +24,15 @@ const infoCommand = Command.make(
 			if (source === undefined || source.kind === "channel") {
 				return yield* usageError(`${file}: expected an agent definition.`)
 			}
-			const definition = yield* decodeDefinition(source.kind, source.body, file)
-			yield* renderOutput(definition.body)
+			const definition = yield* decodeDefinition(
+				source.kind,
+				withPendingSubagents(source.body),
+				file,
+			)
+			const { subagents } = source.body
+			yield* renderOutput(
+				subagents === undefined ? definition.body : { ...definition.body, subagents },
+			)
 		}),
 ).pipe(
 	Command.withDescription("Validate and print a local agent definition"),

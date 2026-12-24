@@ -6096,7 +6096,6 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
 					const encoder = new TextEncoder()
 					const cli = yield* makeTestServer({
 						generate: (args) =>
@@ -6110,7 +6109,7 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 					})
 					const sessionId = yield* createReadySession(cli)
 					const turn1Rendered = yield* Deferred.make<void>()
-					const releaseSecondChunk = yield* Deferred.make<void>()
+					const endRendered = yield* Deferred.make<void>()
 
 					const archiver = yield* Deferred.await(turn1Rendered).pipe(
 						Effect.andThen(Effect.sleep("25 millis")),
@@ -6121,7 +6120,8 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 					const pipedStdin = Stream.concat(
 						Stream.make(encoder.encode("first turn\n")),
 						Stream.fromEffect(
-							Deferred.await(releaseSecondChunk).pipe(
+							Deferred.await(endRendered).pipe(
+								Effect.andThen(Effect.sleep("5 millis")),
 								Effect.as(encoder.encode("second unread turn\n")),
 							),
 						),
@@ -6133,37 +6133,10 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 							chunk.includes("Reply-1:first turn")
 								? Deferred.succeed(turn1Rendered, undefined).pipe(Effect.asVoid)
 								: Effect.void,
-						interceptFetch: async (next, request) => {
-							if (!request.url.includes("/events/stream")) {
-								return next(request)
-							}
-							const response = await next(request)
-							if (response.status !== 200 || response.body === null) {
-								return response
-							}
-							const reader = response.body.getReader()
-							const decoder = new TextDecoder()
-							const observed = new ReadableStream<Uint8Array>({
-								async pull(controller) {
-									const chunk = await reader.read()
-									if (chunk.done) {
-										controller.close()
-										return
-									}
-									const text = decoder.decode(chunk.value, { stream: true })
-									controller.enqueue(chunk.value)
-									if (text.includes("session.archived")) {
-										setTimeout(() => {
-											void runPromise(Deferred.succeed(releaseSecondChunk, undefined))
-										}, 5)
-									}
-								},
-								cancel(reason) {
-									return reader.cancel(reason)
-								},
-							})
-							return new Response(observed, { status: 200, headers: response.headers })
-						},
+						onStderrChunk: (chunk) =>
+							chunk.includes("[session archived]")
+								? Deferred.succeed(endRendered, undefined).pipe(Effect.asVoid)
+								: Effect.void,
 					})
 					yield* Fiber.await(archiver)
 

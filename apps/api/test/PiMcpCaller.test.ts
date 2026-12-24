@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
+import { DestinationRefused } from "../src/Connection/McpDestination.ts"
 import { VAULT_MCP_IDLE_MS } from "../src/Connection/VaultMcp.ts"
 import { makeMcpCaller } from "@checkfu/pi/mcp-client"
 import type { McpPeer } from "@checkfu/pi/mcp-client"
@@ -219,6 +220,35 @@ describe("The MCP clients a host keeps", () => {
 			releaseCancel()
 		}
 	}, 10_000)
+
+	it("says which server could not be reached, without its path, its query or the runtime's own words", async () => {
+		const caller = makeMcpCaller({
+			capacity: 1,
+			fetch: () => Promise.reject(new Error("internal error; reference = abc123")),
+		})
+		const peer = {
+			url: "https://mcp.example.com:8443/tenant/s3cret?token=s3cret",
+			exit: () => noCredential,
+		}
+		expect(await caller.list("a", peer, scope())).toMatchObject({
+			ok: false,
+			kind: "connection",
+			message:
+				"Could not reach the MCP server at mcp.example.com. Check its URL and that it is running, then try again.",
+		})
+	})
+
+	it("keeps the reason an address was refused", async () => {
+		const caller = makeMcpCaller({
+			capacity: 1,
+			fetch: () =>
+				Promise.reject(new DestinationRefused("The MCP server needs a public HTTPS address.")),
+		})
+		const peer = { url: "https://mcp.example.com/mcp", exit: () => noCredential }
+		expect(await caller.list("a", peer, scope())).toMatchObject({
+			message: "The MCP server needs a public HTTPS address.",
+		})
+	})
 
 	it("connects again after a handshake that failed once its caller had gone, instead of keeping the failure", async () => {
 		const a = await server()

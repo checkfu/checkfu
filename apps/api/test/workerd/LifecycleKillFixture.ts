@@ -79,6 +79,7 @@ const ReportingWorkspaces = Layer.effect(
 			checkpointWorkspace: () => unused("checkpointWorkspace"),
 			verifyWorkspace: () => unused("verifyWorkspace"),
 			editWorkspaceFile: () => unused("editWorkspaceFile"),
+			workspaceProcess: () => unused("workspaceProcess"),
 			restoreWorkspace: () => unused("restoreWorkspace"),
 			listOutputs: () => unused("listOutputs"),
 			readOutputs: () => unused("readOutputs"),

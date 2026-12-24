@@ -1068,84 +1068,90 @@ const startRuntimeSelectionJourney = async (owner: Checkfu) => {
 	return { id: session.id, switched, persisted }
 }
 
-describe("installed runner", () => {
-	const runnerEnv = env({
-		PATH:
-			process.platform === "darwin" ? env().PATH + ":/usr/local/bin:/opt/homebrew/bin" : env().PATH,
-	})
-	let image: string
-	beforeAll(async () => {
-		image = `ghcr.io/checkfu/sandbox:${await unifiedSandboxImageTag()}`
-		const { stdout } = await execute("docker", ["image", "ls", "--quiet", image], {
-			env: runnerEnv,
-			timeout: 5000,
+// The runner needs Docker, which GitHub's macOS machines do not have.
+describe.skipIf(process.platform === "darwin" && process.env["GITHUB_ACTIONS"] === "true")(
+	"installed runner",
+	() => {
+		const runnerEnv = env({
+			PATH:
+				process.platform === "darwin"
+					? env().PATH + ":/usr/local/bin:/opt/homebrew/bin"
+					: env().PATH,
 		})
-		if (!stdout.trim()) {
-			await execute("docker", ["pull", "--platform", "linux/amd64", image], {
+		let image: string
+		beforeAll(async () => {
+			image = `ghcr.io/checkfu/sandbox:${await unifiedSandboxImageTag()}`
+			const { stdout } = await execute("docker", ["image", "ls", "--quiet", image], {
 				env: runnerEnv,
-				timeout: 60_000,
+				timeout: 5000,
 			})
-		}
-	}, 75_000)
+			if (!stdout.trim()) {
+				await execute("docker", ["pull", "--platform", "linux/amd64", image], {
+					env: runnerEnv,
+					timeout: 60_000,
+				})
+			}
+		}, 75_000)
 
-	it(
-		"starts the installed runner with the packaged default image from an empty project",
-		{ timeout: 25_000, tags: ["acceptance"] },
-		async () => {
-			const environmentId = `env_${"a".repeat(24)}`
-			const key = "ckr_package_fixture"
-			const leased = Promise.withResolvers<Request>()
-			await withTestApi(
-				async (url) => {
-					const runner = execute(
-						consumerNode,
-						[
-							cli,
-							"--base-url",
-							url,
-							"runner",
-							"--environment",
-							environmentId,
-							"--runner-id",
-							"package-fixture",
-						],
-						{ cwd: consumer, env: { ...runnerEnv, CHECKFU_RUNNER_KEY: key }, timeout: 12_000 },
-					)
-					try {
-						const request = await Promise.race([
-							leased.promise,
-							runner.then(() => {
-								throw new Error("The installed runner exited before leasing work")
-							}),
-						])
-						expect(request.method).toBe("POST")
-						expect(new URL(request.url).pathname).toBe(
-							`/v1/environments/${environmentId}/work/lease`,
+		it(
+			"starts the installed runner with the packaged default image from an empty project",
+			{ timeout: 25_000, tags: ["acceptance"] },
+			async () => {
+				const environmentId = `env_${"a".repeat(24)}`
+				const key = "ckr_package_fixture"
+				const leased = Promise.withResolvers<Request>()
+				await withTestApi(
+					async (url) => {
+						const runner = execute(
+							consumerNode,
+							[
+								cli,
+								"--base-url",
+								url,
+								"runner",
+								"--environment",
+								environmentId,
+								"--runner-id",
+								"package-fixture",
+							],
+							{ cwd: consumer, env: { ...runnerEnv, CHECKFU_RUNNER_KEY: key }, timeout: 12_000 },
 						)
-						expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
-						expect(await request.json()).toMatchObject({
-							runner_id: "package-fixture",
-							capacity: 16,
-						})
-						runner.child.kill("SIGINT")
-						const { stderr } = await runner
-						expect(stderr).toContain(image)
-						expect(stderr).not.toContain(key)
-					} finally {
-						if (runner.child.exitCode === null && runner.child.signalCode === null) {
-							runner.child.kill("SIGKILL")
-							await runner.catch(() => undefined)
+						try {
+							const request = await Promise.race([
+								leased.promise,
+								runner.then(() => {
+									throw new Error("The installed runner exited before leasing work")
+								}),
+							])
+							expect(request.method).toBe("POST")
+							expect(new URL(request.url).pathname).toBe(
+								`/v1/environments/${environmentId}/work/lease`,
+							)
+							expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
+							expect(await request.json()).toMatchObject({
+								runner_id: "package-fixture",
+								capacity: 16,
+							})
+							runner.child.kill("SIGINT")
+							const { stderr } = await runner
+							expect(stderr).toContain(image)
+							expect(stderr).not.toContain(key)
+						} finally {
+							if (runner.child.exitCode === null && runner.child.signalCode === null) {
+								runner.child.kill("SIGKILL")
+								await runner.catch(() => undefined)
+							}
 						}
-					}
-				},
-				(request) => {
-					leased.resolve(request)
-					return Promise.resolve(Response.json({ type: "work_lease", items: [] }))
-				},
-			)
-		},
-	)
-})
+					},
+					(request) => {
+						leased.resolve(request)
+						return Promise.resolve(Response.json({ type: "work_lease", items: [] }))
+					},
+				)
+			},
+		)
+	},
+)
 
 for (const surface of ["cli", "yaml"] as const) {
 	it(

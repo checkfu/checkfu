@@ -35,7 +35,7 @@
 	"api_keys.retrieve": ["GET", "/v1/api_keys/{api_key_id}", "query", false],
 	"api_keys.archive": ["POST", "/v1/api_keys/{api_key_id}/archive", "query", false],
 	"custody.rewrap": ["POST", "/v1/custody/rewrap", "body", false],
-	"budgets.create": ["POST", "/v1/budgets", "body", false],
+	"budgets.create": ["POST", "/v1/budgets", "body", true],
 	"budgets.list": ["GET", "/v1/budgets", "query", false],
 	"budgets.retrieve": ["GET", "/v1/budgets/{budget_id}", "query", false],
 	"budgets.update": ["POST", "/v1/budgets/{budget_id}", "body", false],
@@ -308,6 +308,20 @@
 		"POST",
 		"/v1/sessions/{session_id}/workspace/files/move",
 		"body",
+		false
+	],
+	"sessions.processes.list": ["GET", "/v1/sessions/{session_id}/processes", "query", false],
+	"sessions.processes.start": ["POST", "/v1/sessions/{session_id}/processes", "body", false],
+	"sessions.processes.output": [
+		"GET",
+		"/v1/sessions/{session_id}/processes/{process_id}/output",
+		"query",
+		false
+	],
+	"sessions.processes.stop": [
+		"POST",
+		"/v1/sessions/{session_id}/processes/{process_id}/stop",
+		"query",
 		false
 	],
 	"sessions.workspace.search": [
