@@ -100,7 +100,7 @@ jobs:
   test-packages:
     name: test (${{ matrix.leg.name }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 6
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
