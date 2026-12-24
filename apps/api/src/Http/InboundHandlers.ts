@@ -511,7 +511,9 @@ const createRefusal = (
 
 /** The steps left for a pending channel, whose app is made from its manifest. */
 const pendingSteps = (channel: InboundChannel, receiverUrl: string) => [
-	`Create the app from setup.manifest: open create_url, or paste body into a new app's manifest. Its request URLs are already ${receiverUrl}.`,
+	receiverUrl.startsWith("https:")
+		? `Create the app from setup.manifest: open create_url, or paste body into a new app's manifest. Its request URLs are already ${receiverUrl}.`
+		: `The app needs a public HTTPS receiver URL, and ${receiverUrl} is not one. Read this channel through the deployment's public HTTPS address to get its app manifest.`,
 	"Install the app to your workspace. Save its bot token as a Vault credential and copy its signing secret.",
 	`Finish the channel: POST /v1/inbound_channels/${channel.id} with credential and signing_secret.${channel.registration?.detail === undefined ? "" : ` ${channel.registration.detail}`}`,
 ]

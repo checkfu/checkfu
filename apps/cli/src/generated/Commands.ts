@@ -751,10 +751,7 @@ const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
 const agentsMessageCommand = CommandMake(
 	"message",
 	{
-		agentId: FlagString("agent-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("agent id parameter"),
-		),
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
 		input: FlagString("input").pipe(FlagWithDescription("The message to send."), FlagOptional),
 		key: FlagString("key").pipe(
 			FlagWithDescription(
@@ -2447,9 +2444,9 @@ const automationRunsBatchItemsCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
 		visit: FlagString("visit").pipe(
 			FlagWithDescription("The step's visit; its newest when absent."),
 			FlagOptional,
@@ -2520,7 +2517,7 @@ const automationRunsCancelCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		node: FlagString("node").pipe(
 			FlagWithDescription("Cancel only this node's active wait, not the whole run."),
@@ -2564,7 +2561,7 @@ const automationRunsDeleteDeliveryCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsDeleteDeliveryCommandSpec, flags),
@@ -2596,7 +2593,7 @@ const automationRunsDeliveryCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsDeliveryCommandSpec, flags),
@@ -2644,9 +2641,9 @@ const automationRunsLabelDecisionCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
 		expectedExit: FlagString("expected-exit").pipe(
 			FlagWithDescription("The exit the decision should have taken in this run."),
 			FlagOptional,
@@ -2889,7 +2886,7 @@ const automationRunsRecoverCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
@@ -2942,7 +2939,7 @@ const automationRunsRerunCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		start: FlagString("start").pipe(
 			FlagWithDescription(
@@ -3017,7 +3014,7 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		node: FlagString("node").pipe(
 			FlagWithDescription("Workflow node the run is waiting at."),
@@ -3095,7 +3092,7 @@ const automationRunsResumeCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		node: FlagString("node").pipe(
 			FlagWithDescription("Workflow node the run is waiting at."),
@@ -3153,7 +3150,7 @@ const automationRunsRetrieveCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
@@ -3207,7 +3204,7 @@ const automationRunsSignalTokenCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
@@ -3258,7 +3255,7 @@ const automationRunsStepOutputCommand = CommandMake(
 	{
 		automationRunId: FlagString("automation-run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
+			FlagWithDescription("Automation run ID"),
 		),
 		position: FlagString("position").pipe(
 			FlagWithMetavar("ID"),
@@ -3349,9 +3346,9 @@ const automationsCalibrationCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation id parameter"),
+			FlagWithDescription("Automation ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
 	},
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
@@ -3390,9 +3387,9 @@ const automationsClearDecisionLabelsCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("automation id parameter"),
+			FlagWithDescription("Automation ID"),
 		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("Node")),
 	},
 	(flags) => invokeGeneratedOperation(automationsClearDecisionLabelsCommandSpec, flags),
 ).pipe(CommandWithDescription("Clear a workflow node's calibration labels"))
@@ -7676,7 +7673,7 @@ const inboundBindingsConfirmCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsConfirmCommandSpec, flags),
@@ -8125,7 +8122,7 @@ const inboundBindingsRegisterSubscriptionCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -8185,7 +8182,7 @@ const inboundBindingsRetrieveCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRetrieveCommandSpec, flags),
@@ -8213,7 +8210,7 @@ const inboundBindingsRetrieveMcpEventSubscriptionCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) =>
@@ -8242,7 +8239,7 @@ const inboundBindingsRevokeCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRevokeCommandSpec, flags),
@@ -8270,7 +8267,7 @@ const inboundBindingsRevokeMcpEventSubscriptionCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRevokeMcpEventSubscriptionCommandSpec, flags),
@@ -8298,7 +8295,7 @@ const inboundBindingsSetSigningSecretCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsSetSigningSecretCommandSpec, flags),
@@ -8330,7 +8327,7 @@ const inboundBindingsSetupCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsSetupCommandSpec, flags),
@@ -8370,7 +8367,7 @@ const inboundBindingsUpdateCommand = CommandMake(
 	{
 		bindingId: FlagString("binding-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
+			FlagWithDescription("Binding ID"),
 		),
 		metadata: FlagString("metadata").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -8763,7 +8760,7 @@ const inboundChannelsListConversationsCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
@@ -8826,7 +8823,7 @@ const inboundChannelsListEventsCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
@@ -8867,7 +8864,7 @@ const inboundChannelsRetrieveCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsRetrieveCommandSpec, flags),
@@ -8895,7 +8892,7 @@ const inboundChannelsRevokeCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsRevokeCommandSpec, flags),
@@ -8939,11 +8936,11 @@ const inboundChannelsSendMessageCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		conversationId: FlagString("conversation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("conversation id parameter"),
+			FlagWithDescription("Conversation ID"),
 		),
 		text: FlagString("text").pipe(
 			FlagWithDescription(
@@ -8997,7 +8994,7 @@ const inboundChannelsTestCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		text: FlagString("text").pipe(
 			FlagWithDescription("Message the channel's agent answers, without posting to the channel."),
@@ -9086,7 +9083,7 @@ const inboundChannelsUpdateCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
@@ -9174,7 +9171,7 @@ const inboundChannelsIdentitiesCreateCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		sender: FlagString("sender").pipe(
 			FlagWithDescription(
@@ -9227,11 +9224,11 @@ const inboundChannelsIdentitiesDeleteCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		identityId: FlagString("identity-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("identity id parameter"),
+			FlagWithDescription("Identity ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesDeleteCommandSpec, flags),
@@ -9281,7 +9278,7 @@ const inboundChannelsIdentitiesListCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
@@ -9326,11 +9323,11 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	{
 		channelId: FlagString("channel-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
+			FlagWithDescription("Channel ID"),
 		),
 		identityId: FlagString("identity-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("identity id parameter"),
+			FlagWithDescription("Identity ID"),
 		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),

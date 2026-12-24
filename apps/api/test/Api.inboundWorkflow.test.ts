@@ -5307,6 +5307,10 @@ it(
 			const setup = created.setup ?? { steps: [] }
 			expect(setup.steps).toHaveLength(3)
 			// A manifest needs an HTTPS receiver; the workerd journey reads it.
+			expect(setup).not.toHaveProperty("manifest")
+			expect(setup.steps[0]).toContain(
+				`needs a public HTTPS receiver URL, and ${created.receiver_url}`,
+			)
 			expect(setup.steps[2]).toContain(`POST /v1/inbound_channels/${created.id} with credential`)
 			const listed = yield* api("GET", "/v1/inbound_channels")
 			expect(yield* Effect.promise(() => listed.json())).toMatchObject({
