@@ -143,6 +143,7 @@ export type AutomationObjectShape = {
 		readonly slotId?: string | null
 		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
+		readonly cutAdmittedAt?: number
 	}) => Effect.Effect<AdmitRunResult>
 	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
 	readonly pauseAfterRun: (runId: string, reason: string) => Effect.Effect<boolean>

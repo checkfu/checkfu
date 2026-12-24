@@ -15,6 +15,7 @@ import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
@@ -1647,6 +1648,23 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("never names a run that does not exist, and starts a cut slot's run when it is due", async () => {
+		await withStarts("auto_cut_slot", ({ store, start, advance }) =>
+			Effect.gen(function* () {
+				const slot = { trigger_type: "manual" as const, slot_id: "command" }
+				expect(store.admitRun({ slotId: "command" })).toMatchObject({ admitted: true })
+				expect(yield* start(slot)).toMatchObject({ status: "starting" })
+				advance(ADMISSION_CHECK_INTERVAL_MS)
+				const started = yield* start(slot)
+				expect(started).toMatchObject({ status: "started", run_number: 1 })
+				expect(yield* start(slot)).toEqual({
+					status: "duplicate",
+					run_id: started.status === "started" ? started.run_id : "",
+				})
+			}),
+		)
+	})
+
 	it("starts one run for a poll page whose cursor could not be saved", async () => {
 		const body = { items: [{ id: 1 }], cursor: "page_1" }
 		await withStarts(
@@ -1662,9 +1680,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	it("resumes a failed run once when two requests arrive together or one is cut before it is recorded", async () => {
+	it("resumes a failed run once when requests arrive together or are cut before the new run exists or is recorded", async () => {
 		const automationId = AutomationId.make("auto_resume_once")
-		const clockMs = 1_700_020_000_000
+		let clockMs = 1_700_020_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)
 		const store = cluster.getAutomationStore(automationId)
 		registerAutomation(store, automationId, "Announce an article", {
@@ -1686,6 +1704,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 		})
 		const sent: Array<string> = []
 		let recordCuts = 0
+		let createCuts = 0
 		const client: AutomationClientService = {
 			forAutomation: cluster.client.forAutomation,
 			forRun: (runId) => {
@@ -1693,6 +1712,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 				return {
 					...stub,
 					getDetails: () => Effect.andThen(Effect.sleep("1 millis"), stub.getDetails()),
+					// a killed object neither answers nor cleans up
+					initRun: (run) =>
+						Effect.suspend(() => (createCuts-- > 0 ? Effect.never : stub.initRun(run))),
 					patchDetails: (patch) =>
 						Effect.suspend(() =>
 							patch.recovery_json?.includes("recovery_run_id") === true && recordCuts-- > 0
@@ -1755,7 +1777,11 @@ describe("Automation run recovery after its driver goes silent", () => {
 						try {
 							const first = yield* failedRun
 							const both = yield* Effect.all([resume(first), resume(first)], { concurrency: 2 })
-							expect(both.map(({ status }) => status).sort()).toEqual(["duplicate", "started"])
+							expect(both.map(({ status }) => status).sort()).toEqual(["started", "starting"])
+							expect(yield* resume(first)).toEqual({
+								status: "duplicate",
+								run_id: automationRunId(automationId, 2),
+							})
 							expect(store.getDetails().runs_count).toBe(2)
 							yield* settled(automationRunId(automationId, 2))
 							expect(sent).toEqual(["GET", "GET", "POST"])
@@ -1769,6 +1795,21 @@ describe("Automation run recovery after its driver goes silent", () => {
 							})
 							yield* settled(automationRunId(automationId, 4))
 							expect(sent).toEqual(["GET", "GET", "POST", "GET", "GET", "POST"])
+
+							const third = yield* failedRun
+							createCuts = 1
+							const cut = yield* Effect.forkChild(resume(third))
+							yield* waitUntil(() => createCuts === 0, "the resume to be cut")
+							expect(yield* resume(third)).toMatchObject({ status: "starting" })
+							clockMs += ADMISSION_CHECK_INTERVAL_MS
+							const retried = yield* Effect.all([resume(third), resume(third)], { concurrency: 2 })
+							expect(retried.map(({ status }) => status).sort()).toEqual(["started", "starting"])
+							const resumed = automationRunId(automationId, 6)
+							expect(yield* resume(third)).toEqual({ status: "duplicate", run_id: resumed })
+							yield* settled(resumed)
+							expect(store.getDetails().runs_count).toBe(6)
+							expect(sent).toHaveLength(9)
+							yield* Fiber.interrupt(cut)
 						} finally {
 							yield* close()
 						}

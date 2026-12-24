@@ -130,7 +130,7 @@ import type {
 	StartAutomationRunResult,
 } from "./AutomationRunExecutorService.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
-import { deterministicScheduleSlotId } from "./AutomationStore.ts"
+import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
@@ -4439,7 +4439,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				input.trigger_type === "platform" && input.slot_id !== null && input.slot_id !== undefined
 					? (input.platformAttempt ?? (yield* nextUuid()))
 					: undefined
-			const admit = autoStub.admitRun({
+			const request = {
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
 				slotId:
@@ -4447,7 +4447,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? (input.slot_id ?? null)
 						: deterministicScheduleSlotId(input.automation_id, scheduledAt),
 				...(allowPaused ? { allowPaused: true } : {}),
-			})
+			}
+			const admit = autoStub.admitRun(request)
 			// A lost response can only reclaim this attempt’s own admission.
 			const admitOnce = attempt === undefined ? admit : admit.pipe(Effect.catchDefect(() => admit))
 			let admission = yield* admitOnce
@@ -4457,6 +4458,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				(yield* releaseEndedRuns(autoStub, admission.unchecked))
 			) {
 				admission = yield* admitOnce
+			}
+			// The run that holds the slot may not exist: its start is still making it, or was cut.
+			if (
+				!admission.admitted &&
+				admission.reason === "duplicate" &&
+				admission.admittedAt !== undefined &&
+				(yield* automations.forRun(admission.runId).getRun()) === null
+			) {
+				if (nowMs - admission.admittedAt >= ADMISSION_CHECK_INTERVAL_MS) {
+					admission = yield* autoStub.admitRun({ ...request, cutAdmittedAt: admission.admittedAt })
+				}
+				if (!admission.admitted && admission.reason === "duplicate") {
+					return { status: "starting" as const, retry_at_ms: nowMs + 5000 }
+				}
 			}
 			if (!admission.admitted) {
 				if (admission.reason === "paused") {
@@ -4697,7 +4712,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (started.status === "paused" || started.status === "workspace_paused") {
 				return { status: "conflict" as const }
 			}
-			if (started.status === "at_capacity") {
+			if (started.status === "at_capacity" || started.status === "starting") {
 				return { status: "rate_limited" as const, retry_at_ms: started.retry_at_ms }
 			}
 			yield* autoStub.recordMcpEventFiring({
@@ -5708,7 +5723,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						delivery,
 						platform_origin: nextOrigin,
 					})
-					return started.status === "at_capacity"
+					return started.status === "at_capacity" || started.status === "starting"
 				}).pipe(Effect.catchDefect(() => Effect.succeed(true)))
 				if (retry) {
 					work.push({ event, attempt: page.attempt, after: page.after, retry: row.id })
