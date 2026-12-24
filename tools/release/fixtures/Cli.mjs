@@ -515,7 +515,7 @@ assert.match(
 			"artifacts",
 			"create-link",
 			...artifactId,
-			"--current-version",
+			"--at-version",
 			"1",
 			"--file",
 			"notes.txt",

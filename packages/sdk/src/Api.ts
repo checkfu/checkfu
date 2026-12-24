@@ -11369,6 +11369,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-checkfu-mcp": false,
 				"x-forge-group-name": "artifacts",
 				"x-forge-method-name": "createLink",
+				"x-checkfu-cli": { versionFlag: "at-version" },
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "createLink" },
 			}),
 	)
