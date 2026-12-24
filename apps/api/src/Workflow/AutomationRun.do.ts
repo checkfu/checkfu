@@ -205,7 +205,7 @@ export type AutomationRunObjectShape = {
 	readonly recordModelUsage: (usage: RunModelUsage, priced: boolean) => Effect.Effect<RunModelSpend>
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
 	/** Ends the run. Its settlement is delivered again from the alarm until `settled` clears it. */
-	readonly finishRun: (finish: AutomationRunFinish) => Effect.Effect<void>
+	readonly finishRun: (finish: AutomationRunFinish) => Effect.Effect<boolean>
 	readonly settled: () => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
 	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
@@ -564,7 +564,9 @@ export const makeAutomationRunObjectController = (
 		finishRun: ({ settlement, ...finish }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					store().finishRun(finish)
+					if (!store().finishRun(finish)) {
+						return false
+					}
 					await alarms().schedule({
 						jobId: RUN_SETTLE_JOB_ID,
 						kind: RUN_SETTLE_JOB_KIND,
@@ -574,6 +576,7 @@ export const makeAutomationRunObjectController = (
 					})
 					await alarms().cancel(RUN_RECOVERY_JOB_ID)
 					await alarms().cancelByKind(WAIT_TIMEOUT_JOB_KIND)
+					return true
 				}),
 			),
 		settled: () => Effect.promise(async () => void (await alarms().cancel(RUN_SETTLE_JOB_ID))),
