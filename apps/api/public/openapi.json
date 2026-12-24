@@ -70951,7 +70951,23 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 16384,
-										"description": "The message. It must also fit the channel's own length limit; a longer one is refused, not cut."
+										"description": "The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut."
+									},
+									"files": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"file_id": {
+													"type": "string",
+													"minLength": 1
+												}
+											},
+											"required": ["file_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 4,
+										"description": "Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours."
 									}
 								},
 								"required": ["text"],

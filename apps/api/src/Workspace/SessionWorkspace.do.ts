@@ -1530,8 +1530,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (call.name === CHANNEL_MESSAGE_TOOL.name) {
 						const { sendChannelMessage } = await import("./ChannelMessageTool.ts")
-						return sendChannelMessage(call.arguments, (conversationId, text) =>
-							askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text), { signal }),
+						return onActive((on) =>
+							sendChannelMessage(call.arguments, {
+								capture: (directory) => on.capture(directory, signal),
+								saveFile: (capturePath, bytes) =>
+									askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
+								send: (conversationId, text, files) =>
+									askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text, files), {
+										signal,
+									}),
+							}),
 						).catch((error: unknown) =>
 							failed(
 								signal.aborted
