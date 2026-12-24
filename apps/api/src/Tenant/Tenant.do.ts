@@ -1875,7 +1875,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
 					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
-			}).pipe(withObjectLogs({ workspace_id: state.raw.id.name }))
+			}).pipe(withObjectLogs(() => ({ workspace_id: state.raw.id.name })))
 		},
 	),
 )

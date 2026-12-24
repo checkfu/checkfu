@@ -2045,7 +2045,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 				}
 			}).pipe(
-				withObjectLogs({ session_id: state.raw.id.name }),
+				withObjectLogs(() => ({ session_id: state.raw.id.name })),
 				Effect.provide(Cloudflare.DurableObjectCallbacks),
 			),
 	),

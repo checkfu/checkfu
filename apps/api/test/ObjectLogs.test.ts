@@ -17,7 +17,10 @@ it("puts an object's ids on what its methods and background work log, and the ca
 				warn: () => Effect.logWarning("from a method"),
 				alarm: () => Effect.promise(() => background(Effect.logWarning("from an alarm"))),
 			}
-		}).pipe(withObjectLogs({ session_id: "sess_1" }), logged),
+		}).pipe(
+			withObjectLogs(() => ({ session_id: "sess_1" })),
+			logged,
+		),
 	)
 	const traceId = await Effect.runPromise(
 		Effect.gen(function* () {

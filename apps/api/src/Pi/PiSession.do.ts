@@ -447,7 +447,7 @@ export const PiSessionLive = PiSession.make(
 					),
 				})
 				return session
-			}).pipe(withObjectLogs({ session_id: raw.id.name })),
+			}).pipe(withObjectLogs(() => ({ session_id: raw.id.name }))),
 		)
 	}),
 ).pipe(Layer.provide(Cloudflare.R2.ReadBucketBinding))

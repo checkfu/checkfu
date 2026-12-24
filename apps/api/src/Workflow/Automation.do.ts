@@ -491,6 +491,6 @@ export const AutomationDOLive = AutomationDO.make(
 					store().eraseAll()
 					await storage.deleteAlarm()
 				}),
-		}).pipe(withObjectLogs({ automation_id: state.raw.id.name }))
+		}).pipe(withObjectLogs(() => ({ automation_id: state.raw.id.name })))
 	}),
 )

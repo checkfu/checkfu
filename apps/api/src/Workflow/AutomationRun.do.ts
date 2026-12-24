@@ -686,6 +686,6 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					patchDetails: controller.patchDetails,
 					erase: controller.erase,
 				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
-			}).pipe(withObjectLogs({ automation_run_id: state.raw.id.name })),
+			}).pipe(withObjectLogs(() => ({ automation_run_id: state.raw.id.name }))),
 	),
 )

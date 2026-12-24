@@ -2605,6 +2605,6 @@ export const SessionDOLive = SessionDO.make(
 					beginModelUsage: controller.beginModelUsage,
 					settleModelUsage: controller.settleModelUsage,
 				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
-			}).pipe(withObjectLogs({ session_id: state.raw.id.name })),
+			}).pipe(withObjectLogs(() => ({ session_id: state.raw.id.name }))),
 	),
 )
