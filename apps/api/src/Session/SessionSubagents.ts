@@ -42,7 +42,11 @@ export const SubagentRequest = Schema.Union([
 export type SubagentRequest = typeof SubagentRequest.Type
 
 /** The text a subagent tool answers the model with. */
-export const SubagentReply = Schema.Struct({ text: Schema.String, is_error: Schema.Boolean })
+export const SubagentReply = Schema.Struct({
+	text: Schema.String,
+	is_error: Schema.Boolean,
+	subagent_session_id: Schema.optionalKey(Schema.String),
+})
 /** Decoded reply of one subagent tool. */
 export type SubagentReply = typeof SubagentReply.Type
 
@@ -300,9 +304,12 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						return failed(`Subagent ${childId} was created but could not start: ${sent.status}.`)
 					}
 				}
-				return answered(
-					`Started subagent ${childId}. ${startedWith} Read it with subagent_read, wait for it with subagent_wait.`,
-				)
+				return {
+					...answered(
+						`Started subagent ${childId}. ${startedWith} Read it with subagent_read, wait for it with subagent_wait.`,
+					),
+					subagent_session_id: childId,
+				}
 			}
 			case "list": {
 				if (children.length === 0) {

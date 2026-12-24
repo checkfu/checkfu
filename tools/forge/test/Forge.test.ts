@@ -1221,6 +1221,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:workspace",
+				name: "delete-file",
+				httpMethod: "DELETE",
+				path: "/v1/sessions/{session_id}/workspace/files",
+			},
+			{
+				group: "sessions:workspace",
 				name: "list-commits",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/workspace/commits",
@@ -1233,21 +1239,15 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:workspace",
-				name: "read-file",
-				httpMethod: "GET",
-				path: "/v1/sessions/{session_id}/workspace/files/content",
-			},
-			{
-				group: "sessions:workspace",
-				name: "delete-file",
-				httpMethod: "DELETE",
-				path: "/v1/sessions/{session_id}/workspace/files",
-			},
-			{
-				group: "sessions:workspace",
 				name: "move-file",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/workspace/files/move",
+			},
+			{
+				group: "sessions:workspace",
+				name: "read-file",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/workspace/files/content",
 			},
 			{
 				group: "sessions:workspace",

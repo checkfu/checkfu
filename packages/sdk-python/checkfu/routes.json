@@ -289,10 +289,22 @@
 		"body",
 		false
 	],
+	"sessions.workspace.delete_file": [
+		"DELETE",
+		"/v1/sessions/{session_id}/workspace/files",
+		"query",
+		false
+	],
 	"sessions.workspace.read_file": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/files/content",
 		"query",
+		false
+	],
+	"sessions.workspace.move_file": [
+		"POST",
+		"/v1/sessions/{session_id}/workspace/files/move",
+		"body",
 		false
 	],
 	"sessions.workspace.search": [

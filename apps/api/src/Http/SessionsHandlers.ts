@@ -738,6 +738,10 @@ export type DomainSessionEvent = {
 	readonly rejected?: unknown
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
+	readonly subagent_session_id?: unknown
+	readonly subagent_turn?: unknown
+	readonly subagent_stop_reason?: unknown
+	readonly subagent_usage?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
@@ -1232,6 +1236,19 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.subagent_idle":
+			return {
+				...base,
+				type,
+				subagent_session_id:
+					typeof parsed.subagent_session_id === "string" ? parsed.subagent_session_id : "",
+				subagent_turn: typeof parsed.subagent_turn === "number" ? parsed.subagent_turn : 1,
+				subagent_stop_reason:
+					parsed.subagent_stop_reason === null
+						? null
+						: { type: normalizeIdleStopType(extractStopReasonType(parsed.subagent_stop_reason)) },
+				subagent_usage: extractModelUsage(parsed.subagent_usage),
+			}
 		case "session.error": {
 			const errVal = parsed.error
 			const errorType =
@@ -1319,6 +1336,9 @@ const storedEventOf = (
 				...(parsed.rejected === undefined ? {} : { rejected: parsed.rejected }),
 				...(parsed.unconfirmed === undefined ? {} : { unconfirmed: parsed.unconfirmed }),
 				...machineTime(parsed.machine),
+				...(parsed.subagent_session_id === undefined
+					? {}
+					: { subagent_session_id: parsed.subagent_session_id }),
 				...(parsed.mcp_server_name === undefined
 					? {}
 					: { mcp_server_name: parsed.mcp_server_name }),

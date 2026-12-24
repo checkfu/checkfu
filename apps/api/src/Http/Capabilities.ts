@@ -16,6 +16,7 @@ const RELEASE_CAPABILITIES = [
 	"session_effort",
 	"session_runtime",
 	"stateless_runs",
+	"subagent_events",
 	"thinking_text",
 	"turn_cost",
 	"workspace_edit",

@@ -1877,6 +1877,12 @@ export const SessionEventFields = {
 					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
 		),
+		subagent_session_id: Schema.optionalKey(
+			ResourceId.annotate({
+				description:
+					"Set on the result of a subagent_start call that started a subagent: the session it runs in.",
+			}),
+		),
 		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_use": {
@@ -1956,6 +1962,17 @@ export const SessionEventFields = {
 	},
 	"session.status_terminated": {},
 	"session.archived": {},
+	"session.subagent_idle": {
+		subagent_session_id: ResourceId,
+		subagent_turn: PositiveInt.annotate({
+			description: "The turn of the subagent's session that ended",
+		}),
+		subagent_stop_reason: Schema.NullOr(Schema.Struct({ type: Schema.String })).annotate({
+			description:
+				"Why the subagent stopped, as its own session.status_idle says; null when its session was ended.",
+		}),
+		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
+	},
 } as const
 
 export type SessionEventType = keyof typeof SessionEventFields
