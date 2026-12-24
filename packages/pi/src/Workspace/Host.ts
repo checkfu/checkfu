@@ -1,20 +1,20 @@
 import type { ToolResultFile } from "./ToolResultFiles.ts"
 import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "./Tools.ts"
 
-export interface HarnessWorkspaceNativeFsEntry {
+interface HarnessWorkspaceNativeFsEntry {
 	readonly name: string
 	readonly type: "file" | "directory" | "other"
 	readonly size?: number
 	readonly version?: string
 }
 
-export interface HarnessWorkspaceNativeFsStat {
+interface HarnessWorkspaceNativeFsStat {
 	readonly type: "file" | "directory" | "symlink" | "other"
 	readonly size?: number
 	readonly version?: string
 }
 
-export interface HarnessWorkspaceNativeFs {
+interface HarnessWorkspaceNativeFs {
 	readonly root?: string
 	readonly stat: (
 		path: string,
@@ -33,7 +33,7 @@ export interface HarnessWorkspaceNativeFs {
 	) => Promise<ReadonlyArray<HarnessWorkspaceNativeFsEntry>>
 }
 
-export interface HarnessWorkspaceNativeShellResult {
+interface HarnessWorkspaceNativeShellResult {
 	readonly exitCode: number | null
 	readonly stdout: string
 	readonly stderr: string
@@ -41,7 +41,7 @@ export interface HarnessWorkspaceNativeShellResult {
 	readonly aborted?: boolean
 }
 
-export interface HarnessWorkspaceNativeShell {
+interface HarnessWorkspaceNativeShell {
 	readonly defaultTimeoutMs?: number
 	readonly maxTimeoutMs?: number
 	readonly exec: (request: {
@@ -54,7 +54,7 @@ export interface HarnessWorkspaceNativeShell {
 	}) => Promise<HarnessWorkspaceNativeShellResult>
 }
 
-export interface HarnessWorkspaceNativeSkill {
+interface HarnessWorkspaceNativeSkill {
 	readonly name: string
 	readonly description: string
 	readonly whenToUse?: string
@@ -62,7 +62,7 @@ export interface HarnessWorkspaceNativeSkill {
 	readonly content?: string
 }
 
-export interface HarnessWorkspaceNativeSkills {
+interface HarnessWorkspaceNativeSkills {
 	readonly list: (signal?: AbortSignal) => Promise<ReadonlyArray<HarnessWorkspaceNativeSkill>>
 	readonly get: (
 		name: string,
@@ -70,7 +70,7 @@ export interface HarnessWorkspaceNativeSkills {
 	) => Promise<HarnessWorkspaceNativeSkill | undefined>
 }
 
-export interface HarnessWorkspaceNativeWeb {
+interface HarnessWorkspaceNativeWeb {
 	readonly fetch?: (
 		request: { readonly url: string },
 		signal?: AbortSignal,
@@ -97,7 +97,7 @@ export interface HarnessWorkspaceNativeWeb {
 }
 
 /** Optional direct capability seams for workspace host implementations. */
-export interface HarnessWorkspaceNative {
+interface HarnessWorkspaceNative {
 	readonly cwd?: string
 	readonly fs?: HarnessWorkspaceNativeFs
 	readonly shell?: HarnessWorkspaceNativeShell

@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto"
 import { ArtifactId } from "@checkfu/sdk/Schemas"
 import { AuthenticationError, Checkfu, ConflictError, NotFoundError } from "@checkfu/sdk"
-import type { JsonSessionEvent } from "@checkfu/sdk"
+import type { JsonSessionEvent, UnknownSessionEventJson } from "@checkfu/sdk"
 import { CheckfuClient } from "@checkfu/sdk/effect"
-import type { SessionEvent } from "@checkfu/sdk/effect"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -258,7 +257,7 @@ describe("@checkfu/sdk live API integration", () => {
 							}
 
 							const liveEvents = yield* client.sessions.events.stream(session.id).pipe(
-								Stream.takeUntil((ev: SessionEvent) => ev.type === "session.status_idle"),
+								Stream.takeUntil((ev) => ev.type === "session.status_idle"),
 								Stream.runCollect,
 							)
 							const liveArray = Array.from(liveEvents)
@@ -375,7 +374,7 @@ describe("@checkfu/sdk live API integration", () => {
 								expect(receipt.data[0]?.type).toBe("user.message")
 
 								const stream = await client.sessions.events.stream(session.id)
-								const seen: Array<JsonSessionEvent> = []
+								const seen: Array<JsonSessionEvent | UnknownSessionEventJson> = []
 								for await (const event of stream) {
 									seen.push(event)
 									if (event.type === "session.status_idle") {
@@ -383,7 +382,7 @@ describe("@checkfu/sdk live API integration", () => {
 									}
 								}
 								expect(seen.some((e) => e.type === "agent.message")).toBe(true)
-								expect(typeof seen[0]?.created_at).toBe("string")
+								expect(seen[0]).toMatchObject({ created_at: expect.any(String) })
 
 								const allEvents: Array<JsonSessionEvent> = []
 								for await (const event of client.sessions.events.list(session.id, { limit: 2 })) {

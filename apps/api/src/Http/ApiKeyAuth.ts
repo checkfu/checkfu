@@ -27,6 +27,7 @@ import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
 import type { MemberRole } from "@checkfu/sdk/SchemaPrimitives"
 import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
+import { makeFailedKeys } from "./FailedAuthentication.ts"
 import { reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
@@ -397,6 +398,8 @@ const authenticationLayer = <R>(
 		Authentication,
 		Effect.gen(function* () {
 			const mac = yield* Mac.Mac
+			const digest = yield* Digest.Digest
+			const failedKeys = yield* makeFailedKeys
 			const fallback = yield* loadFallback
 			const dashboard = yield* makeDashboardAccess
 			const verifySessionToken = yield* makeSessionTokenVerifier
@@ -416,7 +419,7 @@ const authenticationLayer = <R>(
 				group: HttpApiGroup.Top,
 			): Effect.Effect<
 				A,
-				E | (typeof ERRORS)[401 | 403 | 503]["Type"],
+				E | (typeof ERRORS)[401 | 403 | 429 | 503]["Type"],
 				Exclude<R, ApiCaller> | HttpRouter.Provided
 			> =>
 				Effect.gen(function* () {
@@ -436,11 +439,14 @@ const authenticationLayer = <R>(
 							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
+					const keyHash = yield* hashApiKey(digest, presented)
+					yield* failedKeys.check(keyHash)
 					const isRoot = yield* mac
 						.verify(root.key, root.tag, utf8.encode(presented))
 						.pipe(Effect.orDie)
 					const grant = yield* dashboard.resolve(presented)
 					if (isRoot || grant?.auth.caller === "root") {
+						yield* failedKeys.worked(keyHash)
 						yield* admit(endpoint, group, "root_key")
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
@@ -464,6 +470,9 @@ const authenticationLayer = <R>(
 						: fallback(presented)
 					const named = grant?.auth ?? (yield* lookup)
 					if (named.caller === "none") {
+						if (presented.length > 0) {
+							yield* failedKeys.failed
+						}
 						return yield* reject(401, "Invalid or missing API key.")
 					}
 					if (named.caller === "expired") {
@@ -473,6 +482,7 @@ const authenticationLayer = <R>(
 							{ code: ERROR_CODES.apiKeyExpired },
 						)
 					}
+					yield* failedKeys.worked(keyHash)
 					yield* admit(endpoint, group, "named_key", named.scopes)
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),

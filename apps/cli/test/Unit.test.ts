@@ -621,7 +621,7 @@ describe("normalizeApiUrl", () => {
 				for (const malformedBody of [
 					'id: 2\nevent: session.status_idle\ndata: {"seq":2}\n\n',
 					'id: 2\nevent: session.status_idle\ndata: {"id":"e2","seq":2,"type":"session.status_idle","created_at":"2026-11-22T00:00:00.000Z"}\n\n',
-					'id: 2\nevent: custom.unknown\ndata: {"id":"e2","seq":2,"type":"custom.unknown","created_at":"2026-11-22T00:00:00.000Z"}\n\n',
+					'id: 2\nevent: custom.unknown\ndata: {"seq":2,"type":"custom.unknown"}\n\n',
 				]) {
 					let malformedCalls = 0
 					const malformedFetch = (async () => {
@@ -645,6 +645,23 @@ describe("normalizeApiUrl", () => {
 					expect(malformedCalls).toBe(1)
 					expect(malformedErr.message).toContain("Invalid SSE event payload")
 				}
+
+				const newerEvent = { id: "e2", seq: 2, type: "custom.unknown", detail: "kept" }
+				const newerFetch = (async () =>
+					new Response(
+						`${sseSessionFrame(1, "user.message")}id: 2\nevent: custom.unknown\ndata: ${JSON.stringify(newerEvent)}\n\n${sseSessionFrame(3, "session.archived")}`,
+						{ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" } },
+					)) as unknown as typeof globalThis.fetch
+				const newerEvents = yield* Effect.gen(function* () {
+					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
+					return yield* Stream.runCollect(client.streamSessionEvents("sess_newer_server"))
+				}).pipe(Effect.provide(makeLayer(newerFetch)))
+				expect(Array.from(newerEvents).map((e) => e.seq)).toEqual([1, 2, 3])
+				expect(Array.from(newerEvents)[1]).toMatchObject({
+					type: "unknown_event",
+					event_type: "custom.unknown",
+					raw: newerEvent,
+				})
 
 				const idOnlySessionLastIds: Array<string | null> = []
 				const idOnlySessionFetch = async (input: RequestInfo | URL, init?: RequestInit) => {

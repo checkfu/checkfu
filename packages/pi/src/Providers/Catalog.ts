@@ -5,32 +5,18 @@ import { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH } from "./Types.ts"
 import type { ProviderSpec, ResolvedModelSpecifier } from "./Types.ts"
 
 export {
-	getCloudflareAiGatewayCatalogIndex,
-	getCloudflareWorkersAiCatalogIndex,
-	getKnownNonChatModelIds,
-	getOpenRouterCatalogEntry,
-	getOpenRouterCatalogIndex,
-} from "./CatalogIndex.ts"
-
-export {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
-	CUSTOM_PROVIDER_SECRET_ENV_PREFIX,
-	CustomProviderConfigError,
 	assertCloudflareWorkerEnvByteLimit,
 	assertValidCustomProviderCredentials,
-	isCustomProviderSecretEnv,
-	isValidHeaderValue,
 	parseCustomProviderCatalog,
 	parseCustomProvidersManifest,
 	serializeCustomProviderCatalog,
 	usesLoopbackHttpBaseUrl,
-	utf8ByteLength,
 	validateCustomProviderCredentials,
 } from "./CustomProviders.ts"
 
-export { parseLoopbackBaseUrl, parseProviderBaseUrl } from "./Fetch.ts"
 export {
 	BUILTIN_PROVIDERS,
 	CLOUDFLARE_ACCOUNT_ID_ENV,
@@ -42,15 +28,13 @@ export {
 	DEFAULT_OPENROUTER_BASE_URL,
 	allProviders,
 	checkProviderCredentials,
-	defineProvider,
 	findProvider,
-	inferProviderForApiKey,
 	providerRequiredConfigEnvs,
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
 } from "./Providers.ts"
 
-export { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH } from "./Types.ts"
+export { MAX_MODEL_ID_LENGTH } from "./Types.ts"
 export type {
 	CloudflareAiBindingLike,
 	ProviderCredentialCheck,

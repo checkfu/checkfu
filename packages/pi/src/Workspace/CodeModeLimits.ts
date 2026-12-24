@@ -5,7 +5,7 @@ export const SCRIPT_DEADLINE = { defaultMs: 300_000, maxMs: 900_000 } as const
 const MIN_SCRIPT_DEADLINE_MS = 1000
 
 /** The time a turn keeps after a script it limits, for the model to answer: a quarter of what is left, within these bounds. */
-export const TURN_ANSWER_MS = { minMs: 5000, maxMs: 60_000 } as const
+const TURN_ANSWER_MS = { minMs: 5000, maxMs: 60_000 } as const
 
 /**
  * The deadline limited to end before `endsAtMs`, the end of the turn, when the turn has one, by the

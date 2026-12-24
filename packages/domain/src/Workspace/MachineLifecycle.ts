@@ -1,11 +1,8 @@
 import * as Schema from "effect/Schema"
 
-export const MachineId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-
 const Incarnation = Schema.String.check(Schema.isMaxLength(128))
-export const ActiveIncarnation = Incarnation.check(Schema.isMinLength(1))
 
-export const MachineLifecycleFields = {
+const MachineLifecycleFields = {
 	phase: Schema.Literals(["local", "starting", "awake", "asleep"]),
 	incarnation: Incarnation,
 	notice: Schema.Boolean,

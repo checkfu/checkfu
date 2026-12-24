@@ -2,13 +2,11 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "./Workspace.id.ts"
 
-export { DEFAULT_WORKSPACE_ID, WorkspaceId }
+export { DEFAULT_WORKSPACE_ID }
 
 export {
 	MAX_WORKSPACE_DESCRIPTION_LENGTH,
-	MAX_WORKSPACE_ID_LENGTH,
 	MAX_WORKSPACE_NAME_LENGTH,
-	NonNegativeInt,
 	WorkspaceDescription,
 	WorkspaceName,
 } from "@checkfu/sdk/Schemas"

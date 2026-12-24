@@ -3,7 +3,6 @@
 import { callOperation, listOperation, streamSessionEventsPromise } from "../PromiseRuntime.ts"
 import type {
 	APIPromise,
-	AnyPromiseStreamOptions,
 	CursorPage,
 	EventStreamPromise,
 	ItemOf,
@@ -4051,22 +4050,17 @@ export class SessionsEventsResource {
 		sessionId: PromiseOperationTypes["sessions.events.stream"]["path"]["session_id"],
 		params?: StreamSessionEventsParams & { readonly event_deltas?: undefined },
 		options?: PromiseStreamOptions,
-	): EventStreamPromise<JsonSessionEvent>
+	): EventStreamPromise<JsonSessionEvent | UnknownSessionEventJson>
 	stream(
 		sessionId: PromiseOperationTypes["sessions.events.stream"]["path"]["session_id"],
 		params?: StreamSessionEventsParams,
 		options?: PromiseStreamOptions,
-	): EventStreamPromise<JsonSessionStreamEvent>
-	stream(
-		sessionId: PromiseOperationTypes["sessions.events.stream"]["path"]["session_id"],
-		params?: StreamSessionEventsParams,
-		options?: AnyPromiseStreamOptions,
 	): EventStreamPromise<JsonSessionStreamEvent | UnknownSessionEventJson>
 	/** Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PromiseOperationTypes["sessions.events.stream"]["path"]["session_id"],
 		params?: StreamSessionEventsParams,
-		options?: AnyPromiseStreamOptions,
+		options?: PromiseStreamOptions,
 	): EventStreamPromise<JsonSessionStreamEvent | UnknownSessionEventJson> {
 		return streamSessionEventsPromise(this.#runtime, sessionId, params, options)
 	}

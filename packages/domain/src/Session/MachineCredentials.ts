@@ -3,11 +3,11 @@ import type { MachineCredential } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
-export { MachineCredential, MachineCredentials } from "@checkfu/sdk/Schemas"
+export { MachineCredential } from "@checkfu/sdk/Schemas"
 
-export const MAX_MACHINE_CREDENTIALS_TEXT_LENGTH = 8192
+const MAX_MACHINE_CREDENTIALS_TEXT_LENGTH = 8192
 
-export const MachineCredentialsText = Schema.String.check(
+const MachineCredentialsText = Schema.String.check(
 	Schema.isMaxLength(MAX_MACHINE_CREDENTIALS_TEXT_LENGTH),
 )
 

@@ -7,7 +7,7 @@ import type { HookApi, LiveState, TaskId, ToolExecutionResult } from "@earendil-
 type Diagnostics = NonNullable<ToolExecutionResult["diagnostics"]>
 
 /** Tool result detail key recording trusted pre-execution rejection provenance. */
-export const REJECTED_KEY = "checkfu.rejected"
+const REJECTED_KEY = "checkfu.rejected"
 
 const rejectionOfCode = (code: string | undefined): ToolRejection | undefined =>
 	code === "tool_unavailable"
@@ -41,7 +41,7 @@ const reasonIn = (diagnostics: Diagnostics): ToolRejection | undefined => {
 }
 
 /** Infers from live task slots whether a tool task actually began running before failing. */
-export const ranFromSlot = (
+const ranFromSlot = (
 	live: Readonly<LiveState> | undefined,
 	taskId: TaskId,
 ): boolean | undefined => {
@@ -75,7 +75,7 @@ const withoutMark = (details: JsonValue | undefined): JsonValue | undefined => {
 }
 
 /** Strips untrusted rejection markers and attaches `REJECTED_KEY` only when the tool never ran. */
-export const markRejection = (
+const markRejection = (
 	result: ToolExecutionResult,
 	ran: boolean | undefined,
 ): ToolExecutionResult => {
