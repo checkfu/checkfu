@@ -84,7 +84,7 @@ class Configuration(unittest.TestCase):
             with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
                 client(base_url=None, api_key=None)
                 transport.assert_called_once_with(
-                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=60
+                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=600
                 )
                 client(base_url="http://localhost", api_key="\texplicit ", timeout=10)
                 transport.assert_called_with(
