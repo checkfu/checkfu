@@ -355,6 +355,22 @@ describe("runWithLocalTools", () => {
 		expect(session.streams()).toBe(1)
 	})
 
+	it("sends a result over the limit cut and marked, and returns it whole", async () => {
+		const long = "x".repeat(20_000)
+		const session = fakeSession(adding)
+		const result = await runWithLocalTools(session.client, {
+			sessionId: "ses_1",
+			prompt: "Compute 19 + 23",
+			tools: [{ ...addTool, execute: () => long }],
+		})
+		expect(result.stopReason).toBe("end_turn")
+		expect(result.toolRuns[0]?.output).toBe(long)
+		const [, sent] = session.sent
+		const text = sent?.content[0]?.type === "text" ? sent.content[0].text : ""
+		expect(text).toHaveLength(16_384)
+		expect(text).toMatch(/x\n\[Cut: the tool returned 20000 characters\]$/)
+	})
+
 	it("returns is_error results when a local tool throws or is unknown", async () => {
 		const session = fakeSession((event, push) => {
 			if (event.type === "user.message") {
