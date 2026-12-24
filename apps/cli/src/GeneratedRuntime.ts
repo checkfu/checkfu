@@ -480,7 +480,11 @@ export const invokeGeneratedStream = (
 					},
 					Object.keys(parts.headers).length > 0 ? { headers: parts.headers } : undefined,
 				)
-				.pipe(Stream.runForEach((event) => renderOutput(event, { streaming: true })))
+				.pipe(
+					Stream.runForEach((event) =>
+						renderOutput(event.type === "unknown_event" ? event.raw : event, { streaming: true }),
+					),
+				)
 			return
 		}
 

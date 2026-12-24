@@ -22734,7 +22734,6 @@
 					"AgentTestInstructionSuggestionsParams",
 					"AgentUpdateParams",
 					"AgentVersionsListParams",
-					"AnyPromiseStreamOptions",
 					"ApiErrorBody",
 					"ApiErrorEnvelope",
 					"ApiKeyCreateParams",
@@ -25668,7 +25667,6 @@
 					"streamSessionEventsPromise"
 				],
 				"types": [
-					"AnyPromiseStreamOptions",
 					"APIRequest",
 					"ItemOf",
 					"LazyPromiseResponse",
@@ -25709,7 +25707,6 @@
 				],
 				"types": [
 					"AnyRequestOptions",
-					"AnySessionEventsStreamOptions",
 					"ApiEndpoint",
 					"ApiEndpointName",
 					"ApiGroupName",
@@ -26558,7 +26555,6 @@
 			"./Sse": {
 				"values": ["snapshotSessionStreamOptions", "streamApiSse", "streamSessionEvents"],
 				"types": [
-					"AnySessionEventsStreamOptions",
 					"ApiSseError",
 					"ApiSseStreamConfig",
 					"StreamSessionEventsOptions",
