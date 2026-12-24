@@ -2095,6 +2095,21 @@ describe("YAML projects", () => {
 					])
 					expect((yield* read()).config).toEqual({ ...limited, setup })
 
+					const edited = { ...networking, allowed_hosts: ["app.example.test"] }
+					const update = yield* cli.run(
+						["environments", "update", "--environment-id", environment.id],
+						{ stdin: JSON.stringify({ config: { type: "cloud", networking: edited, setup } }) },
+					)
+					expect(update.exitCode, update.stderr).toBe(0)
+					yield* write("Cloud", { type: "cloud", setup })
+					expect((yield* apply("--yes")).stderr).toContain(
+						"This file differs from it in name. It does not set config.networking, so config settings it leaves out are not listed and keep their remote values, even with --force.",
+					)
+					expect(plan(yield* apply("--yes", "--force"))).toMatchObject([
+						{ action: "update", fields: ["name"] },
+					])
+					expect((yield* read()).config).toEqual({ type: "cloud", networking: edited, setup })
+
 					const replacement = { type: "cloud", networking: { type: "unrestricted" } }
 					yield* write("Renamed Cloud", replacement)
 					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
