@@ -38,6 +38,7 @@ const awakeSession = async (sessionId: string) => {
 	}
 	const api = { paused: false, reportsToFail: 0 }
 	const uses: Array<MachineUse> = []
+	const wakes: Array<{ readonly text: string; readonly up: boolean }> = []
 	const ago = (at: number) => Math.round((Date.now() - at) / 1000)
 	const answer = (script: string): string => {
 		if (script === PROCESS_TIMES_SCRIPT) {
@@ -59,7 +60,8 @@ const awakeSession = async (sessionId: string) => {
 			return "started"
 		}
 		if (script.includes("offset=$2")) {
-			return "running 0 0\n"
+			const to = machine.processes[0]?.to
+			return to === undefined || to > Date.now() ? "running 0 0\n" : "exited 3 0 0\n"
 		}
 		return script.includes("kill -KILL") ? "missing" : script.includes("tar -c") ? "1\n" : ""
 	}
@@ -89,7 +91,10 @@ const awakeSession = async (sessionId: string) => {
 			artifactMounts: async () => [],
 			memoryMounts: async () => [],
 			newWorkPaused: async () => api.paused,
-			wakeSession: async () => true,
+			wakeSession: async (_: string, { text }: { readonly text: string }) => {
+				wakes.push({ text, up: machine.up })
+				return true
+			},
 			reportMachineTime: async (_: string, use: MachineUse) => {
 				if (api.reportsToFail > 0) {
 					api.reportsToFail -= 1
@@ -112,6 +117,7 @@ const awakeSession = async (sessionId: string) => {
 		machine,
 		api,
 		uses,
+		wakes,
 		workspace,
 		/** A command that takes `ms` in the machine. */
 		command: async (ms: number) => {
@@ -208,6 +214,19 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await session.tool("process_start", { command: "build" })
 		await session.until(BEGAN + HOUR)
 		expect(session.reported("background_process")).toBe(7 * MINUTE)
+		expect(session.machine.up).toBe(false)
+	})
+
+	it("tells the session how a process ended before the machine sleeps, and leaves its output there to read", async () => {
+		using session = await awakeSession("sess_ends_before_sleep")
+		session.machine.runsFor = 10 * MINUTE + 3000
+		await session.tool("process_start", { command: "build", wake_on_exit: true })
+		await session.until(BEGAN + 7000)
+		await session.command(0)
+		await session.until(BEGAN + HOUR)
+		expect(session.wakes).toEqual([
+			{ text: expect.stringContaining("exited with code 3"), up: true },
+		])
 		expect(session.machine.up).toBe(false)
 	})
 

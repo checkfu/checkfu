@@ -1913,15 +1913,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					await runPromise(Effect.logInfo("Machine stopped with processes running", sessionId))
 					return undefined
 				}
-				// The next check is scheduled outside this run: the scheduler takes a schedule made inside it for
-				// a retry, and spaces those further and further apart.
-				const idle = yield* makeCallback(SLEEP, (_: null) =>
-					Effect.promise(async () => {
-						const next = await nextCheck(await machine.shouldStayAwake())
-						await runPromise(next === undefined ? putToSleep : sleepAfter(Duration.millis(next)))
-					}),
-				)
-
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end = await processEnd(
@@ -1944,22 +1935,39 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 					return taken ? "done" : "waiting"
 				}
+				/** Tells the session of the processes that ended, and answers whether there were any. */
+				const tellEnds = async (): Promise<boolean> => {
+					let told = false
+					for (const process of waking()) {
+						const answer = await tellEnded(process).catch((error: unknown) => {
+							void runPromise(
+								Effect.logWarning("Process end not told", sessionId, process.id, error),
+							)
+							return "waiting" as const
+						})
+						if (answer === "done") {
+							dropWake(process.id)
+							told = true
+						}
+					}
+					return told
+				}
 				const wakeCheck = yield* makeCallback(CHECK_WAKES, (_: null) =>
 					Effect.promise(async () => {
-						for (const process of waking()) {
-							const answer = await tellEnded(process).catch((error: unknown) => {
-								void runPromise(
-									Effect.logWarning("Process end not told", sessionId, process.id, error),
-								)
-								return "waiting" as const
-							})
-							if (answer === "done") {
-								dropWake(process.id)
-							}
-						}
+						await tellEnds()
 						if (waking().length > 0) {
 							await runPromise(checkWakesAfter(WAKE_CHECK_MS))
 						}
+					}),
+				)
+				// The next check is scheduled outside this run: the scheduler takes a schedule made inside it for
+				// a retry, and spaces those further and further apart.
+				const idle = yield* makeCallback(SLEEP, (_: null) =>
+					Effect.promise(async () => {
+						const planned = await nextCheck(await machine.shouldStayAwake())
+						// Sleep takes a process's exit code and output with it, so the session gets time to read them.
+						const next = planned ?? ((await tellEnds()) ? machineSize().idleMs : undefined)
+						await runPromise(next === undefined ? putToSleep : sleepAfter(Duration.millis(next)))
 					}),
 				)
 				const checkWakesAfter = (ms: number) =>
