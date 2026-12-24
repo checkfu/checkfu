@@ -3862,15 +3862,17 @@ describe("PiSession real Durable Object under workerd", () => {
 			})
 			expect(queued.status).toBe(201)
 			const prefix = `sess_${queued.body.automation_id}_${queued.body.run}_file`
-			await pollResourceReady(`/v1/sessions/${prefix}_4`, undefined, 120_000)
-			expect((await apiJson(`/v1/sessions/${prefix}_11`)).status).toBe(404)
 			const itemsPath = `/v1/automation_runs/${queued.body.id}/steps/file/batch_items`
-			const partial = await apiJson<BatchItemPage>(itemsPath)
-			expect(partial.body.visit).toBe(1)
-			expect(partial.body.summary.started).toBeGreaterThanOrEqual(5)
-			expect(partial.body.summary.started).toBeLessThan(12)
-			expect(partial.body.data.map(({ index }) => index)).toEqual(
-				Array.from({ length: partial.body.summary.started }, (_, index) => index),
+			const partial = await pollResourceReady<BatchItemPage>(
+				itemsPath,
+				({ summary }) => summary.started >= 5,
+				120_000,
+			)
+			expect((await apiJson(`/v1/sessions/${prefix}_11`)).status).toBe(404)
+			expect(partial.visit).toBe(1)
+			expect(partial.summary.started).toBeLessThan(12)
+			expect(partial.data.map(({ index }) => index)).toEqual(
+				Array.from({ length: partial.summary.started }, (_, index) => index),
 			)
 			await haltWorker?.()
 			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {

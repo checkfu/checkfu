@@ -24,30 +24,8 @@ import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRu
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
 import type { SessionEventRow } from "../src/Session/SessionStore.ts"
-import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
-
-const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
-	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
-		const stmt = db.prepare(query)
-		if (stmt.columns().length > 0) {
-			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
-		}
-		stmt.run(...bindings)
-		return []
-	},
-	transaction: <A>(fn: () => A): A => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const out = fn()
-			db.exec("COMMIT")
-			return out
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
-})
 
 const WORKSPACE_ID = WorkspaceId.make("wksp_in_do_runner")
 const NOOP_ALARM = { setAlarm: () => {}, deleteAlarm: () => {} }
@@ -298,7 +276,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		const harnessCalls: Array<HarnessTurnInput> = []
 
 		const controller = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -511,7 +489,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		const releaseTurn = Latch.makeUnsafe(false)
 
 		const controller = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -591,7 +569,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		const turnStarted = Latch.makeUnsafe(false)
 
 		const hungController = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -625,7 +603,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 
 					const recoveredInputs: Array<ReadonlyArray<string>> = []
 					const restartedController = makeSessionObjectController({
-						sql: wrapNodeSqlite(db),
+						sql: makeNodeDoSql(db),
 						alarmPlatform: NOOP_ALARM,
 						now: () => clockMs,
 						tenants: tenantMem.service,
@@ -683,7 +661,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		const sessionId = SessionId.make("sesn_in_do_expiry_01")
 		const segments: Array<number> = []
 		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -806,7 +784,7 @@ describe("Custom tools that call a URL from the session object", () => {
 		const segments: Array<number> = []
 		let sent = 0
 		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -1075,7 +1053,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 		let release = Latch.makeUnsafe(false)
 		let failure: TurnFailed | undefined
 		const controller = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: heldTenants,
@@ -1477,7 +1455,7 @@ describe("Model usage a harness reports to the session's own object", () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_000_000_000
 		const controller = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: makeTenantClientMemory(() => clockMs).service,
@@ -1553,7 +1531,7 @@ describe("Messages scheduled for later", () => {
 			const inputs: Array<ReadonlyArray<string>> = []
 			const build = () =>
 				makeSessionObjectController({
-					sql: wrapNodeSqlite(db),
+					sql: makeNodeDoSql(db),
 					alarmPlatform: NOOP_ALARM,
 					now: () => clockMs,
 					tenants: tenantMem.service,
@@ -1641,7 +1619,7 @@ describe("Messages scheduled for later", () => {
 		const sessionId = SessionId.make("sesn_in_do_scheduled_paused")
 		const asked: Array<string> = []
 		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -1725,7 +1703,7 @@ describe("Messages scheduled for later", () => {
 		const sessionId = SessionId.make("sesn_in_do_scheduled_01")
 		const asked: Array<string> = []
 		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: tenantMem.service,
@@ -1805,7 +1783,7 @@ for (const kind of ["confirmation", "custom_tool"] as const) {
 		"replays " + kind + " after a crash %s committing the answer",
 		async (phase) => {
 			using db = new DatabaseSync(":memory:")
-			const sql = wrapNodeSqlite(db)
+			const sql = makeNodeDoSql(db)
 			let clockMs = 1_700_800_000_000
 			const tenantMem = makeTenantClientMemory(() => clockMs)
 			const repoMem = makeRepoClientMemory(() => clockMs)
@@ -1964,7 +1942,7 @@ describe("Tenant outbox wakes", () => {
 		const tenants = makeTenantClientMemory(() => now)
 		const open = () =>
 			makeSessionObjectController({
-				sql: wrapNodeSqlite(db),
+				sql: makeNodeDoSql(db),
 				now: () => now,
 				alarmPlatform: {
 					getAlarm: () => wake,
@@ -2066,7 +2044,7 @@ describe("Tenant outbox wakes", () => {
 		let wake: number | null = null
 		const tenants = makeTenantClientMemory(() => now)
 		const controller = makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			now: () => now,
 			tenants: tenants.service,
 			alarmPlatform: {
@@ -2139,7 +2117,7 @@ it.each([
 	let controller: ReturnType<typeof makeSessionObjectController>
 	const open = () =>
 		makeSessionObjectController({
-			sql: wrapNodeSqlite(db),
+			sql: makeNodeDoSql(db),
 			now: () => clockMs,
 			alarmPlatform: {
 				getAlarm: () => wake,

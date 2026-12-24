@@ -282,16 +282,12 @@ export class WebhookVerificationError extends TaggedError("WebhookVerificationEr
 	readonly cause?: unknown
 }> {}
 
-/**
- * Verifies a Standard Webhooks HMAC-SHA256 signature (`v1,<base64>`) and checks
- * timestamp freshness (5-minute replay window by default). Supports multiple
- * space-separated signatures emitted during signing secret rotation grace periods.
- */
-export const verifyWebhookSignature = async (
+/** Why a delivery cannot be trusted, for the receiver's developer. Undefined when it can. */
+const signatureProblem = async (
 	payload: string | Uint8Array,
 	headers: WebhookHeaderBag,
 	options: VerifyWebhookOptions,
-): Promise<boolean> => {
+): Promise<string | undefined> => {
 	const webhookId = readHeader(headers, STANDARD_WEBHOOK_HEADERS.id)
 	const timestampRaw = readHeader(headers, STANDARD_WEBHOOK_HEADERS.timestamp)
 	const signatureHeader = readHeader(headers, STANDARD_WEBHOOK_HEADERS.signature)
@@ -301,11 +297,11 @@ export const verifyWebhookSignature = async (
 		timestampRaw === null ||
 		signatureHeader === null
 	) {
-		return false
+		return `Missing webhook header. A delivery has ${Object.values(STANDARD_WEBHOOK_HEADERS).join(", ")}.`
 	}
 	const timestampText = timestampRaw.trim()
 	if (!/^\d+$/u.test(timestampText)) {
-		return false
+		return "The webhook timestamp is not a number of seconds."
 	}
 	const timestampSeconds = Number(timestampText)
 	const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000)
@@ -317,11 +313,11 @@ export const verifyWebhookSignature = async (
 		toleranceSeconds < 0 ||
 		Math.abs(nowSeconds - timestampSeconds) > toleranceSeconds
 	) {
-		return false
+		return `Expired webhook timestamp: ${timestampText} is not within ${toleranceSeconds} seconds of this machine's time, ${nowSeconds}.`
 	}
 	const keyBytes = decodeSecretKeyBytes(options.secret)
 	if (keyBytes === null) {
-		return false
+		return "Invalid webhook signing secret. Use the whsec_ value returned when the webhook was created or its secret rotated."
 	}
 	const signedBytes = signingBytes(payload, webhookId, timestampText)
 	const cryptoKey = await crypto.subtle.importKey(
@@ -341,11 +337,22 @@ export const verifyWebhookSignature = async (
 		}
 		const valid = await crypto.subtle.verify("HMAC", cryptoKey, candidate, signedBytes)
 		if (valid) {
-			return true
+			return undefined
 		}
 	}
-	return false
+	return "Invalid webhook signature. Check that the secret is this webhook's, and pass the body exactly as it was received."
 }
+
+/**
+ * Verifies a Standard Webhooks HMAC-SHA256 signature (`v1,<base64>`) and checks
+ * timestamp freshness (5-minute replay window by default). Supports multiple
+ * space-separated signatures emitted during signing secret rotation grace periods.
+ */
+export const verifyWebhookSignature = async (
+	payload: string | Uint8Array,
+	headers: WebhookHeaderBag,
+	options: VerifyWebhookOptions,
+): Promise<boolean> => (await signatureProblem(payload, headers, options)) === undefined
 
 /**
  * Verifies the Standard Webhooks signature and replay window, then decodes the event.
@@ -356,11 +363,9 @@ export const unwrapWebhookEvent = async (
 	headers: WebhookHeaderBag,
 	options: VerifyWebhookOptions,
 ): Promise<WebhookEvent> => {
-	const valid = await verifyWebhookSignature(payload, headers, options)
-	if (!valid) {
-		throw new WebhookVerificationError({
-			message: "Invalid webhook signature or expired timestamp.",
-		})
+	const problem = await signatureProblem(payload, headers, options)
+	if (problem !== undefined) {
+		throw new WebhookVerificationError({ message: problem })
 	}
 	try {
 		const text =
