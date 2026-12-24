@@ -4418,7 +4418,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "1c5bb0179fca0f4521b0a4526de8e4c0218cc13c25c121dddeca9bde91b0378b"
+						"schemaHash": "b477d35958725fb4de11b6d8c50aaa2a7643a90ce85a5be527eb32ac62ef0837"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4472,6 +4472,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -4510,7 +4511,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13510,6 +13511,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13548,7 +13550,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13605,9 +13607,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["action", "hard_limit", "name", "soft_limit"],
+					"fields": ["action", "confirm", "dry_run", "hard_limit", "name", "reason", "soft_limit"],
 					"requiredFields": [],
-					"schemaHash": "59b8f6ed0ee5f054b52f570eb58af07e8add9ae725d2f157fa81a0ddea41ce4c"
+					"schemaHash": "e9ffe9694a8e0a5ae1e84339ebb72ff195b7a6615dbe8af6066e16d029ec614e"
 				},
 				"responses": {
 					"200": {
@@ -13617,6 +13619,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13655,7 +13658,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13717,6 +13720,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13755,7 +13759,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13809,6 +13813,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13847,7 +13852,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13901,6 +13906,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13939,7 +13945,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22600,7 +22606,7 @@
 			"ErrorCode": {
 				"fields": [],
 				"required": [],
-				"schemaHash": "68e9685062fadf23a84b95d1785aa89bd1b9512bf58fa8c80e3522209a1969ef"
+				"schemaHash": "f3720599bd366f19f217a24bcf0380b1483da8ae8002e2083e7b16cb927b9aff"
 			},
 			"IssueExampleRun": {
 				"fields": ["finished_at", "run_id", "session_id"],
@@ -25203,6 +25209,7 @@
 					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetMetric",
 					"BudgetName",
@@ -25866,6 +25873,7 @@
 					"Budget",
 					"BudgetAction",
 					"BudgetCreateParams",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetListParams",
 					"BudgetMetric",
@@ -26862,6 +26870,7 @@
 					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetMetric",
 					"BudgetName",
@@ -27383,6 +27392,7 @@
 					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetMetric",
 					"BudgetScopeKind",
@@ -31635,6 +31645,18 @@
 					"type": "ID"
 				},
 				{
+					"name": "confirm",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
+					"name": "dry-run",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
 					"name": "hard-limit",
 					"aliases": [],
 					"required": false,
@@ -31642,6 +31664,12 @@
 				},
 				{
 					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "reason",
 					"aliases": [],
 					"required": false,
 					"type": "string"

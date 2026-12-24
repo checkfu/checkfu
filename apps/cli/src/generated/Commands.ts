@@ -5932,6 +5932,30 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "confirm",
+			flagName: "confirm",
+			wireName: "confirm",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -5959,11 +5983,27 @@ const budgetsUpdateCommand = CommandMake(
 			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
 			FlagOptional,
 		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Answer with the budget as it would be, and with its effect, and save nothing.",
+			),
+			FlagOptional,
+		),
+		confirm: FlagBoolean("confirm").pipe(
+			FlagWithDescription(
+				"Save a change that makes the budget block at once. Without it, such a change is refused with 409 and code budget_confirmation_required.",
+			),
+			FlagOptional,
+		),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the budget changes, kept in the audit log."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a budget's name, thresholds, or enforcement action. dry_run previews the change. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

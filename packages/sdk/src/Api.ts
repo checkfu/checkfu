@@ -13899,6 +13899,22 @@ export const UpdateBudgetBody = Schema.Struct({
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
 	),
+	dry_run: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Answer with the budget as it would be, and with its effect, and save nothing.",
+		}),
+	),
+	confirm: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Save a change that makes the budget block at once. Without it, such a change is refused with 409 and code budget_confirmation_required.",
+		}),
+	),
+	reason: Schema.optionalKey(
+		Schema.String.check(isNotBlank("Reason"), Schema.isMaxLength(500)).annotate({
+			description: "Why the budget changes, kept in the audit log.",
+		}),
+	),
 })
 /** Decoded request body type for updating a usage budget. */
 export type UpdateBudgetBody = typeof UpdateBudgetBody.Type
@@ -13970,7 +13986,10 @@ const Budgets = HttpApiGroup.make("budgets")
 			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Update a budget")
-			.annotate(OpenApi.Description, "Update a budget's name, thresholds, or enforcement action.")
+			.annotate(
+				OpenApi.Description,
+				"Update a budget's name, thresholds, or enforcement action. dry_run previews the change.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "update",

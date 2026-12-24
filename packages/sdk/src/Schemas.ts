@@ -4411,6 +4411,30 @@ export type BudgetAction = typeof BudgetAction.Type
 export const BudgetStatus = Schema.Literals(["active", "paused", "archived"])
 export type BudgetStatus = typeof BudgetStatus.Type
 
+/** What a change to a budget would do, as a dry run answers it. */
+export const BudgetEffect = Schema.Struct({
+	daily_average_units: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes.",
+	}),
+	reaches_limit_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+		description:
+			"When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active.",
+	}),
+	blocks_now: Schema.Boolean.annotate({
+		description: "Whether the budget would refuse model requests as soon as the change is saved.",
+	}),
+	running_sessions: Schema.Array(SessionId).annotate({
+		description:
+			"Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true.",
+	}),
+	running_automation_runs: Schema.Array(Schema.String).annotate({
+		description:
+			"Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions.",
+	}),
+})
+export type BudgetEffect = typeof BudgetEffect.Type
+
 export const Budget = Schema.Struct({
 	id: BudgetId,
 	type: Schema.Literal("budget"),
@@ -4432,6 +4456,9 @@ export const Budget = Schema.Struct({
 		description:
 			"A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends",
 	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+	effect: Schema.optionalKey(BudgetEffect).annotate({
+		description: "What the change would do. Present only in the answer to an update with dry_run.",
+	}),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
