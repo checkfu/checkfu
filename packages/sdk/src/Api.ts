@@ -108,6 +108,7 @@ import {
 	AgentHarness,
 	AgentModel,
 	AgentModelWithCredential,
+	AgentModelWithFallbacks,
 	AgentName,
 	AgentSnapshot,
 	AgentSystem,
@@ -1553,9 +1554,9 @@ const automationSessionFields = {
 
 const SessionAgentOverridesInput = Schema.Struct({
 	model: Schema.optionalKey(
-		Schema.Union([NonEmptyString, AgentModel]).annotate({
+		Schema.Union([NonEmptyString, AgentModelWithFallbacks]).annotate({
 			description:
-				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+				"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own.",
 		}),
 	),
 	effort: Schema.optionalKey(
@@ -5079,6 +5080,15 @@ export const SessionErrorSessionEvent = wireSessionEvent(
 	description:
 		"An error occurred while processing a turn. Includes the error and its retry status.",
 })
+/** Wire schema for a `session.model_fallback` session event. */
+export const SessionModelFallbackEvent = wireSessionEvent(
+	"session.model_fallback",
+	SessionEventFields["session.model_fallback"],
+).annotate({
+	description:
+		"The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks.",
+})
+
 /** Wire schema for a `session.status_terminated` session event. */
 export const SessionStatusTerminatedEvent = wireSessionEvent("session.status_terminated", {
 	...SessionEventFields["session.status_terminated"],
@@ -5128,6 +5138,7 @@ export const SessionEvent = Schema.Union([
 	SpanModelRequestEndEvent,
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
+	SessionModelFallbackEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
 	SessionSubagentIdleEvent,

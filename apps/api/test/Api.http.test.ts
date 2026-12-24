@@ -767,7 +767,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							"/v1/agents",
 							{ ...agent, model: { id: "gpt-4o-mini", speed: "fast" } },
-							'Unknown field "speed". Expected one of "id", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
+							'Unknown field "speed". Expected one of "id", "fallbacks", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
 						],
 						[
 							"/v1/environments",
@@ -1285,6 +1285,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.machine_used": ["machine", "reason"],
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
+			"session.model_fallback": ["error_type", "from", "to"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),

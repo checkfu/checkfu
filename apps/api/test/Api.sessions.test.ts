@@ -482,6 +482,30 @@ describe("Session agent overrides", () => {
 						system: null,
 					})
 
+					const backedUp = yield* create(
+						{ model: { id: "gpt-4o-mini", fallbacks: [{ id: "claude-sonnet-5-5" }] } },
+						true,
+					)
+					const backedUpBody = (yield* json(backedUp)) as SessionBody & { readonly id: string }
+					expect(backedUpBody.overrides).toEqual({
+						model: { id: "gpt-4o-mini", fallbacks: [{ id: "claude-sonnet-5-5" }] },
+					})
+					yield* waitForSession(
+						apiFetch,
+						backedUpBody.id,
+						(session) => session.status === "idle" && session.turn === 1,
+					)
+					expect(requests.at(-1)).toMatchObject({
+						modelId: "gpt-4o-mini",
+						fallbacks: [{ provider: "anthropic", modelId: "claude-sonnet-5-5" }],
+					})
+					expect(
+						(yield* create(
+							{ model: { id: "gpt-4o-mini", fallbacks: [{ id: "not-a-model" }] } },
+							false,
+						)).status,
+					).toBe(400)
+
 					const unsupported = yield* create({ model: "not-a-model" }, false)
 					expect(unsupported.status).toBe(400)
 
@@ -4053,6 +4077,24 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			},
 			{
 				event: {
+					_tag: "session.model_fallback",
+					from: "anthropic/first",
+					to: "openai/second",
+					error_type: "model_overloaded",
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_24`,
+					seq: 24,
+					type: "session.model_fallback",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					from: "anthropic/first",
+					to: "openai/second",
+					error_type: "model_overloaded",
+				},
+			},
+			{
+				event: {
 					_tag: "session.subagent_idle",
 					subagent_session_id: "sess_child",
 					subagent_turn: 2,
@@ -4060,8 +4102,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					subagent_usage: { input_tokens: 3, output_tokens: 4 },
 				},
 				expectedJson: {
-					id: `sevt_${sessionId}_24`,
-					seq: 24,
+					id: `sevt_${sessionId}_25`,
+					seq: 25,
 					type: "session.subagent_idle",
 					created_at: "2026-01-01T00:00:00.000Z",
 					processed_at: "2026-01-01T00:00:00.000Z",

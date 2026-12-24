@@ -638,4 +638,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspace_budgets ADD COLUMN unpriced_since INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 66,
+		name: "agent_model_fallbacks",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN model_fallbacks TEXT NOT NULL DEFAULT '[]'",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN model_fallbacks TEXT NOT NULL DEFAULT '[]'",
+		],
+	},
 ]

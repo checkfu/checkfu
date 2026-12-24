@@ -26002,6 +26002,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -27724,6 +27740,22 @@
 														"type": "string",
 														"minLength": 1
 													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+													},
 													"effort": {
 														"anyOf": [
 															{
@@ -29299,6 +29331,22 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															},
 															"effort": {
 																"anyOf": [
@@ -31032,6 +31080,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -32708,6 +32772,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -34442,6 +34522,22 @@
 														"type": "string",
 														"minLength": 1
 													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+													},
 													"effort": {
 														"anyOf": [
 															{
@@ -36047,6 +36143,22 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															},
 															"effort": {
 																"anyOf": [
@@ -37775,6 +37887,22 @@
 													"type": "string",
 													"minLength": 1
 												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+												},
 												"effort": {
 													"anyOf": [
 														{
@@ -39497,6 +39625,22 @@
 														"type": "string",
 														"minLength": 1
 													},
+													"fallbacks": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"required": ["id"],
+															"additionalProperties": false
+														},
+														"maxItems": 3,
+														"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
+													},
 													"effort": {
 														"anyOf": [
 															{
@@ -41017,6 +41161,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -42688,6 +42848,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -44474,6 +44650,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -46278,6 +46470,22 @@
 												"id": {
 													"type": "string",
 													"minLength": 1
+												},
+												"fallbacks": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1
+															}
+														},
+														"required": ["id"],
+														"additionalProperties": false
+													},
+													"maxItems": 3,
+													"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 												},
 												"effort": {
 													"anyOf": [
@@ -85567,6 +85775,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -86734,6 +86958,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -88682,13 +88922,29 @@
 																			"id": {
 																				"type": "string",
 																				"minLength": 1
+																			},
+																			"fallbacks": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"minLength": 1
+																						}
+																					},
+																					"required": ["id"],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 3,
+																				"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																			}
 																		},
 																		"required": ["id"],
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -90797,6 +91053,22 @@
 																	"id": {
 																		"type": "string",
 																		"minLength": 1
+																	},
+																	"fallbacks": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1
+																				}
+																			},
+																			"required": ["id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 3,
+																		"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																	}
 																},
 																"required": ["id"],
@@ -91971,6 +92243,22 @@
 																	"id": {
 																		"type": "string",
 																		"minLength": 1
+																	},
+																	"fallbacks": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1
+																				}
+																			},
+																			"required": ["id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 3,
+																		"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																	},
 																	"effort": {
 																		"anyOf": [
@@ -93966,6 +94254,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -95133,6 +95437,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -97072,6 +97392,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -98239,6 +98575,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -102059,6 +102411,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -103226,6 +103594,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -108491,13 +108875,29 @@
 																			"id": {
 																				"type": "string",
 																				"minLength": 1
+																			},
+																			"fallbacks": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"id": {
+																							"type": "string",
+																							"minLength": 1
+																						}
+																					},
+																					"required": ["id"],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 3,
+																				"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 																			}
 																		},
 																		"required": ["id"],
 																		"additionalProperties": false
 																	}
 																],
-																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+																"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 															},
 															"effort": {
 																"type": "string",
@@ -131308,6 +131708,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -132475,6 +132891,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -134412,13 +134844,29 @@
 															"id": {
 																"type": "string",
 																"minLength": 1
+															},
+															"fallbacks": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"id": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"required": ["id"],
+																	"additionalProperties": false
+																},
+																"maxItems": 3,
+																"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 															}
 														},
 														"required": ["id"],
 														"additionalProperties": false
 													}
 												],
-												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one."
+												"description": "Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one. The Agent version's fallbacks still apply unless this names its own."
 											},
 											"effort": {
 												"type": "string",
@@ -135816,6 +136264,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -136983,6 +137447,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -140203,6 +140683,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														}
 													},
 													"required": ["id"],
@@ -141370,6 +141866,22 @@
 														"id": {
 															"type": "string",
 															"minLength": 1
+														},
+														"fallbacks": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["id"],
+																"additionalProperties": false
+															},
+															"maxItems": 3,
+															"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 														},
 														"effort": {
 															"anyOf": [
@@ -144230,6 +144742,7 @@
 									"span.model_request_end",
 									"session.status_idle",
 									"session.error",
+									"session.model_fallback",
 									"session.status_terminated",
 									"session.archived",
 									"session.subagent_idle",
@@ -241483,6 +241996,60 @@
 							},
 							"type": {
 								"type": "string",
+								"enum": ["session.model_fallback"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"from": {
+								"type": "string",
+								"description": "The model whose provider failed, as provider/model."
+							},
+							"to": {
+								"type": "string",
+								"description": "The model the rest of the turn runs on, as provider/model."
+							},
+							"error_type": {
+								"type": "string",
+								"description": "What the provider answered, such as model_overloaded_error."
+							}
+						},
+						"required": [
+							"id",
+							"seq",
+							"type",
+							"created_at",
+							"processed_at",
+							"from",
+							"to",
+							"error_type"
+						],
+						"additionalProperties": false,
+						"description": "The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks."
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
 								"enum": ["session.status_terminated"]
 							},
 							"created_at": {
@@ -243640,6 +244207,22 @@
 											"id": {
 												"type": "string",
 												"minLength": 1
+											},
+											"fallbacks": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"id": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"required": ["id"],
+													"additionalProperties": false
+												},
+												"maxItems": 3,
+												"description": "Backup models, in the order to try them. When the provider of the turn's model stays unavailable before a reply starts, the rest of the turn runs on the next one, and the session's log says so with session.model_fallback. The next turn starts on the first model again. An empty list has none."
 											},
 											"effort": {
 												"anyOf": [
