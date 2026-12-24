@@ -68,6 +68,7 @@ import {
 	TextBlock as TextBlockSchema,
 	ToolRejection,
 	WorkspaceId,
+	TurnContext,
 	TurnCost,
 } from "@checkfu/sdk/Schemas"
 import type {
@@ -997,6 +998,7 @@ export const serializeSessionEvent = (
 }
 
 const decodeTurnCost = Schema.decodeUnknownOption(TurnCost)
+const decodeTurnContext = Schema.decodeUnknownOption(TurnContext)
 
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
@@ -1174,6 +1176,7 @@ const storedEventOf = (
 			const stopType = extractStopReasonType(parsed.stop_reason)
 			const usage = extractModelUsage(parsed.usage)
 			const cost = Option.getOrUndefined(decodeTurnCost(parsed.cost))
+			const context = Option.getOrUndefined(decodeTurnContext(parsed.context))
 			const rawIds = Array.isArray(parsed.event_ids)
 				? parsed.event_ids.filter((item): item is string => typeof item === "string")
 				: typeof parsed.event_ids === "string"
@@ -1192,6 +1195,7 @@ const storedEventOf = (
 					stop_details: null,
 					usage,
 					...(cost === undefined ? {} : { cost }),
+					...(context === undefined ? {} : { context }),
 				}
 			}
 			return {
@@ -1206,6 +1210,7 @@ const storedEventOf = (
 				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
 				usage,
 				...(cost === undefined ? {} : { cost }),
+				...(context === undefined ? {} : { context }),
 			}
 		}
 		case "session.status_terminated": {

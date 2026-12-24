@@ -1743,6 +1743,20 @@ export const makeSessionStore = (
 		}
 	}
 
+	/** Pi names the requests that summarize a full context `compact_`. */
+	const turnContext = (turn: number) => {
+		const row = sqlOne(
+			sql,
+			"SELECT (SELECT total_tokens FROM session_model_requests WHERE turn = ? AND status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' ORDER BY rowid DESC LIMIT 1) AS used, EXISTS (SELECT 1 FROM session_model_requests WHERE turn = ? AND status = 'settled' AND substr(request_id, 1, 8) = 'compact_') AS compacted",
+			turn,
+			turn,
+		)
+		const used = row === undefined ? null : rowNullableNumber(row, "used")
+		return row === undefined || used === null
+			? {}
+			: { context: { used_tokens: used, compacted: rowNumber(row, "compacted") === 1 } }
+	}
+
 	const insertEvent = (
 		input: EventInput,
 		preparedJson: string,
@@ -1751,7 +1765,11 @@ export const makeSessionStore = (
 	): SessionEventRow => {
 		const payloadJson =
 			input.type === "session.status_idle"
-				? JSON.stringify({ ...JSON.parse(preparedJson), cost: turnCost(input.turn) })
+				? JSON.stringify({
+						...JSON.parse(preparedJson),
+						cost: turnCost(input.turn),
+						...turnContext(input.turn),
+					})
 				: preparedJson
 		const bytes =
 			payloadJson === preparedJson ? preparedBytes : textEncoder.encode(payloadJson).byteLength

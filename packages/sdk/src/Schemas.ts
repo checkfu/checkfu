@@ -1975,6 +1975,18 @@ export const TurnCost = Schema.Struct({
 })
 export type TurnCost = typeof TurnCost.Type
 
+export const TurnContext = Schema.Struct({
+	used_tokens: NonNegativeInt.annotate({
+		description:
+			"The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models.",
+	}),
+	compacted: Schema.Boolean.annotate({
+		description:
+			"True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full.",
+	}),
+})
+export type TurnContext = typeof TurnContext.Type
+
 export const MAX_SESSION_REPOSITORIES = 8
 export const MAX_BRANCH_NAME_LENGTH = branchNameLimit
 export const REPOSITORY_MOUNT_ROOT = repositoryMountRoot

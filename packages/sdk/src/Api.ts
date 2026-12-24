@@ -246,6 +246,7 @@ import {
 	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
+	TurnContext,
 	TurnCost,
 	SessionId,
 	SessionResourceId,
@@ -4816,6 +4817,12 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 		TurnCost.annotate({
 			description:
 				"What this turn has cost up to this event. The usage routes stay the source of truth.",
+		}),
+	),
+	context: Schema.optionalKey(
+		TurnContext.annotate({
+			description:
+				"How full the conversation's context is after this turn. Absent when no model request of the turn reported its tokens.",
 		}),
 	),
 }).annotate({

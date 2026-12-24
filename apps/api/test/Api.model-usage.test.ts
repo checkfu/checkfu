@@ -603,7 +603,7 @@ it("stops every session a blocking budget covers after one of them makes a reque
 	}
 })
 
-it("puts what a turn cost on its idle event and its run", async () => {
+it("puts what a turn cost, and how full its context is, on its idle event", async () => {
 	const recorded = Promise.withResolvers<void>()
 	const world = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
@@ -631,7 +631,7 @@ it("puts what a turn cost on its idle event and its run", async () => {
 					headers: AUTH_HEADERS,
 					body: { events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }] },
 				})
-				for (const request_id of ["first", "second", "open"]) {
+				for (const [index, request_id] of ["first", "compact_1", "second", "open"].entries()) {
 					yield* runner.beginModelUsage({
 						session_id,
 						workspace_id: DEFAULT_WORKSPACE_ID,
@@ -649,9 +649,9 @@ it("puts what a turn cost on its idle event and its run", async () => {
 							request_id,
 							model: "gpt-4o-mini",
 							status: "settled",
-							input_tokens: 10,
+							input_tokens: 10 + index,
 							output_tokens: 2,
-							total_tokens: 12,
+							total_tokens: 12 + index,
 							cost_micro_usd: 36,
 							priced: true,
 						})
@@ -659,12 +659,12 @@ it("puts what a turn cost on its idle event and its run", async () => {
 				}
 				recorded.resolve()
 				yield* waitForSession(fetch, session.id, (view) => view.status === "idle")
-				const cost = { micro_usd: 72, unpriced_requests: 0, settled: false }
+				const cost = { micro_usd: 108, unpriced_requests: 0, settled: false }
 				expect(
 					(yield* get<{ readonly data: ReadonlyArray<unknown> }>(
 						"events?types=session.status_idle",
 					)).data,
-				).toMatchObject([{ cost }])
+				).toMatchObject([{ cost, context: { used_tokens: 14, compacted: true } }])
 				expect((yield* get<{ readonly data: ReadonlyArray<unknown> }>("runs")).data).toMatchObject([
 					{ cost },
 				])

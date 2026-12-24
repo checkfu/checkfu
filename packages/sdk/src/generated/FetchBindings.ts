@@ -9985,6 +9985,7 @@ export type JsonSessionStatusIdleEvent = {
 		readonly unpriced_requests: number
 		readonly settled: boolean
 	}
+	readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
 }
 export type JsonSessionErrorSessionEvent = {
 	readonly id: string
@@ -15879,6 +15880,7 @@ export interface PromiseOperationTypes {
 							readonly unpriced_requests: number
 							readonly settled: boolean
 						}
+						readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
 				  }
 				| {
 						readonly id: string

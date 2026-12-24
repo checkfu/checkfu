@@ -22064,6 +22064,7 @@
 					"cancelled_event_id",
 					"cancelled_event_ids",
 					"content",
+					"context",
 					"cost",
 					"created_at",
 					"custom_tool_use_id",
@@ -22122,7 +22123,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "a475680618c8077595af785ce2a377c17b17a9f185faabad030c5369fe962557"
+				"schemaHash": "8f9be69db30e5ffe85cdab7b8e333b9f8d705e88834a225ff7f693eb41080ffb"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -22461,6 +22462,7 @@
 				"fields": [
 					"budget_stop",
 					"cancelled_event_ids",
+					"context",
 					"cost",
 					"created_at",
 					"id",
@@ -22473,7 +22475,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "d4d894f9cd7ea1e6a5997aa010e4663ce6ab1a55a2d7bf43d8115bfac19cf4f1"
+				"schemaHash": "a1352cde7a486b1c0fd4802e13bcbc467eb1a8e7ed36673bc70661846c720e9a"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],
@@ -24779,6 +24781,7 @@
 					"totalModelTokens",
 					"TraceParent",
 					"truncateText",
+					"TurnContext",
 					"TurnCost",
 					"UnexpectedStatusError",
 					"UnprocessableEntityError",
@@ -25232,6 +25235,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"TraceParent",
+					"TurnContext",
 					"TurnCost",
 					"UnknownSessionEvent",
 					"UnknownWebhookEvent",
@@ -26349,6 +26353,7 @@
 					"totalModelTokens",
 					"TraceParent",
 					"truncateText",
+					"TurnContext",
 					"TurnCost",
 					"UsageAgent",
 					"UsageEntry",
@@ -26575,6 +26580,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"TraceParent",
+					"TurnContext",
 					"TurnCost",
 					"UsageAgent",
 					"UsageEntry",

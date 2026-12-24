@@ -229912,6 +229912,24 @@
 								"required": ["micro_usd", "unpriced_requests", "settled"],
 								"additionalProperties": false,
 								"description": "What this turn has cost up to this event. The usage routes stay the source of truth."
+							},
+							"context": {
+								"type": "object",
+								"properties": {
+									"used_tokens": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991,
+										"description": "The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models."
+									},
+									"compacted": {
+										"type": "boolean",
+										"description": "True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full."
+									}
+								},
+								"required": ["used_tokens", "compacted"],
+								"additionalProperties": false,
+								"description": "How full the conversation's context is after this turn. Absent when no model request of the turn reported its tokens."
 							}
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at", "stop_reason", "turn"],

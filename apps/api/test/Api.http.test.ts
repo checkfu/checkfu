@@ -1251,6 +1251,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_idle": [
 				"budget_stop",
 				"cancelled_event_ids",
+				"context",
 				"cost",
 				"stop_details",
 				"stop_reason",
