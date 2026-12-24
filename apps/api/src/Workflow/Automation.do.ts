@@ -136,7 +136,10 @@ export type AutomationObjectShape = {
 		readonly subscriptionId: string
 		readonly dueAtMs: number
 	}) => Effect.Effect<void>
-	/** Arms the poll alarm at `dueAtMs` unless a poll is already due. */
+	/**
+	 * Arms the poll alarm at `dueAtMs` unless one is waiting for an earlier time. A poll already due
+	 * may be running with the configuration it read before, so it does not count as waiting.
+	 */
 	readonly armPolling: (dueAtMs: number) => Effect.Effect<void>
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
@@ -450,16 +453,17 @@ export const AutomationDOLive = AutomationDO.make(
 					})
 				}),
 			armPolling: (dueAtMs) =>
-				Effect.promise(async () => {
-					store()
-					if (
-						!alarms()
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(async () => {
+						store()
+						const pending = alarms()
 							.list()
-							.some((job) => job.jobId === POLL_TICK_JOB_ID)
-					) {
-						await armPoll(dueAtMs)
-					}
-				}),
+							.find((job) => job.jobId === POLL_TICK_JOB_ID)
+						if (pending === undefined || pending.dueAt <= nowMs || pending.dueAt > dueAtMs) {
+							await armPoll(dueAtMs)
+						}
+					}),
+				),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),

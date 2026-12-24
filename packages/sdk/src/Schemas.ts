@@ -2450,9 +2450,34 @@ export const RunModelSpendLimit = MicroUsd.annotate({
 		"The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
 })
 
+/** Whether the machine of a session is up, what keeps it up, and when it stops. */
+export const SessionMachine = Schema.Union([
+	Schema.Struct({ state: Schema.Literal("asleep") }),
+	Schema.Struct({
+		state: Schema.Literal("awake"),
+		reason: Schema.Literals(["command", "background_process", "idle_timer"]).annotate({
+			description:
+				"What keeps the machine up. command: something runs in it now, or it is starting. background_process: a process left running holds it. idle_timer: nothing runs, and it waits for more work.",
+		}),
+		sleeps_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description:
+				"When the machine is saved and stopped if no more work reaches it. While a background process holds it, this is the latest time: the machine stops sooner when the process ends. Null while a command runs.",
+		}),
+	}),
+]).annotate({ identifier: "SessionMachine" })
+export type SessionMachine = typeof SessionMachine.Type
+
 export const SessionSnapshot = Schema.Struct({
 	created_by_member: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	services: Schema.optionalKey(Schema.Array(EnvironmentServiceStatus).check(Schema.isMaxLength(8))),
+	machine: Schema.optionalKey(SessionMachine).annotate({
+		description:
+			"The state of the session's machine. Present when one session is read and it has used a machine; lists leave it out.",
+	}),
+	settled: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out.",
+	}),
 	id: SessionId,
 	type: Schema.Literal("session"),
 	status: SessionStatus,
