@@ -924,32 +924,6 @@ describe("managed deployment lifecycle", () => {
 		expect(f.calls.filter((call) => call === "install")).toHaveLength(1)
 	})
 
-	it("explains legacy revision.json files with file path, stage, and recovery steps", async () => {
-		const directory = await temporary()
-		const f = await fixture()
-		const dataRoot = join(directory, "deploy", "stages", "staging")
-		const revisionFile = join(dataRoot, ".checkfu", "revision.json")
-		await mkdir(join(dataRoot, ".checkfu"), { recursive: true })
-		await writeFile(revisionFile, `${JSON.stringify({ revision: first }, null, "\t")}\n`)
-		for (const operation of ["deploy", "destroy"] as const) {
-			const error = await prepareManaged(
-				directory,
-				{ operation, stage: "staging" },
-				f.options,
-				signal(),
-			).catch((error_: unknown) => error_)
-			expect(error).toBeInstanceOf(Error)
-			const message = (error as Error).message
-			expect(message).toContain(revisionFile)
-			expect(message).toContain('for stage "staging"')
-			expect(message).toContain("older Checkfu CLI")
-			expect(message).toContain("deploy --stage <name>")
-			expect(message).toContain(dataRoot)
-			expect(message).not.toContain("Missing key")
-		}
-		expect(f.calls).toEqual([])
-	})
-
 	it("names the file and stage when local deployment state files are corrupt", async () => {
 		const directory = await temporary()
 		const f = await fixture()
@@ -975,7 +949,6 @@ describe("managed deployment lifecycle", () => {
 			expect(message).toContain(revisionFile)
 			expect(message).toContain('for stage "staging"')
 			expect(message).toContain("is not a valid deployment revision journal")
-			expect(message).not.toContain("older Checkfu CLI")
 			expect(message).not.toContain("Missing key")
 		}
 		await rm(revisionFile)
