@@ -1629,7 +1629,18 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		}
 	}
 	if (run === null) {
-		return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
+		// A dropped message is still in the log, at turn 0. One taken back, or its session deleted, is not.
+		const [logged] = (yield* sessions
+			.forSession(sessionId)
+			.listEvents({ afterSeq: sent.event.seq - 1, limit: 1 })).data
+		if (logged?.eventId !== eventId || logged.turn !== 0) {
+			return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
+		}
+		return yield* reject(
+			409,
+			"The message waited too long for a running slot and was dropped. Send it again as a new message.",
+			{ code: ERROR_CODES.admissionTimeout },
+		)
 	}
 	return serializeSessionRun(
 		sessionId,

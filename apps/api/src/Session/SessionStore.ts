@@ -1569,7 +1569,7 @@ export const makeSessionStore = (
 			}
 			const previous = sqlOne(
 				sql,
-				"SELECT COALESCE(MAX(created_at), 0) AS at FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message')",
+				"SELECT COALESCE(MAX(created_at), 0) AS at FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message') AND json_extract(payload_json, '$.imported') = 1",
 			)
 			const firstAt = input.messages[0]?.atMs
 			if (
@@ -1622,8 +1622,24 @@ export const makeSessionStore = (
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
+	// The settings a waiting run was sent with are kept by turn, so they go when nothing waits for that turn.
+	const clearRunSettings = (turn: number): void => {
+		sql.exec(
+			"UPDATE session_details SET system_context_json = json_remove(system_context_json, ?, ?, ?, ?) WHERE id = 1",
+			`$.output_contracts."${turn}"`,
+			`$.verify_steps."${turn}"`,
+			`$.replay_calls."${turn}"`,
+			`$.run_spend_limits."${turn}"`,
+		)
+	}
+
+	// A dropped message stays in the log at turn 0, which no run has: the next turn is not its sender's.
 	const clearPendingInputs = (): void => {
-		sql.exec("DELETE FROM pending_inputs")
+		sql.transaction(() => {
+			sql.exec("UPDATE events SET turn = 0 WHERE event_id IN (SELECT input_id FROM pending_inputs)")
+			sql.exec("DELETE FROM pending_inputs")
+			clearRunSettings(getState().turn + 1)
+		})
 	}
 
 	const cancelPendingInput = async (inputId: string): Promise<PendingInputCancellation> => {
@@ -1645,6 +1661,9 @@ export const makeSessionStore = (
 				return undefined
 			}
 			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			if (countPendingInputs() === 0) {
+				clearRunSettings(rowNumber(queued, "turn"))
+			}
 			const event = sqlOne(
 				sql,
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
