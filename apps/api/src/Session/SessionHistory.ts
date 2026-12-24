@@ -121,16 +121,43 @@ const matchQuery = (terms: ReadonlyArray<string>): string | undefined => {
 		: words.map((term) => `"${term.replaceAll('"', '""')}"`).join(" ")
 }
 
+// The index ignores case and accents. One character stands for one, so a position holds in the body.
+const folded = (text: string): string =>
+	text
+		.replaceAll(/\P{ASCII}/gu, (character) => {
+			const base = character.toLowerCase().normalize("NFD").replaceAll(/\p{M}/gu, "")
+			return base.length === character.length ? base : character
+		})
+		.toLowerCase()
+
+const wordsOf = (text: string) => [...folded(text).matchAll(/[\p{L}\p{N}]+/gu)]
+
+const sharedStart = (a: string, b: string): number => {
+	let length = 0
+	while (length < a.length && a[length] === b[length]) {
+		length += 1
+	}
+	return length
+}
+
+/**
+ * Where an excerpt starts so that it shows the match of the longest search word. The index matches
+ * by stem and does not say where, so the match is the word that begins most like it.
+ */
 const snippetStart = (body: string, terms: ReadonlyArray<string>): number => {
-	const lower = body.toLowerCase()
-	let first = Number.POSITIVE_INFINITY
-	for (const term of terms) {
-		const at = lower.indexOf(term)
-		if (at >= 0 && at < first) {
-			first = at
+	const [longest = ""] = terms
+		.flatMap((term) => wordsOf(term).map(([word]) => word))
+		.sort((a, b) => b.length - a.length)
+	let at = 0
+	let best = 0
+	for (const { 0: word, index } of wordsOf(body)) {
+		const shared = sharedStart(word, longest)
+		if (shared > best) {
+			best = shared
+			at = index
 		}
 	}
-	return Number.isFinite(first) ? Math.max(0, first - HISTORY_SNIPPET_LEAD_CHARS) : 0
+	return Math.max(0, at - HISTORY_SNIPPET_LEAD_CHARS)
 }
 
 /**
