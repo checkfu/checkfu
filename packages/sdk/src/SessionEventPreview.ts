@@ -4,6 +4,7 @@ import type {
 	JsonTextBlock as TextBlock,
 } from "./generated/FetchBindings.ts"
 import type { JsonSessionEvent, JsonSessionEventPreview } from "./Checkfu.ts"
+import type { UnknownSessionEventJson } from "./SseStream.ts"
 
 export interface SessionMessagePreview {
 	readonly id: string
@@ -15,7 +16,7 @@ export interface SessionMessagePreview {
 /** Accumulate the content of one assistant message by block index. */
 export const accumulateSessionEvent = (
 	preview: SessionMessagePreview | undefined,
-	event: SessionStreamEvent | JsonSessionEvent | JsonSessionEventPreview,
+	event: SessionStreamEvent | JsonSessionEvent | JsonSessionEventPreview | UnknownSessionEventJson,
 ): SessionMessagePreview | undefined => {
 	switch (event.type) {
 		case "event_start":

@@ -29,7 +29,7 @@ export const hashPromptPrefix = (text: string): string => {
  * Counts the contiguous leading `system` messages produced by Pi Durable for the
  * agent version's static head (instructions, static extension sections, and tool declarations).
  */
-export const leadingSystemMessageCount = (messages: ReadonlyArray<Message>): number => {
+const leadingSystemMessageCount = (messages: ReadonlyArray<Message>): number => {
 	let count = 0
 	while (count < messages.length && messages[count]?.role === "system") {
 		count += 1

@@ -1416,6 +1416,8 @@ export const makeSessionStore = (
 	/**
 	 * Moves a scheduled message whose time has come into the queue, with its user.message event, as
 	 * a message sent now while a turn runs would be; the caller drains it when the session is idle.
+	 * An idle session forgets why its last turn stopped, since a refusal or spend stop holds back the
+	 * messages queued during that turn, not one sent later.
 	 */
 	const releaseScheduledInput = (inputId: string, atMs: number): SessionEventRow | null =>
 		sql.transaction(() => {
@@ -1443,6 +1445,12 @@ export const makeSessionStore = (
 				encodeSessionPendingInputPayload({ ...payload, turn }),
 				atMs,
 			)
+			if (snapshot.state.status === "idle") {
+				sql.exec(
+					"UPDATE session_meta SET state_json = ? WHERE id = 1",
+					JSON.stringify({ ...snapshot.state, lastStopReason: null }),
+				)
+			}
 			const bytes = textEncoder.encode(eventJson).byteLength
 			const inserted = sqlOne(
 				sql,

@@ -50,15 +50,32 @@ const makeUsage = (overrides: Partial<Usage> = {}): Usage => ({
 })
 
 describe("PiRequestPricing usage accounting", () => {
-	it("bounds a request's cost by its whole input at the uncached rate and its largest output", () => {
+	it("bounds a request's cost by its whole input at its dearest rate and its largest output", () => {
 		const pricing = snapshotRequestPricing(makeModel(), {
 			type: "catalog",
 			source: "builtin_catalog",
 			explicitlyFree: false,
 		})
-		// 1,000 input tokens at $3/M and 8,192 output tokens at $15/M: 3,000 + 122,880 micro-USD.
-		expect(possibleRequestCost(pricing, 1000, 8192)).toBe(125_880)
-		expect(possibleRequestCost(pricing, 999.2, 0)).toBe(3000)
+		// 1,000 input tokens written to the hour-long cache at twice $3/M, and 8,192 output tokens at $15/M.
+		const bound = possibleRequestCost(pricing, 1000, 8192)
+		expect(bound).toBe(6000 + 122_880)
+		expect(possibleRequestCost(pricing, 999.2, 0)).toBe(6000)
+		for (const usage of [
+			{ input: 1000 },
+			{ cacheRead: 1000 },
+			{ cacheWrite: 1000 },
+			{ cacheWrite: 1000, cacheWrite1h: 1000 },
+			{ input: 200, cacheRead: 300, cacheWrite: 500, cacheWrite1h: 250 },
+		]) {
+			const settled = requestCost(pricing, makeUsage({ ...usage, output: 8192 })).micro_usd
+			expect(settled).toBeLessThanOrEqual(bound ?? 0)
+		}
+		const freeWrites = snapshotRequestPricing(makeModel({ cacheWrite: 0 }), {
+			type: "catalog",
+			source: "builtin_catalog",
+			explicitlyFree: false,
+		})
+		expect(possibleRequestCost(freeWrites, 1000, 8192)).toBe(125_880)
 		expect(
 			possibleRequestCost({ type: "unknown", reason: "price_unavailable" }, 1000, 8192),
 		).toBeUndefined()

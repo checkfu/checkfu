@@ -7,10 +7,9 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { AutomationId } from "./Automation.id.ts"
 
-export const MAX_PLATFORM_TRIGGER_DEPTH = 3
+const MAX_PLATFORM_TRIGGER_DEPTH = 3
 // Each platform hop can come from the end of a full child workflow chain.
 const MAX_PLATFORM_TRIGGER_ANCESTORS = MAX_PLATFORM_TRIGGER_DEPTH * (MAX_AUTOMATION_CHILD_DEPTH + 1)
-export const PlatformAutomationConfigText = Schema.String.check(Schema.isMaxLength(12_288))
 
 const configJson = Schema.fromJsonString(AutomationPlatformTriggers)
 const decodeConfig = Schema.decodeOption(configJson)

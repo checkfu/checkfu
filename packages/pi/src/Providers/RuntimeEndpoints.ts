@@ -118,9 +118,7 @@ const resolveCloudflareWorkersAiBaseUrl = (
 	return cloudflareWorkersAiRoot(accountId)
 }
 
-export const gatewaySuffixForFormat = (
-	format: WireFormat,
-): "/anthropic" | "/openai" | "/compat" => {
+const gatewaySuffixForFormat = (format: WireFormat): "/anthropic" | "/openai" | "/compat" => {
 	switch (format) {
 		case "anthropic-messages":
 			return "/anthropic"

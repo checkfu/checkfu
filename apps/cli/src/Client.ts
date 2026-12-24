@@ -15,6 +15,7 @@ import type {
 	StreamSessionEventsOptions,
 	StreamSessionEventsParams,
 	StreamSseOptions,
+	UnknownSessionEvent,
 } from "@checkfu/sdk/Sse"
 import {
 	DEFAULT_API_URL,
@@ -54,6 +55,7 @@ export { DEFAULT_API_URL }
 export type {
 	ApiSseStreamConfig,
 	SessionEvent as SessionStreamEvent,
+	UnknownSessionEvent,
 	StreamSessionEventsOptions,
 	StreamSessionEventsParams,
 	StreamSseOptions,
@@ -272,12 +274,12 @@ export interface CheckfuClient {
 			sessionId: string,
 			params?: StreamSessionEventsParams & { readonly event_deltas?: undefined },
 			options?: StreamSessionEventsOptions,
-		): Stream.Stream<SessionEvent, CliFailure>
+		): Stream.Stream<SessionEvent | UnknownSessionEvent, CliFailure>
 		(
 			sessionId: string,
 			params?: StreamSessionEventsParams,
 			options?: StreamSessionEventsOptions,
-		): Stream.Stream<SessionStreamPayload, CliFailure>
+		): Stream.Stream<SessionStreamPayload | UnknownSessionEvent, CliFailure>
 	}
 	readonly generateIdempotencyKey: Effect.Effect<string>
 }
@@ -341,17 +343,17 @@ export const makeCheckfuClient = <R = never>(
 			sessionId: string,
 			params?: StreamSessionEventsParams & { readonly event_deltas?: undefined },
 			options?: StreamSessionEventsOptions,
-		): Stream.Stream<SessionEvent, CliFailure>
+		): Stream.Stream<SessionEvent | UnknownSessionEvent, CliFailure>
 		function streamSessionEvents(
 			sessionId: string,
 			params?: StreamSessionEventsParams,
 			options?: StreamSessionEventsOptions,
-		): Stream.Stream<SessionStreamPayload, CliFailure>
+		): Stream.Stream<SessionStreamPayload | UnknownSessionEvent, CliFailure>
 		function streamSessionEvents(
 			sessionId: string,
 			params?: StreamSessionEventsParams,
 			options?: StreamSessionEventsOptions,
-		): Stream.Stream<SessionStreamPayload, CliFailure> {
+		): Stream.Stream<SessionStreamPayload | UnknownSessionEvent, CliFailure> {
 			return sdkStreamSessionEvents(api, sessionId, params, options).pipe(
 				Stream.mapError(mapSdkStreamError),
 			)

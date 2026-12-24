@@ -617,7 +617,6 @@ const makeTenantClientLayer = <E, R>(
 					commitConsolidation: (input) =>
 						call("commitConsolidation", (s) => s.commitConsolidation(input)),
 					deleteMemoryV2: (input) => call("deleteMemoryV2", (s) => s.deleteMemoryV2(input)),
-					listMemoriesV2: (options) => call("listMemoriesV2", (s) => s.listMemoriesV2(options)),
 					pageMemoryIndex: (options) => call("pageMemoryIndex", (s) => s.pageMemoryIndex(options)),
 					claimAutomationResourceRefs: (input) =>
 						call("claimAutomationResourceRefs", (s) => s.claimAutomationResourceRefs(input)),
@@ -1138,7 +1137,6 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().deleteMemoryV2({ ...input, now_ms: nowMs }),
 				),
-			listMemoriesV2: (options) => Effect.sync(() => s().listMemoriesV2(options)),
 			pageMemoryIndex: (options) => Effect.sync(() => s().pageMemoryIndex(options)),
 			claimAutomationResourceRefs: (input) =>
 				Effect.sync(() => s().claimAutomationResourceRefs(input)),

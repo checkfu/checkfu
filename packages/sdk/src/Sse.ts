@@ -74,14 +74,7 @@ export type StreamSessionEventsParams = {
 
 export interface StreamSessionEventsOptions extends StreamSseOptions {
 	readonly idempotencyKey?: undefined
-	readonly allowUnknownEventTypes?: false | undefined
 }
-
-export type AnySessionEventsStreamOptions =
-	| StreamSessionEventsOptions
-	| (Omit<StreamSessionEventsOptions, "allowUnknownEventTypes"> & {
-			readonly allowUnknownEventTypes: true
-	  })
 
 export interface UnknownSessionEvent {
 	readonly type: "unknown_event"
@@ -92,15 +85,12 @@ export interface UnknownSessionEvent {
 }
 
 export const snapshotSessionStreamOptions = (
-	options: AnySessionEventsStreamOptions | undefined,
-): AnySessionEventsStreamOptions | undefined =>
+	options: StreamSessionEventsOptions | undefined,
+): StreamSessionEventsOptions | undefined =>
 	options === undefined
 		? undefined
 		: {
 				idempotencyKey: options.idempotencyKey,
-				...(options.allowUnknownEventTypes === true
-					? { allowUnknownEventTypes: true as const }
-					: {}),
 				maxReconnectAttempts: options.maxReconnectAttempts,
 				baseReconnectDelayMs: options.baseReconnectDelayMs,
 				errorBodyTimeoutMs: options.errorBodyTimeoutMs,
@@ -138,9 +128,6 @@ class SseTimeoutError extends Data.TaggedError("SseTimeoutError")<{
 type SseConnectionError = ApiSseError | IncompleteSseFrameError | SseTimeoutError
 
 const decodeCursorOption = Schema.decodeUnknownOption(CursorFromString)
-const decodeSessionEventFromJsonString = Schema.decodeUnknownEffect(
-	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
-)
 const decodeSessionEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(SessionStreamEvent))
 const decodeRawEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject))
 const decodeUnknownEventIdentity = Schema.decodeUnknownEffect(
@@ -151,11 +138,8 @@ const decodeUnknownEventIdentity = Schema.decodeUnknownEffect(
 	}),
 )
 
-const decodeSessionStreamEvent = (raw: string, allowUnknown: boolean) => {
-	if (!allowUnknown) {
-		return decodeSessionEventFromJsonString(raw)
-	}
-	return Effect.flatMap(
+const decodeSessionStreamEvent = (raw: string) =>
+	Effect.flatMap(
 		decodeRawEvent(raw),
 		(event): Effect.Effect<SessionStreamEvent | UnknownSessionEvent, Schema.SchemaError> => {
 			const type = event["type"]
@@ -176,7 +160,6 @@ const decodeSessionStreamEvent = (raw: string, allowUnknown: boolean) => {
 			}))
 		},
 	)
-}
 
 const mapSseError = (
 	error: SseConnectionError,
@@ -770,26 +753,19 @@ export function streamSessionEvents(
 	params?: StreamSessionEventsParams & { readonly event_deltas?: undefined },
 	options?: StreamSessionEventsOptions,
 	defaultHeaders?: HeaderMap,
-): Stream.Stream<SessionEvent, CheckfuSdkError>
+): Stream.Stream<SessionEvent | UnknownSessionEvent, CheckfuSdkError>
 export function streamSessionEvents(
 	api: CheckfuHttpApiClient,
 	sessionId: string,
 	params?: StreamSessionEventsParams,
 	options?: StreamSessionEventsOptions,
 	defaultHeaders?: HeaderMap,
-): Stream.Stream<SessionStreamEvent, CheckfuSdkError>
-export function streamSessionEvents(
-	api: CheckfuHttpApiClient,
-	sessionId: string,
-	params?: StreamSessionEventsParams,
-	options?: AnySessionEventsStreamOptions,
-	defaultHeaders?: HeaderMap,
 ): Stream.Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError>
 export function streamSessionEvents(
 	api: CheckfuHttpApiClient,
 	sessionId: string,
 	params?: StreamSessionEventsParams,
-	options?: AnySessionEventsStreamOptions,
+	options?: StreamSessionEventsOptions,
 	defaultHeaders?: HeaderMap,
 ): Stream.Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError> {
 	const after = params?.after
@@ -847,7 +823,7 @@ export function streamSessionEvents(
 						responseMode: "response-only",
 					}),
 				decodeEvent: (rawData) =>
-					decodeSessionStreamEvent(rawData, options?.allowUnknownEventTypes === true).pipe(
+					decodeSessionStreamEvent(rawData).pipe(
 						Effect.mapError(
 							(err) =>
 								new APIConnectionError({

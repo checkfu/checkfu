@@ -5,8 +5,6 @@ import type { ConversationId, Cursor, Harness, Tx } from "@earendil-works/pi-dur
 import { ActiveUsage, OperationTurn, PausedUsage, SettledUsage } from "./PiDocRegistry.ts"
 import type { UsageCounters } from "./PiDocRegistry.ts"
 
-export { ActiveUsage, SettledUsage }
-
 const buildModelUsage = (counts: UsageCounters): ModelUsage => ({
 	input_tokens: counts.input_tokens,
 	output_tokens: counts.output_tokens,

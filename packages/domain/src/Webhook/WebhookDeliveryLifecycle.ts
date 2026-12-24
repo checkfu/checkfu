@@ -1,17 +1,13 @@
 import { WebhookDeliveryStatus } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
-import { NonNegativeInt, PositiveInt } from "./WebhookTypes.ts"
+import { NonNegativeInt } from "./WebhookTypes.ts"
 
 export const WEBHOOK_MAX_ATTEMPTS = 6
-
-export const WebhookAttemptLimit = PositiveInt.check(
-	Schema.isLessThanOrEqualTo(WEBHOOK_MAX_ATTEMPTS),
-)
 
 export const AttemptResult = Schema.Literals(["delivered", "retryable", "permanent"])
 export type AttemptResult = typeof AttemptResult.Type
 
-export const DeliveryLifecycleFields = {
+const DeliveryLifecycleFields = {
 	status: Schema.Union([Schema.Literal(""), WebhookDeliveryStatus]),
 	attempts: NonNegativeInt,
 	max_attempts: NonNegativeInt,

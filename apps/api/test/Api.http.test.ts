@@ -207,9 +207,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						})
 					const listed = yield* thinkingOf("?types=agent.thinking&include=thinking")
 					expect(yield* Effect.promise(() => listed.json())).toMatchObject({
-						data: [
-							{ type: "agent.thinking", content: [{ type: "text", text: "Planning reply" }] },
-						],
+						data: [{ type: "agent.thinking", content: [{ type: "text", text: "Planning reply" }] }],
 					})
 					expect((yield* thinkingOf("?include=reasoning")).status).toBe(400)
 					const replayed = yield* thinkingOf("/stream?after=0&include=thinking")
@@ -363,9 +361,18 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 	it("enforces CHECKFU_API_KEY auth on /v1/* and fails closed when unconfigured", async () => {
 		const release = "a".repeat(40)
+		const opened: Array<string> = []
 		const { layer: authedLayer, closeAll: closeAuthed } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
-			{ env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_DEPLOY_SOURCE_REVISION: release } },
+			{
+				env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_DEPLOY_SOURCE_REVISION: release },
+				wrapSessionClient: (inner) => ({
+					forSession: (sessionId) => {
+						opened.push(sessionId)
+						return inner.forSession(sessionId)
+					},
+				}),
+			},
 		)
 		const { layer: unconfiguredLayer, closeAll: closeUnconfigured } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
@@ -441,6 +448,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						})
 					expect((yield* callback("Basic abc")).status).toBe(401)
 					expect((yield* callback("Bearer tcb_unknown")).status).toBe(401)
+					expect(opened).toEqual([])
 					expect(yield* Effect.promise(() => jwks.json())).toEqual({ keys: [] })
 				}).pipe(Effect.scoped, Effect.provide(authedLayer)),
 			)

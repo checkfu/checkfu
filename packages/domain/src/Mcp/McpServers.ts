@@ -1,7 +1,6 @@
 export {
 	mcpHostAllowed,
 	openApiToolsets,
-	AgentToolsText,
 	McpServerBinding,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 } from "@checkfu/pi/session-protocol"
@@ -19,20 +18,17 @@ export {
 	AgentTool,
 	AgentTools,
 	CustomTool,
-	McpToolset,
 	OpenApiToolset,
-	MAX_MCP_SERVERS,
 	McpServer,
 	McpServerCredential,
-	McpServerName,
 	McpServers,
 } from "@checkfu/sdk/Schemas"
 
 export const MAX_MCP_SERVERS_TEXT_LENGTH = 65_536
-export const MAX_MCP_SERVER_CREDENTIALS_TEXT_LENGTH = 16_384
+const MAX_MCP_SERVER_CREDENTIALS_TEXT_LENGTH = 16_384
 
-export const McpServersText = Schema.String.check(Schema.isMaxLength(MAX_MCP_SERVERS_TEXT_LENGTH))
-export const McpServerCredentialsText = Schema.String.check(
+const McpServersText = Schema.String.check(Schema.isMaxLength(MAX_MCP_SERVERS_TEXT_LENGTH))
+const McpServerCredentialsText = Schema.String.check(
 	Schema.isMaxLength(MAX_MCP_SERVER_CREDENTIALS_TEXT_LENGTH),
 )
 

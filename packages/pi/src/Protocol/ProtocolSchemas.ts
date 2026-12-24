@@ -28,19 +28,6 @@ export const ErrorMessage = Schema.String.check(
 	Schema.isMaxLength(MAX_ERROR_MESSAGE_LENGTH),
 )
 
-const SINGLE_PATH_SEGMENT_MESSAGE = 'must be a single non-empty path segment (not "." or "..")'
-const SinglePathSegmentCheck = Schema.isPattern(/^(?!\.\.?$)[^/\\]+$/, {
-	message: SINGLE_PATH_SEGMENT_MESSAGE,
-})
-
-export const SessionId = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
-	SinglePathSegmentCheck,
-).pipe(Schema.brand("SessionId"))
-
-export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))
-
 export const MessageText = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
@@ -86,42 +73,6 @@ export const ModelUsage = Schema.Struct({
 	cache_creation: Schema.optionalKey(CacheCreationUsage),
 })
 export type ModelUsage = typeof ModelUsage.Type
-
-const cacheCreationCounts = (usage: ModelUsage) => {
-	if (usage.cache_creation !== undefined) {
-		return usage.cache_creation
-	}
-	return {
-		ephemeral_5m_input_tokens: usage.cache_creation_input_tokens ?? 0,
-		ephemeral_1h_input_tokens: 0,
-	}
-}
-
-export const addModelUsage = (a: ModelUsage, b: ModelUsage): ModelUsage => {
-	const cacheRead = (a.cache_read_input_tokens ?? 0) + (b.cache_read_input_tokens ?? 0)
-	const cacheCreation = (a.cache_creation_input_tokens ?? 0) + (b.cache_creation_input_tokens ?? 0)
-	const hasBreakdown = a.cache_creation !== undefined || b.cache_creation !== undefined
-	const breakdown =
-		hasBreakdown && cacheCreation > 0
-			? (() => {
-					const left = cacheCreationCounts(a)
-					const right = cacheCreationCounts(b)
-					return {
-						ephemeral_5m_input_tokens:
-							left.ephemeral_5m_input_tokens + right.ephemeral_5m_input_tokens,
-						ephemeral_1h_input_tokens:
-							left.ephemeral_1h_input_tokens + right.ephemeral_1h_input_tokens,
-					}
-				})()
-			: undefined
-	return {
-		input_tokens: a.input_tokens + b.input_tokens,
-		output_tokens: a.output_tokens + b.output_tokens,
-		...(cacheRead > 0 ? { cache_read_input_tokens: cacheRead } : {}),
-		...(cacheCreation > 0 ? { cache_creation_input_tokens: cacheCreation } : {}),
-		...(breakdown !== undefined ? { cache_creation: breakdown } : {}),
-	}
-}
 
 export const EnvironmentNetworking = Schema.Union([
 	Schema.Struct({
@@ -213,8 +164,8 @@ export const isLocalOrPrivateHost = (hostname: string): boolean => {
 
 const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20
-export const MAX_OPENAPI_TOOLSETS = 20
-export const MAX_MCP_SERVER_NAME_LENGTH = 32
+const MAX_OPENAPI_TOOLSETS = 20
+const MAX_MCP_SERVER_NAME_LENGTH = 32
 
 export const McpServerUrl = Schema.String.check(
 	Schema.isMinLength(1),
@@ -377,11 +328,11 @@ const OpenApiParameter = Schema.Struct({
 })
 export type OpenApiParameter = typeof OpenApiParameter.Type
 
-export const OpenApiEffect = Schema.Literals(["read", "write", "destructive"]).annotate({
+const OpenApiEffect = Schema.Literals(["read", "write", "destructive"]).annotate({
 	description:
 		"What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking.",
 })
-export type OpenApiEffect = typeof OpenApiEffect.Type
+type OpenApiEffect = typeof OpenApiEffect.Type
 
 export const OpenApiOperation = Schema.Struct({
 	name: OpenApiOperationName,
