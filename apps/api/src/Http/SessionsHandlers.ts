@@ -267,10 +267,12 @@ import {
 } from "./SessionPreviewSource.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import {
+	asTokenActor,
 	authorizeSessionTokenEvents,
 	authorizeSessionTokenRun,
 	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
+	sessionTokenSteering,
 } from "./SessionTokenAuth.ts"
 import { ActingMember, CallerKeyCheck, requireScope } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -402,12 +404,14 @@ const readToolUseId = (sessionId: string, eventId: string) =>
 		Effect.catch(() => reject(400, "Invalid tool use ID.")),
 	)
 
-// An answer that names a person is taken only for a turn started for that person, or for no one.
+// An answer that names a person is taken only for a turn started for that person, or for no one. One sent
+// with a session token always speaks for the token's person, so with none it cannot answer for a person.
 const checkAnswerActors = Effect.fnUntraced(function* (
 	sessions: SessionClient["Service"],
 	sessionId: SessionId,
 	events: SendSessionEventsBody["events"],
 ) {
+	const grant = yield* SessionTokenGrant
 	for (const [index, event] of events.entries()) {
 		const asked =
 			event.type === "user.tool_confirmation"
@@ -417,9 +421,9 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 					: event.type === "user.answer"
 						? event.question_id
 						: undefined
-		const actor = "actor" in event ? event.actor : undefined
+		const actor = grant === null ? ("actor" in event ? event.actor : undefined) : grant.actor
 		const toolUseId =
-			asked === undefined || actor === undefined
+			asked === undefined || (actor === undefined && grant === null)
 				? Option.none()
 				: Schema.decodeOption(ResourceId)(toolUseIdFromEvent(sessionId, asked))
 		if (Option.isNone(toolUseId)) {
@@ -431,7 +435,7 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 		if (owner !== null && owner !== actor) {
 			return yield* reject(
 				403,
-				`events[${index}] answers for ${actor}, but the turn waiting for it was started for another person.`,
+				`events[${index}] answers for ${actor ?? "no one"}, but the turn waiting for it was started for another person.${grant === null ? "" : " Mint a token with actor set to that person."}`,
 			)
 		}
 	}
@@ -1564,6 +1568,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 ) {
 	const { sessionId, workspaceId, eventId } = input
 	const sent = yield* runner.sendUserMessage({
+		...(yield* sessionTokenSteering),
 		session_id: sessionId,
 		workspace_id: workspaceId,
 		text: input.prompt,
@@ -4101,7 +4106,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							readonly commandId: string
 						}
 					> = []
-					for (const [index, event] of payload.events.entries()) {
+					const events = yield* Effect.forEach(payload.events, asTokenActor)
+					for (const [index, event] of events.entries()) {
 						if (event.id !== undefined) {
 							if (seenEventIds.has(event.id)) {
 								return yield* reject(400, `Duplicate event id "${event.id}" in batch.`)
@@ -4482,6 +4488,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 							const res = yield* runner.sendUserMessage({
+								...(yield* sessionTokenSteering),
 								session_id: id,
 								workspace_id: workspaceId,
 								text: item.content.map((b) => b.text).join("\n"),
@@ -4651,6 +4658,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								tenantId: workspaceId,
 								sessionId: params.session_id,
 								scopes,
+								...(payload.actor === undefined ? {} : { actor: payload.actor }),
 								iat,
 								exp,
 							},
@@ -4713,8 +4721,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
-			.handle("createRun", ({ params, payload, headers }) =>
+			.handle("createRun", ({ params, payload: body, headers }) =>
 				Effect.gen(function* () {
+					const payload = yield* asTokenActor(body)
 					const workspaceId = yield* CurrentWorkspace
 					yield* existing(params.session_id)
 					const idempotencyKey = headers["idempotency-key"]
@@ -4797,7 +4806,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
 						...(payload.wait === true ? { waitMs: payload.timeout_ms ?? 30_000 } : {}),
 					})
-				}).pipe(handled, (run) => Effect.andThen(authorizeSessionTokenRun(payload), run)),
+				}).pipe(handled, (run) => Effect.andThen(authorizeSessionTokenRun(body), run)),
 			)
 			.handle("createStatelessRun", ({ payload }) =>
 				Effect.gen(function* () {
