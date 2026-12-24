@@ -57,6 +57,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
@@ -347,7 +348,7 @@ const inboundObject = Effect.gen(function* () {
 				delivery?: AutomationDelivery,
 			): Effect.fn.Return<
 				| RunRef
-				| { readonly limited: true; readonly retry_at: number }
+				| { readonly limited: "at_capacity" | "starting"; readonly retry_at: number }
 				| { readonly paused: "workspace" | "automation" }
 				| null
 			> {
@@ -356,14 +357,23 @@ const inboundObject = Effect.gen(function* () {
 				if (cached !== undefined) {
 					return cached
 				}
-				const started = yield* executor.startRun({
-					automation_id: id,
-					workspace_id: workspaceId,
-					trigger_type: "webhook",
-					...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
-					...(delivery === undefined ? {} : { delivery }),
-					slot_id: commandId,
-				})
+				// A copy that overlaps the first delivery asks again until that one has made the run.
+				const started = yield* executor
+					.startRun({
+						automation_id: id,
+						workspace_id: workspaceId,
+						trigger_type: "webhook",
+						...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
+						...(delivery === undefined ? {} : { delivery }),
+						slot_id: commandId,
+					})
+					.pipe(
+						Effect.repeat({
+							while: ({ status }) => status === "starting",
+							times: 20,
+							schedule: Schedule.spaced("250 millis"),
+						}),
+					)
 				if (started.status === "not_found" || started.status === "archived") {
 					return null
 				}
@@ -374,7 +384,7 @@ const inboundObject = Effect.gen(function* () {
 					return { paused: "workspace" as const }
 				}
 				if (started.status === "at_capacity" || started.status === "starting") {
-					return { limited: true as const, retry_at: started.retry_at_ms }
+					return { limited: started.status, retry_at: started.retry_at_ms }
 				}
 				if (started.status === "duplicate") {
 					const ref: RunRef = {
@@ -403,7 +413,12 @@ const inboundObject = Effect.gen(function* () {
 				const run = yield* start(automation, workspaceId, id, delivery, incoming, received)
 				if (run !== null && "limited" in run) {
 					return {
-						...response(429, { error: "This automation reached its firing limit." }),
+						...response(429, {
+							error:
+								run.limited === "at_capacity"
+									? "This automation reached its firing limit."
+									: "The run for this delivery is still starting.",
+						}),
 						retry_at: run.retry_at,
 					}
 				}
