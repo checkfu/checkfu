@@ -4870,6 +4870,7 @@ const approvalFixture =
 			readonly session: (sender: number) => Effect.Effect<string>
 			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
 			readonly confirm: (session: string, toolUseId: string) => Effect.Effect<number>
+			readonly deleteWorkspace: Effect.Effect<void>
 			readonly expire: (session: string) => Effect.Effect<void>
 		}) => Effect.Effect<void>,
 	) =>
@@ -4963,18 +4964,24 @@ const approvalFixture =
 					const { fetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
 					)
+					let workspace = DEFAULT_WORKSPACE_ID
 					const api = (method: string, path: string, body?: unknown) =>
 						sendRequest(fetch, {
 							method,
 							path,
 							body,
-							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+							headers: {
+								authorization: `Bearer ${TEST_API_KEY}`,
+								[WORKSPACE_HEADER]: workspace,
+							},
 						})
 					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
 						const response = yield* api("POST", path, body)
 						expect(response.status).toBe(201)
 						return (yield* Effect.promise(() => response.json())) as { id: string; path: string }
 					})
+					const { directory } = yield* TenantClient
+					workspace = WorkspaceId.make((yield* create("/v1/workspaces", { name: "Approvals" })).id)
 					const agent = yield* create("/v1/agents", {
 						name: "Approval agent",
 						model: "gpt-4o-mini",
@@ -5070,13 +5077,10 @@ const approvalFixture =
 								}),
 								(response) => response.status,
 							),
+						deleteWorkspace: Effect.asVoid(directory.beginWorkspaceErasure(workspace, false)),
 						expire: (session) =>
 							Effect.flatMap(Clock.currentTimeMillis, (now) =>
-								runner.expireUnansweredActions(
-									SessionId.make(session),
-									DEFAULT_WORKSPACE_ID,
-									now + 61_000,
-								),
+								runner.expireUnansweredActions(SessionId.make(session), workspace, now + 61_000),
 							),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -5140,6 +5144,22 @@ it(
 				text: "This request was already answered.",
 			})
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
+		}),
+	),
+)
+
+it(
+	"runs no call approved by a press once the workspace is being deleted",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until, deleteWorkspace }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Report this")
+			yield* until(() => prompts.length === 1)
+			yield* deleteWorkspace
+			yield* press(654_321, 654_321, "cbq-gone", prompts[0]?.actions[0]?.id ?? "")
+			yield* until(() => updates.length === 1)
+			expect(updates).toMatchObject([{ text: "This request can no longer be answered." }])
+			expect(replies).toEqual([])
 		}),
 	),
 )
