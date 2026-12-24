@@ -5284,7 +5284,7 @@ const budgetsCreateCommand = CommandMake(
 			"storage_bytes",
 		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 			),
 			FlagOptional,
 		),
@@ -17024,7 +17024,7 @@ const workspacesUpdateCommand = CommandMake(
 		admission: FlagString("admission").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared. (JSON, YAML, or @file)",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set, except that a process left running ends when its machine is next checked for idleness. An omitted reason is cleared. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

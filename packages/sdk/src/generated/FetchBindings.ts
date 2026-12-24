@@ -9583,6 +9583,7 @@ export type JsonSessionErrorBody = {
 	readonly mcp_server_name?: string
 	readonly resource_id?: string
 }
+export type JsonMachineUseReason = "request" | "background_process" | "verify" | "prepare"
 export type JsonToolConfirmationResultInput = "allow" | "deny"
 export type JsonSendSessionEventsBodyInput = {
 	readonly events: ReadonlyArray<
@@ -10220,6 +10221,20 @@ export type JsonSessionSubagentIdleEvent = {
 	readonly subagent_stop_reason: { readonly type: string } | null
 	readonly subagent_usage: { readonly input_tokens: number; readonly output_tokens: number }
 }
+export type JsonMachineTime = {
+	readonly started_at: string
+	readonly duration_ms: number
+	readonly setup_ms?: number
+}
+export type JsonSessionMachineUsedEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.machine_used"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly reason: JsonMachineUseReason
+	readonly machine: JsonMachineTime
+}
 export type JsonSessionEvent =
 	| JsonSystemMessageSessionEvent
 	| JsonUserMessageSessionEvent
@@ -10242,6 +10257,7 @@ export type JsonSessionEvent =
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
+	| JsonSessionMachineUsedEvent
 export type JsonSessionEventPreview =
 	| {
 			readonly type: "event_start"
@@ -10278,6 +10294,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
+	| JsonSessionMachineUsedEvent
 	| {
 			readonly type: "event_start"
 			readonly event: { readonly id: string; readonly type: "agent.message" | "agent.thinking" }
@@ -15882,6 +15899,7 @@ export interface PromiseOperationTypes {
 						| "session.status_terminated"
 						| "session.archived"
 						| "session.subagent_idle"
+						| "session.machine_used"
 				  >
 				| undefined
 			readonly include?: "thinking" | undefined
@@ -16161,6 +16179,19 @@ export interface PromiseOperationTypes {
 						readonly subagent_usage: {
 							readonly input_tokens: number
 							readonly output_tokens: number
+						}
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.machine_used"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly reason: JsonMachineUseReason
+						readonly machine: {
+							readonly started_at: string
+							readonly duration_ms: number
+							readonly setup_ms?: number
 						}
 				  }
 			>

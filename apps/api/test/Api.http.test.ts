@@ -1280,6 +1280,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"subagent_turn",
 				"subagent_usage",
 			],
+			"session.machine_used": ["machine", "reason"],
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 		})) {

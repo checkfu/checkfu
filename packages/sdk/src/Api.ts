@@ -5039,6 +5039,15 @@ export const SessionSubagentIdleEvent = wireSessionEvent(
 		"A subagent this session started ended a turn. Read what it did from its own session. It does not start a turn of this session.",
 })
 
+/** Wire schema for a `session.machine_used` session event. */
+export const SessionMachineUsedEvent = wireSessionEvent(
+	"session.machine_used",
+	SessionEventFields["session.machine_used"],
+).annotate({
+	description:
+		"The session's machine worked outside a tool call. It counts as machine time, as a tool result's machine field does. Time close together is reported once, up to a minute later, so the event can arrive while the session is idle.",
+})
+
 /** Union schema of all persisted wire events emitted on a session event log. */
 export const SessionEvent = Schema.Union([
 	SystemMessageSessionEvent,
@@ -5062,6 +5071,7 @@ export const SessionEvent = Schema.Union([
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
 	SessionSubagentIdleEvent,
+	SessionMachineUsedEvent,
 ]).annotate({ identifier: "SessionEvent" })
 
 /** Decoded union type of all persisted session wire events. */
@@ -13050,7 +13060,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 			),
 		}).annotate({
 			description:
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared.",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set, except that a process left running ends when its machine is next checked for idleness. An omitted reason is cleared.",
 		}),
 	),
 	limits: Schema.optionalKey(
@@ -13681,7 +13691,7 @@ export const CreateBudgetBody = Schema.Struct({
 	metric: Schema.optionalKey(
 		BudgetMetric.annotate({
 			description:
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 		}),
 	),
 	window_kind: Schema.optionalKey(

@@ -3069,6 +3069,61 @@ describe("PiSession real Durable Object under workerd", () => {
 		)
 	}, 240_000)
 
+	it("records the machine time of a run's verify step, an API call and a process left running", async () => {
+		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "Ready." }))
+		const session = await createSession()
+		const created = await apiJson(`/v1/sessions/${session.id}/runs`, {
+			method: "POST",
+			body: {
+				prompt: "Get ready.",
+				verify: { command: "sleep 2" },
+				wait: true,
+				timeout_ms: 120_000,
+			},
+		})
+		expect(created.body).toMatchObject({ verification: { status: "passed" } })
+		const started = await apiJson(`/v1/sessions/${session.id}/processes`, {
+			method: "POST",
+			body: { command: "sleep 600" },
+		})
+		expect(started.status).toBe(201)
+		const uses = async () =>
+			new Map<string, number>(
+				(await listAllEvents(session.id)).flatMap((event) =>
+					event.type === "session.machine_used"
+						? [[String(event.reason), Number(event.machine?.duration_ms)] as const]
+						: [],
+				),
+			)
+		await expect
+			.poll(async () => [...(await uses()).keys()].toSorted((a, b) => a.localeCompare(b)), {
+				timeout: 200_000,
+				interval: 1000,
+			})
+			.toEqual(["background_process", "request", "verify"])
+		const recorded = await uses()
+		expect(recorded.get("verify")).toBeGreaterThanOrEqual(2000)
+		// The fixture's machines check for idleness every ten seconds.
+		expect(recorded.get("background_process")).toBeGreaterThanOrEqual(10_000)
+
+		const admit = (new_work: "allowed" | "paused") =>
+			apiJson("/v1/workspaces/ws_default", { method: "POST", body: { admission: { new_work } } })
+		expect((await admit("paused")).status).toBe(200)
+		try {
+			await expect
+				.poll(
+					() =>
+						stripAnsi(workerLogs.join(""))
+							.split("\n")
+							.some((line) => line.includes("Machine asleep") && line.includes(session.id)),
+					{ timeout: 60_000 },
+				)
+				.toBe(true)
+		} finally {
+			expect((await admit("allowed")).status).toBe(200)
+		}
+	}, 300_000)
+
 	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
 		fakeOpenAI.setHandler((req) =>
 			req.toolOutputs.length === 0

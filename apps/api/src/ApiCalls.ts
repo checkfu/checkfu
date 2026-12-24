@@ -10,6 +10,7 @@ import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { ChannelMessageCalls } from "./Workspace/ChannelMessageTool.ts"
 import { ConnectionRequestCalls } from "./Workspace/ConnectionRequestTool.ts"
+import { MachineUse } from "./Workspace/MachineUse.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { WorkspaceStorageTarget } from "./Workspace/WorkspaceStorageProxy.ts"
 
@@ -98,6 +99,11 @@ export const ApiCalls = {
 			Schema.Struct({ process_id: Schema.String, turn: Schema.Finite, text: Schema.String }),
 		]),
 		result: Schema.Boolean,
+	},
+	/** Records time the session's machine worked outside a tool call, once an id. */
+	reportMachineTime: {
+		args: Schema.Tuple([Schema.String, MachineUse]),
+		result: Schema.Void,
 	},
 	storeWorkBody: {
 		args: Schema.Tuple([Schema.Uint8Array, Schema.optionalKey(Schema.String)]),

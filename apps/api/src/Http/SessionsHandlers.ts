@@ -57,6 +57,7 @@ import {
 	AgentEffort,
 	BudgetStop,
 	DEFAULT_WORKSPACE_ID,
+	MachineUseReason,
 	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_SESSION_ARTIFACTS,
 	MAX_SESSION_FILES,
@@ -764,6 +765,7 @@ export type DomainSessionEvent = {
 }
 
 const decodeMachineTime = Schema.decodeUnknownOption(MachineTime)
+const isMachineUseReason = Schema.is(MachineUseReason)
 const machineTime = (stored: unknown) =>
 	Option.match(decodeMachineTime(stored), {
 		onNone: () => ({}),
@@ -1256,6 +1258,14 @@ const storedEventOf = (
 						? null
 						: { type: normalizeIdleStopType(extractStopReasonType(parsed.subagent_stop_reason)) },
 				subagent_usage: extractModelUsage(parsed.subagent_usage),
+			}
+		case "session.machine_used":
+			return {
+				...base,
+				type,
+				reason: isMachineUseReason(parsed.reason) ? parsed.reason : "request",
+				machine: { started_at: base.processed_at, duration_ms: 0 },
+				...machineTime(parsed.machine),
 			}
 		case "session.error": {
 			const errVal = parsed.error

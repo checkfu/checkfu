@@ -90,6 +90,8 @@ import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { hasSetup, machineSetupOf, runSetup } from "./MachineSetup.ts"
 import type { LayerBuildOutcome } from "./EnvironmentLayers.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
+import { makeMachineUses } from "./MachineUse.ts"
+import type { MachineUse } from "./MachineUse.ts"
 import {
 	layerStatus,
 	layerSnapshot,
@@ -206,6 +208,7 @@ const SLEEP = "sleep"
 const HELD_SINCE = "machine-held-since"
 const FINISH_SAVE = "finish-save"
 const CHECK_WAKES = "check-wakes"
+const REPORT_MACHINE_USES = "report-machine-uses"
 /** How often a machine is asked whether a process the session waits for has ended. */
 const WAKE_CHECK_MS = 15_000
 /** The processes whose end the session asked to be told of. */
@@ -1726,6 +1729,46 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					),
 				)
+				const machineUses = makeMachineUses({
+					kv: storage.kv,
+					now: Date.now,
+					newId: () => `machine_${crypto.randomUUID()}`,
+					record: (use) => call(api.reportMachineTime(sessionId, use)),
+					reportAfter: (ms) => fork(reportUsesAfter(ms)),
+				})
+				const usesReport = yield* makeCallback(REPORT_MACHINE_USES, (_: null) =>
+					Effect.promise(machineUses.report).pipe(
+						Effect.catchCause((cause) =>
+							Effect.logWarning("Machine time not recorded yet", sessionId, cause),
+						),
+					),
+				)
+				const reportUsesAfter = (ms: number) =>
+					usesReport
+						.schedule(REPORT_MACHINE_USES, { after: Duration.millis(ms), payload: null })
+						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+				/** Runs machine work no tool call reports, and records the time it took. */
+				const metered = <A>(
+					reason: MachineUse["reason"],
+					turn: number,
+					signal: AbortSignal,
+					work: () => Promise<A>,
+				): Promise<A> =>
+					withCallSignal(
+						signal,
+						async () => {
+							try {
+								return await work()
+							} finally {
+								const used = machineTime()
+								if (used !== undefined) {
+									machineUses.add({ reason, turn, machine: used })
+								}
+							}
+						},
+						signal,
+					)
+
 				// Background processes alone hold the machine awake for only so long, counted from the
 				// first idle check they passed since a command last ran.
 				const heldTooLong = async (): Promise<boolean> => {
@@ -1736,20 +1779,36 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const now = Date.now()
 					const since = storage.kv.get<number>(HELD_SINCE) ?? now
 					storage.kv.put(HELD_SINCE, since)
+					const { idleMs } = machineSize()
+					machineUses.add({
+						reason: "background_process",
+						turn: preparedEnvironment()?.turn ?? 1,
+						machine: { started_at: new Date(now - idleMs).toISOString(), duration_ms: idleMs },
+					})
 					const seconds =
 						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
 					return now - since >= seconds * 1000
 				}
+				/** A process left running is work too, so pausing new work ends it at the next idle check. */
+				const workPaused = () =>
+					call(api.newWorkPaused(sessionId)).catch((error: unknown) => {
+						void runPromise(Effect.logWarning("Pause not read", sessionId, error))
+						return false
+					})
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.flatMap(Effect.promise(machine.shouldStayAwake), (held) =>
 						held
-							? Effect.flatMap(Effect.promise(heldTooLong), (over) =>
-									over
-										? Effect.andThen(
-												Effect.logInfo("Machine held awake too long", sessionId),
-												putToSleep,
-											)
-										: stayAwake,
+							? Effect.flatMap(
+									Effect.promise(
+										async () => (await heldTooLong()) || (!machine.busy() && (await workPaused())),
+									),
+									(over) =>
+										over
+											? Effect.andThen(
+													Effect.logInfo("Machine stopped with processes running", sessionId),
+													putToSleep,
+												)
+											: stayAwake,
 								)
 							: putToSleep,
 					),
@@ -1884,7 +1943,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							const verification =
 								storage.kv.get(DISCARDED) === true
 									? undefined
-									: await fence.run(token, (signal) => machine.verify(step, signal))
+									: await fence.run(token, (signal) =>
+											metered("verify", token.turn, signal, () => machine.verify(step, signal)),
+										)
 							return (
 								verification ?? {
 									status: "error" as const,
@@ -1903,24 +1964,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 							let answer: string | undefined = TURN_ENDED
 							await fence.save(token, async (signal) => {
-								answer = await writeFiles(
-									signal,
-									signal,
-									async (files) =>
-										(await editRefusal(files, edit)) ??
-										(await applyEdit(files.fs, edit).then(
-											() => undefined,
-											(error: unknown) => {
-												const refused = machineWriteRefusal(
-													error,
-													edit.type === "move" ? edit.to : edit.path,
-												)
-												if (refused === undefined) {
-													throw error
-												}
-												return refused
-											},
-										)),
+								answer = await metered("request", token.turn, signal, () =>
+									writeFiles(
+										signal,
+										signal,
+										async (files) =>
+											(await editRefusal(files, edit)) ??
+											(await applyEdit(files.fs, edit).then(
+												() => undefined,
+												(error: unknown) => {
+													const refused = machineWriteRefusal(
+														error,
+														edit.type === "move" ? edit.to : edit.path,
+													)
+													if (refused === undefined) {
+														throw error
+													}
+													return refused
+												},
+											)),
+									),
 								)
 							})
 							return answer
@@ -1953,19 +2016,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 							const { answerProcessCall } = await import("./ProcessCalls.ts")
 							const answered = await fence.save(token, (signal) =>
-								withCallSignal(
-									signal,
-									async () => {
-										await initializeWorkspace((await workspace()).fs)
-										return answerProcessCall(
-											call,
-											machineScript,
-											{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
-											signal,
-										)
-									},
-									signal,
-								),
+								metered("request", token.turn, signal, async () => {
+									await initializeWorkspace((await workspace()).fs)
+									return answerProcessCall(
+										call,
+										machineScript,
+										{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
+										signal,
+									)
+								}),
 							)
 							return (
 								answered ?? {
@@ -2131,7 +2190,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									if (previous !== pinned) {
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
 									}
-									return prepare(token.turn, repositories, pinned.config, signal)
+									return metered("prepare", token.turn, signal, () =>
+										prepare(token.turn, repositories, pinned.config, signal),
+									)
 								}),
 							)
 							preparing = next.catch(() => undefined)
@@ -2191,6 +2252,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* wakeCheck
 								.cancel(CHECK_WAKES)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+							yield* usesReport
+								.cancel(REPORT_MACHINE_USES)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* pendingSave
 								.cancel(FINISH_SAVE)

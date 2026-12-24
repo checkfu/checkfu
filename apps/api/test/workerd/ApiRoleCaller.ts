@@ -88,6 +88,15 @@ const probes: Record<
 	newWorkPaused: (api, session) => probe(api.newWorkPaused(session)),
 	wakeSession: (api, session) =>
 		probe(api.wakeSession(session, { process_id: "p1", turn: 1, text: "It ended." })),
+	reportMachineTime: (api, session) =>
+		probe(
+			api.reportMachineTime(session, {
+				id: "machine_role_probe",
+				turn: 1,
+				reason: "request",
+				machine: { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1 },
+			}),
+		),
 	workspaceStorage: (api, session) =>
 		probe(Effect.map(api.workspaceStorage(session), ({ refName }) => refName)),
 	recordWorkspaceCommit: (api, session) =>

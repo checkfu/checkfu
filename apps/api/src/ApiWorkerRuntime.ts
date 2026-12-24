@@ -614,6 +614,17 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					return status !== "full"
 				}),
 			),
+		reportMachineTime: (sessionId, { id, turn, reason, machine }) =>
+			ofSession(sessionId, (session) =>
+				Effect.asVoid(
+					session.appendEvent({
+						eventId: id,
+						turn,
+						type: "session.machine_used",
+						payload: { type: "session.machine_used", reason, machine },
+					}),
+				),
+			),
 		...sessionMounts,
 		storeWorkBody: (bytes, environmentId) =>
 			fromHarness(
