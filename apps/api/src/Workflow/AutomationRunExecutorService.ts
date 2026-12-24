@@ -8,7 +8,8 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
-import type * as Effect from "effect/Effect"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 
 export interface StartAutomationRunInput {
 	readonly automation_id: AutomationId
@@ -61,6 +62,19 @@ export type StartAutomationRunResult =
 	| { readonly status: "starting"; readonly retry_at_ms: number }
 	| { readonly status: "duplicate"; readonly run_id: string }
 
+/**
+ * Starts the run of an incoming event. A copy that overlaps the first delivery asks again, for up to
+ * five seconds, until that one has made the run.
+ */
+export const startEventRun = <E, R>(
+	start: Effect.Effect<StartAutomationRunResult, E, R>,
+): Effect.Effect<StartAutomationRunResult, E, R> =>
+	Effect.repeat(start, {
+		while: ({ status }) => status === "starting",
+		times: 20,
+		schedule: Schedule.spaced("250 millis"),
+	})
+
 export interface AutomationRunExecutorService {
 	readonly startRun: (input: StartAutomationRunInput) => Effect.Effect<StartAutomationRunResult>
 	readonly fireMcpEvent: (input: {
@@ -74,7 +88,8 @@ export interface AutomationRunExecutorService {
 		| { readonly status: "fired"; readonly run_id: string | null }
 		| { readonly status: "not_found" }
 		| { readonly status: "conflict" }
-		| { readonly status: "rate_limited"; readonly retry_at_ms: number }
+		| { readonly status: "at_capacity"; readonly retry_at_ms: number }
+		| { readonly status: "starting"; readonly retry_at_ms: number }
 	>
 	readonly resolveWait: (input: {
 		readonly run_id: string

@@ -31,12 +31,22 @@ import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeUsageStoreMemory } from "../src/Usage/UsageStore.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import type { AutomationClientService } from "../src/Workflow/AutomationClient.ts"
 import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { AutomationRunExecutorLive } from "../src/Workflow/AutomationRunExecutor.ts"
+import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 
-const makeCallbackTestLayer = (now: () => number = () => 1) => {
+const makeCallbackTestLayer = (
+	now: () => number = () => 1,
+	wrapAutomationClient: (client: AutomationClientService) => AutomationClientService = (client) =>
+		client,
+) => {
 	const tenantClient = makeTenantClientMemory(now)
-	const automationClient = makeAutomationClientMemory(now)
+	const automationMemory = makeAutomationClientMemory(now)
+	const automationClient = {
+		layer: Layer.succeed(AutomationClient, wrapAutomationClient(automationMemory.service)),
+		close: automationMemory.close,
+	}
 	const sessionClient = makeSessionClientMemory(now)
 	const repoClient = makeRepoClientMemory()
 	const usageStore = makeUsageStoreMemory()
@@ -160,6 +170,8 @@ it.effect(
 			const verifiedRemoteIds: Array<string | null> = []
 			const verificationStarted = yield* Deferred.make<void>()
 			const finishVerification = yield* Deferred.make<void>()
+			const executor = yield* AutomationRunExecutor
+			let refusal: "at_capacity" | "starting" | undefined
 			const receive = yield* makeMcpEventCallbacks({
 				secrets: (id) => Effect.succeed(id === subscription_id ? [secret] : []),
 				authorization: (vaultId, credentialId) =>
@@ -181,7 +193,15 @@ it.effect(
 							)
 						: verification
 				},
-			})
+			}).pipe(
+				Effect.provideService(AutomationRunExecutor, {
+					...executor,
+					fireMcpEvent: (input) =>
+						refusal === undefined
+							? executor.fireMcpEvent(input)
+							: Effect.succeed({ status: refusal, retry_at_ms: 5001 }),
+				}),
+			)
 			const event = {
 				eventId: "delivery-one",
 				name: configuration.event,
@@ -262,6 +282,14 @@ it.effect(
 			})
 			expect(yield* callback()).toEqual(first)
 			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
+			for (const [status, error] of [
+				["at_capacity", "This automation reached its firing limit."],
+				["starting", "The run for this event is still starting."],
+			] as const) {
+				refusal = status
+				expect(yield* callback()).toEqual({ status: 429, body: { error }, retry_at: 5001 })
+			}
+			refusal = undefined
 			authorization = "replaced-credential-revision"
 			expect(
 				yield* callback({ ...event, eventId: "delivery-replaced" }, "delivery-replaced"),
@@ -283,7 +311,7 @@ it.effect(
 				null,
 				null,
 				null,
-				...Array.from({ length: 10 }, () => "vendor-subscription"),
+				...Array.from({ length: 12 }, () => "vendor-subscription"),
 			])
 			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
 		}).pipe(Effect.scoped, Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
@@ -425,3 +453,78 @@ it.effect(
 		}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 	},
 )
+
+const firedEvent = Effect.fnUntraced(function* () {
+	const automation_id = AutomationId.make("auto_mcp_copies")
+	const workspace_id = WorkspaceId.make("workspace_copies")
+	const automation = (yield* AutomationClient).forAutomation(automation_id)
+	yield* automation.upsertConfig({
+		automationId: automation_id,
+		tenantId: workspace_id,
+		name: "Record callbacks",
+		status: "active",
+		graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+		maxConcurrency: 10,
+		reuseKey: null,
+		scheduleCron: null,
+	})
+	const executor = yield* AutomationRunExecutor
+	return {
+		automation,
+		fire: executor.fireMcpEvent({
+			receipt_id: "mcp_event_copied",
+			subscription_id: "inb_mcp_copies",
+			automation_id,
+			workspace_id,
+			delivery_digest: "digest",
+			delivery: { source: "mcp", event: "record.updated", body: "{}" },
+		}),
+	}
+})
+
+it.live("starts one run for two copies of an event that arrive at once", () => {
+	const env = makeCallbackTestLayer(Date.now, (client) => ({
+		...client,
+		forRun: (id) => {
+			const run = client.forRun(id)
+			return {
+				...run,
+				initRun: (input) => Effect.andThen(Effect.sleep("50 millis"), run.initRun(input)),
+			}
+		},
+	}))
+	return Effect.gen(function* () {
+		const { automation, fire } = yield* firedEvent()
+		const [first, copy] = yield* Effect.all([fire, fire], { concurrency: "unbounded" })
+		expect(first.status).toBe("fired")
+		expect(copy).toEqual(first)
+		expect((yield* automation.getDetails()).runs_count).toBe(1)
+	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
+})
+
+it.live("finds the run of an event whose firing was not recorded", () => {
+	let lost = false
+	const env = makeCallbackTestLayer(Date.now, (client) => ({
+		...client,
+		forAutomation: (id) => {
+			const automation = client.forAutomation(id)
+			return {
+				...automation,
+				recordMcpEventFiring: (input) =>
+					Effect.suspend(() => {
+						if (lost) {
+							return automation.recordMcpEventFiring(input)
+						}
+						lost = true
+						return Effect.die(new Error("The object was reset"))
+					}),
+			}
+		},
+	}))
+	return Effect.gen(function* () {
+		const { automation, fire } = yield* firedEvent()
+		expect((yield* Effect.exit(fire))._tag).toBe("Failure")
+		expect(yield* fire).toMatchObject({ status: "fired" })
+		expect((yield* automation.getDetails()).runs_count).toBe(1)
+	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
+})
