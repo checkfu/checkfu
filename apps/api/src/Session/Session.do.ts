@@ -43,6 +43,7 @@ import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -2433,11 +2434,7 @@ export const SessionDOLive = SessionDO.make(
 				const observe = observeDatabase("SessionDO", sql, writer)
 				const controller = makeSessionObjectController({
 					sql,
-					alarmPlatform: {
-						getAlarm: () => storage.getAlarm(),
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
+					alarmPlatform: yield* makeObjectAlarms("SessionDO"),
 					spillover: {
 						put: (key, bytes) =>
 							runWith(

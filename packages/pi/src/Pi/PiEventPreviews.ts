@@ -5,7 +5,7 @@ import type { AssistantMessageEventStream } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 
 /** Wraps a model event stream to publish live thinking and text preview packets as deltas arrive. */
-export const observeSessionPreviews = (
+const observeSessionPreviews = (
 	source: AssistantMessageEventStream,
 	sessionId: string,
 	request: PreviewRequest,

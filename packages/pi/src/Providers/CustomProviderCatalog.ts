@@ -34,7 +34,7 @@ const ALLOWED_MODEL_OVERRIDE_KEYS = new Set([
 const PRICE_KEYS = ["input", "output", "cache_read", "cache_write"] as const
 
 /** Reads a model's `price`: four rates in US dollars per million tokens, each finite and not negative. */
-export const parseOperatorModelPrice = (value: unknown, label: string): OperatorModelPrice => {
+const parseOperatorModelPrice = (value: unknown, label: string): OperatorModelPrice => {
 	const fields = toObjectMap(value)
 	const invalid = new CustomProviderConfigError(
 		`Invalid ${label} "price": must be an object of ${PRICE_KEYS.join(", ")}, each a number of US dollars per million tokens that is not negative.`,

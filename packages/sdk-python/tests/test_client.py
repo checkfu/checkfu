@@ -1,5 +1,6 @@
 import base64
 import hmac
+import json
 import unittest
 from functools import partial
 from unittest.mock import patch
@@ -83,7 +84,7 @@ class Configuration(unittest.TestCase):
             with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
                 client(base_url=None, api_key=None)
                 transport.assert_called_once_with(
-                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=60
+                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=600
                 )
                 client(base_url="http://localhost", api_key="\texplicit ", timeout=10)
                 transport.assert_called_with(
@@ -247,3 +248,38 @@ class Idempotency(unittest.IsolatedAsyncioTestCase):
                 await api.automations.run("auto", idempotency_key="run")
                 await api.agents.list()
                 self.assertEqual(sent, [["create"], ["run"], []])
+
+
+class Streaming(unittest.IsolatedAsyncioTestCase):
+    async def test_only_cr_and_lf_end_a_line(self):
+        text = "one\u2028two\u2029three\x85four \u00e9"
+        body = "".join(
+            f"data: {json.dumps({'seq': seq, 'text': text}, ensure_ascii=False)}{end}{end}"
+            for seq, end in enumerate(("\n", "\r\n", "\r"), 1)
+        ).encode()
+        want = [{"seq": seq, "text": text} for seq in (1, 2, 3)]
+        config = dict(base_url="https://example.test", api_key="test")
+        for size in (1, 7, len(body)):
+            chunks = [body[at:at + size] for at in range(0, len(body), size)]
+
+            async def pieces():
+                for chunk in chunks:
+                    yield chunk
+
+            def respond(streamed):
+                return httpx.MockTransport(
+                    lambda _: httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=streamed())
+                )
+
+            sync = partial(httpx.Client, transport=respond(lambda: iter(chunks)))
+            with patch.object(Checkfu, "_transport", staticmethod(sync)), Checkfu(**config) as client:
+                self.assertEqual(list(client.sessions.events.stream("ses_1")), want)
+            with patch.object(
+                AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=respond(pieces)))
+            ):
+                async with AsyncCheckfu(**config) as client:
+                    self.assertEqual([event async for event in client.sessions.events.stream("ses_1")], want)
+
+    def test_default_timeout_outlasts_a_held_message(self):
+        with Checkfu(base_url="https://example.test", api_key="test") as client:
+            self.assertEqual(client._http.timeout, httpx.Timeout(600))

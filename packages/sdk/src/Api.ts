@@ -607,7 +607,7 @@ export class Authentication extends HttpApiMiddleware.Service<
 		bearer: HttpApiSecurity.bearer,
 		apiKey: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
 	},
-	error: [ERRORS[401], ERRORS[403], ERRORS[503]],
+	error: [ERRORS[401], ERRORS[403], ERRORS[429], ERRORS[503]],
 }) {}
 
 /** HTTP API middleware resolving and validating the active workspace scope for a request. */

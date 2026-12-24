@@ -27,11 +27,9 @@ const SkillHistory = Schema.Array(
 	Schema.Struct({ version: PositiveInt, skills: StoredAgentSkills }),
 )
 
-export const StoredAgentSkillsText = Schema.String.check(
-	Schema.isMaxLength(MAX_AGENT_SKILLS_TEXT_LENGTH),
-)
+const StoredAgentSkillsText = Schema.String.check(Schema.isMaxLength(MAX_AGENT_SKILLS_TEXT_LENGTH))
 
-export const AgentSkillsText = StoredAgentSkillsText.pipe(
+const AgentSkillsText = StoredAgentSkillsText.pipe(
 	Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SKILLS)),
 	Schema.withConstructorDefault(Effect.succeed(NO_AGENT_SKILLS)),
 )

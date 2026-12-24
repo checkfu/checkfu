@@ -327,7 +327,7 @@ interface TurnEntries {
 }
 
 /** Collects assistant and tool-result entry IDs and the latest compaction record for a single turn. */
-export const readTurnEntries = async (
+const readTurnEntries = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
 	steered?: ReadonlySet<EntryId>,
@@ -655,7 +655,7 @@ const runningToolCalls = async (pi: Harness): Promise<ReadonlyMap<string, number
 }
 
 /** Projects bounded tool-use and tool-result events for a turn, including delegated subagent calls. */
-export const readTurnToolEvents = async (
+const readTurnToolEvents = async (
 	pi: Harness,
 	operationId: string,
 	turn: number,
@@ -673,7 +673,7 @@ export const readTurnToolEvents = async (
 	).toolEvents
 
 /** Context reference bounding the serialized byte size of history restored when omitting a compacted turn. */
-export const RestoredHistoryLimit = Context.Reference<number>("@checkfu/api/RestoredHistoryLimit", {
+const RestoredHistoryLimit = Context.Reference<number>("@checkfu/api/RestoredHistoryLimit", {
 	defaultValue: () => 1024 * 1024,
 })
 

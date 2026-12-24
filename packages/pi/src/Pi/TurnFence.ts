@@ -4,7 +4,7 @@ export interface SqlExecutor {
 }
 
 /** DDL statement creating the SQLite table tracking cancelled operation IDs. */
-export const CANCELLED_OPS_TABLE =
+const CANCELLED_OPS_TABLE =
 	"CREATE TABLE IF NOT EXISTS checkfu_cancelled_ops (operation_id TEXT PRIMARY KEY)"
 
 const MAX_CACHED_OPERATIONS = 64

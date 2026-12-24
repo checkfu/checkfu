@@ -14,7 +14,7 @@ import {
 import type { HistorySearchPage, HistoryTurnPage, PiHistory } from "../Protocol/History.ts"
 
 /** Name of the Pi extension that adds the history tools. */
-export const HISTORY_EXTENSION = "checkfu.history"
+const HISTORY_EXTENSION = "checkfu.history"
 
 const SEARCH_CURSOR = /^[1-9][0-9]{0,15}$/u
 const READ_CURSOR = /^([1-9][0-9]{0,15}):([0-9]{1,15})$/u
@@ -25,7 +25,7 @@ const text = (value: string, isError = false): ToolExecutionResult => ({
 })
 
 /** The query's lowercased terms, or undefined when it has none. */
-export const historyTerms = (query: string): ReadonlyArray<string> | undefined => {
+const historyTerms = (query: string): ReadonlyArray<string> | undefined => {
 	const terms = query
 		.toLowerCase()
 		.split(/\s+/u)
@@ -34,7 +34,7 @@ export const historyTerms = (query: string): ReadonlyArray<string> | undefined =
 }
 
 /** Renders a page of history search matches as the tool result text. */
-export const formatSearchPage = (page: HistorySearchPage): string => {
+const formatSearchPage = (page: HistorySearchPage): string => {
 	const lines = page.matches.map(
 		(match) =>
 			`[turn ${match.turn}, event ${match.seq}, ${match.author}] ${match.cutBefore ? "…" : ""}${match.snippet.replaceAll(/\s+/gu, " ")}${match.cutAfter ? "…" : ""}`,
@@ -56,7 +56,7 @@ export const formatSearchPage = (page: HistorySearchPage): string => {
 }
 
 /** Renders a page of one turn's messages as the tool result text. */
-export const formatTurnPage = (page: HistoryTurnPage): string => {
+const formatTurnPage = (page: HistoryTurnPage): string => {
 	const parts = page.messages.map((message) => {
 		const heading = `[turn ${page.turn}, event ${message.seq}, ${message.author}${message.offset > 0 ? `, from character ${message.offset}` : ""}]`
 		return message.text === null

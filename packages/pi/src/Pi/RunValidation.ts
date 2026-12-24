@@ -24,7 +24,7 @@ export const MODEL_STREAM_IDLE = "model_stream_idle" satisfies ProviderFailureTy
 export const LENGTH_CONTINUATION_PROMPT = "Continue from where you stopped and provide your answer."
 
 /** Maximum number of automatic continuation prompts allowed per turn on empty length stops. */
-export const MAX_LENGTH_CONTINUATIONS = 2
+const MAX_LENGTH_CONTINUATIONS = 2
 
 /** Result of validating a model's stop state and tool calls before accepting an assistant message. */
 export type ModelStopValidationResult =
@@ -107,7 +107,7 @@ export const validateModelStop = (message: AssistantMessage): ModelStopValidatio
 }
 
 /** Kind of streaming delta fed into a `StreamLoopDetector`. */
-export type StreamDeltaKind = "text" | "thinking" | "tool_arguments"
+type StreamDeltaKind = "text" | "thinking" | "tool_arguments"
 
 /** Sliding window, repeat threshold, and pattern length parameters for stream loop detection. */
 export interface StreamLoopDetectorOptions {
@@ -117,7 +117,7 @@ export interface StreamLoopDetectorOptions {
 }
 
 /** Result from pushing a delta into `StreamLoopDetector`, including the repeated sample when tripped. */
-export interface StreamLoopCheckResult {
+interface StreamLoopCheckResult {
 	readonly looped: boolean
 	readonly sample?: string
 }

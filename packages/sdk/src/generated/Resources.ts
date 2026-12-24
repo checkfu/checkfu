@@ -25,7 +25,6 @@ import {
 } from "../Runtime.ts"
 import type {
 	AnyRequestOptions,
-	AnySessionEventsStreamOptions,
 	EffectSdkRuntime,
 	EndpointJsonBody,
 	EndpointJsonSuccess,
@@ -44,6 +43,7 @@ import type {
 	WithResponse,
 	WithResponseRequestOptions,
 } from "../Runtime.ts"
+import type { UnknownSessionEvent } from "../Sse.ts"
 
 const snapshotPaginationQuery = <Query extends object>(
 	query: Query | undefined,
@@ -11680,22 +11680,17 @@ export class EffectSessionsEventsResource {
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: StreamSessionEventsParams & { readonly event_deltas?: undefined },
 		options?: SessionEventsStreamOptions,
-	): Stream<SessionEvent, CheckfuSdkError>
+	): Stream<SessionEvent | UnknownSessionEvent, CheckfuSdkError>
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: StreamSessionEventsParams,
 		options?: SessionEventsStreamOptions,
-	): Stream<SessionStreamEvent, CheckfuSdkError>
-	stream(
-		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: StreamSessionEventsParams,
-		options?: AnySessionEventsStreamOptions,
-	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError>
+	): Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError>
 	/** Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: StreamSessionEventsParams,
-		options?: AnySessionEventsStreamOptions,
+		options?: SessionEventsStreamOptions,
 	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError> {
 		return executeEndpointSseEffect(
 			this.#runtime,

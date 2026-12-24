@@ -15,6 +15,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type { AlarmJobRecord } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
@@ -26,6 +27,7 @@ import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
 	AutomationDraftRecord,
+	AdmissionEnd,
 	AutomationStore,
 	AutomationVersionRecord,
 	McpEventFiringRecord,
@@ -133,14 +135,6 @@ export type AutomationObjectShape = {
 	}) => Effect.Effect<void>
 	/** Arms the poll alarm at `dueAtMs` unless a poll is already due. */
 	readonly armPolling: (dueAtMs: number) => Effect.Effect<void>
-	readonly claimScheduledSlot: (input: {
-		readonly scheduledForMs: number
-		readonly runId: string
-	}) => Effect.Effect<{
-		readonly claimed: boolean
-		readonly slotId: string
-		readonly runId: string
-	}>
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
 	readonly admitRun: (input: {
@@ -149,10 +143,7 @@ export type AutomationObjectShape = {
 		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
 	}) => Effect.Effect<AdmitRunResult>
-	readonly releaseRun: (
-		runId: string,
-		status: "completed" | "failed" | "cancelled",
-	) => Effect.Effect<void>
+	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
 	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
@@ -202,7 +193,8 @@ const automationObjectInit = Effect.gen(function* () {
 	const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 	const telemetry = yield* readTurnTelemetryReporter
 	const platform = yield* PlatformDriver
-	return { state, driver, mcpEvents, poller, telemetry, tenants, platform }
+	const alarmPlatform = yield* makeObjectAlarms("AutomationDO")
+	return { state, driver, mcpEvents, poller, telemetry, tenants, platform, alarmPlatform }
 })
 
 // An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
@@ -223,7 +215,8 @@ const exhaustSchedule = (current: AutomationStore) => {
 
 export const AutomationDOLive = AutomationDO.make(
 	Effect.map(automationObjectInit, (services) => {
-		const { state, driver, mcpEvents, poller, telemetry, tenants, platform } = services
+		const { state, driver, mcpEvents, poller, telemetry, tenants, platform, alarmPlatform } =
+			services
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(
 			instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -232,11 +225,7 @@ export const AutomationDOLive = AutomationDO.make(
 		let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 
 		const store = () => (storeInstance ??= makeAutomationStore(sql))
-		const alarms = () =>
-			(alarmsInstance ??= makeAlarmJobs(sql, {
-				setAlarm: (at) => storage.setAlarm(at),
-				deleteAlarm: () => storage.deleteAlarm(),
-			}))
+		const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
 
 		const armSchedule = (dueAt: number, scheduledAt: number) =>
 			alarms().schedule({
@@ -466,7 +455,6 @@ export const AutomationDOLive = AutomationDO.make(
 						await armPoll(dueAtMs)
 					}
 				}),
-			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),

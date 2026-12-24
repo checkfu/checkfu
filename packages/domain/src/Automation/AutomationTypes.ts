@@ -2,7 +2,6 @@ import {
 	AutomationCronSchedule,
 	AutomationNodeId,
 	AutomationSessionInputs,
-	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
@@ -20,30 +19,11 @@ import { nodeVisitKey } from "./WorkflowLoop.ts"
 
 export { AutomationSessionInputs }
 
-export {
-	AutomationDescription,
-	AutomationName,
-	AutomationRunError,
-	AutomationTrigger,
-	CronExpression,
-	MAX_AUTOMATION_ID_LENGTH,
-	MAX_AUTOMATION_NAME_LENGTH,
-	MAX_CRON_EXPRESSION_LENGTH,
-	MAX_TIMEZONE_LENGTH,
-	NonNegativeInt,
-	PositiveInt,
-	Timezone,
-} from "@checkfu/sdk/Schemas"
+export { AutomationName } from "@checkfu/sdk/Schemas"
 
-export const LAST_INSTANT = 8_640_000_000_000_000
+const LAST_INSTANT = 8_640_000_000_000_000
 
-// Zero is a once time that does not name a real instant; decisions refuse it.
-// Stored defaults use the same empty ID and zero version as the Automation snapshot.
-export const StoredAutomationDefaultId = Schema.String.check(
-	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
-)
-
-export const OnceInstant = Schema.String.pipe(
+const OnceInstant = Schema.String.pipe(
 	Schema.decodeTo(
 		NonNegativeInt.check(Schema.isLessThanOrEqualTo(LAST_INSTANT)),
 		SchemaTransformation.transform({ decode: onceTime, encode: onceText }),
@@ -80,9 +60,9 @@ export const overrideAutomationSessionInputs = (
 export const hasAutomationSessionInputs = (override: Partial<AutomationSessionInputs>): boolean =>
 	Object.keys(NO_SESSION_INPUTS).some((key) => Object.hasOwn(override, key))
 
-export const MAX_AUTOMATION_SESSION_INPUTS_TEXT_LENGTH = 200_000
+const MAX_AUTOMATION_SESSION_INPUTS_TEXT_LENGTH = 200_000
 
-export const AutomationSessionInputsText = Schema.String.check(
+const AutomationSessionInputsText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_SESSION_INPUTS_TEXT_LENGTH),
 )
 
@@ -104,15 +84,8 @@ const storedSessionInputsJson = Schema.fromJsonString(
 
 export const decodeSessionInputs = Schema.decodeOption(storedSessionInputsJson)
 
-export const MAX_PAUSE_REASON_LENGTH = 128
-
 export const PAUSED_MANUALLY = "manual"
 export const SCHEDULE_EXHAUSTED = "schedule_exhausted"
-
-export const PauseReason = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_PAUSE_REASON_LENGTH),
-)
 
 export const MAX_LIVE_AUTOMATIONS = 100
 export const MAX_PENDING_CURSOR_SESSIONS = 64

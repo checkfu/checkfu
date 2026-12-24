@@ -16,12 +16,6 @@
 		"tools/release": {
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
 		},
-		"packages/domain": {
-			"entry": ["src/**/*.ts"]
-		},
-		"packages/pi": {
-			"entry": ["src/**/*.ts"]
-		},
 		"packages/downstream-surface": {
 			"entry": ["src/surface.ts"]
 		}
