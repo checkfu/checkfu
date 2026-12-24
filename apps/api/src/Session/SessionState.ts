@@ -205,7 +205,12 @@ export const shouldAbortSessionSpend = (spend: SessionSpendState): boolean => {
 export type SessionAction =
 	| { readonly type: "input_steered" }
 	| { readonly type: "enqueue_input"; readonly inputId: string }
-	| { readonly type: "start_turn"; readonly runId: string }
+	| {
+			readonly type: "start_turn"
+			readonly runId: string
+			/** The turn the messages that start it were given; without one, the next. */
+			readonly turn?: number
+	  }
 	| {
 			readonly type: "tool_started"
 			readonly callId: string
@@ -285,7 +290,7 @@ export const reduceSession = (
 			const nextState: SessionCoreState = {
 				...state,
 				status: "running",
-				turn: state.turn + 1,
+				turn: action.turn ?? state.turn + 1,
 				activeRunId: action.runId,
 				stepsInTurn: 0,
 				openToolCalls: [],

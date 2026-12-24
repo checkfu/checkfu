@@ -72,7 +72,6 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AutomationPlatformTrigger,
 	MAX_AUTOMATION_CHILD_DEPTH,
-	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	DEFAULT_AUTOMATION_BATCH_CONCURRENCY,
 	MAX_AUTOMATION_BATCH_CONCURRENCY,
@@ -2314,11 +2313,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										},
 									}
 								}
-								if (
-									sent.status !== "ok" ||
-									sent.turn !== turn + 1 ||
-									sent.turn > MAX_AUTOMATION_CRITERIA_ATTEMPTS
-								) {
+								if (sent.status !== "ok" || sent.turn <= turn) {
 									return {
 										...reply,
 										exit: "error" as const,
