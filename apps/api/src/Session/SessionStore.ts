@@ -1249,8 +1249,8 @@ export const makeSessionStore = (
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
-	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for the
-	// a later turn in the order they arrived, as if they had never steered it, and their events move to that turn.
+	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for a
+	// later turn in the order they arrived, as if they had never steered it, and their events move to that turn.
 	const settleSteeredInputs = (
 		stopReason: SessionStopReason | null,
 		late: ReadonlyArray<string>,
