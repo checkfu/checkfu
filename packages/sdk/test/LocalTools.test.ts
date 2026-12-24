@@ -212,6 +212,43 @@ describe("runWithLocalTools", () => {
 		expect(session.sent).toHaveLength(1)
 	})
 
+	const approving = () =>
+		fakeSession(
+			(event, push) => {
+				if (event.type === "user.message") {
+					push(running(2), call("owned"), paused(2, "owned", "approval"))
+				} else if (event.type === "user.custom_tool_result") {
+					push(paused(2, "approval"))
+				}
+			},
+			[],
+			undefined,
+			queued,
+		)
+
+	it("returns the calls no local tool answers once its own are answered", async () => {
+		const session = approving()
+		const result = await runWithLocalTools(session.client, {
+			...options,
+			signal: AbortSignal.timeout(2000),
+		})
+		expect(result).toMatchObject({ stopReason: "requires_action", pendingIds: ["approval"] })
+		expect(result.toolRuns.map((run) => run.callId)).toEqual(["owned"])
+	})
+
+	it("reports a waiting call once and follows the turn to its end", async () => {
+		const session = approving()
+		const onRequiresAction = vi.fn(() => {
+			setTimeout(
+				() => session.push(running(2), reply("approved"), { ...idle("end_turn"), turn: 2 }),
+				20,
+			)
+		})
+		const result = await runWithLocalTools(session.client, { ...options, onRequiresAction })
+		expect(result).toMatchObject({ text: "approved", stopReason: "end_turn", pendingIds: [] })
+		expect(onRequiresAction.mock.calls).toEqual([[["approval"]]])
+	})
+
 	it("stops when the queued message is cancelled", async () => {
 		const session = fakeSession(
 			(_event, push) =>
