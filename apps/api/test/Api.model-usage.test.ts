@@ -384,7 +384,9 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 						priced: true,
 					}),
 				).toEqual({ ok: true, abortRunaway: true })
-				expect(world.workspaceCalls).toContain(`interrupt ${session_id} 1`)
+				yield* Effect.promise(() =>
+					expect.poll(() => world.workspaceCalls).toContain(`interrupt ${session_id} 1`),
+				)
 				const abortedState = yield* sessionClient.forSession(session_id).getState()
 				expect(abortedState).toMatchObject({
 					status: "idle",
@@ -689,6 +691,95 @@ it("puts what a turn cost, and how full its context is, on its idle event", asyn
 		await world.closeAll()
 	}
 })
+
+it.each(["overspend", "interrupt"] as const)(
+	"ends a turn once and keeps its reply when the model finishes just after an %s",
+	async (cause) => {
+		let beforeReply: () => Promise<void> = async () => {}
+		const world = makePiDurableTestLayer(async (model) => {
+			await beforeReply()
+			return makeAssistantReply(model, null, "Paid answer", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const runner = yield* SessionRunner
+					const run = Effect.runPromiseWith(yield* Effect.context<never>())
+					const session = yield* createIdleSession(fetch)
+					const session_id = SessionId.make(session.id)
+					const events = (body?: unknown) =>
+						sendRequest(fetch, {
+							method: body === undefined ? "GET" : "POST",
+							path: `/v1/sessions/${session_id}/events`,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const costly = {
+						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id: "costly",
+						model: "gpt-4o-mini",
+					}
+					const overspend = Effect.gen(function* () {
+						yield* runner.beginModelUsage({
+							...costly,
+							turn: 1,
+							provider: "openai",
+							pricing_json: '{"type":"unknown"}',
+						})
+						const settled = yield* runner.settleModelUsage({
+							...costly,
+							agent_id: "agnt_test",
+							status: "settled",
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd: 500,
+							priced: true,
+						})
+						expect(settled).toEqual({ ok: true, abortRunaway: true })
+					})
+					expect(
+						(yield* sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session_id}`,
+							headers: AUTH_HEADERS,
+							body: { model_spend_limit_micro_usd: 100 },
+						})).status,
+					).toBe(200)
+					beforeReply = () =>
+						run(
+							cause === "overspend" ? overspend : events({ events: [{ type: "user.interrupt" }] }),
+						).then(() => undefined)
+					expect(
+						(yield* events({
+							events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
+						})).status,
+					).toBe(200)
+
+					const seen = async (type: string) =>
+						(
+							(await (await run(events())).json()) as {
+								readonly data: ReadonlyArray<{ readonly type: string }>
+							}
+						).data.filter((event) => event.type === type)
+					yield* Effect.promise(() =>
+						expect.poll(() => seen("session.status_idle"), { timeout: 3000 }).toHaveLength(1),
+					)
+					expect(yield* Effect.promise(() => seen("session.status_idle"))).toMatchObject([
+						{ stop_reason: { type: cause === "overspend" ? "budget_reached" : "end_turn" } },
+					])
+					expect(yield* Effect.promise(() => seen("agent.message"))).toMatchObject([
+						{ content: [{ type: "text", text: "Paid answer" }] },
+					])
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
 
 it("moves a budget's default warning with its limit, and keeps one the caller set", async () => {
 	const { layer } = makePiDurableTestLayer(async (model) =>

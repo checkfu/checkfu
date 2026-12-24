@@ -5796,7 +5796,11 @@ const budgetsListCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsListCommandSpec, flags),
-).pipe(CommandWithDescription("List budgets in the current workspace in creation order."))
+).pipe(
+	CommandWithDescription(
+		"List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true.",
+	),
+)
 
 const budgetsPauseCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "budgets pause",
@@ -5941,7 +5945,9 @@ const budgetsUpdateCommand = CommandMake(
 		name: FlagString("name").pipe(FlagWithDescription("Updated budget name."), FlagOptional),
 		softLimit: FlagInt("soft-limit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Updated soft threshold in metric units."),
+			FlagWithDescription(
+				"Updated soft threshold in metric units. Left out, a threshold at the default 80% of the old hard_limit moves to 80% of the new one, and any other value stays unless hard_limit is lower.",
+			),
 			FlagOptional,
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
