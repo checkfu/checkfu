@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
@@ -41,6 +44,9 @@ import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 const reach = (host: string) =>
 	`curl -sS -m 20 --resolve ${host}:443:10.255.255.1 -w ' status=%{http_code}' https://${host}/api/ping`
 
+const checkoutReport = (status: string, tree: string, files: string) =>
+	`STATUS\n${status}TREE\n${tree.replaceAll(" ", "\n")}\nFILES\n${files.replaceAll(" ", "\n")}`
+
 const countLogged = (logs: ReadonlyArray<string>) => (line: string) =>
 	stripAnsi(logs.join("")).split(line).length - 1
 
@@ -56,6 +62,8 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	let workerStage: string
 	let agentId: string
 	let environmentId: string
+
+	const onAcme = (...args: ReadonlyArray<string>) => fakeGitHub.git("acme/api", ...args).trim()
 
 	const {
 		apiFetch,
@@ -1087,6 +1095,93 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
 		const reply = (await listAllEvents(session.id)).find((e) => e.type === "agent.message")
 		expect(reply?.content?.[0]?.text).toBe(`Log: ${onBranch} On the branch`)
+	}, 300_000)
+
+	it("keeps a sparse checkout's other folders in Git through commits, saves and a fork's new machine", async () => {
+		const tree = mkdtempSync(join(tmpdir(), "folders-"))
+		for (const path of ["api/a.txt", "docs/d.txt", "web/w.txt", "web/x.txt", "root.txt"]) {
+			mkdirSync(dirname(join(tree, path)), { recursive: true })
+			writeFileSync(join(tree, path), `${path}\n`)
+		}
+		onAcme("-c", "core.bare=false", "--work-tree", tree, "add", "-A")
+		const folders = onAcme("commit-tree", onAcme("write-tree"), "-m", "Folders")
+		onAcme("update-ref", "refs/heads/folders", folders)
+		rmSync(tree, { recursive: true })
+
+		const repo = "/workspace/folders"
+		const report =
+			"echo STATUS; git status --porcelain; echo TREE; git ls-tree -r --name-only HEAD; echo FILES; find . -path ./.git -prune -o -type f -print | sort"
+		const commands = new Map(
+			Object.entries({
+				"Edit inside.": `set -e; ${report}; echo in >> api/a.txt; git add -A; git commit -qm Inside; ${report}`,
+				"Edit outside.": `set -e; mkdir web; echo changed > web/w.txt; echo new > web/new.txt; git add --sparse -A; git commit -qm Outside; ${report}`,
+				"Look again.": report,
+			}),
+		)
+		fakeOpenAI.setHandler((req) => {
+			const command = commands.get(req.lastUserText)
+			return command === undefined || req.toolOutputs.length > 0
+				? { kind: "reply", text: `Seen:\n${req.toolOutputs.join("\n")}` }
+				: { kind: "tool_call", name: "bash", arguments: { command, cwd: repo } }
+		})
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environmentId,
+			resources: [
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/api",
+					mount_path: repo,
+					authorization_token: TEST_GITHUB_TOKEN,
+					checkout: { type: "branch", name: "folders" },
+					sparse_paths: ["api", "missing"],
+				},
+			],
+		})
+		const changesOf = async (id: string, turn: number) => {
+			const runs = await apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string; readonly turn: number }>
+			}>(`/v1/sessions/${id}/runs`)
+			const run = runs.body.data.find((each) => each.turn === turn)
+			const diff = await apiJson<{
+				readonly files: ReadonlyArray<{ readonly path: string; readonly status: string }>
+			}>(`/v1/sessions/${id}/runs/${run?.id}/diff`)
+			return diff.body.files
+				.filter(({ path }) => !path.startsWith(`${repo}/.git/`))
+				.map(({ path, status }) => `${status} ${path.slice(repo.length + 1)}`)
+		}
+
+		const inside = await replyAfterTurn(session.id, "Edit inside.", 1)
+		expect(inside).toContain(
+			checkoutReport(
+				"",
+				"api/a.txt docs/d.txt root.txt web/w.txt web/x.txt",
+				"./api/a.txt ./root.txt",
+			),
+		)
+		expect(inside.split("STATUS")).toHaveLength(3)
+		expect(inside.split("TREE\n")[2]).toBe(
+			inside
+				.split("TREE\n")[1]
+				?.replace(/STATUS\n$/u, "")
+				.trimEnd(),
+		)
+		expect(await changesOf(session.id, 1)).toEqual(["modified api/a.txt"])
+
+		const both = checkoutReport(
+			"",
+			"api/a.txt docs/d.txt root.txt web/new.txt web/w.txt web/x.txt",
+			"./api/a.txt ./root.txt ./web/new.txt ./web/w.txt",
+		)
+		expect(await replyAfterTurn(session.id, "Edit outside.", 2)).toContain(both)
+		expect(await changesOf(session.id, 2)).toEqual(["added web/new.txt", "added web/w.txt"])
+
+		const fork = await createResource<{ readonly id: string; readonly turn: number }>(
+			`/v1/sessions/${session.id}/fork`,
+			{},
+		)
+		expect(await replyAfterTurn(fork.id, "Look again.", fork.turn + 1)).toContain(both)
+		expect(await changesOf(fork.id, fork.turn + 1)).toEqual([])
 	}, 300_000)
 
 	it("saves the first output a turn on the machine writes, and skips by name a file it cannot save", async () => {

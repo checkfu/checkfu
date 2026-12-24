@@ -733,6 +733,41 @@ it(
 					expect(followUpIdOf(hostedReplay.content[0].text)).toEqual(
 						followUpIdOf(standalone.content[0].text),
 					)
+					const tenants = yield* TenantClient
+					// a workspace object on the release before this one, whose listing write answers nothing
+					const laggingResponds = yield* makeSessionAutomationMcp.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspaceId) => {
+								const tenant = tenants.forTenant(workspaceId)
+								return {
+									...tenant,
+									recordListingRows: (rows, links) =>
+										Effect.as(
+											tenant.recordListingRows(rows, links),
+											undefined as unknown as boolean,
+										),
+								}
+							},
+						}),
+					)
+					const lagging = yield* invoke(
+						second,
+						"create_follow_up",
+						definition("lagging", second.id),
+						laggingResponds,
+					)
+					expect(lagging.isError, lagging.content[0].text).toBe(false)
+					const laggingReplay = yield* invoke(
+						second,
+						"create_follow_up",
+						definition("lagging", second.id),
+						standaloneResponds,
+					)
+					expect(laggingReplay.isError, laggingReplay.content[0].text).toBe(false)
+					expect(followUpIdOf(laggingReplay.content[0].text)).toEqual(
+						followUpIdOf(lagging.content[0].text),
+					)
 					const standaloneReceipts = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
 						apiFetch,
 						"GET",
@@ -740,7 +775,7 @@ it(
 					)
 					expect(
 						standaloneReceipts.body.data.filter(({ type }) => type === "agent.mcp_tool_result"),
-					).toHaveLength(1)
+					).toHaveLength(2)
 
 					const automation = yield* call(apiFetch, "GET", `/v1/automations/${id}`)
 					expect(automation.body).toMatchObject({

@@ -10,6 +10,7 @@ answered, and each request is priced on the model that ran it. The next turn sta
 or authentication failure does not move the turn: a person has to fix it. Neither does a reply that already started.
 
 A session can name its own with `agent.overrides.model.fallbacks`; an empty list turns the agent's off. An agent with
-its own provider credential can only name models of that provider. `GET /v1/capabilities` lists `model_fallbacks`.
+its own provider credential can only name models of that provider. Without one, backups run on the deployment's keys, so a
+backup whose provider has none is refused when the agent or session is saved. `GET /v1/capabilities` lists `model_fallbacks`.
 
 Config changes: none. Agents without `fallbacks` behave as before.

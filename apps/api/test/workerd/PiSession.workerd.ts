@@ -3166,10 +3166,18 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect((await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })).status).toBe(
 			200,
 		)
-		const events = await listAllEvents(session.id)
-		const reported = events.reduce((sum, event) => sum + Number(event.machine?.duration_ms ?? 0), 0)
-		expect(reported, JSON.stringify(events.slice(-6))).toBeGreaterThanOrEqual(5000)
-	}, 240_000)
+		// The archive does not wait for the machine to stop, so the event can follow its answer.
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).reduce(
+						(sum, event) => sum + Number(event.machine?.duration_ms ?? 0),
+						0,
+					),
+				{ timeout: 60_000, interval: 500 },
+			)
+			.toBeGreaterThanOrEqual(5000)
+	}, 300_000)
 
 	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
 		fakeOpenAI.setHandler((req) =>
