@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite"
 import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput, TurnFailed } from "@checkfu/domain/Session"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -1184,7 +1184,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 									...input,
 									budgetStop: {
 										reason: "limit_reached",
-										budget: { id: "bdg_1", name: "Spend", scope_kind: "workspace" },
+										budget: { id: BudgetId.make("bdg_1"), name: "Spend", scope_kind: "workspace" },
 									},
 								})
 							: asked
