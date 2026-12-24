@@ -22938,6 +22938,7 @@
 					"error",
 					"first_event_seq",
 					"handed_off",
+					"held_by",
 					"id",
 					"last_event_seq",
 					"output",
@@ -22973,7 +22974,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "cd32446fc3bbcbcd01d47a5ccbcba2ff9b4c2df18472599fb7a2968a7fd255a3"
+				"schemaHash": "f49d5075c4b25a305a306de8fb51da3c8326ee3ded79e8970b3fb77d38a6e3f7"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],

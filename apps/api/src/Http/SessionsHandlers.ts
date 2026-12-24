@@ -1444,6 +1444,7 @@ const serializeSessionRun = (
 		status,
 		actor: run.actor ?? null,
 		stop_reason: idle?.stop_reason ?? null,
+		held_by: run.heldBy === undefined ? null : { type: run.heldBy },
 		text:
 			message?.type === "agent.message"
 				? message.content.map((block) => block.text).join("")
@@ -1603,12 +1604,22 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 	let run = yield* readRun
 	if (input.waitMs !== undefined) {
 		const deadline = (yield* Clock.currentTimeMillis) + input.waitMs
-		while (run !== null && (run.status === "queued" || run.status === "running")) {
-			const remaining = deadline - (yield* Clock.currentTimeMillis)
-			if (remaining <= 0) {
-				break
-			}
-			yield* runner.waitForTurnSettlement(sessionId, run.turn, Duration.millis(remaining))
+		const settledBy = (turn: number) =>
+			Effect.flatMap(Clock.currentTimeMillis, (now) =>
+				runner.waitForTurnSettlement(sessionId, turn, Duration.millis(Math.max(0, deadline - now))),
+			)
+		if (run?.status === "queued") {
+			// The turn before it decides whether this run starts by itself.
+			yield* settledBy(run.turn - 1)
+			run = yield* readRun
+		}
+		while (
+			run !== null &&
+			run.heldBy === undefined &&
+			(run.status === "queued" || run.status === "running") &&
+			(yield* Clock.currentTimeMillis) < deadline
+		) {
+			yield* settledBy(run.turn)
 			const next = yield* readRun
 			const waited = next?.turn === run.turn && next.status === run.status
 			run = next

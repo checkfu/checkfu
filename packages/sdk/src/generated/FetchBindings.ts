@@ -14263,6 +14263,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
@@ -14992,6 +14993,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
@@ -16942,6 +16944,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
@@ -16991,6 +16994,7 @@ export interface PromiseOperationTypes {
 				readonly status: JsonSessionRunStatus
 				readonly actor: string | null
 				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
 				readonly cost?: JsonTurnCost | null
@@ -17030,6 +17034,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null

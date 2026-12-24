@@ -41,11 +41,13 @@ import {
 	checkRunSpendAdmission,
 	checkSpendAdmission,
 	initialSessionCoreState,
+	isAutoDrainableStopReason,
 	isStoppedBySpend,
 	reduceSession,
 } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
+	HoldingStopReason,
 	JournalStepSummary,
 	ModelAdmission,
 	SessionAction,
@@ -546,7 +548,10 @@ const SessionRunRecordSchema = Schema.Struct({
 })
 
 /** One turn of a session read as a run: where it stands and the events that describe its outcome. */
-export type SessionRunRecord = typeof SessionRunRecordSchema.Type
+export type SessionRunRecord = typeof SessionRunRecordSchema.Type & {
+	/** On a queued run that waits for another message: why the turn before it stopped. */
+	readonly heldBy?: HoldingStopReason
+}
 
 // A filtered page reads at most this many turns, then answers what it found with a cursor.
 const MAX_SESSION_RUN_FILTER_SCAN = 1000
@@ -967,6 +972,8 @@ export const makeSessionStore = (
 	options?: {
 		readonly spillover?: SessionSpilloverR2Port
 		readonly now?: () => number
+		/** Whether the queued run waits for a running slot of its workspace, which starts it. */
+		readonly awaitingAdmission?: () => boolean
 	},
 ) => {
 	const now = options?.now ?? Date.now
@@ -2259,7 +2266,12 @@ FROM session_meta WHERE id=1`,
 			actor: getTurnActor(turn),
 		}
 		if (state.status !== "terminated") {
-			return queued
+			const stop = state.lastStopReason
+			return state.status !== "idle" ||
+				isAutoDrainableStopReason(stop) ||
+				options?.awaitingAdmission?.() === true
+				? queued
+				: { ...queued, heldBy: stop }
 		}
 		// Ending the session drops the messages still waiting for a turn, so their run stops without starting.
 		const ended = sqlOne(
