@@ -143,7 +143,7 @@ it("creates, updates and removes the webhooks and budgets a project declares", (
 				({ action }) => action === "blocked",
 			)
 			expect(drift.map(({ file, fields }) => `${file} ${fields?.join()}`).toSorted()).toEqual([
-				"./budgets/triage.yaml hard_limit",
+				"./budgets/triage.yaml soft_limit,hard_limit",
 				"./webhooks/alerts.yaml description",
 			])
 			expect(drift[0]?.reason).toContain("Remote configuration changed")
@@ -181,6 +181,22 @@ it("creates, updates and removes the webhooks and budgets a project declares", (
 				"unchanged ./agents/triage.yaml",
 			])
 			expect([yield* server.webhooks, yield* server.budgets]).toEqual([[], []])
+		}),
+	))
+
+it("warns at the default of a project budget that sets no soft limit, and moves it with the limit", () =>
+	provided(
+		Effect.gen(function* () {
+			const { root, write } = yield* project
+			const server = onServer(yield* testServer)
+			const warning = Effect.map(server.budgets, ([budget]) => budget?.soft_limit)
+			yield* write("budgets/all.yaml", { name: "All", hard_limit: 1 })
+			yield* server.apply(root, "--yes")
+			expect(yield* warning).toBe(1)
+			yield* write("budgets/all.yaml", { name: "All", hard_limit: 2000 })
+			yield* server.apply(root, "--yes")
+			expect(yield* warning).toBe(1600)
+			expect(actions(yield* server.apply(root, "--yes"))).toEqual(["unchanged ./budgets/all.yaml"])
 		}),
 	))
 

@@ -47,7 +47,6 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Option from "effect/Option"
 import * as Struct from "effect/Struct"
 import { CheckfuApi } from "./Api.ts"
@@ -78,6 +77,7 @@ import {
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
 export const CatalogCredentialNetwork = Context.Reference<typeof fetch>(
@@ -980,10 +980,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					if (refused !== null) {
 						return yield* reject(400, refused)
 					}
-					const request = yield* HttpServerRequest.HttpServerRequest
-					const url =
-						URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-					if (url === null) {
+					const origin = yield* publicOrigin
+					if (origin === undefined) {
 						return yield* reject(400, "Invalid request URL.")
 					}
 					const exp =
@@ -1004,7 +1002,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					)
 					return {
 						type: "vault_connect_session" as const,
-						url: `${url.origin}/connect/${token}`,
+						url: `${origin}/connect/${token}`,
 						expires_at: DateTime.makeUnsafe(exp * 1000),
 					}
 				}).pipe(handled),
@@ -1034,10 +1032,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					if (callTool === null) {
 						return yield* reject(503, "Tool calls are currently unavailable.")
 					}
+					const callId = `vault-tool/${yield* random.uuidV4()}`
 					const answer = yield* callTool({
 						...credential,
 						url,
-						callId: `vault-tool/${yield* random.uuidV4()}`,
+						callId,
 						name: payload.name,
 						arguments: args,
 						allowWrites: payload.allow_writes === true,
@@ -1052,20 +1051,33 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								400,
 								`The server does not mark ${payload.name} read-only. Set allow_writes to call it.`,
 							)
-						case "called": {
-							const { outcome } = answer
-							yield* appendWorkspaceAudit({
+						case "ready": {
+							const record = {
 								workspace_id: workspaceId,
-								action: "vault.tool_called",
 								resource_id: params.vault_id,
 								detail: {
+									call_id: callId,
 									credential_id: payload.credential_id,
 									server: new URL(url).host,
 									tool: payload.name,
 									writes: payload.allow_writes === true,
+								},
+							}
+							yield* appendWorkspaceAudit({ ...record, action: "vault.tool_called" })
+							const outcome = yield* answer.call
+							// The tool has run, so a failure here must not read as one of the call.
+							yield* appendWorkspaceAudit({
+								...record,
+								action: "vault.tool_finished",
+								detail: {
+									...record.detail,
 									failed: outcome?.ok !== true || outcome.isError,
 								},
-							})
+							}).pipe(
+								Effect.catchCause((cause) =>
+									Effect.logError("A tool call's outcome was not recorded", cause),
+								),
+							)
 							return outcome?.ok === true
 								? {
 										type: "vault_tool_call" as const,

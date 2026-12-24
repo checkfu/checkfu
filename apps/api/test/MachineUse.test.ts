@@ -35,6 +35,7 @@ describe("machine time outside a tool call", () => {
 	it("records uses close together as one, apart by reason, and nothing for no time", async () => {
 		const recorded: Array<MachineUse> = []
 		const { uses, reports, clock } = setUp(async (use) => void recorded.push(use))
+		clock.now = Date.parse(at(3))
 		uses.add({ turn: 1, reason: "request", machine: { started_at: at(1), duration_ms: 40 } })
 		uses.add({
 			turn: 1,
@@ -64,6 +65,38 @@ describe("machine time outside a tool call", () => {
 		clock.now += 20_000
 		uses.add({ turn: 1, reason: "request", machine: { started_at: at(5), duration_ms: 40 } })
 		expect(reports.at(-1)).toBe(MACHINE_USE_REPORT_MS - 20_000)
+	})
+
+	it("never records more time than passed when requests ran side by side", async () => {
+		const recorded: Array<MachineUse> = []
+		const { uses, clock } = setUp(async (use) => void recorded.push(use))
+		clock.now = Date.parse(at(8))
+		for (const second of [2, 1, 2, 3]) {
+			uses.add({
+				turn: 1,
+				reason: "request",
+				machine: { started_at: at(second), duration_ms: 5000 },
+			})
+		}
+		await uses.report()
+		expect(recorded.map(({ machine }) => machine)).toEqual([
+			{ started_at: at(1), duration_ms: 7000 },
+		])
+	})
+
+	it("records each stopped call as its own, with its own times", async () => {
+		const recorded: Array<MachineUse> = []
+		const { uses, clock } = setUp(async (use) => void recorded.push(use))
+		clock.now = Date.parse(at(8))
+		const calls = [
+			{ started_at: at(1), duration_ms: 7000 },
+			{ started_at: at(3), duration_ms: 5000 },
+		]
+		for (const machine of calls) {
+			uses.add({ turn: 1, reason: "interrupted_call", machine })
+		}
+		await uses.report()
+		expect(recorded.map(({ machine }) => machine)).toEqual(calls)
 	})
 
 	it("tries a use that was not recorded again under the same id, without adding later time to it", async () => {

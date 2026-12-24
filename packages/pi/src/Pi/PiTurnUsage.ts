@@ -247,29 +247,9 @@ const pauseKey = (operation: string, segment: number) => `${operation}:segment:$
 export const pauseTurnUsage = async (
 	pi: Harness,
 	operation: string,
-	pause: string,
-	segment?: number,
+	segment: number,
 	acknowledged?: () => Promise<Reported | undefined>,
 ): Promise<ModelUsage> => {
-	// An older caller also resumes without a segment. Its receipt used a read-and-debit protocol.
-	const legacyKey = `${operation}:pause:${pause}`
-	const legacy = await pi.snapshot(SettledUsage, legacyKey, BACKGROUND_CONTEXT)
-	if (legacy !== undefined) {
-		return copyModelUsage(legacy)
-	}
-	if (segment === undefined) {
-		const recorded = await pi.commit(async (tx) => {
-			const active = await tx.doc(ActiveUsage)
-			if (active.operation !== operation) {
-				return undefined
-			}
-			const total = await totalUsage(tx, operation)
-			const usage = await closeUsage(tx, legacyKey, active, total)
-			setActiveCounters(active, total)
-			return usage
-		}, BACKGROUND_CONTEXT)
-		return recorded ?? { input_tokens: 0, output_tokens: 0 }
-	}
 	const key = pauseKey(operation, segment)
 	const saved = await pi.snapshot(PausedUsage, key, BACKGROUND_CONTEXT)
 	if (saved !== undefined) {

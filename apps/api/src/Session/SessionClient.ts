@@ -142,6 +142,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			beginPublish: (fork) => call("beginPublish", (s) => s.beginPublish(fork)),
 			finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
 			abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
+			abandonOpen: () => call("abandonOpen", (s) => s.abandonOpen()),
 			beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 			driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
 			settleArchiveWebhook: () => call("settleArchiveWebhook", (s) => s.settleArchiveWebhook()),
@@ -193,7 +194,8 @@ export const makeSessionClientFromStores = (
 	forSession: (sessionId) => {
 		const s = () => getStore(sessionId)
 		return {
-			init: ({ pendingFork: _pendingFork, ...input }) => Effect.sync(() => s().initSession(input)),
+			init: ({ pendingFork: _pendingFork, opening: _opening, ...input }) =>
+				Effect.sync(() => s().initSession(input)),
 			getMeta: () => Effect.sync(() => s().getMeta()),
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
@@ -311,6 +313,7 @@ export const makeSessionClientFromStores = (
 				),
 			finishPublish: () => Effect.void,
 			abandonFork: () => Effect.succeed(false),
+			abandonOpen: () => Effect.succeed(false),
 			driveDeletionCleanup: () =>
 				Effect.sync(() => {
 					const store = s()

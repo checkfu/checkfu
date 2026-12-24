@@ -45,6 +45,7 @@ import type { ToolNames } from "./PiToolNames.ts"
 import { scriptOutputSchema } from "./PiToolSchema.ts"
 import { MODEL_TEXT_LIMITS, boundModelOutput, fitsModelText } from "./PiToolText.ts"
 import { schemaFault } from "./PiSchemaFault.ts"
+import { isJsonObject } from "../Protocol/Json.ts"
 
 const MCP_EXTENSION_PREFIX = "checkfu.mcp."
 
@@ -287,8 +288,6 @@ export const mcpRegistry = (
 
 /** Return type of `mcpRegistry` holding registered MCP tools by model name and lookup helper. */
 export type McpRegistry = ReturnType<typeof mcpRegistry>
-
-const isJsonObject = Schema.is(Schema.JsonObject)
 
 /** Callback executing a single MCP tool call against a server binding with optional abort and authorization. */
 export type McpDispatch = (

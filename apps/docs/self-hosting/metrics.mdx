@@ -26,6 +26,7 @@ Every data point shares the same columns. Tags use bounded enumerations—no IDs
 | `tool_call_failed`      | `tool`      | `reason`    | `1`           |
 | `command_rejected`      | `aggregate` | `rejection` | `1`           |
 | `outbox_delivery_stuck` | `object`    | `item`      | `1`           |
+| `alarm_job_failed`      | `object`    | `job`       | Attempt       |
 
 ### `turn_finished`
 
@@ -60,6 +61,16 @@ Emitted whenever an outbox delivery fails after 11 prior attempts. The Durable O
 
 - `object`: `SessionDO` or `AutomationRunDO`.
 - `item`: `usage_settlement` (usage recording / budget debit) or `status_sync` (Session status in workspace lists).
+
+### `alarm_job_failed`
+
+Emitted each time a Durable Object's background job fails, such as a Session cleanup, a schedule or a byte purge. The Worker's log has the error in an `Alarm job failed` line with the same values.
+
+- `object`: `SessionDO`, `TenantDO`, `AutomationDO`, `AutomationRunDO` or `RepoLineageDO`.
+- `job`: what the job does, such as `session_deletion_cleanup` or `byte_purge`.
+- `blob4`: `retrying`, `stuck` from the 12th failure in a row (it is still retried, up to once an hour), or `dropped` when the job has no attempts left.
+
+A failure because an object is still updating to a new release is not counted. Alert on `stuck` and `dropped`.
 
 ## Query the dataset
 

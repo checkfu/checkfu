@@ -7,17 +7,30 @@ import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import { rateLimited } from "./HttpHelpers.ts"
+import { rateLimited, reject } from "./HttpHelpers.ts"
 import { rateLimitNamespace } from "./WorkspaceRateLimit.ts"
 
 export const FAILED_KEYS_PER_MINUTE = 100
 const REFUSE_MS = 60_000
+const LOOKUP_SECONDS = 10
 const REMEMBERED = 1000
+const TOO_MANY = "Too many wrong API keys were sent from this address."
 
-/** Counts one refused key against its caller's address. False once the address has sent too many. */
-export const FailedKeyLimiter = Context.Reference<(address: string) => Effect.Effect<boolean>>(
+interface FailedKeyLimits {
+	/** Counts one refused key against its caller. False once the caller has sent too many. */
+	readonly failed: (caller: string) => Effect.Effect<boolean>
+	/** Counts one lookup for a caller that sent too many. False once it has used its share. */
+	readonly lookUp: (caller: string) => Effect.Effect<boolean>
+}
+
+export const FailedKeyLimiter = Context.Reference<FailedKeyLimits>(
 	"@checkfu/api/FailedKeyLimiter",
-	{ defaultValue: () => () => Effect.succeed(true) },
+	{
+		defaultValue: () => ({
+			failed: () => Effect.succeed(true),
+			lookUp: () => Effect.succeed(true),
+		}),
+	},
 )
 
 export const FailedKeyLimiterLive = Layer.effect(
@@ -25,23 +38,37 @@ export const FailedKeyLimiterLive = Layer.effect(
 	Effect.gen(function* () {
 		const stage = Option.getOrElse(yield* Effect.serviceOption(Stage), () => "local")
 		const runtime = yield* Cloudflare.Worker
-		const binding = yield* Cloudflare.RateLimit("FAILED_KEY_RATE", {
+		const failed = yield* Cloudflare.RateLimit("FAILED_KEY_RATE", {
 			namespaceId: rateLimitNamespace(stage, "failed-keys"),
 			simple: { limit: FAILED_KEYS_PER_MINUTE, period: 60 },
 		})
-		return (address: string) =>
-			binding.limit({ key: address }).pipe(
+		const lookUp = yield* Cloudflare.RateLimit("FAILED_KEY_LOOKUP_RATE", {
+			namespaceId: rateLimitNamespace(stage, "failed-key-lookups"),
+			simple: { limit: 10, period: LOOKUP_SECONDS },
+		})
+		const counted = (binding: typeof failed) => (caller: string) =>
+			binding.limit({ key: caller }).pipe(
 				Effect.map((outcome) => outcome.success),
 				Effect.provideService(RuntimeContext, runtime),
 				Effect.catch((error) =>
 					Effect.as(Effect.logWarning("Failed key rate limit unavailable", error), true),
 				),
 			)
+		return { failed: counted(failed), lookUp: counted(lookUp) }
 	}),
 ).pipe(Layer.provide(Cloudflare.Workers.RateLimitBinding))
 
-const addressOf = (request: HttpServerRequest.HttpServerRequest) =>
-	request.headers["cf-connecting-ip"]
+/**
+ * Cloudflare gives every Worker that calls from another zone this one address, and names the zone
+ * in a header the Worker cannot set.
+ * https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests
+ */
+const WORKERS_ADDRESS = "2a06:98c0:3600::103"
+
+const callerOf = (request: HttpServerRequest.HttpServerRequest) => {
+	const address = request.headers["cf-connecting-ip"]
+	return address === WORKERS_ADDRESS ? `${address} ${request.headers["cf-worker"] ?? ""}` : address
+}
 
 const remember = <K, V>(map: Map<K, V>, key: K, value: V) => {
 	map.delete(key)
@@ -54,42 +81,61 @@ const remember = <K, V>(map: Map<K, V>, key: K, value: V) => {
 	}
 }
 
+const refuse = (blockedUntil: number | undefined) =>
+	blockedUntil === undefined
+		? reject(401, "Invalid or missing API key.")
+		: rateLimited(TOO_MANY, blockedUntil)
+
 /**
- * Refuses keys from an address that keeps sending wrong ones, before they reach the directory
- * object that every workspace shares. A key that has worked here is let through, so a broken
- * client does not lock out the others at its address.
+ * Refuses wrong keys from an address that keeps sending them, and limits how many it can have
+ * looked up in the directory object that every workspace shares. A key that has worked here is let
+ * through, and one just refused is refused again without a lookup or a count, so one broken client
+ * does not lock out the others at its address.
  */
 export const makeFailedKeys = Effect.gen(function* () {
-	const limiter = yield* FailedKeyLimiter
+	const limits = yield* FailedKeyLimiter
 	const refusedUntil = new Map<string, number>()
 	const worked = new Map<string, true>()
-	// both security schemes try the same key, so a request fails twice
-	const counted = new WeakSet<HttpServerRequest.HttpServerRequest>()
+	const wrongUntil = new Map<string, number>()
+	const caller = Effect.gen(function* () {
+		const address = callerOf(yield* HttpServerRequest.HttpServerRequest)
+		const now = yield* Clock.currentTimeMillis
+		const until = address === undefined ? undefined : refusedUntil.get(address)
+		return { address, now, blockedUntil: until !== undefined && until > now ? until : undefined }
+	})
 	return {
 		check: (keyHash: string) =>
 			Effect.gen(function* () {
-				const address = addressOf(yield* HttpServerRequest.HttpServerRequest)
-				const until = address === undefined ? undefined : refusedUntil.get(address)
-				if (
-					until === undefined ||
-					worked.has(keyHash) ||
-					until <= (yield* Clock.currentTimeMillis)
-				) {
+				if (worked.has(keyHash)) {
 					return
 				}
-				return yield* rateLimited("Too many wrong API keys were sent from this address.", until)
+				const { address, now, blockedUntil } = yield* caller
+				if ((wrongUntil.get(keyHash) ?? 0) > now) {
+					return yield* refuse(blockedUntil)
+				}
+				if (
+					address !== undefined &&
+					blockedUntil !== undefined &&
+					!(yield* limits.lookUp(address))
+				) {
+					return yield* rateLimited(TOO_MANY, now + LOOKUP_SECONDS * 1000)
+				}
 			}),
 		worked: (keyHash: string) => Effect.sync(() => remember(worked, keyHash, true)),
-		failed: Effect.gen(function* () {
-			const request = yield* HttpServerRequest.HttpServerRequest
-			const address = addressOf(request)
-			if (address === undefined || counted.has(request)) {
-				return
-			}
-			counted.add(request)
-			if (!(yield* limiter(address))) {
-				remember(refusedUntil, address, (yield* Clock.currentTimeMillis) + REFUSE_MS)
-			}
-		}),
+		/** Refuses a key the directory does not know. */
+		wrong: (keyHash: string) =>
+			Effect.gen(function* () {
+				const { address, now, blockedUntil } = yield* caller
+				remember(wrongUntil, keyHash, now + REFUSE_MS)
+				if (
+					address === undefined ||
+					blockedUntil !== undefined ||
+					(yield* limits.failed(address))
+				) {
+					return yield* refuse(blockedUntil)
+				}
+				remember(refusedUntil, address, now + REFUSE_MS)
+				return yield* refuse(now + REFUSE_MS)
+			}),
 	}
 })
