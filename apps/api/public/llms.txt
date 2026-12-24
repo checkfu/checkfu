@@ -16,4 +16,9 @@
 - [MCP server](https://docs.checkfu.com/reference/mcp): connect an MCP client to this deployment
 - [CLI](https://docs.checkfu.com/reference/cli): every `checkfu` command
 - [HTTP API](https://docs.checkfu.com/reference/http-api): authentication, pagination and errors
+- [Events](https://docs.checkfu.com/reference/events): what a session's stream carries
+- [Errors](https://docs.checkfu.com/reference/errors): every error type and what to do about it
+- [Limits](https://docs.checkfu.com/reference/limits): sizes, counts, timeouts and reserved tool names
+- [TypeScript SDK](https://docs.checkfu.com/reference/typescript-sdk): every client method
+- [Python SDK](https://docs.checkfu.com/reference/python-sdk): every client method
 - [OpenAPI document](/openapi.json): every endpoint of this deployment

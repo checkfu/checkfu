@@ -85,6 +85,7 @@ import {
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
+	MAX_CHANNEL_MESSAGE_FILES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
 	MAX_OUTPUT_SCHEMA_RETRIES,
 	MAX_EVAL_CASES,
@@ -196,6 +197,7 @@ import {
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
 	MachineCredentialRequests,
+	MAX_MCP_TOOL_NAME_LENGTH,
 	McpServerUrl,
 	MessageText,
 	ModelUsage,
@@ -2514,6 +2516,12 @@ export const EvalSetResource = Schema.Struct({
 /** One version of an eval set. */
 export type EvalSetResource = typeof EvalSetResource.Type
 
+/** Response schema confirming deletion of an eval set and its runs. */
+export const EvalSetDeleted = Schema.Struct({
+	id: EvalSetId,
+	type: Schema.Literal("eval_set_deleted"),
+})
+
 /** Response schema for an eval set in a list. */
 export const EvalSetSummary = Schema.Struct({
 	type: Schema.Literal("eval_set_summary"),
@@ -3854,6 +3862,58 @@ export const VaultConnectSession = Schema.Struct({
 }).annotate({ identifier: "VaultConnectSession" })
 /** Decoded response type for a vault connect session. */
 export type VaultConnectSession = typeof VaultConnectSession.Type
+
+/** Request body schema for calling one tool of a connected MCP server. */
+export const CallVaultToolBody = Schema.Struct({
+	mcp_server_url: McpServerUrlInput.pipe(
+		Schema.annotateEncoded({
+			description: "HTTPS address of the MCP server, on a host the credential is saved for.",
+		}),
+	),
+	credential_id: CredentialId.annotate({
+		description: "The credential in this vault the call is made with.",
+	}),
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MCP_TOOL_NAME_LENGTH),
+	).annotate({
+		description: "The tool, as the server names it.",
+	}),
+	arguments: Schema.optionalKey(
+		Schema.JsonObject.annotate({
+			description: "The tool's arguments, up to 64 KiB. Defaults to none.",
+		}),
+	),
+	allow_writes: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+		}),
+	),
+})
+
+/** Response schema for a direct tool call: what the server answered. */
+export const VaultToolCallResult = Schema.Struct({
+	type: Schema.Literal("vault_tool_call"),
+	content: Schema.Array(
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+			Schema.Struct({
+				type: Schema.Literal("image"),
+				data: Schema.String.annotate({ description: "The image's bytes in base64." }),
+				mime_type: Schema.String,
+			}),
+		]),
+	),
+	structured_content: Schema.optionalKey(
+		Schema.Json.annotate({
+			description: "The server's structured result, when it sent one.",
+		}),
+	),
+	is_error: Schema.Boolean.annotate({
+		description: "The tool failed, or its answer did not arrive; content says which.",
+	}),
+}).annotate({ identifier: "VaultToolCallResult" })
 
 /** Request body schema for rotating secrets or updating metadata on a vault credential. */
 export const UpdateCredentialBody = Schema.Struct({
@@ -5412,6 +5472,9 @@ const sessionCreationBound = (description: string) =>
 	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
+const agentKeyParams = {
+	key: SessionKey.annotate({ description: "Your own name for the agent, up to 255 characters" }),
+}
 const environmentParams = {
 	environment_id: EnvironmentId.annotate({ description: "Environment ID" }),
 }
@@ -6710,8 +6773,16 @@ export const SendChannelMessage = Schema.Struct({
 		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
 	).annotate({
 		description:
-			"The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+			"The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut.",
 	}),
+	files: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ file_id: FileId }))
+			.check(Schema.isMaxLength(MAX_CHANNEL_MESSAGE_FILES))
+			.annotate({
+				description:
+					"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours.",
+			}),
+	),
 })
 /** Decoded request body type for sending a message to a stored channel conversation. */
 export type SendChannelMessage = typeof SendChannelMessage.Type
@@ -8000,6 +8071,45 @@ const Agents = HttpApiGroup.make("agents")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.put("putByKey", "/v1/agents/by-key/:key", {
+			params: agentKeyParams,
+			payload: CreateAgentBody,
+			success: AgentResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create or update an agent by your own key")
+			.annotate(
+				OpenApi.Description,
+				"Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "putByKey",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "putByKey" },
+				"x-checkfu-mcp": { name: "agents_putAgentByKey", destructive: false },
+				"x-checkfu-cli": {
+					fileFields: ["system", "description"],
+					textOrObjectFields: ["model"],
+				},
+			})
+			.middleware(AgentBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("getByKey", "/v1/agents/by-key/:key", {
+			params: agentKeyParams,
+			success: AgentResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Get an agent by your own key")
+			.annotate(OpenApi.Description, "Get the active agent made with this key.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "getByKey",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "getByKey" },
+				"x-checkfu-mcp": { name: "agents_getAgentByKey" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.post("update", "/v1/agents/:agent_id", {
 			params: agentParams,
 			payload: UpdateAgentBody,
@@ -9139,6 +9249,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "evalSets_update", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteEvalSet", "/v1/eval_sets/:eval_set_id", {
+			params: { eval_set_id: EvalSetId },
+			success: EvalSetDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "deleteEvalSet" },
+				"x-checkfu-mcp": { name: "evalSets_delete" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
@@ -12019,6 +12147,26 @@ const Vaults = HttpApiGroup.make("vaults")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("callTool", "/v1/vaults/:vault_id/tool_calls", {
+			params: vaultParams,
+			payload: CallVaultToolBody,
+			success: VaultToolCallResult,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Call a connected server's tool")
+			.annotate(
+				OpenApi.Description,
+				"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "vaults.toolCalls",
+				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Call a tool of a connected MCP server" },
+				"x-checkfu-endpoint": { group: "vaults", endpoint: "callTool" },
+				"x-checkfu-mcp": { name: "vaults_callTool" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listCredentials", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
 			query: resourceListQuery,
@@ -14000,13 +14148,38 @@ const Decisions = HttpApiGroup.make("decisions")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** Query parameters that narrow an audit log listing. */
+export const AuditFilterQuery = Schema.Struct({
+	action: Schema.optionalKey(Schema.String.annotate({ description: "Only this action." })),
+	actor_id: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "Only changes made by this actor: an API key ID, `root` or a session ID.",
+		}),
+	),
+	resource_id: Schema.optionalKey(
+		Schema.String.annotate({ description: "Only changes to this resource." }),
+	),
+	from: Schema.optionalKey(
+		Schema.DateTimeUtcFromString.pipe(
+			Schema.annotateEncoded({
+				description: "Only records from this RFC 3339 UTC time on.",
+			}),
+		),
+	),
+	to: Schema.optionalKey(
+		Schema.DateTimeUtcFromString.pipe(
+			Schema.annotateEncoded({
+				description: "Only records before this RFC 3339 UTC time.",
+			}),
+		),
+	),
+})
+
 const Audit = HttpApiGroup.make("audit")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/audit", {
 			query: {
-				action: Schema.optionalKey(
-					Schema.String.annotate({ description: "Filter by action name." }),
-				),
+				...AuditFilterQuery.fields,
 				limit: Schema.optionalKey(ListLimitFromString),
 				page: Schema.optionalKey(NextPage),
 			},
@@ -14045,11 +14218,7 @@ const Audit = HttpApiGroup.make("audit")
 	)
 	.add(
 		HttpApiEndpoint.get("export", "/v1/audit/export", {
-			query: {
-				action: Schema.optionalKey(
-					Schema.String.annotate({ description: "Optional action filter." }),
-				),
-			},
+			query: AuditFilterQuery.fields,
 			success: AuditExportResponse,
 			error: [...HandlerErrors, ERRORS[403]],
 		})

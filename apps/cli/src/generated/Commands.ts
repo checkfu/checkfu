@@ -565,6 +565,34 @@ const agentsExperimentCommand = CommandMake(
 	),
 )
 
+const agentsGetByKeyCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents get-by-key",
+	apiGroup: "agents",
+	apiEndpoint: "getByKey",
+	hasBody: false,
+	flags: [
+		{
+			propName: "key",
+			flagName: "key",
+			wireName: "key",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const agentsGetByKeyCommand = CommandMake(
+	"get-by-key",
+	{
+		key: FlagString("key").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Your own name for the agent, up to 255 characters"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsGetByKeyCommandSpec, flags),
+).pipe(CommandWithDescription("Get the active agent made with this key."))
+
 const agentsGetProfileCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents get-profile",
 	apiGroup: "agents",
@@ -935,6 +963,310 @@ const agentsPublishCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents put-by-key",
+	apiGroup: "agents",
+	apiEndpoint: "putByKey",
+	hasBody: true,
+	flags: [
+		{
+			propName: "key",
+			flagName: "key",
+			wireName: "key",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "repliesOnly",
+			flagName: "replies-only",
+			wireName: "replies_only",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "harness",
+			flagName: "harness",
+			wireName: "harness",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "model",
+			flagName: "model",
+			wireName: "model",
+			location: "body",
+			kind: "text-or-object",
+			required: false,
+		},
+		{
+			propName: "system",
+			flagName: "system",
+			wireName: "system",
+			location: "body",
+			kind: "file-text",
+			required: false,
+		},
+		{
+			propName: "description",
+			flagName: "description",
+			wireName: "description",
+			location: "body",
+			kind: "file-text",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServers",
+			flagName: "mcp-servers",
+			wireName: "mcp_servers",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "tools",
+			flagName: "tools",
+			wireName: "tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "skills",
+			flagName: "skills",
+			wireName: "skills",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "subagents",
+			flagName: "subagents",
+			wireName: "subagents",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "requiresActionTimeoutSeconds",
+			flagName: "requires-action-timeout-seconds",
+			wireName: "requires_action_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "gitIdentity",
+			flagName: "git-identity",
+			wireName: "git_identity",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "defaultModelSpendLimitMicroUsd",
+			flagName: "default-model-spend-limit-micro-usd",
+			wireName: "default_model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "memoryStores",
+			flagName: "memory-stores",
+			wireName: "memory_stores",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "turnTimeoutSeconds",
+			flagName: "turn-timeout-seconds",
+			wireName: "turn_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "streamIdleTimeoutSeconds",
+			flagName: "stream-idle-timeout-seconds",
+			wireName: "stream_idle_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "maxIdenticalToolCalls",
+			flagName: "max-identical-tool-calls",
+			wireName: "max_identical_tool_calls",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "handoffTools",
+			flagName: "handoff-tools",
+			wireName: "handoff_tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const agentsPutByKeyCommand = CommandMake(
+	"put-by-key",
+	{
+		key: FlagString("key").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Your own name for the agent, up to 255 characters"),
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. Human-readable agent name"),
+			FlagOptional,
+		),
+		repliesOnly: FlagBoolean("replies-only").pipe(
+			FlagWithDescription(
+				"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
+			),
+			FlagOptional,
+		),
+		harness: FlagLiterals("harness", ["pi"]).pipe(
+			FlagWithDescription("Agent harness. Defaults to pi."),
+			FlagOptional,
+		),
+		model: FlagString("model").pipe(
+			FlagWithMetavar("VALUE|JSON|@FILE"),
+			FlagWithDescription(
+				"Required. Model ID string or an object with an ID and optional provider credential (accepts value, JSON/YAML object, or @file)",
+			),
+			FlagOptional,
+		),
+		system: FlagString("system").pipe(
+			FlagWithMetavar("TEXT|@FILE"),
+			FlagWithDescription("System prompt text (supports @file)"),
+			FlagOptional,
+		),
+		description: FlagString("description").pipe(
+			FlagWithMetavar("TEXT|@FILE"),
+			FlagWithDescription("Agent description (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Up to 16 string key/value pairs (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		mcpServers: FlagString("mcp-servers").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		tools: FlagString("tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom). (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		skills: FlagString("skills").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		subagents: FlagString("subagents").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		requiresActionTimeoutSeconds: FlagInt("requires-action-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.",
+			),
+			FlagOptional,
+		),
+		gitIdentity: FlagString("git-identity").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		defaultModelSpendLimitMicroUsd: FlagInt("default-model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.",
+			),
+			FlagOptional,
+		),
+		memoryStores: FlagString("memory-stores").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		turnTimeoutSeconds: FlagInt("turn-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		handoffTools: FlagString("handoff-tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsPutByKeyCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -2361,13 +2693,65 @@ const auditExportCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "actorId",
+			flagName: "actor-id",
+			wireName: "actor_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "resourceId",
+			flagName: "resource-id",
+			wireName: "resource_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
 const auditExportCommand = CommandMake(
 	"export",
 	{
-		action: FlagString("action").pipe(FlagWithDescription("Optional action filter."), FlagOptional),
+		action: FlagString("action").pipe(FlagWithDescription("Only this action."), FlagOptional),
+		actorId: FlagString("actor-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Only changes made by this actor: an API key ID, `root` or a session ID.",
+			),
+			FlagOptional,
+		),
+		resourceId: FlagString("resource-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only changes to this resource."),
+			FlagOptional,
+		),
+		from: FlagString("from").pipe(
+			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(auditExportCommandSpec, flags),
 ).pipe(
@@ -2386,6 +2770,38 @@ const auditListCommandSpec: GeneratedOperationDescriptor = {
 			propName: "action",
 			flagName: "action",
 			wireName: "action",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actorId",
+			flagName: "actor-id",
+			wireName: "actor_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "resourceId",
+			flagName: "resource-id",
+			wireName: "resource_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
 			location: "query",
 			kind: "string",
 			required: false,
@@ -2412,7 +2828,27 @@ const auditListCommandSpec: GeneratedOperationDescriptor = {
 const auditListCommand = CommandMake(
 	"list",
 	{
-		action: FlagString("action").pipe(FlagWithDescription("Filter by action name."), FlagOptional),
+		action: FlagString("action").pipe(FlagWithDescription("Only this action."), FlagOptional),
+		actorId: FlagString("actor-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Only changes made by this actor: an API key ID, `root` or a session ID.",
+			),
+			FlagOptional,
+		),
+		resourceId: FlagString("resource-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only changes to this resource."),
+			FlagOptional,
+		),
+		from: FlagString("from").pipe(
+			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagOptional,
+		),
 		limit: FlagString("limit").pipe(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
@@ -6840,6 +7276,38 @@ const evalSetsCreateCommand = CommandMake(
 	),
 )
 
+const evalSetsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets delete",
+	apiGroup: "sessions",
+	apiEndpoint: "deleteEvalSet",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const evalSetsDeleteCommand = CommandMake(
+	"delete",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Eval set ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
+	),
+)
+
 const evalSetsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "eval-sets list",
 	apiGroup: "sessions",
@@ -9069,6 +9537,14 @@ const inboundChannelsSendMessageCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "files",
+			flagName: "files",
+			wireName: "files",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -9085,7 +9561,14 @@ const inboundChannelsSendMessageCommand = CommandMake(
 		),
 		text: FlagString("text").pipe(
 			FlagWithDescription(
-				"Required. The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+				"Required. The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut.",
+			),
+			FlagOptional,
+		),
+		files: FlagString("files").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -16059,6 +16542,106 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const vaultsToolCallsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "vaults:tool-calls create",
+	apiGroup: "vaults",
+	apiEndpoint: "callTool",
+	hasBody: true,
+	flags: [
+		{
+			propName: "vaultId",
+			flagName: "vault-id",
+			wireName: "vault_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "mcpServerUrl",
+			flagName: "mcp-server-url",
+			wireName: "mcp_server_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credentialId",
+			flagName: "credential-id",
+			wireName: "credential_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "arguments",
+			flagName: "arguments",
+			wireName: "arguments",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "allowWrites",
+			flagName: "allow-writes",
+			wireName: "allow_writes",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+	],
+}
+
+const vaultsToolCallsCreateCommand = CommandMake(
+	"create",
+	{
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
+		mcpServerUrl: FlagString("mcp-server-url").pipe(
+			FlagWithDescription(
+				"Required. HTTPS address of the MCP server, on a host the credential is saved for.",
+			),
+			FlagOptional,
+		),
+		credentialId: FlagString("credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The credential in this vault the call is made with."),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. The tool, as the server names it."),
+			FlagOptional,
+		),
+		arguments: FlagString("arguments").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The tool's arguments, up to 64 KiB. Defaults to none. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		allowWrites: FlagBoolean("allow-writes").pipe(
+			FlagWithDescription(
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(vaultsToolCallsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const webhooksCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "webhooks create",
 	apiGroup: "webhooks",
@@ -17521,6 +18104,7 @@ export const buildGeneratedResourceCommands = <
 	const VaultsCatalogCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsConnectSessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const VaultsToolCallsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17580,6 +18164,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "vaults:catalog-credentials"?: VaultsCatalogCredentialsExtras
 	readonly "vaults:connect-sessions"?: VaultsConnectSessionsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
+	readonly "vaults:tool-calls"?: VaultsToolCallsExtras
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
 	readonly workspaces?: WorkspacesExtras
@@ -17595,12 +18180,14 @@ export const buildGeneratedResourceCommands = <
 				agentsCreateCommand,
 				agentsCreateProfileCommand,
 				agentsExperimentCommand,
+				agentsGetByKeyCommand,
 				agentsGetProfileCommand,
 				agentsListCommand,
 				agentsListProfilesCommand,
 				agentsMessageCommand,
 				agentsMoveProfileCommand,
 				agentsPublishCommand,
+				agentsPutByKeyCommand,
 				agentsRetrieveCommand,
 				agentsRollbackCommand,
 				agentsSuggestEvalCasesCommand,
@@ -17797,6 +18384,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Sets of cases to test an agent version with"),
 			CommandWithSubcommands([
 				evalSetsCreateCommand,
+				evalSetsDeleteCommand,
 				evalSetsListCommand,
 				evalSetsRetrieveCommand,
 				evalSetsUpdateCommand,
@@ -18152,6 +18740,13 @@ export const buildGeneratedResourceCommands = <
 				vaultsCredentialsRetrieveCommand,
 				vaultsCredentialsUpdateCommand,
 				...(extras?.["vaults:credentials"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("vaults:tool-calls").pipe(
+			CommandWithDescription("Call a tool of a connected MCP server"),
+			CommandWithSubcommands([
+				vaultsToolCallsCreateCommand,
+				...(extras?.["vaults:tool-calls"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("webhooks").pipe(

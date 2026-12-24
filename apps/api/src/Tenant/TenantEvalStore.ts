@@ -161,6 +161,25 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			} as const
 		})
 
+	// The set's runs keep only their session ids, which `without_eval_cases` reads to tell their traffic from users'.
+	const deleteEvalSet = (workspaceId: string, id: string): boolean =>
+		sql.transaction(() => {
+			if (readEvalSet(workspaceId, id) === null) {
+				return false
+			}
+			sql.exec(
+				`UPDATE eval_runs SET results_json = NULL, system_override = NULL, completed_at = COALESCE(completed_at, ?),
+				cases_json = (SELECT json_group_array(json_object('session_id', json_extract(value, '$.session_id'))) FROM json_each(cases_json))
+				WHERE workspace_id = ? AND eval_set_id = ?`,
+				now(),
+				workspaceId,
+				id,
+			)
+			sql.exec("DELETE FROM eval_set_versions WHERE eval_set_id = ?", id)
+			sql.exec("DELETE FROM eval_sets WHERE workspace_id = ? AND id = ?", workspaceId, id)
+			return true
+		})
+
 	// Newest first; the page token is the last row's created_at and id.
 	const listEvalSets = (
 		workspaceId: string,
@@ -330,6 +349,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		createEvalSet,
 		getEvalSet: readEvalSet,
 		updateEvalSet,
+		deleteEvalSet,
 		listEvalSets,
 		createEvalRun,
 		getEvalRun,

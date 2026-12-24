@@ -167,6 +167,24 @@ export class AgentsResource {
 		)
 	}
 
+	/** Get the active agent made with this key. */
+	getByKey(
+		keyParam: PromiseOperationTypes["agents.getByKey"]["path"]["key"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.getByKey"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.getByKey",
+				method: "GET",
+				path: "/v1/agents/by-key/{key}",
+				safety: "idempotent",
+			},
+			{ path: { key: keyParam } },
+			options,
+		)
+	}
+
 	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
 	getProfile(
 		agentId: PromiseOperationTypes["agents.getProfile"]["path"]["agent_id"],
@@ -280,6 +298,25 @@ export class AgentsResource {
 				safety: "pre-commit-only",
 			},
 			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
+	/** Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID. */
+	putByKey(
+		keyParam: PromiseOperationTypes["agents.putByKey"]["path"]["key"],
+		params: PromiseOperationTypes["agents.putByKey"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.putByKey"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.putByKey",
+				method: "PUT",
+				path: "/v1/agents/by-key/{key}",
+				safety: "idempotent",
+			},
+			{ path: { key: keyParam }, body: params },
 			options,
 		)
 	}
@@ -716,7 +753,7 @@ export class AuditResource {
 				method: "GET",
 				path: "/v1/audit/export",
 				safety: "idempotent",
-				query: ["action"],
+				query: ["action", "actor_id", "resource_id", "from", "to"],
 			},
 			{ query: params },
 			options,
@@ -738,7 +775,7 @@ export class AuditResource {
 				method: "GET",
 				path: "/v1/audit",
 				safety: "idempotent",
-				query: ["action", "limit", "page"],
+				query: ["action", "actor_id", "resource_id", "from", "to", "limit", "page"],
 			},
 			{ query: params },
 			options,
@@ -2189,6 +2226,24 @@ export class EvalSetsResource {
 			this.#runtime,
 			{ id: "evalSets.create", method: "POST", path: "/v1/eval_sets", safety: "pre-commit-only" },
 			{ body: params },
+			options,
+		)
+	}
+
+	/** Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them. */
+	delete(
+		evalSetId: PromiseOperationTypes["evalSets.delete"]["path"]["eval_set_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalSets.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalSets.delete",
+				method: "DELETE",
+				path: "/v1/eval_sets/{eval_set_id}",
+				safety: "idempotent",
+			},
+			{ path: { eval_set_id: evalSetId } },
 			options,
 		)
 	}
@@ -5279,17 +5334,46 @@ export class VaultsCredentialsResource {
 	}
 }
 
+export class VaultsToolCallsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. */
+	create(
+		vaultId: PromiseOperationTypes["vaults.toolCalls.create"]["path"]["vault_id"],
+		params: PromiseOperationTypes["vaults.toolCalls.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["vaults.toolCalls.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "vaults.toolCalls.create",
+				method: "POST",
+				path: "/v1/vaults/{vault_id}/tool_calls",
+				safety: "pre-commit-only",
+			},
+			{ path: { vault_id: vaultId }, body: params },
+			options,
+		)
+	}
+}
+
 export class VaultsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly catalogCredentials: VaultsCatalogCredentialsResource
 	readonly connectSessions: VaultsConnectSessionsResource
 	readonly credentials: VaultsCredentialsResource
+	readonly toolCalls: VaultsToolCallsResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.catalogCredentials = new VaultsCatalogCredentialsResource(runtime)
 		this.connectSessions = new VaultsConnectSessionsResource(runtime)
 		this.credentials = new VaultsCredentialsResource(runtime)
+		this.toolCalls = new VaultsToolCallsResource(runtime)
 	}
 
 	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
@@ -9093,6 +9177,7 @@ export type JsonCreateEvalSetBodyInput = {
 	readonly cases: ReadonlyArray<JsonEvalCaseInput>
 	readonly graders: ReadonlyArray<JsonEvalGraderInput>
 }
+export type JsonEvalSetDeleted = { readonly id: string; readonly type: "eval_set_deleted" }
 export type JsonUpdateEvalSetBodyInput = {
 	readonly name?: string | undefined
 	readonly cases?: ReadonlyArray<JsonEvalCaseInput> | undefined
@@ -9228,7 +9313,10 @@ export type JsonListInboundChannelsResponse = {
 	readonly data: ReadonlyArray<JsonInboundChannel>
 	readonly next_page: string | null
 }
-export type JsonSendChannelMessageInput = { readonly text: string }
+export type JsonSendChannelMessageInput = {
+	readonly text: string
+	readonly files?: ReadonlyArray<{ readonly file_id: string }> | undefined
+}
 export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined
@@ -9853,6 +9941,22 @@ export type JsonOAuthTokenEndpointAuthInput = "none" | "client_secret_basic" | "
 export type JsonCredentialDeleted = {
 	readonly id: string
 	readonly type: "vault_credential_deleted"
+}
+export type JsonCallVaultToolBodyInput = {
+	readonly mcp_server_url: string
+	readonly credential_id: string
+	readonly name: string
+	readonly arguments?: { readonly [key: string]: JsonValue } | undefined
+	readonly allow_writes?: boolean | undefined
+}
+export type JsonVaultToolCallResult = {
+	readonly type: "vault_tool_call"
+	readonly content: ReadonlyArray<
+		| { readonly type: "text"; readonly text: string }
+		| { readonly type: "image"; readonly data: string; readonly mime_type: string }
+	>
+	readonly structured_content?: JsonValue
+	readonly is_error: boolean
 }
 export type JsonWebhookEventSubscriptionInput =
 	| "*"
@@ -10597,6 +10701,40 @@ export interface PromiseOperationTypes {
 			}
 		}
 	}
+	"agents.getByKey": {
+		readonly path: { readonly key: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly type: "agent"
+			readonly version: number
+			readonly name: string
+			readonly harness: string
+			readonly replies_only?: boolean
+			readonly model: JsonAgentModelWithCredential
+			readonly system: string | null
+			readonly description: string | null
+			readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+			readonly tools: ReadonlyArray<JsonAgentTool>
+			readonly skills: ReadonlyArray<JsonSkillMountParams>
+			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
+			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
+			readonly handoff_tools?: ReadonlyArray<string>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
+		}
+	}
 	"agents.getProfile": {
 		readonly path: { readonly agent_id: string; readonly name: string }
 		readonly query: never
@@ -10689,6 +10827,40 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly agent_id: string }
 		readonly query: never
 		readonly body: JsonPublishAgentBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "agent"
+			readonly version: number
+			readonly name: string
+			readonly harness: string
+			readonly replies_only?: boolean
+			readonly model: JsonAgentModelWithCredential
+			readonly system: string | null
+			readonly description: string | null
+			readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+			readonly tools: ReadonlyArray<JsonAgentTool>
+			readonly skills: ReadonlyArray<JsonSkillMountParams>
+			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
+			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
+			readonly handoff_tools?: ReadonlyArray<string>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
+		}
+	}
+	"agents.putByKey": {
+		readonly path: { readonly key: string }
+		readonly query: never
+		readonly body: JsonCreateAgentBodyInput
 		readonly result: {
 			readonly id: string
 			readonly type: "agent"
@@ -11114,7 +11286,13 @@ export interface PromiseOperationTypes {
 	}
 	"audit.export": {
 		readonly path: never
-		readonly query: { readonly action?: string | undefined }
+		readonly query: {
+			readonly action?: string | undefined
+			readonly actor_id?: string | undefined
+			readonly resource_id?: string | undefined
+			readonly from?: string | undefined
+			readonly to?: string | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly workspace_id: string
@@ -11141,6 +11319,10 @@ export interface PromiseOperationTypes {
 		readonly path: never
 		readonly query: {
 			readonly action?: string | undefined
+			readonly actor_id?: string | undefined
+			readonly resource_id?: string | undefined
+			readonly from?: string | undefined
+			readonly to?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 		}
@@ -13176,6 +13358,12 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 		}
+	}
+	"evalSets.delete": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonEvalSetDeleted
 	}
 	"evalSets.list": {
 		readonly path: never
@@ -17975,6 +18163,12 @@ export interface PromiseOperationTypes {
 					readonly updated_at: string
 					readonly archived_at: string | null
 			  }
+	}
+	"vaults.toolCalls.create": {
+		readonly path: { readonly vault_id: string }
+		readonly query: never
+		readonly body: JsonCallVaultToolBodyInput
+		readonly result: JsonVaultToolCallResult
 	}
 	"webhooks.create": {
 		readonly path: never

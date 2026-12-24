@@ -102,6 +102,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "experiment">,
 		EndpointJsonBody<"agents", "experiment">
 	>
+	readonly "agents.getByKey": OperationShape<
+		EndpointParams<"agents", "getByKey">,
+		EndpointQuery<"agents", "getByKey">,
+		RequestBody<"agents", "getByKey">,
+		EndpointSuccess<"agents", "getByKey">,
+		EndpointJsonSuccess<"agents", "getByKey">,
+		EndpointJsonBody<"agents", "getByKey">
+	>
 	readonly "agents.getProfile": OperationShape<
 		EndpointParams<"agents", "getProfile">,
 		EndpointQuery<"agents", "getProfile">,
@@ -149,6 +157,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"agents", "publish">,
 		EndpointJsonSuccess<"agents", "publish">,
 		EndpointJsonBody<"agents", "publish">
+	>
+	readonly "agents.putByKey": OperationShape<
+		EndpointParams<"agents", "putByKey">,
+		EndpointQuery<"agents", "putByKey">,
+		RequestBody<"agents", "putByKey">,
+		EndpointSuccess<"agents", "putByKey">,
+		EndpointJsonSuccess<"agents", "putByKey">,
+		EndpointJsonBody<"agents", "putByKey">
 	>
 	readonly "agents.retrieve": OperationShape<
 		EndpointParams<"agents", "get">,
@@ -885,6 +901,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "createEvalSet">,
 		EndpointJsonSuccess<"sessions", "createEvalSet">,
 		EndpointJsonBody<"sessions", "createEvalSet">
+	>
+	readonly "evalSets.delete": OperationShape<
+		EndpointParams<"sessions", "deleteEvalSet">,
+		EndpointQuery<"sessions", "deleteEvalSet">,
+		RequestBody<"sessions", "deleteEvalSet">,
+		EndpointSuccess<"sessions", "deleteEvalSet">,
+		EndpointJsonSuccess<"sessions", "deleteEvalSet">,
+		EndpointJsonBody<"sessions", "deleteEvalSet">
 	>
 	readonly "evalSets.list": OperationShape<
 		EndpointParams<"sessions", "listEvalSets">,
@@ -2060,6 +2084,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"vaults", "updateCredential">,
 		EndpointJsonBody<"vaults", "updateCredential">
 	>
+	readonly "vaults.toolCalls.create": OperationShape<
+		EndpointParams<"vaults", "callTool">,
+		EndpointQuery<"vaults", "callTool">,
+		RequestBody<"vaults", "callTool">,
+		EndpointSuccess<"vaults", "callTool">,
+		EndpointJsonSuccess<"vaults", "callTool">,
+		EndpointJsonBody<"vaults", "callTool">
+	>
 	readonly "webhooks.create": OperationShape<
 		EndpointParams<"webhooks", "create">,
 		EndpointQuery<"webhooks", "create">,
@@ -2589,6 +2621,38 @@ export class EffectAgentsResource {
 		)
 	}
 
+	/** Get the active agent made with this key. */
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "getByKey">>, CheckfuSdkError>
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "getByKey">, CheckfuSdkError>
+	getByKey(
+		keyParam: PathParam<"agents", "getByKey", "key">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "getByKey"> | WithResponse<EndpointSuccess<"agents", "getByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("agents", "getByKey", { key: keyParam }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("agents.getByKey", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.agents.getByKey", "idempotent", options, () =>
+						this.#runtime.raw.agents.getByKey({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
 	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
 	getProfile(
 		agentId: PathParam<"agents", "getProfile", "agent_id">,
@@ -2871,6 +2935,48 @@ export class EffectAgentsResource {
 							decodeResponse(CheckfuApi, { group: "agents", endpoint: "publish" }),
 						),
 					),
+			),
+			options,
+		)
+	}
+
+	/** Make the workspace's agent with this key what the body says, so a deploy can send it every time and store no ID. The first call creates the agent. A later one saves a new version when the body differs from the current one, and returns the agent unchanged when it does not. A field the body leaves out goes back to its default, except the model's provider credential, which is kept while the provider is the same. Two calls at once leave one agent. Once the key's agent is archived, the next call creates another with a new ID. */
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "putByKey">>, CheckfuSdkError>
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "putByKey">, CheckfuSdkError>
+	putByKey(
+		keyParam: PathParam<"agents", "putByKey", "key">,
+		params: RequestBody<"agents", "putByKey">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "putByKey"> | WithResponse<EndpointSuccess<"agents", "putByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("agents", "putByKey", { key: keyParam }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("agents.putByKey", options), () =>
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.agents.putByKey",
+						"idempotent",
+						options,
+						() =>
+							this.#runtime.raw.agents.putByKey({
+								params: pathParams,
+								payload: requestPayload("agents", "putByKey", params),
+								responseMode: "decoded-and-response",
+							}),
+						decodeResponse(CheckfuApi, { group: "agents", endpoint: "putByKey" }),
+					),
+				),
 			),
 			options,
 		)
@@ -3868,7 +3974,15 @@ export class EffectAuditResource {
 			EffectFlatMap(forbidIdempotencyKey("audit.export", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.audit.export", "idempotent", options, () =>
 					this.#runtime.raw.audit.export({
-						query: params?.["action"] === undefined ? {} : { action: params?.["action"] },
+						query: {
+							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["actor_id"] === undefined ? {} : { actor_id: params["actor_id"] }),
+							...(params?.["resource_id"] === undefined
+								? {}
+								: { resource_id: params["resource_id"] }),
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+						},
 						responseMode: "decoded-and-response",
 					}),
 				),
@@ -3900,6 +4014,12 @@ export class EffectAuditResource {
 					this.#runtime.raw.audit.list({
 						query: {
 							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["actor_id"] === undefined ? {} : { actor_id: params["actor_id"] }),
+							...(params?.["resource_id"] === undefined
+								? {}
+								: { resource_id: params["resource_id"] }),
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 						},
@@ -7267,6 +7387,46 @@ export class EffectEvalSetsResource {
 						}),
 					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createEvalSet" }),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them. */
+	delete(
+		evalSetId: PathParam<"sessions", "deleteEvalSet", "eval_set_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "deleteEvalSet">>, CheckfuSdkError>
+	delete(
+		evalSetId: PathParam<"sessions", "deleteEvalSet", "eval_set_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "deleteEvalSet">, CheckfuSdkError>
+	delete(
+		evalSetId: PathParam<"sessions", "deleteEvalSet", "eval_set_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "deleteEvalSet">
+		| WithResponse<EndpointSuccess<"sessions", "deleteEvalSet">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "deleteEvalSet", { eval_set_id: evalSetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalSets.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalSets.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.deleteEvalSet({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
 			),
 			options,
 		)
@@ -14583,17 +14743,71 @@ export class EffectVaultsCredentialsResource {
 	}
 }
 
+export class EffectVaultsToolCallsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. */
+	create(
+		vaultId: PathParam<"vaults", "callTool", "vault_id">,
+		params: RequestBody<"vaults", "callTool">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "callTool">>, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "callTool", "vault_id">,
+		params: RequestBody<"vaults", "callTool">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "callTool">, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "callTool", "vault_id">,
+		params: RequestBody<"vaults", "callTool">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"vaults", "callTool"> | WithResponse<EndpointSuccess<"vaults", "callTool">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("vaults", "callTool", { vault_id: vaultId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.toolCalls.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.toolCalls.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.vaults.callTool({
+									params: pathParams,
+									payload: requestPayload("vaults", "callTool", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "callTool" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectVaultsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly catalogCredentials: EffectVaultsCatalogCredentialsResource
 	readonly connectSessions: EffectVaultsConnectSessionsResource
 	readonly credentials: EffectVaultsCredentialsResource
+	readonly toolCalls: EffectVaultsToolCallsResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.catalogCredentials = new EffectVaultsCatalogCredentialsResource(runtime)
 		this.connectSessions = new EffectVaultsConnectSessionsResource(runtime)
 		this.credentials = new EffectVaultsCredentialsResource(runtime)
+		this.toolCalls = new EffectVaultsToolCallsResource(runtime)
 	}
 
 	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */

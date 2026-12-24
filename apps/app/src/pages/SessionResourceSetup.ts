@@ -1,7 +1,7 @@
 import { agentWrites, environmentWrites } from "../resource-writes-api.ts"
-import { AGENT_HARNESSES, DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { DEFAULT_AGENT_HARNESS } from "@checkfu/sdk/AgentInput"
 import { AgentHarness, ProviderCredentialId } from "@checkfu/sdk/Schemas"
-import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -18,7 +18,6 @@ import {
 } from "../effect-ui/AgentData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
-import { harnessLabels } from "../harness-labels.ts"
 import { FocusSetupHeading } from "./SessionWorkspaceSetup.ts"
 import { SetupChoice, SetupDraft } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
@@ -86,7 +85,6 @@ const proposedName = (kind: Kind) => (kind === "agent" ? "Assistant" : "Workspac
 const SetupDraftChange = { kind: Kind, state: SetupDraft }
 const Message = UiSchema.TaggedEnum({
 	ChangedName: { name: Schema.String },
-	ChangedHarness: { harness: AgentHarness },
 	ChangedModel: { model: Schema.String },
 	ChangedCredential: { credential: ModelCredential },
 	ChangedInstructions: { instructions: Schema.String },
@@ -262,10 +260,6 @@ export const SessionResourceSetup = Html.component({
 		},
 		update: {
 			ChangedName: ($, { name }) => reportDraft($, $.evolve({ name })),
-			ChangedHarness: ($, { harness }) =>
-				harness === $.model.harness
-					? $.model
-					: reportDraft($, $.evolve({ harness, model: "", modelSearch: "", credential: null })),
 			ChangedModel: ($, { model }) =>
 				reportDraft($, $.evolve({ model, modelSearch: model.trim() })),
 			ChangedCredential: ($, { credential }) => reportDraft($, $.evolve({ credential })),
@@ -463,26 +457,6 @@ export const SessionResourceSetup = Html.component({
 										.on("input", ({ value }) => Message.ChangedName({ name: value })),
 								],
 							),
-							agent
-								? Field(h, { id: "session-setup-harness", label: "Harness" }, (attrs) => [
-										Select(h)
-											.attrs(attrs)
-											.value(harness)
-											.on("change", ({ value }) =>
-												isAgentHarness(value)
-													? Message.ChangedHarness({ harness: value })
-													: undefined,
-											)
-											.children(
-												AGENT_HARNESSES.map((option) =>
-													h.option
-														.key(option)
-														.attr("value", option)
-														.children(harnessLabels[option]),
-												),
-											),
-									])
-								: null,
 							agent
 								? Field(
 										h,

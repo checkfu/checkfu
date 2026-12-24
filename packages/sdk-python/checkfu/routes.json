@@ -59,6 +59,8 @@
 	"agents.retrieve": ["GET", "/v1/agents/{agent_id}", "query", false],
 	"agents.update": ["POST", "/v1/agents/{agent_id}", "body", false],
 	"agents.versions.list": ["GET", "/v1/agents/{agent_id}/versions", "query", false],
+	"agents.put_by_key": ["PUT", "/v1/agents/by-key/{key}", "body", false],
+	"agents.get_by_key": ["GET", "/v1/agents/by-key/{key}", "query", false],
 	"agents.publish": ["POST", "/v1/agents/{agent_id}/publish", "body", false],
 	"agents.rollback": ["POST", "/v1/agents/{agent_id}/rollback", "body", false],
 	"agents.archive": ["POST", "/v1/agents/{agent_id}/archive", "query", false],
@@ -260,6 +262,7 @@
 	"eval_sets.list": ["GET", "/v1/eval_sets", "query", false],
 	"eval_sets.retrieve": ["GET", "/v1/eval_sets/{eval_set_id}", "query", false],
 	"eval_sets.update": ["POST", "/v1/eval_sets/{eval_set_id}", "body", false],
+	"eval_sets.delete": ["DELETE", "/v1/eval_sets/{eval_set_id}", "query", false],
 	"eval_runs.create": ["POST", "/v1/eval_runs", "body", false],
 	"eval_sets.runs.list": ["GET", "/v1/eval_sets/{eval_set_id}/runs", "query", false],
 	"eval_runs.retrieve": ["GET", "/v1/eval_runs/{eval_run_id}", "query", false],
@@ -552,6 +555,7 @@
 		"body",
 		false
 	],
+	"vaults.tool_calls.create": ["POST", "/v1/vaults/{vault_id}/tool_calls", "body", false],
 	"vaults.credentials.retrieve": [
 		"GET",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}",

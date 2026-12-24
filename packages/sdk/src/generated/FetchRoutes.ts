@@ -11,6 +11,8 @@ export const agentsCreateProfile =
 	"agents.createProfile POST /v1/agents/{agent_id}/profiles 24" as SdkFetchRoute<"agents.createProfile">
 export const agentsExperiment =
 	"agents.experiment GET /v1/agents/{agent_id}/experiment 0 experiment_id" as SdkFetchRoute<"agents.experiment">
+export const agentsGetByKey =
+	"agents.getByKey GET /v1/agents/by-key/{key} 0" as SdkFetchRoute<"agents.getByKey">
 export const agentsGetProfile =
 	"agents.getProfile GET /v1/agents/{agent_id}/profiles/{name} 0" as SdkFetchRoute<"agents.getProfile">
 export const agentsList =
@@ -23,6 +25,8 @@ export const agentsMoveProfile =
 	"agents.moveProfile POST /v1/agents/{agent_id}/profiles/{name} 24" as SdkFetchRoute<"agents.moveProfile">
 export const agentsPublish =
 	"agents.publish POST /v1/agents/{agent_id}/publish 8" as SdkFetchRoute<"agents.publish">
+export const agentsPutByKey =
+	"agents.putByKey PUT /v1/agents/by-key/{key} 24" as SdkFetchRoute<"agents.putByKey">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
 export const agentsRollback =
@@ -66,9 +70,9 @@ export const artifactsVersionsList =
 export const artifactsVersionsRetrieve =
 	"artifacts.versions.retrieve GET /v1/artifacts/{artifact_id}/versions/{version} 0" as SdkFetchRoute<"artifacts.versions.retrieve">
 export const auditExport =
-	"audit.export GET /v1/audit/export 0 action" as SdkFetchRoute<"audit.export">
+	"audit.export GET /v1/audit/export 0 action actor_id resource_id from to" as SdkFetchRoute<"audit.export">
 export const auditList =
-	"audit.list GET /v1/audit 0 action limit page" as SdkFetchRoute<"audit.list">
+	"audit.list GET /v1/audit 0 action actor_id resource_id from to limit page" as SdkFetchRoute<"audit.list">
 export const auditVerify = "audit.verify GET /v1/audit/verify 0" as SdkFetchRoute<"audit.verify">
 export const automationRunsBatchItems =
 	"automationRuns.batchItems GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items 0 visit status page limit" as SdkFetchRoute<"automationRuns.batchItems">
@@ -205,6 +209,8 @@ export const evalRunsRetrieve =
 	"evalRuns.retrieve GET /v1/eval_runs/{eval_run_id} 0" as SdkFetchRoute<"evalRuns.retrieve">
 export const evalSetsCreate =
 	"evalSets.create POST /v1/eval_sets 24" as SdkFetchRoute<"evalSets.create">
+export const evalSetsDelete =
+	"evalSets.delete DELETE /v1/eval_sets/{eval_set_id} 0" as SdkFetchRoute<"evalSets.delete">
 export const evalSetsList =
 	"evalSets.list GET /v1/eval_sets 0 page limit" as SdkFetchRoute<"evalSets.list">
 export const evalSetsRetrieve =
@@ -494,6 +500,8 @@ export const vaultsCredentialsRetrieve =
 	"vaults.credentials.retrieve GET /v1/vaults/{vault_id}/credentials/{credential_id} 0" as SdkFetchRoute<"vaults.credentials.retrieve">
 export const vaultsCredentialsUpdate =
 	"vaults.credentials.update POST /v1/vaults/{vault_id}/credentials/{credential_id} 24" as SdkFetchRoute<"vaults.credentials.update">
+export const vaultsToolCallsCreate =
+	"vaults.toolCalls.create POST /v1/vaults/{vault_id}/tool_calls 24" as SdkFetchRoute<"vaults.toolCalls.create">
 export const webhooksCreate =
 	"webhooks.create POST /v1/webhooks 26" as SdkFetchRoute<"webhooks.create">
 export const webhooksDelete =

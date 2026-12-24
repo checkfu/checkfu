@@ -108,6 +108,7 @@ import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { dashboardSession } from "./Http/ApiKeyAuth.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { FailedKeyLimiterLive } from "./Http/FailedAuthentication.ts"
+import { VaultToolCallerLive } from "./Connection/VaultToolCall.ts"
 import { WorkspaceRateLimiterLive } from "./Http/WorkspaceRateLimit.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
@@ -393,6 +394,7 @@ const apiWorkerGraph = Layer.mergeAll(
 	CallerKeysLive,
 	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
+	VaultToolCallerLive,
 	WorkflowCodeLive,
 	WorkflowOutputsLive,
 	AutomationHttpRuntimeLive,

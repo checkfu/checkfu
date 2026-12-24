@@ -21,6 +21,8 @@ export type AgentMessageParams = PromiseOperationTypes["agents.message"]["body"]
 export type AgentMoveProfileParams = PromiseOperationTypes["agents.moveProfile"]["body"]
 /** Parameters for `agents.publish`. */
 export type AgentPublishParams = PromiseOperationTypes["agents.publish"]["body"]
+/** Parameters for `agents.putByKey`. */
+export type AgentPutByKeyParams = PromiseOperationTypes["agents.putByKey"]["body"]
 /** Parameters for `agents.retrieve`. */
 export type AgentRetrieveParams = PromiseOperationTypes["agents.retrieve"]["query"]
 /** Parameters for `agents.rollback`. */
@@ -398,6 +400,8 @@ export type VaultCredentialsRetrieveParams = {
 export type VaultCredentialsUpdateParams = {
 	readonly vault_id: PromiseOperationTypes["vaults.credentials.update"]["path"]["vault_id"]
 } & PromiseOperationTypes["vaults.credentials.update"]["body"]
+/** Parameters for `vaults.toolCalls.create`. */
+export type VaultToolCallsCreateParams = PromiseOperationTypes["vaults.toolCalls.create"]["body"]
 /** Parameters for `webhooks.create`. */
 export type WebhookCreateParams = PromiseOperationTypes["webhooks.create"]["body"]
 /** Parameters for `webhooks.list`. */
@@ -435,6 +439,7 @@ export interface ParamsByOperation {
 	readonly "agents.message": AgentMessageParams
 	readonly "agents.moveProfile": AgentMoveProfileParams
 	readonly "agents.publish": AgentPublishParams
+	readonly "agents.putByKey": AgentPutByKeyParams
 	readonly "agents.retrieve": AgentRetrieveParams
 	readonly "agents.rollback": AgentRollbackParams
 	readonly "agents.suggestInstructions": AgentSuggestInstructionsParams
@@ -587,6 +592,7 @@ export interface ParamsByOperation {
 	readonly "vaults.credentials.create": VaultCredentialsCreateParams
 	readonly "vaults.credentials.list": VaultCredentialsListParams
 	readonly "vaults.credentials.update": VaultCredentialsUpdateParams
+	readonly "vaults.toolCalls.create": VaultToolCallsCreateParams
 	readonly "webhooks.create": WebhookCreateParams
 	readonly "webhooks.list": WebhookListParams
 	readonly "webhooks.update": WebhookUpdateParams

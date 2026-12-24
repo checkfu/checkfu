@@ -10,7 +10,7 @@ import { Schema } from "effect"
 import { ListModels, RefreshModels } from "../effect-ui/AgentData.ts"
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { agentEffortLabels } from "../harness-labels.ts"
+import { agentEffortLabels } from "../effort-labels.ts"
 import { SessionOverrideChange, SessionOverrideDraft } from "../session-agent-settings.ts"
 
 const styles = stylex.create({ fields: { display: "grid", gap: space.lg, minWidth: 0 } })

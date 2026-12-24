@@ -332,6 +332,19 @@ assert.deepEqual(
 	[2, 1],
 )
 await listed(["agents", "list", "--limit", "100"], agent.id)
+const supportAgent = [
+	"agents",
+	"put-by-key",
+	"--key",
+	"cli-support",
+	"--name",
+	"Keyed",
+	"--model",
+	"gpt-4o-mini",
+]
+const keyedAgent = await run(supportAgent)
+assert.deepEqual(await run(supportAgent), keyedAgent)
+assert.deepEqual(await run(["agents", "get-by-key", "--key", "cli-support"]), keyedAgent)
 const drafting = await run(["agents", "create", "--name", "CLI draft", "--model", "gpt-4o-mini"])
 const draftingId = ["--agent-id", drafting.id]
 await fails(["agents", "publish", ...draftingId], 5, /409/)
@@ -602,6 +615,19 @@ assert.equal(
 )
 await listed(["vaults:credentials", "list", ...vaultId], credential.id)
 await run(["vaults:credentials", "archive", ...credentialId])
+await fails(
+	[
+		"vaults:tool-calls",
+		"create",
+		...credentialId,
+		"--mcp-server-url",
+		"https://mcp.example.com/mcp",
+		"--name",
+		"search",
+	],
+	4,
+	/404/,
+)
 await run(["vaults:credentials", "delete", ...credentialId])
 
 const providerKey = await run(["provider-credentials", "create"], {
@@ -921,6 +947,12 @@ assert.deepEqual(
 	(await run(["eval-sets:runs", "list", "--eval-set-id", evalSet.id])).data.map(({ id }) => id),
 	[trialRun.id, evalRun.id],
 )
+const spareSet = await run(["eval-sets", "create", "--name", "CLI spare"], {
+	cases: [{ id: "one", input: "Say yes", expected: "yes" }],
+	graders: [{ type: "contains" }],
+})
+assert.equal((await run(["eval-sets", "delete", "--eval-set-id", spareSet.id])).id, spareSet.id)
+await fails(["eval-sets", "retrieve", "--eval-set-id", spareSet.id], 4, /404/)
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
 await fails(

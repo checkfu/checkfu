@@ -1,4 +1,5 @@
 import { AuditRecord, AuditRecordId } from "@checkfu/sdk/Schemas"
+import type { AuditFilterQuery } from "@checkfu/sdk/Api"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -13,6 +14,7 @@ import {
 } from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { AuditFilter } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -39,6 +41,20 @@ const toAuditRecord = (row: StoredAuditRow): AuditRecord => ({
 	content_hash: row.content_hash,
 	head_hash: row.head_hash,
 	occurred_at: DateTime.makeUnsafe(row.occurred_at_ms),
+})
+
+const auditFilter = ({
+	from,
+	to,
+	action,
+	actor_id,
+	resource_id,
+}: typeof AuditFilterQuery.Type): AuditFilter => ({
+	...(action === undefined ? {} : { action }),
+	...(actor_id === undefined ? {} : { actor_id }),
+	...(resource_id === undefined ? {} : { resource_id }),
+	...(from === undefined ? {} : { from_ms: DateTime.toEpochMillis(from) }),
+	...(to === undefined ? {} : { to_ms: DateTime.toEpochMillis(to) }),
 })
 
 const encodeAuditExportPageChunk = (
@@ -78,7 +94,7 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 							)
 						}
 						const result = yield* store.list(workspaceId, {
-							...(query.action === undefined ? {} : { action: query.action }),
+							...auditFilter(query),
 							...(query.limit === undefined ? {} : { limit: query.limit }),
 							...(page === undefined ? {} : { page }),
 						})
@@ -98,7 +114,7 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 						const workspaceId = yield* CurrentWorkspace
 						const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
 						const firstPage = yield* store.listChronologicalPage(workspaceId, {
-							...(query.action === undefined ? {} : { action: query.action }),
+							...auditFilter(query),
 							limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
 						})
 						type ExportStreamState =
@@ -152,7 +168,7 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 								}
 								return store
 									.listChronologicalPage(workspaceId, {
-										...(query.action === undefined ? {} : { action: query.action }),
+										...auditFilter(query),
 										after_sequence: state.afterSequence,
 										limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
 									})

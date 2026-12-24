@@ -47,6 +47,19 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 - `checkout` takes a branch, a commit (`{ type: "commit", sha }`) or a pull request (`{ type: "pull_request", number: 12 }`). A pull request's newest commit is checked out on the local branch `pull/12`, also when it comes from a fork. Pushing that branch creates a branch in the mounted repository; it does not update the pull request.
 - The Environment must permit `github.com` (default `unrestricted` networking allows it; under `limited` networking, add `github.com` to `allowed_hosts`). See [Environments](/concepts/environments).
 
+## Commit as the agent
+
+Commits carry the author `Checkfu <agent@checkfu.com>`. Set `git_identity: { name, email }` on the Agent to use another author and committer. `null` clears it. Checkfu's own workspace saves keep Checkfu's identity.
+
+## Hand over a whole task
+
+`POST /v1/coding_tasks` starts a Session for one task on one repository and keeps track of its result. It takes the `agent`, the `repository` URL, the `task`, a `mode` and `budget_micro_usd`, which caps model requests; machine time is billed separately. Send an `Idempotency-Key` to find the same task again after a lost answer.
+
+- `mode: "patch"` mounts the repository read-only. Read the change from `GET /v1/coding_tasks/{session_id}/artifacts`: `kind=diff` is for `git apply`, `kind=patch` for `git am`. Uncommitted edits are left out.
+- `mode: "pr"` lets the agent push its branch and open a pull request with the credential you give it. The agent reports the address. A finished run does not promise a pull request, so check the address before you use it.
+
+`GET /v1/coding_tasks/{session_id}` tells a pause from a finished task. Subscribe to the `session.status_idled` and `session.status_terminated` [webhooks](/concepts/webhooks) instead of polling. After the task finishes, wait for the artifacts to leave `pending`.
+
 ## What the agent can access
 
 Checkfu injects the token at the egress proxy for:

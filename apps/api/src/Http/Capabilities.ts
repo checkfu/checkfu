@@ -7,6 +7,8 @@ import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
 
 /** What this release can do on every deployment. A name is never removed or renamed. */
 const RELEASE_CAPABILITIES = [
+	"agent_keys",
+	"audit_filters",
 	"checkout_pull_request",
 	"context_report",
 	"decisions",
@@ -22,6 +24,7 @@ const RELEASE_CAPABILITIES = [
 	"subagent_events",
 	"thinking_text",
 	"turn_cost",
+	"vault_tool_calls",
 	"workspace_edit",
 	"workspace_write",
 ]

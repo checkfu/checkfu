@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -378,6 +379,37 @@ describe("Named API keys", () => {
 				expect(audit.data.at(-4)?.detail).toEqual({ vault_id: vault.id, secret_replaced: true })
 				expect(JSON.stringify(audit)).not.toContain("do-not-leak")
 				expect((yield* call("GET", "/v1/audit/verify")).body).toMatchObject({ valid: true })
+
+				type Records = ReadonlyArray<{ readonly action: string; readonly occurred_at: string }>
+				const actions = (records: Records) => records.map(({ action }) => action)
+				const filtered = (query: string) =>
+					Effect.map(
+						call("GET", `/v1/audit?${query}`),
+						({ body }) => (body as { readonly data: Records }).data,
+					)
+				expect(actions(yield* filtered(`actor_id=root&resource_id=${key.id}`))).toEqual([
+					"api_key.archived",
+					"api_key.created",
+				])
+				const paged = yield* call("GET", `/v1/audit?resource_id=${credentialId}&limit=3`)
+				expect((paged.body as { readonly data: Records }).data).toHaveLength(3)
+				const after = (paged.body as { readonly next_page: string }).next_page
+				expect(actions(yield* filtered(`resource_id=${credentialId}&page=${after}`))).toEqual([
+					"vault_credential.created",
+				])
+				const newest = (yield* filtered("limit=1"))[0]?.occurred_at ?? ""
+				const later = DateTime.formatIso(
+					DateTime.add(DateTime.makeUnsafe(newest), { milliseconds: 1 }),
+				)
+				expect(yield* filtered(`from=${later}`)).toEqual([])
+				expect(yield* filtered(`to=${later}`)).toHaveLength(8)
+				expect((yield* filtered(`from=${newest}`)).length).toBeGreaterThan(0)
+				expect(actions(yield* filtered(`to=${newest}`))).not.toContain("api_key.archived")
+				const exported = yield* call("GET", `/v1/audit/export?resource_id=${vault.id}`)
+				expect(actions((exported.body as { readonly records: Records }).records)).toEqual([
+					"vault.created",
+					"vault.deleted",
+				])
 			}),
 		)
 	})

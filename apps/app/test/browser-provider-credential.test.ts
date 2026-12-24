@@ -342,17 +342,6 @@ it.skipIf(!required && !chrome)(
 						)
 						await until(
 							() =>
-								evaluate<boolean>(`(() => {
-									const field = ${control("Harness")};
-									if (!field) return false;
-									field.value = "pi";
-									field.dispatchEvent(new Event("change", { bubbles: true }));
-									return true;
-								})()`),
-							"Pi harness option",
-						)
-						await until(
-							() =>
 								evaluate<boolean>(
 									`(${control("Model credential")})?.value === ${JSON.stringify(credential)}`,
 								),
@@ -402,14 +391,13 @@ it.skipIf(!required && !chrome)(
 						expect(creates).toEqual([credential, editorCredential])
 						expect(
 							await evaluate(`[location.pathname, performance.timeOrigin, ${control("Name")}.value,
-								${control("Model")}.value, ${control("Harness")}.value, ${control("System prompt")}.value,
+								${control("Model")}.value, ${control("System prompt")}.value,
 								${control("Model credential")}.value]`),
 						).toEqual([
 							"/agents/new",
 							editorDocument,
 							agentName,
 							"gpt-5.4",
-							"pi",
 							agentInstructions,
 							editorCredential,
 						])
