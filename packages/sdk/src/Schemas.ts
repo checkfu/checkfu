@@ -2494,6 +2494,12 @@ export const SessionSnapshot = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+	stopping: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events.",
+		}),
+	),
 })
 export type SessionSnapshot = typeof SessionSnapshot.Type
 

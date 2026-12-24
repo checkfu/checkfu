@@ -8053,7 +8053,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "80aece007c963d41842f8d70f85d18defe39c7db82cc3495dfdb89589689af3c"
+						"schemaHash": "1aeffdd8e039270fe1d5821d468499b8b9fc967e9800698491f386b9fe85dbed"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8121,6 +8121,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -8144,7 +8145,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17828,6 +17829,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -17851,7 +17853,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17942,6 +17944,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -17965,7 +17968,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18041,6 +18044,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -18064,7 +18068,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18334,6 +18338,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -18357,7 +18362,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18629,6 +18634,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -18652,7 +18658,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19107,6 +19113,7 @@
 							"runtime",
 							"services",
 							"status",
+							"stopping",
 							"title",
 							"turn",
 							"type",
@@ -19130,7 +19137,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "95ef65d2bf3eb2ad124c5e5d3810967941bba3c1db8d683357efd36458f8bbee"
+						"schemaHash": "dd2c14ae42d54892a4ced6a7f5e44e011cc338a57a3a9b4ea94895a98bc83a44"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
