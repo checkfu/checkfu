@@ -46,6 +46,22 @@ const makeObjects = () => {
 	return { forSession, restart: () => controllers.clear() }
 }
 
+it("starts on storage that nothing was ever written to", async () => {
+	const { sql } = makeTestDoSql()
+	let alarm: number | null = null
+	const object = makeSessionObjectController({
+		sql,
+		alarmPlatform: {
+			getAlarm: () => alarm,
+			setAlarm: (at) => {
+				alarm = at
+			},
+		},
+	})
+	await object.resume(1000)
+	expect(alarm).toBeNull()
+})
+
 describe.each(["patchDetails", "beginPublish"] as const)("a session cut at %s", (step) => {
 	it.each(["restarts", "fails"] as const)(
 		"is opened again by a retry when its object %s",

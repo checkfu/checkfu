@@ -13876,7 +13876,10 @@ export const UpdateBudgetBody = Schema.Struct({
 		BudgetName.check(isNotBlank("Budget name")).annotate({ description: "Updated budget name." }),
 	),
 	soft_limit: Schema.optionalKey(
-		NonNegativeInt.annotate({ description: "Updated soft threshold in metric units." }),
+		NonNegativeInt.annotate({
+			description:
+				"Updated soft threshold in metric units. Left out, a threshold at the default 80% of the old hard_limit moves to 80% of the new one, and any other value stays unless hard_limit is lower.",
+		}),
 	),
 	hard_limit: Schema.optionalKey(
 		PositiveInt.annotate({ description: "Updated hard threshold in metric units." }),
@@ -13920,7 +13923,10 @@ const Budgets = HttpApiGroup.make("budgets")
 			error: [...HandlerErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "List budgets")
-			.annotate(OpenApi.Description, "List budgets in the current workspace in creation order.")
+			.annotate(
+				OpenApi.Description,
+				"List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "list",

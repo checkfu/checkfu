@@ -46,7 +46,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
-import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { rowNumber, rowString, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import {
 	TurnTelemetryCaller,
@@ -682,10 +682,12 @@ export const makeSessionObjectController = (
 	}
 
 	const pendingCreation = () => {
-		const job = alarms()
-			.list()
-			.find((candidate) => candidate.jobId === CREATION_JOB_ID)
-		return job === undefined ? undefined : decodeCreationPayload(job.payloadJson)
+		const job = sqlOne(
+			options.sql,
+			"SELECT payload_json FROM alarm_jobs WHERE job_id = ?",
+			CREATION_JOB_ID,
+		)
+		return job === undefined ? undefined : decodeCreationPayload(rowString(job, "payload_json"))
 	}
 
 	const eraseObject = async () => {
