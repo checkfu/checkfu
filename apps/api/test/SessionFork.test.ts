@@ -766,7 +766,6 @@ describe("Session fork conversation", () => {
 					const source = yield* createIdleSession(fetch)
 					yield* sendAndSettle(fetch, source.id, ["One"], 1)
 					const chosen = yield* post(`/v1/sessions/${source.id}/runtime`, {
-						harness: "pi",
 						model: "claude-opus-4-8",
 					})
 					expect(chosen.status).toBe(200)
@@ -920,7 +919,6 @@ describe("Session fork conversation", () => {
 					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
 					expect(
 						(yield* post(`/v1/sessions/${source.id}/runtime`, {
-							harness: "pi",
 							model: "claude-sonnet-5-5",
 						})).status,
 					).toBe(200)
@@ -971,7 +969,6 @@ describe("Session fork conversation", () => {
 					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
 					expect(
 						(yield* post(`/v1/sessions/${source.id}/runtime`, {
-							harness: "pi",
 							model: "claude-sonnet-5-5",
 						})).status,
 					).toBe(200)
