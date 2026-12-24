@@ -441,17 +441,6 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 					Math.max(1, Math.min(limit, 500)),
 				).map(decodeFiring)
 
-	const eraseRuntimeTables = (): void => {
-		sql.exec("DELETE FROM automation_details")
-		sql.exec("DELETE FROM automation_versions")
-		sql.exec("DELETE FROM automation_draft")
-		sql.exec("DELETE FROM automation_state_kv")
-		sql.exec("DELETE FROM automation_sample_pin")
-		sql.exec("DELETE FROM automation_decision_feedback")
-		sql.exec("DELETE FROM automation_session_cursors")
-		sql.exec("DELETE FROM mcp_event_firings")
-	}
-
 	return {
 		getDetails,
 		patchDetails,
@@ -476,7 +465,6 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		redactMcpEventFiring,
 		eraseMcpEventFiring,
 		listMcpEventFirings,
-		eraseRuntimeTables,
 	}
 }
 

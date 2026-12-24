@@ -143,6 +143,20 @@ type Publication = RevisionGuard & {
 	readonly draft?: DraftGuard
 }
 
+const ERASED_TABLES = [
+	"automation_meta",
+	"automation_details",
+	"automation_versions",
+	"automation_draft",
+	"automation_state_kv",
+	"automation_sample_pin",
+	"automation_decision_feedback",
+	"automation_session_cursors",
+	"mcp_event_firings",
+	"polling_cursors",
+	"admission_runs",
+]
+
 export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) => {
 	// Only live calls can finish writing. After a restart the next read can safely repair the index.
 	let platformWriters = 0
@@ -494,11 +508,14 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {
-			runtimeStore.eraseRuntimeTables()
-			sql.exec("DELETE FROM polling_cursors")
-			sql.exec("DELETE FROM admission_runs")
 			sql.exec("DELETE FROM alarm_jobs")
-			sql.exec("DELETE FROM automation_meta")
+			for (const table of ERASED_TABLES) {
+				sql.exec(`DELETE FROM ${table}`)
+				// Refuses whatever a run or a request still at work writes later.
+				sql.exec(
+					`CREATE TRIGGER IF NOT EXISTS erased_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'automation erased'); END`,
+				)
+			}
 		})
 	}
 
