@@ -1606,6 +1606,7 @@ export const StopReason = Schema.Struct({
 		"budget_reached",
 		"budget_unavailable",
 		"refusal",
+		"tool_limit",
 	]),
 })
 export type StopReason = typeof StopReason.Type

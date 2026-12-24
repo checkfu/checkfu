@@ -160593,6 +160593,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -161526,6 +161527,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -162433,6 +162435,7 @@
 																"budget_reached",
 																"budget_unavailable",
 																"refusal",
+																"tool_limit",
 																"requires_action"
 															]
 														},
@@ -170036,6 +170039,7 @@
 																			"budget_reached",
 																			"budget_unavailable",
 																			"refusal",
+																			"tool_limit",
 																			"requires_action"
 																		]
 																	},
@@ -229216,7 +229220,8 @@
 													"retries_exhausted",
 													"budget_reached",
 													"budget_unavailable",
-													"refusal"
+													"refusal",
+													"tool_limit"
 												]
 											}
 										},
@@ -230078,7 +230083,8 @@
 											"retries_exhausted",
 											"budget_reached",
 											"budget_unavailable",
-											"refusal"
+											"refusal",
+											"tool_limit"
 										]
 									}
 								},

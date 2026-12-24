@@ -3112,7 +3112,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "4c77315f0a032632313082674e183a45a7cba631a8cdcd1cbd767ef7f3c79cf4"
+						"schemaHash": "225011feb305c4a9284bf4345fa588516eba3e27d060c5d2078196ece76f5113"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3205,7 +3205,7 @@
 							"trigger",
 							"type"
 						],
-						"schemaHash": "cecd72999c5724407f5a941d2cd523364a5784a81c5239b574e41baf5f0c6188"
+						"schemaHash": "9a56734a5fa16ecd4d1720cbf82534d60dc9e81fdc1122a0fb171e2ef90bc808"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3839,7 +3839,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "4c77315f0a032632313082674e183a45a7cba631a8cdcd1cbd767ef7f3c79cf4"
+						"schemaHash": "225011feb305c4a9284bf4345fa588516eba3e27d060c5d2078196ece76f5113"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3932,7 +3932,7 @@
 							"trigger",
 							"type"
 						],
-						"schemaHash": "cecd72999c5724407f5a941d2cd523364a5784a81c5239b574e41baf5f0c6188"
+						"schemaHash": "9a56734a5fa16ecd4d1720cbf82534d60dc9e81fdc1122a0fb171e2ef90bc808"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22058,7 +22058,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "edc3c0e5e80e65ee95056fa1038ca9491b89b642689ac4ab863f7dbe8ebd4007"
+				"schemaHash": "9852d1fdca626f542dcee2d92496112894bf3475c9ff070a203b3b9ab5cd05c5"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -22137,7 +22137,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "acd62cefc32eebd469f8f3175b4702df7fd645a5095afc3cdf67a39e291dbcca"
+				"schemaHash": "4a08b53480e697a53c4ea37a00d06970ecf93eb9c0c47052e0837d55a04f67f1"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -22407,7 +22407,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "1d24495ab7325d1f2c7d6dc5a60519c5d795b7867082a4a5006e67e45fe83ef9"
+				"schemaHash": "9a53eb345d396e065244f9fcd50e3c3cc74119aa6d704045a536bcd998c9f5cb"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],

@@ -626,13 +626,15 @@ const normalizeIdleStopType = (
 	| "retries_exhausted"
 	| "budget_reached"
 	| "budget_unavailable"
-	| "refusal" => {
+	| "refusal"
+	| "tool_limit" => {
 	switch (value) {
 		case "interrupted":
 		case "retries_exhausted":
 		case "budget_reached":
 		case "budget_unavailable":
 		case "refusal":
+		case "tool_limit":
 			return value
 		default:
 			return "end_turn"

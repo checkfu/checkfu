@@ -9080,6 +9080,7 @@ export type JsonStopReason = {
 		| "budget_reached"
 		| "budget_unavailable"
 		| "refusal"
+		| "tool_limit"
 }
 export type JsonRequiresActionStopReason = {
 	readonly type: "requires_action"
@@ -11047,6 +11048,7 @@ export interface PromiseOperationTypes {
 						| "budget_reached"
 						| "budget_unavailable"
 						| "refusal"
+						| "tool_limit"
 						| "requires_action"
 						| null
 					readonly event_seq: number
@@ -11186,6 +11188,7 @@ export interface PromiseOperationTypes {
 					| "budget_reached"
 					| "budget_unavailable"
 					| "refusal"
+					| "tool_limit"
 					| "requires_action"
 					| null
 				readonly event_seq: number
@@ -12083,6 +12086,7 @@ export interface PromiseOperationTypes {
 						| "budget_reached"
 						| "budget_unavailable"
 						| "refusal"
+						| "tool_limit"
 						| "requires_action"
 						| null
 					readonly event_seq: number
@@ -12188,6 +12192,7 @@ export interface PromiseOperationTypes {
 					| "budget_reached"
 					| "budget_unavailable"
 					| "refusal"
+					| "tool_limit"
 					| "requires_action"
 					| null
 				readonly event_seq: number
