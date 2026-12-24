@@ -4537,6 +4537,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						type: "session_browser_live_view" as const,
 						url: tab.url,
 						expires_at: DateTime.makeUnsafe(nowMs + view.expires_in_ms),
+						tabs: view.tabs.map(({ id, url, page_url, title }) => ({
+							id,
+							url,
+							page_url: page_url ?? null,
+							title: title ?? null,
+						})),
 					}
 				}).pipe(handled),
 			)

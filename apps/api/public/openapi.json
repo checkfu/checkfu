@@ -101116,6 +101116,45 @@
 										},
 										"expires_at": {
 											"type": "string"
+										},
+										"tabs": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"url": {
+														"type": "string",
+														"description": "This tab's own live view, a bearer credential like the first."
+													},
+													"page_url": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The address of the page the tab shows."
+													},
+													"title": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The page's title."
+													}
+												},
+												"required": ["id", "url", "page_url", "title"],
+												"additionalProperties": false
+											}
 										}
 									},
 									"required": ["type", "url", "expires_at"],

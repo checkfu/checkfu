@@ -17819,9 +17819,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["expires_at", "type", "url"],
+						"fields": ["expires_at", "tabs", "type", "url"],
 						"requiredFields": ["expires_at", "type", "url"],
-						"schemaHash": "5f37b745a4f55e2b96285d4e8b5b21cc19a3c0734b744b011975519b0b7e1f99"
+						"schemaHash": "1bf52d5407784e431984ab163ef6946235c112920058d605cfbefe63e6848c3d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
