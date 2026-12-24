@@ -3,7 +3,9 @@ import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { fileURLToPath } from "node:url"
 import stylex from "@stylexjs/unplugin"
 import type { Plugin } from "vite"
-import { defineConfig } from "vitest/config"
+import { configDefaults, defineConfig } from "vitest/config"
+
+const PRODUCTION_BUILDS = "test/bundle-budget.test.ts"
 
 const compiler: unknown = stylex.vite({ devMode: "full", useCSSLayers: true })
 if (
@@ -68,7 +70,25 @@ const browserRuntime = (id: string) => {
 export default defineConfig({
 	test: {
 		tags: journeyTags,
-		globalSetup: ["test/helpers/MachineImages.ts"],
+		projects: [
+			{
+				extends: true,
+				test: {
+					name: "app",
+					globalSetup: ["test/helpers/MachineImages.ts"],
+					exclude: [...configDefaults.exclude, PRODUCTION_BUILDS],
+				},
+			},
+			// Two production builds need the cores the other files use, so they start after them.
+			{
+				extends: true,
+				test: {
+					name: "production-builds",
+					include: [PRODUCTION_BUILDS],
+					sequence: { groupOrder: 1 },
+				},
+			},
+		],
 	},
 	environments: {
 		client: {
