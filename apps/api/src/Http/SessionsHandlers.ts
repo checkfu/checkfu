@@ -43,7 +43,11 @@ import {
 	retiredModelMessage,
 } from "@checkfu/pi/providers"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
-import { configuredApiCustomProviders, replacementForRetired } from "../Pi/PiCatalog.ts"
+import {
+	configuredApiCustomProviders,
+	configuredProviderIds,
+	replacementForRetired,
+} from "../Pi/PiCatalog.ts"
 import {
 	ASK_USER_TOOL,
 	AskUserInput,
@@ -251,6 +255,7 @@ import {
 	recordCommandRejection,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
+import { requireBackupKey } from "./ModelFallbacks.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import { SessionBrowserSource } from "./SessionBrowserSource.ts"
@@ -1739,6 +1744,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const eventBus = yield* SessionEventBus
 		const resolveSessionTokenSecret = yield* makeSessionTokenSigningSecretResolver
 		const customProviders = yield* configuredApiCustomProviders
+		const configuredProviders = new Set(yield* configuredProviderIds)
 		const harness = yield* Harness
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
@@ -2134,6 +2140,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 				}
+				return resolved.provider
 			})
 
 		const checkOverrideModel = (
@@ -2142,11 +2149,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			agent: AgentVersionSnapshot,
 			workspaceId: WorkspaceId,
 		) =>
-			Effect.forEach(
-				[model, ...(model.fallbacks ?? [])],
-				({ id }) => checkRuntime(selectedHarness, id, agent, workspaceId),
-				{ discard: true },
-			)
+			Effect.gen(function* () {
+				yield* checkRuntime(selectedHarness, model.id, agent, workspaceId)
+				for (const { id } of model.fallbacks ?? []) {
+					const provider = yield* checkRuntime(selectedHarness, id, agent, workspaceId)
+					yield* requireBackupKey(
+						{ id, provider },
+						agent.model.provider_credential_id !== "",
+						configuredProviders,
+					)
+				}
+			})
 
 		/** A session's overrides with what is asked put over them, key by key, and checked. */
 		const mergeOverrides = (

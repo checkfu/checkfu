@@ -95,6 +95,7 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
+import { requireBackupKey } from "./ModelFallbacks.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
 import {
@@ -716,11 +717,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				({ id }) =>
 					Effect.gen(function* () {
 						yield* validateExecution({ id }, workspaceId)
-						if (
-							typeof model.provider_credential_id === "string" &&
-							(yield* providerForModel(id, workspaceId)) !==
-								(yield* providerForModel(model.id, workspaceId))
-						) {
+						const provider = yield* providerForModel(id, workspaceId)
+						const hasCredential = typeof model.provider_credential_id === "string"
+						yield* requireBackupKey({ id, provider }, hasCredential, configuredProviders)
+						if (hasCredential && provider !== (yield* providerForModel(model.id, workspaceId))) {
 							return yield* reject(
 								400,
 								`Fallback model "${id}" must use the provider of the agent's credential.`,
