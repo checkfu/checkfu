@@ -44,6 +44,7 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 ```
 
 - Pass `access: "read_only"` on the resource to allow `git fetch` and read-only API/GraphQL calls while blocking pushes and mutations.
+- `checkout` takes a branch, a commit (`{ type: "commit", sha }`) or a pull request (`{ type: "pull_request", number: 12 }`). A pull request's newest commit is checked out on the local branch `pull/12`, also when it comes from a fork. Pushing that branch creates a branch in the mounted repository; it does not update the pull request.
 - The Environment must permit `github.com` (default `unrestricted` networking allows it; under `limited` networking, add `github.com` to `allowed_hosts`). See [Environments](/concepts/environments).
 
 ## What the agent can access

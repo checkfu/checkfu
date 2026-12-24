@@ -124,6 +124,14 @@ describe("session resources", () => {
 		).toMatchObject({
 			checkout: { type: "commit", sha },
 		})
+		expect(checkoutOf("pull_request", " 12 ")).toEqual({
+			checkout: { type: "pull_request", number: 12 },
+		})
+		for (const wrong of ["", "0", "1.5", "#12"]) {
+			expect(checkoutOf("pull_request", wrong)).toEqual({
+				error: "Enter the pull request's number.",
+			})
+		}
 		for (const abbreviated of ["a1b2", "a1b2c3d", "a".repeat(39)]) {
 			expect(checkoutOf("commit", abbreviated)).toEqual({
 				error: "Enter the full 40-character commit ID.",
@@ -165,6 +173,14 @@ describe("session resources", () => {
 			checkout: sha,
 			token: "fixture",
 		})
+		for (const link of ["pull/12", "pull/12/files?w=1"]) {
+			expect(editRepositoryUrl(draft, `${draft.url}/${link}`)).toEqual({
+				url: draft.url,
+				checkoutKind: "pull_request",
+				checkout: "12",
+				token: "fixture",
+			})
+		}
 		expect(editRepositoryUrl({ ...draft, ...next }, "https://github.com/acme/web")).toEqual({
 			url: "https://github.com/acme/web",
 			checkoutKind: "default",
