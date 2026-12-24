@@ -36,6 +36,7 @@ import {
 	reusedKey,
 	rejectArchived,
 	requireEmptyBody,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, listPage, pageBytesWith } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -224,6 +225,9 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 									idempotency_fingerprint: identity.options.commandId,
 								}),
 					})
+					if (created.status === "erasing") {
+						return yield* rejectWorkspaceErasing(workspaceId)
+					}
 					if (created.status === "conflict" || created.status === "already_exists") {
 						return yield* reusedKey
 					}

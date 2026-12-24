@@ -1301,6 +1301,13 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							({ status }) => status,
 						)
 					expect(yield* refused(["not-a-model"])).toBe(400)
+					const keyless = yield* call("POST", path, {
+						model: { id: "gpt-4o-mini", fallbacks: [{ id: "openrouter/claude-sonnet-5-5" }] },
+					})
+					expect(keyless).toMatchObject({
+						status: 400,
+						body: { error: { message: expect.stringContaining("no key for openrouter") } },
+					})
 					expect(yield* refused(["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "claude-sonnet-5-5"])).toBe(
 						400,
 					)
