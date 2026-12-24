@@ -4899,7 +4899,7 @@ describe("Session model change", () => {
 						method: "POST",
 						path: `/v1/sessions/${id}/runtime`,
 						headers: AUTH_HEADERS,
-						body: { harness: "pi", model: "gpt-4o-mini" },
+						body: { model: "gpt-4o-mini" },
 					})
 					expect(changed.status).toBe(200)
 					expect(savedWorkspaces).toEqual(saved)
