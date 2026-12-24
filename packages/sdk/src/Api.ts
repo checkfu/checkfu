@@ -11387,6 +11387,7 @@ const Automations = HttpApiGroup.make("automations")
 	.middleware(Authentication)
 
 const apiKeys = ["root_key", "named_key"] as const
+const rootKey = ["root_key"] as const
 const linkLifetime = Schema.Int.check(Schema.isBetween({ minimum: 900, maximum: 86_400 })).annotate(
 	{
 		description: "Seconds until the link expires (900 to 86400)",
@@ -13582,12 +13583,14 @@ const Workspaces = HttpApiGroup.make("workspaces")
 				"x-checkfu-mcp": { name: "workspaces_updateWorkspace" },
 			}),
 	)
+	.annotateEndpoints(ApiAccess, apiKeys)
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/workspaces/:workspace_id/archive", {
 			params: workspaceParams,
 			success: Workspace,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
+			.annotate(ApiAccess, rootKey)
 			.annotate(OpenApi.Summary, "Archive a workspace")
 			.annotate(
 				OpenApi.Description,
@@ -13607,6 +13610,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			success: Workspace,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
+			.annotate(ApiAccess, rootKey)
 			.annotate(OpenApi.Summary, "Restore a workspace")
 			.annotate(OpenApi.Description, "Restore an archived workspace to active status.")
 			.annotate(OpenApi.Override, {
@@ -13623,6 +13627,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			success: DeletedWorkspace,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
+			.annotate(ApiAccess, rootKey)
 			.annotate(OpenApi.Summary, "Delete a workspace")
 			.annotate(
 				OpenApi.Description,
@@ -14289,8 +14294,6 @@ type CheckfuApiGroup =
 	| typeof HistoryStores
 	| typeof Runner
 
-const rootKey = ["root_key"] as const
-
 /** Complete Checkfu HTTP API definition aggregating all endpoint groups and middleware; each group says who may call it. */
 export const CheckfuApi: HttpApi.HttpApi<
 	"checkfu",
@@ -14305,7 +14308,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Invitation.annotateEndpoints(ApiAccess, ["invite_token"]),
 		InvitePage.annotateEndpoints(ApiAccess, ["anyone"]),
 		Members.annotateEndpoints(ApiAccess, rootKey),
-		Workspaces.annotateEndpoints(ApiAccess, apiKeys),
+		Workspaces,
 		ApiKeys.annotateEndpoints(ApiAccess, rootKey),
 		Custody.annotateEndpoints(ApiAccess, rootKey),
 		Budgets.annotateEndpoints(ApiAccess, apiKeys),
