@@ -3903,10 +3903,10 @@ describe("PiSession real Durable Object under workerd", () => {
 			expect(stops[4]).toBe("retries_exhausted")
 			expect(stops[9]).toBe("retries_exhausted")
 			expect(
-				stops.every((stop) =>
-					["end_turn", "retries_exhausted", "interrupted"].includes(String(stop)),
+				stops.filter(
+					(stop) => !["end_turn", "retries_exhausted", "interrupted"].includes(String(stop)),
 				),
-			).toBe(true)
+			).toEqual([])
 			expect(stops[11]).toBe("end_turn")
 			const firstPage = await apiJson<BatchItemPage>(`${itemsPath}?limit=5`)
 			expect(firstPage.body).toMatchObject({
