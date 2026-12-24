@@ -70,7 +70,7 @@ import {
 	TurnSteers,
 } from "./PiDocRegistry.ts"
 import { MCP_UNCONFIRMED_KEY, publishedIn } from "./PiMcpTypes.ts"
-import { machineTimeIn, outputCutIn } from "../Workspace/PiWorkspace.ts"
+import { machineTimeIn, outputCutIn, subagentSessionIn } from "../Workspace/PiWorkspace.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
 import { REQUEST_CONNECTION_TOOL, disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
@@ -437,6 +437,7 @@ const readTurnSnapshot = async (
 					const rejected = rejectionIn(message.details)
 					const published = publishedIn(message.details)
 					const machine = machineTimeIn(message.details)
+					const subagentSession = subagentSessionIn(message.details)
 					const truncated =
 						published === undefined
 							? cutBeforeStored(entry) ||
@@ -461,6 +462,7 @@ const readTurnSnapshot = async (
 							: {}),
 						...(rejected === undefined ? {} : { rejected }),
 						...(machine === undefined ? {} : { machine }),
+						...(subagentSession === undefined ? {} : { subagent_session_id: subagentSession }),
 						...(waitedOnAnAnswer(message.details) ? { use_published: true as const } : {}),
 					})
 				}

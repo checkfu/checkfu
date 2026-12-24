@@ -19,7 +19,7 @@ const NO_WORKSPACES: SessionWorkspacesService = {
 			duration_ms: 0,
 			output_excerpt: "",
 		}),
-	writeWorkspaceFile: () => Effect.undefined,
+	editWorkspaceFile: () => Effect.undefined,
 	restoreWorkspace: () => Effect.succeed({ status: "unknown_commit" }),
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
 	readOutputs: () => Effect.succeed([]),

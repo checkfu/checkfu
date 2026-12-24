@@ -10,6 +10,8 @@ export type WorkspaceToolCall = Required<PiToolCall>
 export type WorkspaceToolResult = Pick<PiToolResult, "content" | "isError"> & {
 	/** Set when the call ran in the session's machine. */
 	readonly machine?: MachineTime
+	/** Set when the call started a subagent: its session. */
+	readonly subagentSessionId?: string
 	/** Set when part of the call's output was left out. */
 	readonly truncated?: true
 }

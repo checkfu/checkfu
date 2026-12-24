@@ -4048,6 +4048,26 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					usage: { input_tokens: 0, output_tokens: 0 },
 				},
 			},
+			{
+				event: {
+					_tag: "session.subagent_idle",
+					subagent_session_id: "sess_child",
+					subagent_turn: 2,
+					subagent_stop_reason: { type: "end_turn" },
+					subagent_usage: { input_tokens: 3, output_tokens: 4 },
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_24`,
+					seq: 24,
+					type: "session.subagent_idle",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					subagent_session_id: "sess_child",
+					subagent_turn: 2,
+					subagent_stop_reason: { type: "end_turn" },
+					subagent_usage: { input_tokens: 3, output_tokens: 4 },
+				},
+			},
 		]
 
 		const expectedTags = [...SessionEventTypes.value.literals].toSorted()
