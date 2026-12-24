@@ -87,6 +87,9 @@ export type AdmissionEnd = "completed" | "failed" | "cancelled" | "unstarted"
 /** How long a run may take to start before an Automation at capacity checks that it did. */
 export const ADMISSION_CHECK_INTERVAL_MS = 5 * 60_000
 
+/** How long a finished run's slot answers a repeated start. Callers retry for days at most. */
+export const ADMISSION_KEPT_MS = 30 * 24 * 60 * 60_000
+
 export type AdmitRunResult =
 	| {
 			readonly admitted: true
@@ -321,6 +324,20 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		)
 	}
 
+	const pruneAdmissions = () => {
+		for (const row of sqlAll(
+			sql,
+			"SELECT run_id, slot_id FROM admission_runs WHERE status IN ('completed', 'failed', 'cancelled', 'unstarted') AND admitted_at < ? LIMIT 100",
+			now() - ADMISSION_KEPT_MS,
+		)) {
+			sql.exec("DELETE FROM admission_runs WHERE run_id = ?", rowString(row, "run_id"))
+			sql.exec(
+				"DELETE FROM polling_cursors WHERE cursor_key = ?",
+				rowNullableString(row, "slot_id"),
+			)
+		}
+	}
+
 	let checkedAt = 0
 	const atCapacity = (activeCount: number): AdmitRunResult => {
 		const ts = now()
@@ -435,6 +452,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 					runNumber,
 				)
 			}
+			pruneAdmissions()
 			sql.exec(
 				"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES (?, ?, 'running', ?, NULL)",
 				runId,

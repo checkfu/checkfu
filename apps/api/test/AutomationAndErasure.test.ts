@@ -28,6 +28,7 @@ import { makeAutomationModelService } from "../src/Workflow/AutomationModel.ts"
 import {
 	ARCHIVE_JOB,
 	makeAutomationRunStore,
+	ADMISSION_KEPT_MS,
 	makeAutomationStore,
 } from "../src/Workflow/AutomationStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
@@ -198,6 +199,38 @@ describe("AutomationDO and AutomationRunDO", () => {
 			expect(run.isDispatchClaimed("run_1/other/script-writes")).toBe(false)
 			run.eraseAll()
 			expect(run.isDispatchClaimed("run_1/write/script-writes")).toBe(false)
+		} finally {
+			close()
+		}
+	})
+
+	it("forgets a finished run's slot after its window, and never a running one", () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1_700_000_000_000
+		try {
+			const auto = makeAutomationStore(sql, () => clock)
+			auto.upsertConfig({
+				automationId: "auto_1",
+				tenantId: "ws_1",
+				name: "Minutely",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 3,
+			})
+			const slots = () =>
+				Array.from(sql.exec("SELECT slot_id FROM admission_runs ORDER BY slot_id"), (row) =>
+					String(row["slot_id"]),
+				)
+			auto.admitRun({ runId: "running", slotId: "a" })
+			auto.admitRun({ runId: "done", slotId: "b", platformAttempt: "attempt" })
+			auto.releaseRun("done", "completed")
+			clock += ADMISSION_KEPT_MS
+			auto.admitRun({ runId: "last_in_window", slotId: "c" })
+			expect(slots()).toEqual(["a", "b", "c"])
+			clock += 1
+			auto.admitRun({ runId: "next", slotId: "d" })
+			expect(slots()).toEqual(["a", "c", "d"])
+			expect(auto.getPollingCursor("b")).toBeNull()
 		} finally {
 			close()
 		}
