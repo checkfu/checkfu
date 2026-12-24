@@ -159,6 +159,8 @@ interface SaveInput {
 	readonly refName: string
 	readonly parentCommitId: string | null
 	readonly turn: number
+	/** Names the commit; by default, after the turn that wrote the files. */
+	readonly message?: string | undefined
 	readonly maxBytes: number
 }
 
@@ -194,7 +196,7 @@ export const saveLocalWorkspace = async (
 		{
 			refName: input.refName,
 			author: "workspace",
-			message: `Files written in turn ${input.turn}`,
+			message: input.message ?? `Files written in turn ${input.turn}`,
 			parentCommitId: input.parentCommitId,
 			replace: true,
 			localSaveId,

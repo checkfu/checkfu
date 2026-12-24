@@ -13266,7 +13266,7 @@ const sessionsSelectRuntimeCommand = CommandMake(
 			FlagWithDescription("Required. Session ID"),
 		),
 		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Required. Agent harness for future turns."),
+			FlagWithDescription("Only pi, which it is when left out."),
 			FlagOptional,
 		),
 		model: FlagString("model").pipe(
@@ -13280,7 +13280,7 @@ const sessionsSelectRuntimeCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsSelectRuntimeCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
+		"Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

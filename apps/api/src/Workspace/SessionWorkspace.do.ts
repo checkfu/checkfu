@@ -133,7 +133,13 @@ import {
 } from "./LocalWorkspaceSave.ts"
 import type { LocalSave } from "./LocalWorkspaceSave.ts"
 import { PENDING_SAVE_RETRY_MS, checkpointSave, finishPendingSave } from "./WorkspaceSave.ts"
-import { applyEdit, editRefusal, machineWriteRefusal, writeFileIn } from "./WorkspaceEdit.ts"
+import {
+	applyEdit,
+	editMessage,
+	editRefusal,
+	machineWriteRefusal,
+	writeFileIn,
+} from "./WorkspaceEdit.ts"
 import type { PathKinds, WorkspaceEdit } from "./WorkspaceEdit.ts"
 import type { WorkspaceSave, WorkspaceSaveStore } from "./WorkspaceSave.ts"
 import type {
@@ -1073,7 +1079,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 				}
 				// Files written before a machine starts are saved as the turn's commit, as a machine's are.
-				const saveLocalFiles = async (turn: number): Promise<void> => {
+				const saveLocalFiles = async (turn: number, message?: string): Promise<void> => {
 					if (machine.engaged() || !localIsAhead() || !(await bindStorage()) || !localIsAhead()) {
 						return
 					}
@@ -1096,6 +1102,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							refName: scope.refName,
 							parentCommitId: storage.kv.get<string>(AGENT_COMMIT) ?? null,
 							turn,
+							message,
 							maxBytes: MAX_COMMIT_BODY_BYTES,
 						},
 						{
@@ -1654,7 +1661,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					get: () => storage.kv.get<WorkspaceSave>(WORKSPACE_SAVE),
 					put: (save) => storage.kv.put(WORKSPACE_SAVE, save),
 				}
-				const saveTurn = async (turn: number, signal: AbortSignal): Promise<void> => {
+				const saveTurn = async (
+					turn: number,
+					signal: AbortSignal,
+					message?: string,
+				): Promise<void> => {
 					await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot, signal).catch(
 						(error: unknown) => {
 							if (!signal.aborted) {
@@ -1664,8 +1675,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						},
 					)
-					await saveLocalFiles(turn)
-					await machine.checkpoint(signal)
+					await saveLocalFiles(turn, message)
+					await machine.checkpoint(signal, message)
 					await recordCommit(turn, signal)
 				}
 				// A newer turn's own save covers a pending one, so the fence refuses this one then.
@@ -1712,7 +1723,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					),
 				)
 
-				const checkpointAt = (token: TurnToken) =>
+				const checkpointAt = (token: TurnToken, message?: string) =>
 					Effect.promise(async () => {
 						if (storage.kv.get(DISCARDED) !== true) {
 							await fence.save(token, async (signal) => {
@@ -1723,7 +1734,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								const ended = await checkpointSave(
 									saves,
 									token.turn,
-									(bounded) => saveTurn(token.turn, bounded),
+									(bounded) => saveTurn(token.turn, bounded, message),
 									signal,
 								)
 								if (ended._tag === "TimedOut") {
@@ -1799,7 +1810,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 							)
 						}),
-					checkpoint: checkpointAt,
+					checkpoint: (token: TurnToken) => checkpointAt(token),
 					// A person's edit comes between turns, so an interrupted last turn does not refuse it.
 					editFile: (token: TurnToken, edit: WorkspaceEdit): Effect.Effect<string | undefined> =>
 						Effect.promise(async () => {
@@ -1832,7 +1843,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}).pipe(
 							Effect.filterOrElse(
 								(refused) => refused !== undefined,
-								() => Effect.as(checkpointAt(token), undefined),
+								() => Effect.as(checkpointAt(token, editMessage(edit)), undefined),
 							),
 						),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>

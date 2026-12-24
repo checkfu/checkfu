@@ -4954,7 +4954,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
+	/** Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
 	selectRuntime(
 		sessionId: PromiseOperationTypes["sessions.selectRuntime"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.selectRuntime"]["body"],
@@ -15743,7 +15743,10 @@ export interface PromiseOperationTypes {
 	"sessions.selectRuntime": {
 		readonly path: { readonly session_id: string }
 		readonly query: never
-		readonly body: { readonly harness: "pi"; readonly model: string | JsonAgentModelInput }
+		readonly body: {
+			readonly harness?: "pi" | undefined
+			readonly model: string | JsonAgentModelInput
+		}
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>

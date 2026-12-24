@@ -105052,7 +105052,7 @@
 						}
 					}
 				},
-				"description": "Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
+				"description": "Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
 				"summary": "Select a session runtime",
 				"requestBody": {
 					"content": {
@@ -105063,7 +105063,7 @@
 									"harness": {
 										"type": "string",
 										"enum": ["pi"],
-										"description": "Agent harness for future turns."
+										"description": "Only pi, which it is when left out."
 									},
 									"model": {
 										"anyOf": [
@@ -105086,7 +105086,7 @@
 										"description": "Model for future turns: a model ID string or an object with an ID."
 									}
 								},
-								"required": ["harness", "model"],
+								"required": ["model"],
 								"additionalProperties": false
 							}
 						}

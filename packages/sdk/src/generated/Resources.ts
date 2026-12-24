@@ -13869,7 +13869,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
+	/** Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
 	selectRuntime(
 		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
 		params: RequestBody<"sessions", "selectRuntime">,

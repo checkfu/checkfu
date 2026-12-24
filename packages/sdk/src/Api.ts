@@ -8839,7 +8839,9 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("selectRuntime", "/v1/sessions/:session_id/runtime", {
 			params: sessionParams,
 			payload: Schema.Struct({
-				harness: AgentHarness.annotate({ description: "Agent harness for future turns." }),
+				harness: Schema.optionalKey(
+					AgentHarness.annotate({ description: "Only pi, which it is when left out." }),
+				),
 				model: Schema.Union([NonEmptyString, AgentModel]).annotate({
 					description: "Model for future turns: a model ID string or an object with an ID.",
 				}),
@@ -8850,7 +8852,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Select a session runtime")
 			.annotate(
 				OpenApi.Description,
-				"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
+				"Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",

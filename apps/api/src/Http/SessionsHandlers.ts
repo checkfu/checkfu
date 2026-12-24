@@ -36,7 +36,7 @@ import type {
 } from "@checkfu/domain/Session"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import { DEFAULT_AGENT_HARNESS, isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
 	MAX_MODEL_ID_LENGTH,
 	resolveModelSpecifier,
@@ -3615,7 +3615,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const model = normalizeAgentModel(payload.model)
-					const { harness: selectedHarness } = payload
+					const selectedHarness = payload.harness ?? DEFAULT_AGENT_HARNESS
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					if (current.status === "terminated") {
