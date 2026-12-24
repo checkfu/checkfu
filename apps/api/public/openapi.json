@@ -26289,7 +26289,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -28321,7 +28321,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 														},
 														"configs": {
 															"type": "array",
@@ -29613,7 +29613,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -31319,7 +31319,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -32996,7 +32996,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -35053,7 +35053,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 														},
 														"configs": {
 															"type": "array",
@@ -36361,7 +36361,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -38060,7 +38060,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -39846,7 +39846,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -41650,7 +41650,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -80800,7 +80800,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -81997,7 +81997,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -84210,7 +84210,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -85960,7 +85960,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -87164,7 +87164,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -89097,7 +89097,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -90294,7 +90294,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -92175,7 +92175,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -93372,7 +93372,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -95544,7 +95544,7 @@
 																		}
 																	},
 																	"additionalProperties": false,
-																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																},
 																"configs": {
 																	"type": "array",
@@ -97122,7 +97122,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -98319,7 +98319,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -103805,7 +103805,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -122669,7 +122669,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -123866,7 +123866,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -125877,7 +125877,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -127074,7 +127074,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -130236,7 +130236,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -131433,7 +131433,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -159418,7 +159418,7 @@
 						}
 					}
 				},
-				"description": "Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
+				"description": "Trigger a run with no input, including while paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
 				"summary": "Run an automation now",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "run",
@@ -232556,7 +232556,7 @@
 														}
 													},
 													"additionalProperties": false,
-													"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on."
+													"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on."
 												},
 												"configs": {
 													"type": "array",
