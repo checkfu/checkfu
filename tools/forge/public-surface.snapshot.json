@@ -7070,7 +7070,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "9e6d2353265c33d83c192cdd9892c9ffc54a25da736825f088f7d951f123aa73"
+						"schemaHash": "7a3c2ad334dd99915368765cb0f670da3908a719cb2834d4d374bd9dfa658b72"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7122,6 +7122,7 @@
 						"fields": [
 							"context_window",
 							"display_name",
+							"efforts",
 							"id",
 							"max_output_tokens",
 							"pricing",
@@ -7132,7 +7133,7 @@
 							"usable"
 						],
 						"requiredFields": ["id", "type"],
-						"schemaHash": "4fd4fcee8848aea5518092ea3d04c99e40e8401c3099c6468d03d0de5b8705a5"
+						"schemaHash": "84ab918844b78782945297cd60bf9f88017bb32c63556dd2ce84ca1955f4d669"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17545,6 +17546,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"effort",
 						"mcp_server_credentials",
 						"mcp_servers",
 						"metadata",
@@ -17553,7 +17555,7 @@
 						"tools"
 					],
 					"requiredFields": [],
-					"schemaHash": "01c01670f1b8a0a39769d8c8690bae84dd923da9c42ecfe66b25eb4d8b841cd0"
+					"schemaHash": "8a5e1c6211eda071eed75ceae03d2c5c2b28d1febae51b9017753cf4ca1bd6ee"
 				},
 				"responses": {
 					"200": {
@@ -34063,6 +34065,12 @@
 			"command": "checkfu sessions update",
 			"args": [],
 			"flags": [
+				{
+					"name": "effort",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
 				{
 					"name": "mcp-server-credentials",
 					"aliases": [],

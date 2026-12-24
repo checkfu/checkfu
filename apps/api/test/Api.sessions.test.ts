@@ -350,9 +350,11 @@ type SessionBody = { readonly overrides?: object; readonly runtime?: object }
 
 describe("Session agent overrides", () => {
 	it("runs the model, effort and system prompt chosen at create and reports them", async () => {
-		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
+		let held = Promise.resolve()
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) => {
+			await held
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -433,6 +435,31 @@ describe("Session agent overrides", () => {
 						effort: "low",
 						system: "Session system.",
 					})
+
+					const turnWith = (effort: unknown, turn: number) =>
+						Effect.gen(function* () {
+							const updated = yield* post(`/v1/sessions/${startedBody.id}`, { effort })
+							expect(updated.status).toBe(200)
+							const { promise, resolve } = Promise.withResolvers<void>()
+							held = promise
+							yield* post(`/v1/sessions/${startedBody.id}/events`, {
+								events: [{ type: "user.message", content: messageContent("Once more") }],
+							})
+							expect(
+								(yield* post(`/v1/sessions/${startedBody.id}`, { effort: "max" })).status,
+							).toBe(409)
+							resolve()
+							yield* waitForSession(
+								apiFetch,
+								startedBody.id,
+								(session) => session.status === "idle" && session.turn === turn,
+							)
+							return (yield* json(updated)) as SessionBody
+						})
+					expect((yield* turnWith("xhigh", 3)).overrides).toMatchObject({ effort: "xhigh" })
+					expect(requests.at(-1)).toMatchObject({ effort: "xhigh", system: "Session system." })
+					expect((yield* turnWith(null, 4)).overrides).not.toHaveProperty("effort")
+					expect(requests.at(-1)).toMatchObject({ effort: "high", system: "Session system." })
 
 					const idle = yield* create({ system: null }, false)
 					expect(idle.status).toBe(201)

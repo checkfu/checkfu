@@ -9154,6 +9154,7 @@ export type JsonUpdateMemoryBodyInput = {
 		| { readonly type: "content_sha256"; readonly content_sha256: string }
 		| undefined
 }
+export type JsonAgentEffort = "low" | "medium" | "high" | "xhigh" | "max"
 export type JsonOAuthClientDeleted = { readonly id: string; readonly type: "oauth_client_deleted" }
 export type JsonOAuthClient = {
 	readonly id: string
@@ -9384,6 +9385,7 @@ export type JsonUpdateSessionBodyInput = {
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
 		| undefined
 	readonly model_spend_limit_micro_usd?: number | null | undefined
+	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 }
 export type JsonSessionBrowserLiveViewResource = {
 	readonly type: "session_browser_live_view"
@@ -14138,6 +14140,7 @@ export interface PromiseOperationTypes {
 				readonly replaced_by?: string
 				readonly context_window?: number | null
 				readonly max_output_tokens?: number | null
+				readonly efforts?: ReadonlyArray<JsonAgentEffort>
 				readonly pricing?:
 					| {
 							readonly type: "catalog"
@@ -14181,6 +14184,7 @@ export interface PromiseOperationTypes {
 			readonly replaced_by?: string
 			readonly context_window?: number | null
 			readonly max_output_tokens?: number | null
+			readonly efforts?: ReadonlyArray<JsonAgentEffort>
 			readonly pricing?:
 				| {
 						readonly type: "catalog"
