@@ -1886,7 +1886,7 @@ const artifactsCreateLinkCommandSpec: GeneratedOperationDescriptor = {
 		},
 		{
 			propName: "version",
-			flagName: "current-version",
+			flagName: "at-version",
 			wireName: "version",
 			location: "body",
 			kind: "int",
@@ -1918,7 +1918,7 @@ const artifactsCreateLinkCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Artifact ID"),
 		),
-		version: FlagInt("current-version").pipe(
+		version: FlagInt("at-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Required. Artifact version number"),
 			FlagOptional,
