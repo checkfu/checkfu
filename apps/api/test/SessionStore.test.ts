@@ -1314,6 +1314,84 @@ describe("SessionDO SQLite store", () => {
 	})
 })
 
+it("takes a message an earlier release dropped out of the next turn, and leaves a waiting one in it", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql, { now: () => 1000 })
+		store.initSession({
+			sessionId: "sess_dropped",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "provider/model",
+		})
+		const send = (inputId: string, waits: boolean) =>
+			store.submitUserInput({
+				runId: `run_${inputId}`,
+				inputId,
+				text: inputId,
+				images: [],
+				maxPending: 5,
+				eventPayload: { type: "user.message", content: [], actor: inputId },
+				...(waits ? { awaitingAdmission: true } : {}),
+			})
+		await send("alice", true)
+		await send("carol", true)
+		sql.exec("DELETE FROM pending_inputs WHERE input_id = 'alice'")
+		sql.exec("UPDATE schema_meta SET schema_version = 26")
+
+		const after = makeSessionStore(sql, { now: () => 2000 })
+		expect(after.getTurnActor(1)).toBe("carol")
+		expect(after.listEvents().data.map(({ eventId, turn }) => [eventId, turn])).toEqual([
+			["alice", 0],
+			["carol", 1],
+		])
+		expect(after.drainPendingInputs({ runId: "run_after" })).toMatchObject({
+			claimed: true,
+			turn: 1,
+			inputs: [{ event_id: "carol" }],
+		})
+		expect(after.getRun(1)).toMatchObject({ actor: "carol" })
+	} finally {
+		close()
+	}
+})
+
+it("leaves the turns of a fork that is still being copied where they are", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql, { now: () => 1000 })
+		store.initSession({
+			sessionId: "sess_fork",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "provider/model",
+		})
+		const copied = [
+			["asked", 1, "user.message", {}],
+			["running", 1, "session.status_running", {}],
+			["idle", 1, "session.status_idle", { stop_reason: { type: "end_turn" } }],
+			["asked_again", 2, "user.message", {}],
+		] as const
+		for (const [eventId, turn, type, payload] of copied) {
+			await store.appendEvent({ eventId, turn, type, payload: { type, ...payload } })
+		}
+		sql.exec("UPDATE schema_meta SET schema_version = 26")
+
+		const after = makeSessionStore(sql, { now: () => 2000 })
+		expect(after.listEvents().data.map(({ eventId, turn }) => [eventId, turn])).toEqual(
+			copied.map(([eventId, turn]) => [eventId, turn]),
+		)
+	} finally {
+		close()
+	}
+})
+
 it.each(["success", "failure"] as const)(
 	"ignores a late outbox %s after another isolate has reclaimed delivery",
 	async (result) => {

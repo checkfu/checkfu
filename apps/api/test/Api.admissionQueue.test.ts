@@ -3,6 +3,7 @@ import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -15,10 +16,11 @@ import {
 
 const idOf = (body: unknown) =>
 	Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(body).id
-const message = (text: string, admission?: "queue" | "reject") => ({
+const message = (text: string, admission?: "queue" | "reject", actor?: string) => ({
 	type: "user.message",
 	content: [{ type: "text", text }],
 	...(admission === undefined ? {} : { admission }),
+	...(actor === undefined ? {} : { actor }),
 })
 const LIMITED = { status: 429, body: { error: { code: "workspace_concurrency_limited" } } }
 const isState = (status: "idle" | "running", turn: number) =>
@@ -35,6 +37,29 @@ const Events = Schema.Struct({
 type Reply = { readonly status: number; readonly body: unknown }
 type Call = (method: string, path: string, payload?: unknown) => Effect.Effect<Reply>
 type Hosted = ReturnType<typeof makePiDurableTestLayer>
+
+const OUTPUT_SCHEMA = {
+	type: "object",
+	properties: { answer: { type: "string" } },
+	required: ["answer"],
+	additionalProperties: false,
+}
+
+/** The first message waiting for the session's next turn, once there is one. */
+const waitingInput = (call: Call, session: string) =>
+	call("GET", `/v1/sessions/${session}/inputs`).pipe(
+		Effect.map(
+			({ body }) =>
+				Schema.decodeUnknownSync(
+					Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+				)(body).data[0]?.id,
+		),
+		Effect.repeat({
+			schedule: Schedule.spaced("10 millis"),
+			times: 100,
+			until: (id) => id !== undefined,
+		}),
+	)
 
 /** Each model call waits until the test releases the message it answers. */
 const gatedModel = () => {
@@ -249,10 +274,173 @@ it(
 					data: [],
 				})
 
+				expect((yield* call("GET", `/v1/sessions/${second}/runs`)).body).toMatchObject({ data: [] })
+
+				const waiting = yield* Effect.forkChild(
+					call("POST", `/v1/sessions/${second}/runs`, {
+						prompt: "later",
+						admission: "queue",
+						wait: true,
+						timeout_ms: 2000,
+					}),
+				)
+				yield* call("GET", `/v1/sessions/${second}/inputs`).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("10 millis"),
+						times: 100,
+						until: ({ body }) => JSON.stringify(body).includes("later"),
+					}),
+				)
+				yield* Effect.promise(() =>
+					hosted.sessionClient
+						.controllerFor(second)
+						.fireAlarm(queuedAt + 2 * ADMISSION_WAIT_MS + 120_000),
+				)
+				expect(yield* Fiber.join(waiting)).toMatchObject({
+					status: 409,
+					body: { error: { code: "admission_timeout" } },
+				})
+
 				model.release("one")
 				yield* waitFor(call, first, "idle", 1)
 				expect(isState("idle", 0)((yield* call("GET", `/v1/sessions/${second}`)).body)).toBe(true)
 				expect(model.asked).toEqual(["one"])
+			}),
+		)
+	},
+)
+
+it(
+	"runs a turn for its own sender after an earlier message was dropped from the queue",
+	{
+		timeout: 60_000,
+	},
+	async () => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call, hosted) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				const send = (session: string, body: ReturnType<typeof message>) =>
+					call("POST", `/v1/sessions/${session}/events`, { events: [body] })
+				expect((yield* send(first, message("one"))).status).toBe(200)
+				yield* waitFor(call, first, "running", 1)
+				const queuedAt = yield* Clock.currentTimeMillis
+				const late = yield* call("POST", `/v1/sessions/${second}/runs`, {
+					prompt: "late",
+					actor: "alice",
+					admission: "queue",
+					output_schema: OUTPUT_SCHEMA,
+				})
+				expect(late).toMatchObject({ status: 201, body: { status: "queued", actor: "alice" } })
+				yield* Effect.promise(() =>
+					hosted.sessionClient
+						.controllerFor(second)
+						.fireAlarm(queuedAt + ADMISSION_WAIT_MS + 60_000),
+				)
+				model.release("one")
+				yield* waitFor(call, first, "idle", 1)
+				yield* tick(hosted, [first])
+
+				model.release("next")
+				const next = yield* call("POST", `/v1/sessions/${second}/runs`, {
+					prompt: "next",
+					actor: "bob",
+					wait: true,
+				})
+				expect(next.body).toMatchObject({
+					turn: 1,
+					status: "completed",
+					actor: "bob",
+					output_grade: null,
+				})
+				expect(model.asked).toEqual(["one", "next"])
+				expect((yield* call("GET", `/v1/sessions/${second}/events`)).body).toMatchObject({
+					data: expect.arrayContaining([
+						expect.objectContaining({ content: [{ type: "text", text: "late" }], actor: "alice" }),
+						expect.objectContaining({ content: [{ type: "text", text: "next" }], actor: "bob" }),
+					]),
+				})
+			}),
+		)
+	},
+)
+
+it.each(["the message was taken back", "the session was deleted"] as const)(
+	"does not ask for the message again when %s while it waited",
+	{ timeout: 60_000 },
+	async (why) => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* call("POST", `/v1/sessions/${first}/events`, { events: [message("one")] })
+				yield* waitFor(call, first, "running", 1)
+				const waiting = yield* Effect.forkChild(
+					call("POST", `/v1/sessions/${second}/runs`, {
+						prompt: "late",
+						admission: "queue",
+						wait: true,
+						timeout_ms: 2000,
+					}),
+				)
+				const input = yield* waitingInput(call, second)
+				const removed = yield* call(
+					"DELETE",
+					why === "the session was deleted"
+						? `/v1/sessions/${second}`
+						: `/v1/sessions/${second}/inputs/${input}`,
+				)
+				expect(removed.status).toBeLessThan(300)
+				expect((yield* Fiber.join(waiting)).status).toBe(404)
+				model.release("one")
+				yield* waitFor(call, first, "idle", 1)
+			}),
+		)
+	},
+)
+
+it(
+	"drops a run's settings when its message is taken back, and keeps those of one still waiting",
+	{
+		timeout: 60_000,
+	},
+	async () => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call) =>
+			Effect.gen(function* () {
+				const [alone = "", shared = ""] = yield* setUp(call, 2, 2)
+				for (const session of [alone, shared]) {
+					yield* call("POST", `/v1/sessions/${session}/events`, { events: [message("one")] })
+					yield* waitFor(call, session, "running", 1)
+					yield* call("POST", `/v1/sessions/${session}/runs`, {
+						prompt: "late",
+						output_schema: OUTPUT_SCHEMA,
+						output_schema_retries: 0,
+					})
+				}
+				const input = yield* waitingInput(call, alone)
+				expect((yield* call("DELETE", `/v1/sessions/${alone}/inputs/${input}`)).status).toBe(200)
+				const extra = yield* call("POST", `/v1/sessions/${shared}/events`, {
+					events: [message("extra")],
+				})
+				const sent = (yield* Schema.decodeUnknownEffect(
+					Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+				)(extra.body).pipe(Effect.orDie)).data[0]?.id
+				expect((yield* call("DELETE", `/v1/sessions/${shared}/inputs/${sent}`)).status).toBe(200)
+				model.release("one")
+				yield* waitFor(call, alone, "idle", 1)
+				yield* waitFor(call, shared, "running", 2)
+				model.release("next")
+				const next = yield* call("POST", `/v1/sessions/${alone}/runs`, {
+					prompt: "next",
+					wait: true,
+				})
+				expect(next.body).toMatchObject({ status: "completed", output_grade: null })
+				expect(model.asked).toContain("next")
+				const kept = model.asked.find((text) => text.startsWith("late\n\nEnd with a final reply"))
+				expect(kept).toBeDefined()
+				model.release(kept ?? "")
+				yield* waitFor(call, shared, "idle", 2)
 			}),
 		)
 	},
