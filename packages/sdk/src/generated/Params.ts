@@ -330,12 +330,18 @@ export type SessionRunsListParams = PromiseOperationTypes["sessions.runs.list"][
 /** Parameters for `sessions.usage.requests.list`. */
 export type SessionUsageRequestsListParams =
 	PromiseOperationTypes["sessions.usage.requests.list"]["query"]
+/** Parameters for `sessions.workspace.deleteFile`. */
+export type SessionWorkspaceDeleteFileParams =
+	PromiseOperationTypes["sessions.workspace.deleteFile"]["query"]
 /** Parameters for `sessions.workspace.listCommits`. */
 export type SessionWorkspaceListCommitsParams =
 	PromiseOperationTypes["sessions.workspace.listCommits"]["query"]
 /** Parameters for `sessions.workspace.listFiles`. */
 export type SessionWorkspaceListFilesParams =
 	PromiseOperationTypes["sessions.workspace.listFiles"]["query"]
+/** Parameters for `sessions.workspace.moveFile`. */
+export type SessionWorkspaceMoveFileParams =
+	PromiseOperationTypes["sessions.workspace.moveFile"]["body"]
 /** Parameters for `sessions.workspace.readFile`. */
 export type SessionWorkspaceReadFileParams =
 	PromiseOperationTypes["sessions.workspace.readFile"]["query"]
@@ -555,8 +561,10 @@ export interface ParamsByOperation {
 	readonly "sessions.runs.create": SessionRunsCreateParams
 	readonly "sessions.runs.list": SessionRunsListParams
 	readonly "sessions.usage.requests.list": SessionUsageRequestsListParams
+	readonly "sessions.workspace.deleteFile": SessionWorkspaceDeleteFileParams
 	readonly "sessions.workspace.listCommits": SessionWorkspaceListCommitsParams
 	readonly "sessions.workspace.listFiles": SessionWorkspaceListFilesParams
+	readonly "sessions.workspace.moveFile": SessionWorkspaceMoveFileParams
 	readonly "sessions.workspace.readFile": SessionWorkspaceReadFileParams
 	readonly "sessions.workspace.restore": SessionWorkspaceRestoreParams
 	readonly "sessions.workspace.search": SessionWorkspaceSearchParams

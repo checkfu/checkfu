@@ -1150,6 +1150,75 @@
 					}
 				}
 			},
+			"DELETE /v1/sessions/{session_id}/workspace/files": {
+				"operationId": "sessions.deleteWorkspaceFile",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "expected_commit",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "expected_sha256",
+						"required": false,
+						"schemaHash": "520c691f88f728d6668deec0a0defaef2a596faac395f0a4690e9e6dba2d21f6"
+					},
+					{
+						"in": "query",
+						"name": "path",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["commit", "path", "type"],
+						"requiredFields": ["commit", "path", "type"],
+						"schemaHash": "fa08b434e531971603fe34e696ec1f811edd6193457de9fdec8fc6d76bbeae33"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/vaults/{vault_id}": {
 				"operationId": "vaults.delete",
 				"parameters": [
@@ -17945,9 +18014,9 @@
 				"requestBody": {
 					"required": false,
 					"contentTypes": ["application/json"],
-					"fields": ["at_seq", "title"],
+					"fields": ["at_seq", "model_spend_limit_micro_usd", "overrides", "title"],
 					"requiredFields": [],
-					"schemaHash": "605186d51d535db1176db1d5bdd924ea893030eef8c573280f0f692555f1bda5"
+					"schemaHash": "d37766b221e69e55894997d644ba38484b709dbb03476c01fd135cb0004ca808"
 				},
 				"responses": {
 					"201": {
@@ -18890,16 +18959,82 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["content", "encoding", "expected_commit", "path"],
+					"fields": ["content", "encoding", "expected_commit", "expected_sha256", "path"],
 					"requiredFields": ["content", "path"],
-					"schemaHash": "3022a31b44f438df8aa7e4869f8838f720e23778191da11f24e13f77d10a77cf"
+					"schemaHash": "f41d43abbe0fbfb8094c2522afaa78558fad2486531e3c733440f28e9e709842"
 				},
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["bytes", "commit", "path", "type"],
-						"requiredFields": ["bytes", "commit", "path", "type"],
-						"schemaHash": "6bdd480c8b6ff0423f370be2fc22a181484d06c2a8e47de28fec49e4e3cd4a41"
+						"fields": ["bytes", "commit", "path", "sha256", "type"],
+						"requiredFields": ["bytes", "commit", "path", "sha256", "type"],
+						"schemaHash": "ee994ade5519223b27a7046b32c7f015720487e76754c6db110ec985f3c077d8"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/sessions/{session_id}/workspace/files/move": {
+				"operationId": "sessions.moveWorkspaceFile",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["expected_commit", "expected_sha256", "from", "to"],
+					"requiredFields": ["from", "to"],
+					"schemaHash": "0062673591e22af67eedbaf454ce3ce68da316409cc736b1bbc07967aefa177b"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["commit", "from", "to", "type"],
+						"requiredFields": ["commit", "from", "to", "type"],
+						"schemaHash": "4f95633079f8bcb551932bd586568d59e6e834428a558a12c80d37b1ca7e0bbf"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22216,9 +22351,9 @@
 				"schemaHash": "9f5061437d37f794b1b9be33c56dc7a588e01576c501392704ecabdc4cfcdb53"
 			},
 			"SessionWorkspaceFile": {
-				"fields": ["content", "encoding", "path", "size", "type"],
-				"required": ["content", "encoding", "path", "size", "type"],
-				"schemaHash": "1bae2aa4ff3e4ceb247f6d157f3767a803d8f9fa9c65aadc231a676ff35a5931"
+				"fields": ["content", "encoding", "path", "sha256", "size", "type"],
+				"required": ["content", "encoding", "path", "sha256", "size", "type"],
+				"schemaHash": "c963a3ba24c03578bc40a3600a0c0c536a2ea187c8f9bca6c7e20b7982e5547b"
 			},
 			"SessionWorkspaceSearch": {
 				"fields": ["matches", "truncated", "type"],
@@ -23019,8 +23154,10 @@
 					"SessionUpdateParams",
 					"SessionUsage",
 					"SessionUsageRequestsListParams",
+					"SessionWorkspaceDeleteFileParams",
 					"SessionWorkspaceListCommitsParams",
 					"SessionWorkspaceListFilesParams",
+					"SessionWorkspaceMoveFileParams",
 					"SessionWorkspaceReadFileParams",
 					"SessionWorkspaceRestoreParams",
 					"SessionWorkspaceSearchParams",
@@ -23262,6 +23399,7 @@
 					"MemoryVersionSummary",
 					"MessageAgentBody",
 					"ModelRequestUsage",
+					"MoveWorkspaceFileBody",
 					"namedKeyScopes",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
@@ -23334,6 +23472,8 @@
 					"SessionWorkspaceCommit",
 					"SessionWorkspaceEntry",
 					"SessionWorkspaceFile",
+					"SessionWorkspaceFileDeleted",
+					"SessionWorkspaceFileMoved",
 					"SessionWorkspaceFileWritten",
 					"SessionWorkspaceSearch",
 					"SkillMountParams",
@@ -23515,6 +23655,7 @@
 					"ListWebhooksResponse",
 					"LoggableApiFailure",
 					"MessageAgentBody",
+					"MoveWorkspaceFileBody",
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
@@ -23564,6 +23705,8 @@
 					"SessionWorkspaceCommit",
 					"SessionWorkspaceEntry",
 					"SessionWorkspaceFile",
+					"SessionWorkspaceFileDeleted",
+					"SessionWorkspaceFileMoved",
 					"SessionWorkspaceFileWritten",
 					"SessionWorkspaceSearch",
 					"TestAutomationBody",
@@ -23784,6 +23927,7 @@
 					"MemoryVersionSummary",
 					"MessageAgentBody",
 					"ModelRequestUsage",
+					"MoveWorkspaceFileBody",
 					"namedKeyScopes",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
@@ -23856,6 +24000,8 @@
 					"SessionWorkspaceCommit",
 					"SessionWorkspaceEntry",
 					"SessionWorkspaceFile",
+					"SessionWorkspaceFileDeleted",
+					"SessionWorkspaceFileMoved",
 					"SessionWorkspaceFileWritten",
 					"SessionWorkspaceSearch",
 					"SkillMountParams",
@@ -24037,6 +24183,7 @@
 					"ListWebhooksResponse",
 					"LoggableApiFailure",
 					"MessageAgentBody",
+					"MoveWorkspaceFileBody",
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
@@ -24086,6 +24233,8 @@
 					"SessionWorkspaceCommit",
 					"SessionWorkspaceEntry",
 					"SessionWorkspaceFile",
+					"SessionWorkspaceFileDeleted",
+					"SessionWorkspaceFileMoved",
 					"SessionWorkspaceFileWritten",
 					"SessionWorkspaceSearch",
 					"TestAutomationBody",
@@ -25212,8 +25361,10 @@
 					"SessionStatus",
 					"SessionUpdateParams",
 					"SessionUsageRequestsListParams",
+					"SessionWorkspaceDeleteFileParams",
 					"SessionWorkspaceListCommitsParams",
 					"SessionWorkspaceListFilesParams",
+					"SessionWorkspaceMoveFileParams",
 					"SessionWorkspaceReadFileParams",
 					"SessionWorkspaceRestoreParams",
 					"SessionWorkspaceSearchParams",
@@ -25583,8 +25734,10 @@
 					"sessionsUpdate",
 					"sessionsUsageRequestsList",
 					"sessionsUsageRetrieve",
+					"sessionsWorkspaceDeleteFile",
 					"sessionsWorkspaceListCommits",
 					"sessionsWorkspaceListFiles",
+					"sessionsWorkspaceMoveFile",
 					"sessionsWorkspaceReadFile",
 					"sessionsWorkspaceRestore",
 					"sessionsWorkspaceSearch",
@@ -27805,6 +27958,11 @@
 				"path": "/v1/sessions/{session_id}/usage",
 				"kind": "unary"
 			},
+			"sessions.workspace.deleteFile": {
+				"httpMethod": "DELETE",
+				"path": "/v1/sessions/{session_id}/workspace/files",
+				"kind": "unary"
+			},
 			"sessions.workspace.listCommits": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/workspace/commits",
@@ -27814,6 +27972,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/workspace/files",
 				"kind": "paginated"
+			},
+			"sessions.workspace.moveFile": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/workspace/files/move",
+				"kind": "unary"
 			},
 			"sessions.workspace.readFile": {
 				"httpMethod": "GET",
@@ -33831,6 +33994,18 @@
 					"type": "KEY"
 				},
 				{
+					"name": "model-spend-limit-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "overrides",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "session-id",
 					"aliases": [],
 					"required": true,
@@ -34710,6 +34885,36 @@
 			"args": [],
 			"flags": []
 		},
+		"checkfu sessions:workspace delete-file": {
+			"command": "checkfu sessions:workspace delete-file",
+			"args": [],
+			"flags": [
+				{
+					"name": "expected-commit",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "expected-sha256",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "path",
+					"aliases": [],
+					"required": true,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:workspace download-file": {
 			"command": "checkfu sessions:workspace download-file",
 			"args": [],
@@ -34791,6 +34996,42 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:workspace move-file": {
+			"command": "checkfu sessions:workspace move-file",
+			"args": [],
+			"flags": [
+				{
+					"name": "expected-commit",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "expected-sha256",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "from",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "to",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
@@ -34884,6 +35125,12 @@
 				},
 				{
 					"name": "expected-commit",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "expected-sha256",
 					"aliases": [],
 					"required": false,
 					"type": "string"
@@ -37157,6 +37404,13 @@
 				"idempotent": true,
 				"destructive": true
 			},
+			"sessions_deleteWorkspaceFile": {
+				"method": "DELETE",
+				"path": "/v1/sessions/{session_id}/workspace/files",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": true
+			},
 			"sessions_forkSession": {
 				"method": "POST",
 				"path": "/v1/sessions/{session_id}/fork",
@@ -37289,6 +37543,13 @@
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
+			},
+			"sessions_moveWorkspaceFile": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/workspace/files/move",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"sessions_replayTurn": {
 				"method": "POST",
