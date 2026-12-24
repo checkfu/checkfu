@@ -35,7 +35,7 @@ const state = (fields: Partial<State>): State => ({
 	tip: "c3",
 	green: "c0",
 	candidates: ["c1", "c2", "c3"],
-	failed: ["workerd (rest)"],
+	failed: ["workerd (workerd-rest)"],
 	notRerun: [],
 	...fields,
 })
@@ -54,7 +54,7 @@ it("accounts for every job in ci.yml", () => {
 
 it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	const named = (name: string) => known.find((leg) => leg.name === name)
-	expect(named("workerd (rest)")).toMatchObject({
+	expect(named("workerd (workerd-rest)")).toMatchObject({
 		command: "export CHECKFU_LOG_DOCKER_READINESS=1\nbun run verify workerd-rest --full",
 		timeout: 22,
 		machineImages: "true",
@@ -119,7 +119,7 @@ it("reads a cancelled or replaced run as no result", () => {
 	expect(signal([job("static", "cancelled"), job(RESULT_JOB, "skipped")])).toBe("none")
 	expect(signal([job("static", "failure"), job(RESULT_JOB, "cancelled")])).toBe("none")
 	const cancelled = plan({
-		jobs: [job("workerd (rest)", "failure")],
+		jobs: [job("workerd (workerd-rest)", "failure")],
 		legs: known,
 		tip: "c3",
 		green: "c0",
@@ -131,27 +131,27 @@ it("reads a cancelled or replaced run as no result", () => {
 
 it("reads a finished run as green or red", () => {
 	expect(signal([job("static", "success"), job("workerd pr (x)", "skipped"), done])).toBe("green")
-	expect(signal([job("workerd (rest)", "failure"), done])).toBe("red")
+	expect(signal([job("workerd (workerd-rest)", "failure"), done])).toBe("red")
 	// A job that passes its time limit ends as cancelled in a run that was not.
-	expect(signal([job("workerd (rest)", "cancelled"), done])).toBe("red")
-	expect(failedJobs([job("workerd (rest)", "failure"), job("workerd", "failure")])).toEqual([
-		"workerd (rest)",
-	])
+	expect(signal([job("workerd (workerd-rest)", "cancelled"), done])).toBe("red")
+	expect(failedJobs([job("workerd (workerd-rest)", "failure"), job("workerd", "failure")])).toEqual(
+		["workerd (workerd-rest)"],
+	)
 })
 
 it("reruns each failed leg at the tip and at the last green commit", () => {
 	const planned = plan({
-		jobs: [job("workerd (rest)", "failure"), job("cli-platforms / pack", "failure"), done],
+		jobs: [job("workerd (workerd-rest)", "failure"), job("cli-platforms / pack", "failure"), done],
 		legs: known,
 		tip: "c3",
 		green: "c0",
 		candidates: ["c1", "c2", "c3"],
 	})
 	expect(planned.reruns.map((entry) => `${entry.commit} ${entry.name}`)).toEqual([
-		"c3 workerd (rest)",
-		"c0 workerd (rest)",
+		"c3 workerd (workerd-rest)",
+		"c0 workerd (workerd-rest)",
 	])
-	expect(planned.state.failed).toEqual(["workerd (rest)"])
+	expect(planned.state.failed).toEqual(["workerd (workerd-rest)"])
 	expect(planned.state.notRerun).toEqual(["cli-platforms / pack"])
 })
 
@@ -173,20 +173,20 @@ it("reads rerun results from job names", () => {
 	expect(
 		results([
 			job("plan", "success"),
-			rerun("c3", "workerd (rest)", "failure"),
-			rerun("c0", "workerd (rest)", "success"),
+			rerun("c3", "workerd (workerd-rest)", "failure"),
+			rerun("c0", "workerd (workerd-rest)", "success"),
 			job("bisect / c1 journeys (api)", "cancelled"),
 			rerun("c2", "static", "skipped"),
 		]),
 	).toEqual([
-		{ commit: "c3", leg: "workerd (rest)", passed: false },
-		{ commit: "c0", leg: "workerd (rest)", passed: true },
+		{ commit: "c3", leg: "workerd (workerd-rest)", passed: false },
+		{ commit: "c0", leg: "workerd (workerd-rest)", passed: true },
 		{ commit: "c1", leg: "journeys (api)", passed: false },
 	])
 })
 
 it("classifies a leg from its reruns", () => {
-	const leg = "workerd (rest)"
+	const leg = "workerd (workerd-rest)"
 	const at = (tip: string | undefined, green: string | undefined) =>
 		classify(
 			state({}),
@@ -205,11 +205,11 @@ it("classifies a leg from its reruns", () => {
 })
 
 it("reruns a broken leg at the commits between green and the tip", () => {
-	const leg = "workerd (rest)"
+	const leg = "workerd (workerd-rest)"
 	const broken = results([rerun("c3", leg, "failure"), rerun("c0", leg, "success")])
 	expect(bisect(state({}), broken, known).map((entry) => `${entry.commit} ${entry.name}`)).toEqual([
-		"c1 workerd (rest)",
-		"c2 workerd (rest)",
+		"c1 workerd (workerd-rest)",
+		"c2 workerd (workerd-rest)",
 	])
 	expect(bisect(state({ candidates: ["c3"] }), broken, known)).toEqual([])
 	const long = Array.from({ length: MAX_CANDIDATES + 1 }, (_, index) => `d${index}`)
@@ -219,7 +219,7 @@ it("reruns a broken leg at the commits between green and the tip", () => {
 })
 
 it("finds the commit that broke a leg", () => {
-	const leg = "workerd (rest)"
+	const leg = "workerd (workerd-rest)"
 	const ends = [rerun("c3", leg, "failure"), rerun("c0", leg, "success")]
 	const found = (...between: ReadonlyArray<Job>) =>
 		culprit(state({}), results([...ends, ...between]), leg)
@@ -235,11 +235,11 @@ it("finds the commit that broke a leg", () => {
 it("sends flakes to the flake issue and reverts only a commit shown to break a leg", () => {
 	const found = report(
 		state({
-			failed: ["workerd (rest)", "journeys (api)", "typecheck", "static"],
+			failed: ["workerd (workerd-rest)", "journeys (api)", "typecheck", "static"],
 			notRerun: ["cli-platforms / pack"],
 		}),
 		results([
-			rerun("c3", "workerd (rest)", "success"),
+			rerun("c3", "workerd (workerd-rest)", "success"),
 			rerun("c3", "journeys (api)", "failure"),
 			rerun("c0", "journeys (api)", "success"),
 			rerun("c1", "journeys (api)", "success"),
@@ -250,7 +250,7 @@ it("sends flakes to the flake issue and reverts only a commit shown to break a l
 			rerun("c0", "static", "success"),
 		]),
 	)
-	expect(found.flakes).toEqual(["- `workerd (rest)` failed at c3 and passed when rerun"])
+	expect(found.flakes).toEqual(["- `workerd (workerd-rest)` failed at c3 and passed when rerun"])
 	expect(found.culprits).toEqual(["c2"])
 	expect(found.red).toEqual([
 		"- `cli-platforms / pack`: not rerun",
@@ -261,7 +261,7 @@ it("sends flakes to the flake issue and reverts only a commit shown to break a l
 })
 
 it("leaves the red issue alone when every failure was a flake", () => {
-	const found = report(state({}), results([rerun("c3", "workerd (rest)", "success")]))
+	const found = report(state({}), results([rerun("c3", "workerd (workerd-rest)", "success")]))
 	expect(found.red).toEqual([])
 	expect(found.culprits).toEqual([])
 })

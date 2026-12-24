@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
 import { groupNames, groups } from "./Journeys.ts"
+import { legLimits } from "./LegDurations.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 
@@ -26,20 +28,13 @@ const Ci = Schema.Struct({
 				matrix: Schema.Struct({
 					leg: Schema.Array(
 						Schema.Struct({
+							name: Schema.String,
 							group: Schema.String,
 							mode: Schema.optionalKey(Schema.Literal("--full")),
-							timeout: Schema.optionalKey(TimeoutMinutes),
-							jobTimeout: Schema.optionalKey(TimeoutMinutes),
 						}),
 					),
 				}),
 			}),
-			steps: Schema.Array(
-				Schema.Struct({
-					run: Schema.optionalKey(Schema.String),
-					"timeout-minutes": Schema.optionalKey(Schema.String),
-				}),
-			),
 		}),
 		journeys: Schema.Struct({
 			strategy: Schema.Struct({ matrix: Schema.Struct({ group: Schema.Array(Schema.String) }) }),
@@ -55,22 +50,25 @@ const Candidate = Schema.Struct({
 	}),
 	jobs: Schema.Struct({
 		packages: Schema.Struct({
-			env: Schema.Struct({
-				WORKERD_JOURNEY_BUDGETS: Schema.optionalKey(
-					Schema.fromJsonString(
-						Schema.Record(
-							Schema.String,
-							Schema.Struct({
-								journeyTimeout: TimeoutMinutes,
-								jobTimeout: Schema.optionalKey(TimeoutMinutes),
-							}),
-						),
-					),
-				),
-			}),
+			steps: Schema.Array(
+				Schema.Struct({
+					id: Schema.optionalKey(Schema.String),
+					run: Schema.optionalKey(Schema.String),
+				}),
+			),
 		}),
 	}),
 })
+
+const Selected = Schema.fromJsonString(
+	Schema.Array(
+		Schema.Struct({
+			group: Schema.String,
+			journeyTimeout: Schema.optionalKey(TimeoutMinutes),
+			jobTimeout: Schema.optionalKey(TimeoutMinutes),
+		}),
+	),
+)
 
 const workflow = <A, I>(name: string, schema: Schema.Codec<A, I>): A =>
 	Schema.decodeUnknownSync(schema)(
@@ -95,6 +93,7 @@ it("requires installed Python tests for every release leg, including unaffected 
 it("runs every Workerd group in exactly one CI leg after merge", () => {
 	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
 	expect(legs.map((leg) => leg.group).toSorted()).toEqual(groupNames.filter(isWorkerd).toSorted())
+	expect(legs.map((leg) => leg.name)).toEqual(legs.map((leg) => leg.group))
 })
 
 it("runs every other journey group in the journeys job after merge", () => {
@@ -108,22 +107,31 @@ it("offers every group when verifying a candidate by hand", () => {
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
 })
 
-it("gives candidate Workerd journeys at least the time they get on main", () => {
-	const main = workflow("ci.yml", Ci).jobs["workerd-tests"]
-	const budgets = workflow("verify-candidate.yml", Candidate).jobs.packages.env
-		.WORKERD_JOURNEY_BUDGETS
-	const defaultStep = main.steps.find(({ run }) => run?.includes("bun run verify"))
-	const defaultTimeout = Number(defaultStep?.["timeout-minutes"]?.match(/\|\| (\d+)/u)?.[1])
-	for (const group of ["project", "tool-contract", "workerd-rest"]) {
-		const mainLeg = main.strategy.matrix.leg.find((leg) => leg.group === group)
-		const candidateLeg = budgets?.[group]
-		expect(mainLeg, group).toBeDefined()
-		expect(candidateLeg?.journeyTimeout ?? 0, group).toBeGreaterThanOrEqual(
-			mainLeg?.timeout ?? defaultTimeout,
+it("gives every candidate Workerd group more time than it gets on main", () => {
+	const directory = mkdtempSync(join(tmpdir(), "checkfu-candidate-groups-"))
+	try {
+		const select = workflow("verify-candidate.yml", Candidate).jobs.packages.steps.find(
+			({ id }) => id === "selection",
 		)
-		if (mainLeg?.jobTimeout !== undefined) {
-			expect(candidateLeg?.jobTimeout ?? 0, group).toBeGreaterThanOrEqual(mainLeg.jobTimeout)
+		const output = join(directory, "output")
+		const ran = spawnSync("bash", ["-e", "-c", select?.run ?? "exit 1"], {
+			cwd: root,
+			encoding: "utf8",
+			env: { ...process.env, VERIFY_GROUP: "all", GITHUB_OUTPUT: output },
+		})
+		expect(ran.status, ran.stderr).toBe(0)
+		const selected = Schema.decodeSync(Selected)(
+			readFileSync(output, "utf8").trim().slice("groups=".length),
+		)
+		expect(selected.map(({ group }) => group)).toEqual(groupNames)
+		const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
+		for (const { name, timeout, jobTimeout } of legLimits(ci)) {
+			const candidate = selected.find(({ group }) => group === name)
+			expect(candidate?.journeyTimeout, name).toBeGreaterThan(timeout)
+			expect(candidate?.jobTimeout, name).toBeGreaterThan(jobTimeout)
 		}
+	} finally {
+		rmSync(directory, { recursive: true, force: true })
 	}
 })
 
