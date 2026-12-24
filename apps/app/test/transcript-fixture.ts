@@ -19,7 +19,6 @@ export const transcriptSession: JsonSession = {
 		id: "agent_transcript_fixture",
 		version: 1,
 		name: "Fixture agent",
-		harness: "pi",
 		model: { id: "fixture-model" },
 		system: null,
 		description: null,

@@ -37,7 +37,7 @@ export const normalizeAgentCreateBody = ({
 	handoff_tools,
 }: CreateAgentBody) => ({
 	name,
-	harness: harness ?? DEFAULT_AGENT_HARNESS,
+	...(harness === undefined ? {} : { harness }),
 	...(replies_only === undefined ? {} : { replies_only }),
 	model: normalizeAgentModel(model),
 	system: system ?? null,

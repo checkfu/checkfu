@@ -18,7 +18,6 @@ import type { AgentDraft, CustomToolDraft, ServerDraft } from "./agent-draft.ts"
 
 const FIELDS = [
 	"name",
-	"harness",
 	"model",
 	"modelEffort",
 	"system",
@@ -31,7 +30,6 @@ const FIELDS = [
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	name: "name",
-	harness: "harness",
 	model: "model",
 	modelEffort: "reasoning effort",
 	system: "system prompt",
@@ -495,7 +493,6 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 				}),
 			),
 			name: changedDraft("name").name,
-			harness: changedDraft("harness").harness,
 			repliesOnly: changedDraft("repliesOnly").repliesOnly,
 			savedName: changedDraft("name").savedName,
 			model: changedDraft("model").model,

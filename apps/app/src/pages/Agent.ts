@@ -1,6 +1,5 @@
 import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -143,19 +142,13 @@ class ShowYaml extends Command.Service<ShowYaml>()("dashboard/ShowSavedAgentYaml
 }) {
 	static readonly layer = this.toLayer((agent) =>
 		Effect.promise(async () => {
-			const { harness, version, ...definition } = agent
+			const { version, ...definition } = agent
 			const revision = { id: agent.id, version }
 			try {
-				if (!isAgentHarness(harness)) {
-					return Message.YamlRendered({
-						revision,
-						result: { error: "This agent’s harness is unavailable." },
-					})
-				}
 				return Message.YamlRendered({
 					revision,
 					result: {
-						text: (await loadAgentSource()).agentDefinitionYaml({ ...definition, harness }),
+						text: (await loadAgentSource()).agentDefinitionYaml(definition),
 					},
 				})
 			} catch (error) {
@@ -494,9 +487,7 @@ const AgentDetail = Html.component({
 			},
 			Export: ($) => {
 				const agent = valueOf($.queries.agent)
-				return agent === undefined ||
-					$.model.exportState === "exporting" ||
-					!isAgentHarness(agent.harness)
+				return agent === undefined || $.model.exportState === "exporting"
 					? $.model
 					: $.evolve({ exportState: "exporting", exportError: null }).run(ExportAgent.make(agent))
 			},
@@ -875,7 +866,6 @@ function configuration(
 	from: string | undefined,
 ) {
 	const { showYaml, yaml, loadingYaml, yamlError, examples, exportState, exportError } = state
-	const supported = isAgentHarness(agent.harness)
 	const details = () =>
 		h.div
 			.attrs(sx(styles.definition))
@@ -953,9 +943,7 @@ function configuration(
 			)
 	return h.div.attrs(sx(sourceStyles.stack)).children(
 		h.div.attrs(sx(styles.row)).children(
-			supported
-				? ModeControl(h, "Details", showYaml, false, false, (open) => Message.ToggleYaml({ open }))
-				: null,
+			ModeControl(h, "Details", showYaml, false, false, (open) => Message.ToggleYaml({ open })),
 			agent.version > 1 || readOnly || history
 				? Button(h, { variant: "outline", size: "sm" })
 						.attrs({
@@ -999,7 +987,7 @@ function configuration(
 						readOnly
 							? null
 							: Button(h, { size: "sm", variant: "outline" })
-									.disabled(exportState === "exporting" || !supported)
+									.disabled(exportState === "exporting")
 									.on("click", Message.Export())
 									.children(exportState === "exporting" ? "Exporting…" : "Export as code"),
 					),
@@ -1022,7 +1010,7 @@ function configuration(
 							)
 						: null,
 				),
-		!supported || !showYaml
+		!showYaml
 			? details()
 			: AgentSavedYaml(h, {
 					props: {

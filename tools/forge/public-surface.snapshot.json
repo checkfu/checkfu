@@ -1755,7 +1755,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "f4cdc295862846d6d16e93deb9017a7259aa4ead2a57d0d6876f6ea1980fe685"
+						"schemaHash": "34ce026f1db98a42bf04b75e648e2c6a3a6a976c76899afc7f328d207455622b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1843,7 +1843,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -1855,7 +1854,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -2198,7 +2197,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "794a4e645693051cf29ce4669f1a69e860174f49ccc37447a510af8797402686"
+						"schemaHash": "e601d328e14a4fd0973f07c7295fa7a58248df19023006bc55454433d74c0f17"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -2280,7 +2279,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -2292,7 +2290,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8063,7 +8061,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "878bdeac40619605a5f532fa36dfebbaafc5c8aab57d0f6a666338bb755963c3"
+						"schemaHash": "842388d39cec78cd824cd30723b34226705ae837ce37263a9888975cf6402c3d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8154,7 +8152,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10764,7 +10762,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -10776,7 +10773,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10895,7 +10892,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -10907,7 +10903,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11003,7 +10999,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -11015,7 +11010,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11447,7 +11442,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -11459,7 +11453,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11556,7 +11550,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -11568,7 +11561,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17873,7 +17866,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17987,7 +17980,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18086,7 +18079,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18379,7 +18372,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18674,7 +18667,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19152,7 +19145,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "e1d106b8ff7e515e8c80f4ee3e7ee9c4a9e2177fbce8e1c34a3c21bed15c7535"
+						"schemaHash": "a94540339b291e95b25b4eeaebdddd25448cbd40be8f0ce5b0f586d5c67f5005"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21437,7 +21430,6 @@
 							"archived_at",
 							"created_at",
 							"description",
-							"harness",
 							"id",
 							"mcp_servers",
 							"metadata",
@@ -21449,7 +21441,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1e6288fb1193cc30961bae138f09e739b0ca274c0e12da3a27829016c6eacab1"
+						"schemaHash": "1cae36fe37406e89f407044cd9c851b431d709eff7b7508e522dd01f6251fee9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

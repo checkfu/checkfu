@@ -144,9 +144,8 @@ it.skipIf(!required && !chrome)(
 								signal,
 							)
 							const session = await owner.sessions.retrieve(sessionId)
-							expect(session.agent).toMatchObject({ version: 1, harness: "pi" })
+							expect(session.agent).toMatchObject({ version: 1 })
 							expect(await owner.agents.retrieve(session.agent.id)).toMatchObject({
-								harness: "pi",
 								model: { id: model },
 							})
 							expect(provider.calls).toHaveLength(2)

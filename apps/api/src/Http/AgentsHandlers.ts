@@ -1081,7 +1081,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const tenant = tenants.forTenant(workspaceId)
 			const {
 				name,
-				harness,
+				harness = DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly,
 				model,
 				system,

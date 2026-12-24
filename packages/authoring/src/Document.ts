@@ -8,9 +8,11 @@ import {
 	agentProjectDefinition,
 	automationProjectDefinition,
 	canonicalProjectJson,
+	lockedProjectJson,
 	maxProjectSourceBytes,
 	savedAutomationDefinition,
 } from "./Project.ts"
+import type { AgentDefinition } from "./Project.ts"
 import { parseYamlMapping } from "./Yaml.ts"
 
 const markdownStart = /^---[ \t]*\r?\n/u
@@ -83,7 +85,6 @@ export const automationGraphYaml = (graph: typeof AutomationGraph.Encoded): stri
 
 export const agentDefinitionYaml = ({
 	name,
-	harness,
 	replies_only,
 	model,
 	description,
@@ -101,11 +102,10 @@ export const agentDefinitionYaml = ({
 	stream_idle_timeout_seconds,
 	max_identical_tool_calls,
 	handoff_tools,
-}: CreateAgentBody): string =>
+}: AgentDefinition): string =>
 	YAML.stringify(
 		{
 			name,
-			...(harness === undefined || harness === "pi" ? {} : { harness }),
 			...(replies_only === undefined ? {} : { replies_only }),
 			model:
 				typeof model === "string"
@@ -136,7 +136,7 @@ export const agentDefinitionYaml = ({
 		{ lineWidth: 0 },
 	)
 
-const agentDefinitionMarkdown = (body: CreateAgentBody): string => {
+const agentDefinitionMarkdown = (body: AgentDefinition): string => {
 	const { system } = body
 	const inline =
 		system === undefined || system === null || system === "" || normalizeProse(system) !== system
@@ -159,13 +159,13 @@ const projectFiles = async (
 	kind: "agent" | "automation",
 	stem: string,
 	file: string,
-	definition: unknown,
+	definition: { readonly kind: string; readonly body: object },
 	baseUrl: string,
 	text: string,
 ) => {
 	const hash = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(canonicalProjectJson(definition)),
+		new TextEncoder().encode(lockedProjectJson(definition)),
 	)
 	const lock = {
 		version: 1 as const,
@@ -188,7 +188,7 @@ const projectFiles = async (
 }
 
 export const agentProjectFiles = (
-	agent: CreateAgentBody & { readonly id: string },
+	agent: AgentDefinition & { readonly id: string },
 	baseUrl: string,
 ) => {
 	const stem = nameStem(agent.name, "agent")

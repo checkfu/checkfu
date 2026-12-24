@@ -174,8 +174,7 @@ export function lifecycle(archived: string | null): CatalogCell {
 const configuration = {
 	agents: {
 		title: "Agents",
-		description:
-			"Configure a harness, model, and instructions. Changes create a new agent version.",
+		description: "Configure a model and instructions. Changes create a new agent version.",
 		create: "New agent",
 		headings: ["ID", "Model", "Version", "Status", "Updated"],
 		noun: "agents",

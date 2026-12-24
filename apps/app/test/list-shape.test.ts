@@ -135,7 +135,6 @@ it("draws the catalogs the same way: the table's rows while the first answer is 
 						name: "Reader",
 						version: 1,
 						model: { id: "gpt-4o-mini" },
-						harness: "pi",
 						archived_at: null,
 						updated_at: "2026-12-18T10:00:00.000Z",
 						created_at: "2026-12-18T10:00:00.000Z",

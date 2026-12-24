@@ -31,7 +31,7 @@ import * as Struct from "effect/Struct"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import type { SessionId } from "./Session.id.ts"
-import { SessionOverridesText } from "./SessionRuntime.ts"
+import { SessionOverridesText, SessionRuntime } from "./SessionRuntime.ts"
 
 export { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN }
 
@@ -213,6 +213,7 @@ export type SessionPreviewState = typeof SessionPreviewState.Type
 export const SessionViewSnapshot = Schema.Struct({
 	...SessionSnapshot.fields,
 	workspace_id: StoredWorkspaceId,
+	runtime: Schema.optionalKey(SessionRuntime),
 	overrides: Schema.optionalKey(SessionOverridesText),
 	metadata: StoredResourceMetadata,
 	preview: SessionPreviewState,
