@@ -18,12 +18,12 @@ export const REJECTED_IMAGE_TEXT =
 	"[An image was here. The model provider could not read it, so it was left out.]"
 
 /** The most images remembered as refused; the oldest is forgotten first. */
-export const MAX_QUARANTINED_IMAGES = 256
+const MAX_QUARANTINED_IMAGES = 256
 
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 413, 415, 422])
 
 /** True for a request the provider refused because of an image in it, before it produced anything. */
-export const isImageRejection = (message: AssistantMessage): boolean => {
+const isImageRejection = (message: AssistantMessage): boolean => {
 	if (message.stopReason !== "error") {
 		return false
 	}

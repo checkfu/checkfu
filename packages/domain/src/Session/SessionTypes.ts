@@ -2,14 +2,9 @@ import { ToolInput, ToolResult } from "@checkfu/pi/session-protocol"
 export {
 	ModelReplyBlockLengths,
 	MAX_TOOL_INPUT_JSON_LENGTH,
-	MAX_ACTION_INPUT_JSON_LENGTH,
 	MAX_TOOL_RESULT_TEXT_LENGTH,
 	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
 	MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH,
-	ToolInput,
-	ActionInput,
-	ToolResultText,
-	ToolUse,
 	ToolResult,
 	ToolEvent,
 	Unattended,
@@ -41,10 +36,7 @@ import { SessionOverridesText } from "./SessionRuntime.ts"
 export { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN }
 
 export {
-	CacheCreationUsage,
-	DenyMessage,
 	ErrorMessage,
-	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	ErrorType,
 	MAX_ERROR_MESSAGE_LENGTH,
@@ -58,21 +50,10 @@ export {
 	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
-	SessionEventFields,
-	SessionStatus,
-	ToolKind,
-	ToolRejection,
-	SessionTitle,
-	StopReason,
 	TextBlock,
-	TextBlocks,
-	ThinkingText,
-	ToolConfirmationResult,
 	addModelUsage,
 } from "@checkfu/sdk/Schemas"
 
-export const MAX_TOOL_USE_IDS_TEXT_LENGTH = 65_536
-export const ToolUseIdsText = Schema.String.check(Schema.isMaxLength(MAX_TOOL_USE_IDS_TEXT_LENGTH))
 const toolUseIdsJson = Schema.fromJsonString(Schema.Array(Schema.String))
 export const encodeToolUseIds = Schema.encodeSync(toolUseIdsJson)
 const readToolUseIds = Schema.decodeUnknownOption(toolUseIdsJson)
@@ -88,10 +69,10 @@ export const addToolUseId = (text: string, id: string): string => {
 export const removeToolUseId = (text: string, id: string): string =>
 	encodeToolUseIds(decodeToolUseIds(text).filter((kept) => kept !== id))
 
-export const ToolKindFields = Schema.Struct({
+const ToolKindFields = Schema.Struct({
 	tool_kind: Schema.optionalKey(ToolKind),
 })
-export type ToolKindFields = typeof ToolKindFields.Type
+type ToolKindFields = typeof ToolKindFields.Type
 
 export const ToolCall = Schema.Struct({
 	tool_use_id: ResourceId,

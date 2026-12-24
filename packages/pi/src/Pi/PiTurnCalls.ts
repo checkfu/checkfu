@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema"
 import type { SqlExecutor } from "./TurnFence.ts"
 
 /** DDL statement creating the SQLite table recording admitted tool call task IDs per turn. */
-export const TURN_CALLS_TABLE =
+const TURN_CALLS_TABLE =
 	"CREATE TABLE IF NOT EXISTS checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))"
 
 const Placed = Schema.Struct({ task_id: Schema.Int })

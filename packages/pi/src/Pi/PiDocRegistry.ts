@@ -4,21 +4,6 @@ import { ModelUsage, NonNegativeInt } from "../Protocol/SessionFields.ts"
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
 
-/** Pairing of a Pi durable document token and its Effect schema for registry validation. */
-export interface CheckfuPiDocSpec {
-	readonly token: {
-		readonly definition: {
-			readonly kind: string
-			readonly version: number
-			readonly scope: "session" | "conversation" | "task"
-			readonly history?: "latest" | "rewindable"
-			readonly fork?: "asOf" | "current" | "initial"
-			readonly family?: true
-		}
-	}
-	readonly schema: ServiceFreeSchema
-}
-
 const ACTIVE_USAGE_DOC_VERSION = 1 as const
 const UsageCounters = Schema.Struct({
 	input_tokens: NonNegativeInt,
@@ -105,12 +90,6 @@ export const OperationTurn = defineDocFamily<OperationTurnState, number>({
 	initial: (turn) => ({ turn }),
 })
 
-const TurnSteersState = Schema.Struct({
-	steers: Schema.Array(Schema.String),
-	late: Schema.Array(Schema.String),
-})
-type TurnSteersState = typeof TurnSteersState.Type
-
 /**
  * Session-scoped Pi document family listing, by turn operation ID, the operations of the messages sent to steer that
  * turn while it ran: `steers` holds those the turn took in or may still take in, and `late` those that came after its
@@ -171,20 +150,3 @@ export const TurnOutputDoc = defineDoc<TurnOutputState>({
 	scope: "session",
 	initial: (): TurnOutputState => ({ operation: "", schema: "", retries: 0 }),
 })
-
-/** Frozen registry of all Checkfu custom Pi durable document definitions and schemas. */
-export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
-	{ token: ActiveUsage, schema: ActiveUsageState },
-	{ token: SettledUsage, schema: SettledUsageState },
-	{ token: PausedUsage, schema: PausedUsageState },
-	{ token: OperationTurn, schema: OperationTurnState },
-	{ token: TurnSteers, schema: TurnSteersState },
-	{ token: SessionSystemContext, schema: SystemContextState },
-	{ token: SubagentDoc, schema: SubagentState },
-	{ token: TurnOutputDoc, schema: TurnOutputState },
-])
-
-type ServiceFreeSchema = Schema.Top & {
-	readonly DecodingServices: never
-	readonly EncodingServices: never
-}

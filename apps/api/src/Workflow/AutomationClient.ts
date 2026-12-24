@@ -149,8 +149,8 @@ export const AutomationClientLive = Layer.effect(
 				recordModelUsage: (usage, priced) =>
 					call("recordModelUsage", (s) => s.recordModelUsage(usage, priced)),
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
-				finishRun: (status, outputsJson, error) =>
-					call("finishRun", (s) => s.finishRun(status, outputsJson, error)),
+				finishRun: (finish) => call("finishRun", (s) => s.finishRun(finish)),
+				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 				erase: () => call("erase", (s) => s.erase()),
@@ -265,8 +265,8 @@ export const makeAutomationClientFromStores = (
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
 			getModelSpend: () => runSync(() => s().getModelSpend()),
-			finishRun: (status, outputsJson, error) =>
-				runSync(() => s().finishRun(status, outputsJson, error)),
+			finishRun: (finish) => runSync(() => s().finishRun(finish)),
+			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
 			erase: () => runSync(() => s().eraseAll()),

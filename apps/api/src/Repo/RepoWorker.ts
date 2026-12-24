@@ -4,6 +4,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
+import { MetricWriterLive } from "../MetricWriter.ts"
 import { RepoLineageDO, RepoLineageDOLive } from "./RepoLineage.do.ts"
 import { RepoWorker } from "./RepoWorkerDef.ts"
 
@@ -32,7 +33,7 @@ export const repoWorkerImplementation = Effect.gen(function* () {
 	Effect.provide(
 		RepoLineageDOLive.pipe(
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
-			Layer.provide(PlacedObjectHost),
+			Layer.provide([PlacedObjectHost, MetricWriterLive]),
 		),
 	),
 )

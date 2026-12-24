@@ -7,7 +7,7 @@ import type {
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
-import type { AutomationRunMeta } from "./AutomationStore.ts"
+import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 import type * as Effect from "effect/Effect"
 
 export interface StartAutomationRunInput {
@@ -88,6 +88,11 @@ export interface AutomationRunExecutorService {
 	readonly resumeInterruptedRun: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Settles a run its recovery strikes failed: its slot, listing, event and parent. */
 	readonly settleExhaustedRun: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Tells the others what an ended run still owes them; each part is safe to repeat. */
+	readonly settleRun: (input: {
+		readonly runId: string
+		readonly settlement: AutomationRunSettlement
+	}) => Effect.Effect<void>
 	/**
 	 * Drives one piece of a run inside its run object's alarm, from the run as the object read it.
 	 * A piece the recovery tick drives takes up an action a cut drive left in flight.

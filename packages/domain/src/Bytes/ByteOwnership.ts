@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 
-export const OwnerMarkFields = {
+const OwnerMarkFields = {
 	purged: Schema.Boolean,
 	staged: Schema.Int,
 	released: Schema.Int,
@@ -10,7 +10,7 @@ export type OwnerMarks = typeof OwnerMarks.Type
 
 export const initialOwnerMarks: OwnerMarks = { purged: false, staged: 0, released: 0 }
 
-export const OwnerOperation = Schema.Literals(["stage", "check", "release", "purge"])
+const OwnerOperation = Schema.Literals(["stage", "check", "release", "purge"])
 export const OwnerAction = Schema.Literals([
 	"permit",
 	"stale",

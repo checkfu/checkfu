@@ -215,9 +215,10 @@ export const resolveStructuredInput = (
 ): Effect.Effect<StructuredValue, CliFailure, FileSystem.FileSystem | Stdio.Stdio> =>
 	resolveTextOrFile(raw, limit).pipe(Effect.flatMap((text) => parseJsonOrYaml(text, label)))
 
-/** Whether a command can do without stdin, or the reason it cannot. */
+/** Whether a command can do without stdin, has no input yet but needs none, or the reason it cannot. */
 export type StdinNeed =
 	| { readonly type: "optional" }
+	| { readonly type: "unused" }
 	| { readonly type: "required"; readonly reason: string }
 
 export const readPipedStdin = (
@@ -238,9 +239,12 @@ export const readPipedStdin = (
 				? { after: "100 millis", run: Effect.void }
 				: {
 						after: "2 seconds",
-						run: writeStderrLine(
-							`Waiting for JSON or YAML on stdin, because the flags are not a complete request. ${need.reason}`,
-						).pipe(Effect.provideService(Stdio.Stdio, stdio), Effect.andThen(Effect.never)),
+						run: (need.type === "unused"
+							? writeStderrLine("Nothing arrived on stdin, so the request goes without it.")
+							: writeStderrLine(
+									`Waiting for JSON or YAML on stdin, because the flags are not a complete request. ${need.reason}`,
+								).pipe(Effect.andThen(Effect.never))
+						).pipe(Effect.provideService(Stdio.Stdio, stdio)),
 					},
 		)
 		if (bytes.byteLength === 0) {

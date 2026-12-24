@@ -1,15 +1,20 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
+import * as Effect from "effect/Effect"
+import { MetricWriter } from "../src/MetricWriter.ts"
+import { makeObjectAlarms } from "../src/Sqlite/ObjectAlarms.ts"
 import { describe, expect, it } from "vitest"
 import {
 	ALARM_JOBS_STATEMENTS,
 	UNHANDLED_KIND_RETRY_MS,
 	makeAlarmJobs,
 } from "../src/Sqlite/AlarmJobs.ts"
-import type { AlarmJobPolicy, AlarmJobRecord } from "../src/Sqlite/AlarmJobs.ts"
+import type { AlarmJobPolicy, AlarmJobRecord, AlarmPlatformPort } from "../src/Sqlite/AlarmJobs.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const ONE_HOUR_MS = 60 * 60 * 1000
 
-const initAlarmJobs = () => {
+const initAlarmJobs = (onFailure?: AlarmPlatformPort["onFailure"]) => {
 	const db = makeTestDoSql()
 	for (const statement of ALARM_JOBS_STATEMENTS) {
 		db.sql.exec(statement)
@@ -22,13 +27,19 @@ const initAlarmJobs = () => {
 		deleteAlarm: () => {
 			armedAt.push(null)
 		},
+		...(onFailure === undefined ? {} : { onFailure }),
 	})
 	return { ...db, jobs, armedAt }
 }
 
 describe("AlarmJobs retry policies", () => {
 	it("retries policy:'retry' past 10+ consecutive failures, caps backoff at 1h, and succeeds on recovery", async () => {
-		const { jobs, close } = initAlarmJobs()
+		const failureCallbacks: Array<{ readonly attempts: number; readonly deadLettered: boolean }> =
+			[]
+
+		const { jobs, close } = initAlarmJobs((job: AlarmJobRecord, _error, deadLettered) => {
+			failureCallbacks.push({ attempts: job.attempts, deadLettered })
+		})
 		try {
 			const policy: AlarmJobPolicy = "retry"
 			await jobs.schedule({
@@ -46,23 +57,12 @@ describe("AlarmJobs retry policies", () => {
 
 			let nowMs = 10_000
 			const delays: Array<number> = []
-			const failureCallbacks: Array<{ readonly attempts: number; readonly deadLettered: boolean }> =
-				[]
-
 			for (let failure = 1; failure <= 15; failure += 1) {
-				const report = await jobs.runDue(
-					nowMs,
-					{
-						flush: () => {
-							throw new Error(`downstream outage #${failure}`)
-						},
+				const report = await jobs.runDue(nowMs, {
+					flush: () => {
+						throw new Error(`downstream outage #${failure}`)
 					},
-					{
-						onFailure: (job: AlarmJobRecord, _error, deadLettered) => {
-							failureCallbacks.push({ attempts: job.attempts, deadLettered })
-						},
-					},
-				)
+				})
 				expect(report.executed).toBe(1)
 				expect(report.succeeded).toBe(0)
 				expect(report.retried).toBe(1)
@@ -109,7 +109,10 @@ describe("AlarmJobs retry policies", () => {
 	})
 
 	it("dead-letters policy:'best_effort' after maxAttempts and invokes onFailure(..., true)", async () => {
-		const { jobs, armedAt, close } = initAlarmJobs()
+		const events: Array<{ readonly jobId: string; readonly deadLettered: boolean }> = []
+		const { jobs, armedAt, close } = initAlarmJobs((job, _error, deadLettered) => {
+			events.push({ jobId: job.jobId, deadLettered })
+		})
 		try {
 			await jobs.schedule({
 				jobId: "cleanup-1",
@@ -124,23 +127,14 @@ describe("AlarmJobs retry policies", () => {
 			expect(listed[0]?.policy).toBe("best_effort")
 			expect(listed[0]?.maxAttempts).toBe(3)
 
-			const events: Array<{ readonly jobId: string; readonly deadLettered: boolean }> = []
 			let nowMs = 5000
 
 			for (let attempt = 1; attempt <= 3; attempt += 1) {
-				const report = await jobs.runDue(
-					nowMs,
-					{
-						cleanup: () => {
-							throw new Error(`fail-${attempt}`)
-						},
+				const report = await jobs.runDue(nowMs, {
+					cleanup: () => {
+						throw new Error(`fail-${attempt}`)
 					},
-					{
-						onFailure: (job, _error, deadLettered) => {
-							events.push({ jobId: job.jobId, deadLettered })
-						},
-					},
-				)
+				})
 				if (attempt < 3) {
 					expect(report.retried).toBe(1)
 					expect(report.deadLettered).toBe(0)
@@ -166,7 +160,10 @@ describe("AlarmJobs retry policies", () => {
 	})
 
 	it("keeps a job of a kind this release has no handler for, spending none of its attempts, until a release that handles it runs", async () => {
-		const { jobs, close } = initAlarmJobs()
+		const reported: Array<boolean> = []
+		const { jobs, close } = initAlarmJobs((_job, _error, deadLettered) =>
+			reported.push(deadLettered),
+		)
 		try {
 			await jobs.schedule({
 				jobId: "next-1",
@@ -176,14 +173,9 @@ describe("AlarmJobs retry policies", () => {
 				maxAttempts: 2,
 				backoffMs: 500,
 			})
-			const reported: Array<boolean> = []
 			let nowMs = 5000
 			for (let run = 0; run < 5; run += 1) {
-				const report = await jobs.runDue(
-					nowMs,
-					{},
-					{ onFailure: (_job, _error, deadLettered) => reported.push(deadLettered) },
-				)
+				const report = await jobs.runDue(nowMs, {})
 				expect(report.deadLettered).toBe(0)
 				expect(report.nextDueAt).toBe(nowMs + UNHANDLED_KIND_RETRY_MS)
 				nowMs = report.nextDueAt ?? nowMs
@@ -316,31 +308,25 @@ describe("AlarmJobs replacement", () => {
 		["recreate", 100, true, "best_effort"],
 	] as const) {
 		it(`leaves a replacement untouched on ${scenario}`, async () => {
-			const { jobs, close } = initAlarmJobs()
+			let failures = 0
+			const { jobs, close } = initAlarmJobs(() => {
+				failures += 1
+			})
 			try {
 				const input = { jobId: "a", kind: "send", dueAt: 100, payload: 1, policy, maxAttempts: 1 }
 				const payload = scenario === "recreate" ? 1 : 2
 				await jobs.schedule(input)
-				let failures = 0
-				const report = await jobs.runDue(
-					100,
-					{
-						send: async () => {
-							if (scenario === "recreate") {
-								await jobs.cancel("a")
-							}
-							await jobs.schedule({ ...input, dueAt, payload })
-							if (fail) {
-								throw new Error("old job")
-							}
-						},
+				const report = await jobs.runDue(100, {
+					send: async () => {
+						if (scenario === "recreate") {
+							await jobs.cancel("a")
+						}
+						await jobs.schedule({ ...input, dueAt, payload })
+						if (fail) {
+							throw new Error("old job")
+						}
 					},
-					{
-						onFailure: () => {
-							failures += 1
-						},
-					},
-				)
+				})
 				expect(jobs.list()).toMatchObject([
 					{ dueAt, attempts: 0, lastError: null, payloadJson: String(payload) },
 				])
@@ -376,4 +362,47 @@ describe("AlarmJobs replacement", () => {
 			close()
 		}
 	})
+})
+
+it("logs and counts each failed job, and says when it is stuck or dropped", async () => {
+	const points: Array<DataPoint> = []
+	const waiting: Array<Promise<unknown>> = []
+	const port = await Effect.runPromise(
+		makeObjectAlarms("SessionDO").pipe(
+			Effect.provideService(MetricWriter, (point) => Effect.sync(() => points.push(point))),
+			Effect.provideService(Cloudflare.DurableObjectState, {
+				raw: {
+					storage: { setAlarm: async () => {}, deleteAlarm: async () => {} },
+					waitUntil: (work: Promise<unknown>) => waiting.push(work),
+				},
+			} as unknown as Cloudflare.DurableObjectState["Service"]),
+		),
+	)
+	const { sql, close } = initAlarmJobs()
+	try {
+		const jobs = makeAlarmJobs(sql, port)
+		await jobs.schedule({ jobId: "a", kind: "cleanup", dueAt: 1, policy: "retry" })
+		await jobs.schedule({
+			jobId: "b",
+			kind: "prune",
+			dueAt: 1,
+			policy: "best_effort",
+			maxAttempts: 1,
+		})
+		const fail = () => {
+			throw new Error("down")
+		}
+		for (let run = 1; run <= 12; run += 1) {
+			await jobs.runDue(run * ONE_HOUR_MS * 2, { cleanup: fail, prune: fail })
+		}
+		await Promise.all(waiting)
+		expect(points.map(({ blobs }) => blobs?.slice(1))).toEqual([
+			["SessionDO", "cleanup", "retrying"],
+			["SessionDO", "prune", "dropped"],
+			...Array.from({ length: 10 }, () => ["SessionDO", "cleanup", "retrying"]),
+			["SessionDO", "cleanup", "stuck"],
+		])
+	} finally {
+		close()
+	}
 })

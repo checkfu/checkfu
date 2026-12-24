@@ -31,6 +31,7 @@ import {
 	LocalAutomationRun,
 	RUN_DRIVE_JOB_KIND,
 	RUN_RECOVERY_JOB_ID,
+	RUN_SETTLE_JOB_ID,
 	WAIT_TIMEOUT_JOB_KIND,
 	makeAutomationRunObjectController,
 } from "../src/Workflow/AutomationRun.do.ts"
@@ -44,10 +45,11 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
+	readAutomationStats,
 } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
-import type { AutomationStore } from "../src/Workflow/AutomationStore.ts"
+import type { AutomationStore, RunModelUsage } from "../src/Workflow/AutomationStore.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("ws_wait_correctness")
 
@@ -155,6 +157,7 @@ const makeSharedAutomationCluster = (
 						activeDriver?.settleExhaustedRun === undefined
 							? Effect.void
 							: activeDriver.settleExhaustedRun(input),
+					settleRun: (input) => activeDriver?.settleRun?.(input) ?? Effect.void,
 					...(options?.pieces === true
 						? {
 								drivePiece: (
@@ -1304,6 +1307,119 @@ describe("Automation run recovery after its driver goes silent", () => {
 					)
 				}),
 		)
+	})
+
+	for (const cut of ["releasing its slot", "clearing its settlement"] as const) {
+		it(`settles an ended run from its alarm when ${cut} failed, and counts it once`, async () => {
+			let clockMs = 1_700_013_000_000
+			const cluster = makeSharedAutomationCluster(() => clockMs)
+			const automationId = AutomationId.make("auto_cut_settle")
+			const store = cluster.getAutomationStore(automationId)
+			registerAutomation(store, automationId, "Cut settle", {
+				start: "done",
+				nodes: { done: { type: "end", result: "ok" } },
+			})
+			let cuts = 0
+			const failOnce = <A>(when: typeof cut, effect: Effect.Effect<A>) =>
+				Effect.suspend(() => {
+					if (when !== cut || cuts > 0) {
+						return effect
+					}
+					cuts += 1
+					return Effect.die(new Error("object unreachable"))
+				})
+			const cutClient: AutomationClientService = {
+				forAutomation: (id) => {
+					const stub = cluster.client.forAutomation(id)
+					return {
+						...stub,
+						releaseRun: (runId, status) =>
+							failOnce("releasing its slot", stub.releaseRun(runId, status)),
+					}
+				},
+				forRun: (runId) => {
+					const run = cluster.client.forRun(runId)
+					return { ...run, settled: () => failOnce("clearing its settlement", run.settled()) }
+				},
+			}
+			try {
+				await Effect.runPromise(
+					withVirtualClock(
+						Effect.gen(function* () {
+							const iso = yield* makeIsolatedExecutor(
+								Layer.succeed(AutomationClient, cutClient),
+								() => clockMs,
+							)
+							cluster.setDriver(iso.executor)
+							try {
+								const started = yield* iso.executor.startRun({
+									automation_id: automationId,
+									workspace_id: WORKSPACE_ID,
+									trigger_type: "manual",
+								})
+								if (started.status !== "started") {
+									throw new Error("Expected the run to start")
+								}
+								const entry = cluster.getRunEntry(started.run_id)
+								yield* waitUntil(() => cuts === 1, "the settle to be cut")
+								expect(entry.controller.store.getRun()?.status).toBe("completed")
+								expect(entry.listAlarmJobs().map((job) => job.job_id)).toEqual([RUN_SETTLE_JOB_ID])
+
+								clockMs += RECOVERY_TICK_INTERVAL_MS
+								yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+								expect(entry.controller.store.getRun()?.status).toBe("completed")
+								expect(entry.listAlarmJobs()).toEqual([])
+								expect(store.activeRunCount()).toBe(0)
+								const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+								expect(stats.workflow_usage).toMatchObject({ steps: 1 })
+							} finally {
+								cluster.setDriver(undefined)
+								yield* iso.close()
+							}
+						}),
+						() => clockMs,
+					),
+				)
+			} finally {
+				cluster.close()
+			}
+		})
+	}
+
+	it("delivers a run's last usage when its object is cut during the delivery", async () => {
+		const db = new DatabaseSync(":memory:")
+		const nowMs = 1_700_014_000_000
+		const delivered: Array<string> = []
+		const open = (deliverUsage: (usage: RunModelUsage) => Effect.Effect<void>) =>
+			makeAutomationRunObjectController({
+				sql: makeNodeDoSql(db),
+				now: () => nowMs,
+				alarmPlatform: { setAlarm: () => {} },
+				deliverUsage,
+			})
+		try {
+			const usage: RunModelUsage = {
+				id: "usage_last",
+				workspace_id: WORKSPACE_ID,
+				session_id: "",
+				agent_id: "",
+				automation_id: "auto_usage",
+				automation_run_id: "arun_usage_1",
+				model: "test/model",
+				input_tokens: 1,
+				output_tokens: 1,
+				total_tokens: 2,
+				cost_micro_usd: 5,
+				occurred_at_ms: nowMs,
+			}
+			void Effect.runPromise(open(() => Effect.never).recordModelUsage(usage, true))
+			await open((row) => Effect.sync(() => void delivered.push(row.id))).fireAlarm(
+				nowMs + RECOVERY_TICK_INTERVAL_MS,
+			)
+			expect(delivered).toEqual([usage.id])
+		} finally {
+			db.close()
+		}
 	})
 
 	it("gives the slot back when a run fails to start after it was admitted", async () => {

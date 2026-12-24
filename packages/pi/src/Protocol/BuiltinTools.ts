@@ -73,7 +73,7 @@ const CHANNEL_MESSAGE_TOOL = "send_channel_message"
  * Built-in tools that reach the internet, or wait on a person. They stay off unless the agent's toolset names them
  * with `enabled: true`; a `default_config` never turns them on.
  */
-export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = [
+const OPT_IN_BUILTIN_TOOLS: ReadonlySet<BuiltinToolName> = new Set([
 	"history_search",
 	"history_read",
 	"web_fetch",
@@ -81,7 +81,7 @@ export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = [
 	"web_search",
 	"web_screenshot",
 	"ask_user",
-]
+])
 
 export const builtinPermission = (
 	config: BuiltinTools | undefined,
@@ -91,7 +91,7 @@ export const builtinPermission = (
 		return "allow"
 	}
 	const named = config?.tools?.[name]
-	const enabled = OPT_IN_BUILTIN_TOOLS.includes(name)
+	const enabled = OPT_IN_BUILTIN_TOOLS.has(name)
 		? named?.enabled === true
 		: (named?.enabled ?? config?.default?.enabled) !== false
 	if (!enabled) {
