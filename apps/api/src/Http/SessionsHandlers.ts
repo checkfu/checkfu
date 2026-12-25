@@ -248,6 +248,7 @@ import {
 	reject,
 	rejectArchived,
 	rejectConcurrencyLimited,
+	rejectEnded,
 	rejectQueueFull,
 	rejectWorkspacePaused,
 	settled,
@@ -1599,7 +1600,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
 	}
 	if (sent.status === "terminated") {
-		return yield* reject(409, `Session ${sessionId} is terminated.`)
+		return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
 	}
 	if (sent.status === "workspace_paused") {
 		return yield* rejectWorkspacePaused(workspaceId)
@@ -1998,7 +1999,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const session = yield* existing(id)
 				if (session.status === "terminated") {
-					return yield* reject(409, `Session ${id} is terminated.`)
+					return yield* rejectEnded(id, session)
 				}
 				if (Option.isNone(workspaces)) {
 					return yield* reject(503, "The session's workspace cannot be reached here.")
@@ -2320,7 +2321,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return undefined
 				}
 				if (session.status === "terminated") {
-					return yield* reject(409, `Session ${session.id} is terminated.`)
+					return yield* rejectEnded(session.id, session)
 				}
 				if (session.status === "running") {
 					return yield* reject(
@@ -2534,7 +2535,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					case "not_found":
 						return yield* reject(404, `Session ${sessionId} not found.`)
 					case "terminated":
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
 					case "running":
 						return yield* reject(
 							409,
@@ -3823,7 +3824,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					if (current.status === "terminated") {
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, current)
 					}
 					if (
 						payload.metadata !== undefined &&
@@ -3932,7 +3933,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					if (current.status === "terminated") {
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, current)
 					}
 					if (current.status === "running") {
 						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
@@ -4185,7 +4186,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const session = yield* existing(sessionId)
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, session)
 					}
 					const resource = yield* mountFile(session, payload)
 					const updated = yield* existing(sessionId)
@@ -4210,7 +4211,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, `Resource ${resource.id} is not a file.`)
 					}
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${session.id} is terminated.`)
+						return yield* rejectEnded(session.id, session)
 					}
 					const stub = sessions.forSession(session.id)
 					const details = yield* stub.getDetails()
@@ -4231,7 +4232,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, `Resource ${resource.id} is not a repository.`)
 					}
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${session.id} is terminated.`)
+						return yield* rejectEnded(session.id, session)
 					}
 					yield* storeToken(
 						session.id,
@@ -4241,7 +4242,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 					const after = yield* existing(session.id)
 					if (after.status === "terminated") {
-						return yield* reject(409, `Session ${session.id} is terminated.`)
+						return yield* rejectEnded(session.id, after)
 					}
 					const [item] = yield* resourcesView([resource], after)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
@@ -4492,7 +4493,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "awaiting_action") {
 									return yield* reject(409, `Session ${id} is awaiting an action.`, {
@@ -4527,7 +4528,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
 									return yield* reject(409, `Tool confirmation ${item.tool_use_id} is not pending.`)
@@ -4563,7 +4564,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
 									return yield* reject(
@@ -4597,7 +4598,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_running") {
 									return yield* reject(409, `Session ${id} is not running.`)
@@ -4623,7 +4624,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`)
 								}
 								if (held.status === "archived") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (held.status === "full") {
 									return yield* reject(
@@ -4658,7 +4659,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 							}
 							if (res.status === "terminated") {
-								return yield* reject(409, `Session ${id} is terminated.`)
+								return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 							}
 							if (res.status === "workspace_paused") {
 								return yield* rejectWorkspacePaused(workspaceId)
@@ -5109,7 +5110,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						case "not_found":
 							return yield* reject(404, `Session ${params.session_id} not found.`)
 						case "archived":
-							return yield* reject(409, `Session ${params.session_id} is terminated.`)
+							return yield* rejectEnded(params.session_id, yield* existing(params.session_id))
 						case "has_turns":
 							return yield* reject(
 								409,

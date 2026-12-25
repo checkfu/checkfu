@@ -105,6 +105,8 @@ Folds what an Agent's Sessions said since the last run into a notes file of a [M
 
 Each chunk is written together with how far each Session was read, so a later run starts where this one stopped. An edit made to the file meanwhile is merged; one that cannot be merged goes to the model once more, then to the `conflict` exit. Exits: `out`, `none` (no Session had anything new), `conflict`, `error`. Its model calls are metered and held to budgets like a `model` step's.
 
+The output holds `chunks`, `sessions`, `cost_micro_usd` and `stopped` (`caught_up`, `budget` or `conflict`). See [Keep notes from an Agent's Sessions](/concepts/memory-stores#keep-notes-from-an-agents-sessions) for two complete files.
+
 ### `http`
 
 Calls a public HTTPS URL with optional Vault credential, bounded to 256 KiB response size (`http_result_too_large` otherwise). `GET` and `HEAD` support `retry: { max_attempts: 3, backoff_seconds: 5 }` on transport errors and `408`/`429`/`502`/`503`/`504`.
