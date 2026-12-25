@@ -25,6 +25,7 @@ const RELEASE_CAPABILITIES = [
 	"stateless_runs",
 	"subagent_events",
 	"thinking_text",
+	"tool_call_limit",
 	"turn_cost",
 	"vault_tool_calls",
 	"workspace_edit",

@@ -39,6 +39,10 @@ export const modelFallbacksField = (json: string) => {
 	return fallbacks.length === 0 ? {} : { fallbacks }
 }
 
+/** A tenant object still on the release before this one has no such column. */
+export const maxToolCallsField = (limit: number | null | undefined) =>
+	typeof limit === "number" ? { max_tool_calls_per_turn: limit } : {}
+
 const decodeStoredHandoffTools = Schema.decodeUnknownOption(Schema.fromJsonString(HandoffTools))
 
 /** The tool names stored in an agent's `handoff_tools` column; none when it does not decode. */
@@ -101,6 +105,7 @@ export const tenantAgentVersionToSnapshot = (
 	...(record.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
+	...maxToolCallsField(record.max_tool_calls_per_turn),
 	...handoffToolsField(record.handoff_tools),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
@@ -146,6 +151,7 @@ export const tenantAgentHeadToVersionSnapshot = (
 	...(record.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
+	...maxToolCallsField(record.max_tool_calls_per_turn),
 	...handoffToolsField(record.handoff_tools),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),

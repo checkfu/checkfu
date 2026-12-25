@@ -192,7 +192,7 @@ import {
 	encodeEvalSetBody,
 } from "../Evals/EvalStorage.ts"
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
-import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
@@ -2353,10 +2353,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return session.status === "terminated" && session.stopping !== true
 				}
 				const stub = sessions.forSession(session.id)
-				const [next, scheduled, children] = yield* Effect.all(
-					[stub.getRun(session.turn + 1), stub.listScheduledInputs(), stub.listSubagentSessions()],
+				const [waiting, scheduled, children] = yield* Effect.all(
+					[stub.listPendingInputs(), stub.listScheduledInputs(), stub.listSubagentSessions()],
 					{ concurrency: "unbounded" },
 				)
+				const next =
+					waiting.length === 0
+						? null
+						: yield* stub.getRun(Math.min(...waiting.map(({ payload }) => payload.turn)))
 				const now = yield* Clock.currentTimeMillis
 				if (
 					(session.requires_action !== true && next !== null && next.heldBy === undefined) ||
@@ -5601,7 +5605,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						type: "session_workspace_file_written" as const,
 						path,
 						bytes: content.byteLength,
-						sha256: yield* Effect.promise(() => sha256Of(content)),
+						sha256: yield* Effect.promise(() => sha256Hex(content)),
 						commit,
 					}
 				}).pipe(handled),

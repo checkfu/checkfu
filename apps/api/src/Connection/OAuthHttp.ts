@@ -1,5 +1,6 @@
 import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { OAuthProfile, OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
@@ -65,12 +66,7 @@ const refreshForm = async (
 }
 
 /** The callback path segment that names one authorization server, so a response cannot be replayed from another. */
-export const issuerKey = async (issuer: string): Promise<string> => {
-	const bytes = new Uint8Array(
-		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(issuer)),
-	)
-	return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
+export const issuerKey = (issuer: string): Promise<string> => sha256Hex(issuer)
 
 /** Asks a token endpoint for JSON, which some answer with a form-encoded body otherwise. */
 export const acceptJson = (init: RequestInit | undefined): RequestInit => {

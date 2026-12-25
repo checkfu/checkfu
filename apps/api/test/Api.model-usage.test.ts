@@ -293,13 +293,13 @@ it("ends a turn spend stops while its pause for an answer is written, and takes 
 					const stub = client.forSession(id)
 					return {
 						...stub,
-						applyAction: (action) => {
-							const spend = action.type === "pause_for_action" ? stop : undefined
+						endTurnSegment: (input) => {
+							const spend = input.ending.type === "parked" ? stop : undefined
 							if (spend === undefined) {
-								return stub.applyAction(action)
+								return stub.endTurnSegment(input)
 							}
 							stop = undefined
-							return Effect.andThen(Effect.promise(spend), stub.applyAction(action))
+							return Effect.andThen(Effect.promise(spend), stub.endTurnSegment(input))
 						},
 					}
 				},

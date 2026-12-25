@@ -4,7 +4,6 @@ import { toolUseDisplay, toolUseId, toolUseOf, turnCalls } from "../Protocol/Too
 import type { ToolDisplay, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import {
 	MAX_ACTION_INPUT_JSON_LENGTH,
-	MAX_TOOL_CALLS_PER_TURN,
 	PermissionRule,
 	PermissionSource,
 	ResourceId,
@@ -52,7 +51,7 @@ import {
 	subagentToolOf,
 } from "./Subagent.ts"
 import type { HarnessImage } from "../Harness/TurnContract.ts"
-import { TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
+import { toolLimitMessage } from "../Harness/ToolLimit.ts"
 import { contentWithImages, hasImages } from "./PiImages.ts"
 
 const ToolConfirmationSignal = defineSignal({
@@ -294,7 +293,8 @@ const denial = (message: string) =>
 
 const NOBODY_ANSWERS = UNATTENDED_RESULT_REFUSAL
 
-const TURN_FULL = `This turn has recorded ${MAX_TOOL_CALLS_PER_TURN} tool calls, its limit, so a call that waits for an answer cannot start in it. Finish the turn; the call can be made in the next one.`
+const turnFull = (limit: number) =>
+	`This turn has recorded ${limit} tool calls, its limit, so a call that waits for an answer cannot start in it. Finish the turn; the call can be made in the next one.`
 
 const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
 
@@ -310,7 +310,7 @@ const questionFault = (name: string, args: unknown): string | undefined => {
 /** Pi Durable extension enforcing tool permissions, call limits, approval sleeps, and interruption notes. */
 export const actionsExtension = (
 	baseToolOf: Parameters<typeof gateDecision>[1],
-	calls: Pick<TurnCalls, "admit"> = turnCalls(),
+	calls: Pick<TurnCalls, "admit" | "limit"> = turnCalls(),
 	waitsForAResult: (name: string) => boolean = () => false,
 	unattended: () => Unattended | undefined = () => undefined,
 	markToolLimit?: () => void,
@@ -328,7 +328,7 @@ export const actionsExtension = (
 						markToolLimit?.()
 						return blockAtGate(
 							api,
-							markToolLimit === undefined ? TURN_FULL : TOOL_LIMIT_MESSAGE,
+							(markToolLimit === undefined ? turnFull : toolLimitMessage)(calls.limit),
 							context,
 						)
 					}

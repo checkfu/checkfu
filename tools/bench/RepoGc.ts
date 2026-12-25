@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { performance } from "node:perf_hooks"
-import { makeRepoStore, sha256BytesHex } from "../../apps/api/src/Repo/RepoStore.ts"
+import { makeRepoStore } from "../../apps/api/src/Repo/RepoStore.ts"
 import { makeMemoryR2 } from "../../apps/api/src/Repo/RepoClientMemory.ts"
 import { makeTestDoSql } from "../../apps/api/test/helpers/DoSqlite.ts"
 import { rowString, sqlAll } from "../../apps/api/src/Sqlite/SqlStorage.ts"
 import type { DoSql } from "../../apps/api/src/Sqlite/SqlStorage.ts"
+import { sha256Hex } from "../../apps/api/src/Sha256Hex.ts"
 import type { RepoGcSample } from "./Schema.ts"
 
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -56,7 +57,7 @@ export const benchmarkRepoGc = async (
 		}
 		await write(-1, fork)
 		const granted = bytes("granted")
-		const grant = await sha256BytesHex(granted)
+		const grant = await sha256Hex(granted)
 		await seed.uploadBlob(fork, grant, granted.length, granted)
 		for (let i = history; i < history + dead; i++) {
 			await write(i)
@@ -67,7 +68,7 @@ export const benchmarkRepoGc = async (
 				.map((row) => rowString(row, "sha256"))
 				.sort()
 		const before = pending()
-		const survivors = [grant, await sha256BytesHex(bytes("-1"))].sort()
+		const survivors = [grant, await sha256Hex(bytes("-1"))].sort()
 		assert.equal(before.length, dead + 2)
 		assert(survivors.every((sha) => before.includes(sha)))
 		if (failFirst) {
@@ -144,7 +145,7 @@ export const benchmarkRepoGc = async (
 		assert.deepEqual((await store.getBlob(grant))?.bytes, granted)
 		assert.deepEqual((await store.readFileAtRef(fork, "revision"))?.bytes, bytes("-1"))
 		assert.deepEqual((await store.readFileAtRef("refs/forks/middle", "shared"))?.bytes, shared)
-		assert.equal(await store.getBlob(await sha256BytesHex(bytes(String(history)))), null)
+		assert.equal(await store.getBlob(await sha256Hex(bytes(String(history)))), null)
 		return {
 			page_cache: pageCache,
 			history,

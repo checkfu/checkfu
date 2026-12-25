@@ -90,6 +90,7 @@ import { writeStderrLine } from "../TerminalOutput.ts"
 const STACK_NAME = "Checkfu"
 export const DEFAULT_STAGE = "live"
 const API_KEY_ENV = API_KEY_SECRET_NAME
+const MIN_API_KEY_LENGTH = 16
 
 interface ModelProvider {
 	readonly id?: string
@@ -808,6 +809,11 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 		if (!isSendableApiKey(apiKey)) {
 			return yield* configError(
 				`${API_KEY_ENV} cannot be sent in an HTTP header: it must be printable ASCII with no spaces or line breaks. Nothing was deployed.`,
+			)
+		}
+		if (apiKey.length < MIN_API_KEY_LENGTH) {
+			return yield* configError(
+				`${API_KEY_ENV} needs at least ${MIN_API_KEY_LENGTH} characters, because it opens every workspace. Set a longer one, for example from \`openssl rand -hex 32\`. Nothing was deployed.`,
 			)
 		}
 		yield* contents === original ? restrictToOwner(envFile) : writePrivate(envFile, contents)

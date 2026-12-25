@@ -17,6 +17,7 @@ import {
 	collectionError,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { byteSize } from "../artifact-view.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -280,9 +281,7 @@ export const NewArtifact = Html.component({
 												.attrs(sx(styles.filename))
 												.children(
 													source.filename,
-													h.span
-														.attrs(sx(ui.muted))
-														.children(` · ${source.size.toLocaleString()} bytes`),
+													h.span.attrs(sx(ui.muted)).children(` · ${byteSize(source.size)}`),
 												),
 										),
 							Button(h, { variant: "outline", size: "sm" })
