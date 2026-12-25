@@ -1,6 +1,7 @@
 import { indexedProviders } from "@checkfu/integrations/index"
 import { CATALOG_PROVIDERS } from "@checkfu/pi/catalog-providers"
 import { findProvider } from "@checkfu/pi/providers"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -17,6 +18,11 @@ import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTes
 
 const KEY = "sk-provider-SECRET-do-not-leak-91ac"
 const ROTATED = "sk-provider-ROTATED-do-not-leak-0c3e"
+
+interface ModelBody {
+	readonly id: string
+	readonly provider?: string
+}
 
 interface CredentialBody {
 	readonly id: string
@@ -322,6 +328,67 @@ describe("Provider credentials", () => {
 			close()
 		}
 	})
+
+	it.each(["deepseek", "groq", "google-gemini"])(
+		"lists the models a saved %s key runs",
+		async (provider) => {
+			const { run, close } = world()
+			const path = "/v1/provider_credentials"
+			try {
+				await run((call) =>
+					Effect.gen(function* () {
+						const listed = (headers?: Record<string, string>) =>
+							Effect.map(
+								call("GET", `/v1/models?search=${provider}/&limit=100`, undefined, headers),
+								({ body }) =>
+									(body as { readonly data: ReadonlyArray<ModelBody> }).data.filter(
+										(model) => model.provider === provider,
+									),
+							)
+						expect(yield* listed()).toEqual([])
+						const saved = yield* call("POST", path, { provider, display_name: "Team", key: KEY })
+						const again = yield* call("POST", path, { provider, display_name: "Spare", key: KEY })
+						expect([saved.status, again.status]).toEqual([201, 201])
+
+						const models = yield* listed()
+						const ids = models.map(({ id }) => id)
+						expect(ids.length).toBeGreaterThan(0)
+						expect(new Set(ids).size).toBe(ids.length)
+						expect(ids.filter((id) => id.includes("deep-research"))).toEqual([])
+						expect(models[0]).toMatchObject({ pricing: { type: "catalog" } })
+						for (const model of models) {
+							expect(model).toMatchObject({
+								id: expect.stringMatching(new RegExp(`^${provider}/.`, "u")),
+								usable: true,
+								context_window: expect.any(Number),
+							})
+							expect(yield* call("GET", `/v1/models/${encodeURIComponent(model.id)}`)).toEqual({
+								status: 200,
+								body: model,
+							})
+						}
+						const agent = yield* call("POST", "/v1/agents", {
+							name: "Listed",
+							model: { id: ids[0], provider_credential_id: (saved.body as CredentialBody).id },
+						})
+						expect(agent).toMatchObject({ status: 201, body: { model: { id: ids[0] } } })
+
+						const workspace = yield* call("POST", "/v1/workspaces", { name: "Other" })
+						const other = { [WORKSPACE_HEADER]: (workspace.body as { readonly id: string }).id }
+						expect(workspace.status).toBe(201)
+						expect(yield* listed(other)).toEqual([])
+
+						for (const { body } of [saved, again]) {
+							yield* call("DELETE", `${path}/${(body as CredentialBody).id}`)
+						}
+						expect(yield* listed()).toEqual([])
+					}),
+				)
+			} finally {
+				close()
+			}
+		},
+	)
 
 	it("saves an indexed or described provider with its address and runs an agent on it", async () => {
 		const { run, close, transcript } = world()
