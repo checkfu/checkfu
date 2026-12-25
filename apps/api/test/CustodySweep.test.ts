@@ -7,7 +7,7 @@ import {
 	holderSweep,
 	makeAesGcmCustodyCipher,
 } from "../src/Connection/CustodyCipher.ts"
-import { makeConnectSignIns } from "../src/Connection/OAuthClients.ts"
+import { makeConnectSignIns, makeOAuthClients } from "../src/Connection/OAuthClients.ts"
 import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 
 // Each place that seals with a vault key, and the step of POST /v1/custody/rewrap that seals it again.
@@ -45,6 +45,46 @@ it("counts what a holder on the previous deploy's code or key holds as locked", 
 	expect(checkedSweep(current, holderSweep(previous, held))).toEqual({ ...nothing, locked: 4 })
 	expect(checkedSweep(current, held)).toEqual({ ...nothing, locked: 4 })
 	expect(checkedSweep(current, nothing)).toEqual({ ...nothing, locked: 1 })
+})
+
+it("seals the secret of every OAuth client again, and counts none for a removed client", () => {
+	const db = makeCustodyDatabase()
+	const workspace = WorkspaceId.make("ws_default")
+	const clients = (...keys: ReadonlyArray<string>) =>
+		makeOAuthClients(db.sql, () => 1000, {
+			cipher: makeAesGcmCustodyCipher({ keys }),
+			scope: "oauth-clients",
+		})
+	const create = (service: string, digit: string, client_secret: string | null) => {
+		const id = OAuthClientId.make(`oac_${digit.repeat(32)}`)
+		clients("old").create(
+			workspace,
+			id,
+			{
+				service,
+				client_id: "client",
+				client_secret,
+				settings: {},
+				scopes: null,
+				display_name: null,
+				metadata: {},
+			},
+			null,
+		)
+		return id
+	}
+	try {
+		create("tracker", "1", "app-secret")
+		create("mail", "2", null)
+		clients("old").remove(workspace, create("chat", "3", "removed-secret"))
+		expect(clients("new").rewrap("rotate")).toEqual({ updated: 0, skipped: 0, locked: 2 })
+		expect(clients("new", "old").rewrap("rotate")).toEqual({ updated: 2, skipped: 0, locked: 0 })
+		expect(clients("new", "old").rewrap("rotate")).toEqual({ updated: 0, skipped: 2, locked: 0 })
+		expect(clients("new").forService(workspace, "tracker")?.client_secret).toBe("app-secret")
+		expect(clients("new").forService(workspace, "mail")?.client_secret).toBeNull()
+	} finally {
+		db.close()
+	}
 })
 
 it("seals an open connect page sign-in again, and drops an expired one", () => {

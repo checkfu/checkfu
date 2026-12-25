@@ -3,7 +3,7 @@ import { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { OAuthClientId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { defaultCustodyEncryption, rewrapCustodyValue } from "./CustodyCipher.ts"
+import { defaultCustodyEncryption } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
 	CustodyRewrapDirection,
@@ -11,6 +11,7 @@ import type {
 } from "./CustodyCipher.ts"
 import { ConnectSignIn, StoredOAuthClient } from "./OAuthClientRegistry.ts"
 import type { OAuthClientChange, OAuthClientInput } from "./OAuthClientRegistry.ts"
+import { rewrapRows } from "./RewrapRows.ts"
 import type { CustodySql } from "./SecretCustody.ts"
 
 const OAUTH_CLIENTS_TABLE = `
@@ -265,26 +266,10 @@ export const makeOAuthClients = (
 			return { client, client_secret: opened.value === NO_SECRET ? null : opened.value }
 		},
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
-			sql.transaction(() => {
-				let updated = 0
-				let skipped = 0
-				let locked = 0
-				for (const row of sql.exec("SELECT id, secret FROM oauth_clients_v1 WHERE active = 1")) {
-					const parsed = Option.getOrNull(decodeSecret(row))
-					if (parsed === null || parsed.secret === null) {
-						continue
-					}
-					const next = rewrapCustodyValue(cipher, parsed.secret, aad(parsed.id), direction)
-					if (next.status === "updated") {
-						sql.exec("UPDATE oauth_clients_v1 SET secret = ? WHERE id = ?", next.value, parsed.id)
-						updated += 1
-					} else if (next.status === "locked") {
-						locked += 1
-					} else {
-						skipped += 1
-					}
-				}
-				return { updated, skipped, locked }
+			rewrapRows(sql, cipher, aad, direction, {
+				name: "oauth_clients_v1",
+				id: "id",
+				sealed: "secret",
 			}),
 	}
 }
@@ -346,23 +331,13 @@ export const makeConnectSignIns = (
 				sql.exec("DELETE FROM connect_sign_ins_v1 WHERE id = ?", id)
 				return attempt
 			}),
-		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
-			sql.transaction(() => {
-				expire()
-				const totals = { updated: 0, skipped: 0, locked: 0 }
-				for (const row of Array.from(sql.exec("SELECT id, record FROM connect_sign_ins_v1"))) {
-					const stored = Option.getOrNull(decodeStoredSignIn(row))
-					if (stored === null) {
-						continue
-					}
-					const { id, record } = stored
-					const next = rewrapCustodyValue(cipher, record, aad(id), direction)
-					if (next.status === "updated") {
-						sql.exec("UPDATE connect_sign_ins_v1 SET record = ? WHERE id = ?", next.value, id)
-					}
-					totals[next.status] += 1
-				}
-				return totals
-			}),
+		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult => {
+			expire()
+			return rewrapRows(sql, cipher, aad, direction, {
+				name: "connect_sign_ins_v1",
+				id: "id",
+				sealed: "record",
+			})
+		},
 	}
 }
