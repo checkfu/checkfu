@@ -2,6 +2,7 @@ import type { SessionViewSnapshot } from "@checkfu/domain/Session"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 
+/** What became of a move. `busy` and `unavailable` can be tried again later. */
 export type SessionVersionMoveOutcome =
 	| { readonly type: "moved" | "busy" | "ended" | "superseded" | "unavailable" }
 	/** The session cannot run on that version, and why. */
