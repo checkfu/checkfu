@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { WorkflowAgentIdentity, WorkflowOverview, WorkflowRevision } from "../workflow-overview.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const Editor = Component.lazy("AutomationWorkflowEditor", () =>
 	import("./AutomationWorkflow.ts").then(
@@ -118,7 +119,7 @@ export const AutomationWorkflowPanel = Html.component({
 					Closed: () => Message.Closed(),
 					Saved: ({ _tag, ...receipt }) => Message.Saved(receipt),
 				},
-				fallback: () => h.p.attr("role", "status").children("Loading workflow editor…"),
+				fallback: (result) => loadingPart(h, result, "workflow editor"),
 			})
 		}
 		const showMap = order === null || model.map
@@ -143,13 +144,13 @@ export const AutomationWorkflowPanel = Html.component({
 							Closed: () => Message.CloseDraft(),
 							Published: () => Message.PublishedDraft(),
 						},
-						fallback: () => h.p.attr("role", "status").children("Loading draft controls…"),
+						fallback: (result) => loadingPart(h, result, "draft controls"),
 					})
 				: showMap
 					? PreviewMap(h, {
 							props: { selected, definition, agent: props.agent },
 							onEmit: { Selected: ({ node }) => Message.SelectNode({ node }) },
-							fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
+							fallback: (result) => loadingPart(h, result, "workflow map"),
 						})
 					: workflow.agentOnly
 						? h.p.attrs(sx(ui.muted)).children("Each run starts the configured agent.")

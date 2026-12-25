@@ -10,6 +10,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const Editor = Component.lazy("AutomationTriggerEditor", () =>
 	import("./AutomationTriggerEditor.ts").then(
@@ -67,7 +68,7 @@ export const AutomationTriggerSettings = Html.component({
 			h.a.attr("href", integrations_href).children("Manage incoming endpoints"),
 			McpTriggers(h, {
 				props: { automationId: id, archived },
-				fallback: () => h.p.attr("role", "status").children("Loading MCP event triggers…"),
+				fallback: (result) => loadingPart(h, result, "MCP event triggers"),
 			}),
 			model.editing && !archived
 				? Editor(h, {
@@ -82,7 +83,7 @@ export const AutomationTriggerSettings = Html.component({
 							Closed: () => Message.Closed(),
 							Saved: ({ state }) => Message.Saved({ state }),
 						},
-						fallback: () => h.p.attr("role", "status").children("Loading trigger settings…"),
+						fallback: (result) => loadingPart(h, result, "trigger settings"),
 					})
 				: [
 						h.h3.attrs(sx(ui.label)).children("Platform events"),

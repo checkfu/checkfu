@@ -12,6 +12,7 @@ import { captureTurnOf } from "../session-capture.ts"
 import { sessionPath, sessionToolAnchor } from "../session-navigation.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SessionError = Component.lazy("SessionError", () =>
 	import("./SessionError.ts").then((module) => module.SessionError),
@@ -505,7 +506,7 @@ export function SessionTranscript<M>(
 									focus: inspection.focusSelection,
 								},
 								onEmit: { Earlier: () => inspection.loadEarlier },
-								fallback: () => h.p.attr("role", "status").children("Loading turn activity…"),
+								fallback: (result) => loadingPart(h, result, "turn activity"),
 							})
 						: null,
 					files,

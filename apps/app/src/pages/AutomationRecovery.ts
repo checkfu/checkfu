@@ -9,6 +9,7 @@ import { Schema } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { Conflict, Message, Recovery } from "./automation-form-messages.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	row: { display: "flex", flexWrap: "wrap", gap: space.md },
@@ -51,7 +52,7 @@ export const AutomationRecovery = Html.component({
 							: "Your edits are still here. Sign in to continue.",
 					},
 					onEmit: () => Message.Authenticated(),
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					fallback: (result) => loadingPart(h, result, "sign-in"),
 				}),
 				recovery === "signed-out" ? close : null,
 			)

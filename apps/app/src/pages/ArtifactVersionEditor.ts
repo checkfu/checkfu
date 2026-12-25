@@ -18,6 +18,7 @@ import { artifactPath } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 import { WorkspaceSavedFiles } from "./WorkspaceSavedFiles.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	panel: {
@@ -276,7 +277,7 @@ export const ArtifactVersionEditor = Html.component({
 									: "Your version draft is still here. Sign in to reopen the file preview.",
 							},
 							onEmit: { Authenticated: () => Message.Authenticated() },
-							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+							fallback: (result) => loadingPart(h, result, "sign-in"),
 						})
 					: null
 			const next = base.version + 1
