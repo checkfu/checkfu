@@ -4,6 +4,8 @@
 
 Codes are offered on Channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. A Channel with `sender_vaults` takes none. A catalog entry's `channel.pairing_codes` says whether its Channels take them.
 
+In the Dashboard, a Channel's page makes a code under **Link a person's account**: tick the Vaults, then copy the code. It is shown until you close it.
+
 The audit log has two new actions: `channel_pairing_code.created` names who made a code, its Vaults and when it expires, never the code; `channel_identity.created` names the account and its Vaults, whether it was linked by a code or through the API.
 
 Config changes: none
