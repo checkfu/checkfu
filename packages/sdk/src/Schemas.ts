@@ -1923,7 +1923,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": {},
+	"user.interrupt": { actor: Schema.optionalKey(Actor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",

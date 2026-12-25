@@ -782,7 +782,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							`/v1/sessions/${session.id}/events`,
 							{ events: [{ type: "user.interrupt", reason: "stop" }] },
-							'Unknown field "reason". Expected one of "id", "type".\n  at events[0].reason',
+							'Unknown field "reason". Expected one of "id", "type", "actor".\n  at events[0].reason',
 						],
 					]
 					for (const [path, body, diagnostic] of cases) {
@@ -1215,7 +1215,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		for (const [type, fields] of Object.entries({
 			"system.message": ["content"],
 			"user.message": ["content", "actor", "traceparent", "imported"],
-			"user.interrupt": [],
+			"user.interrupt": ["actor"],
 			"user.tool_confirmation": ["actor", "tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "tool_kind", "input", "truncated", "subagent_id"],

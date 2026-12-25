@@ -368,7 +368,7 @@ const sessionEventCommandId = (
 	)
 
 type PreparedEvent =
-	| { readonly type: "user.interrupt" }
+	| { readonly type: "user.interrupt"; readonly actor?: string }
 	| {
 			readonly type: "user.message"
 			readonly content: UserMessageContent
@@ -452,7 +452,7 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
-			return {}
+			return item.actor === undefined ? {} : { actor: item.actor }
 		case "user.message":
 			return {
 				content: item.content,
@@ -1139,7 +1139,12 @@ const storedEventOf = (
 					: { processed_at: completedAt ?? null }),
 			}
 		case "user.interrupt":
-			return { ...base, type, processed_at: completedAt ?? null }
+			return {
+				...base,
+				type,
+				...(typeof parsed.actor === "string" ? { actor: parsed.actor } : {}),
+				processed_at: completedAt ?? null,
+			}
 		case "user.message_cancelled":
 			return {
 				...base,
@@ -4292,7 +4297,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										})
 									: yield* randomId(random, "evt")
 						if (event.type === "user.interrupt") {
-							prepared.push({ type: "user.interrupt", eventId: event.id, commandId })
+							prepared.push({
+								type: "user.interrupt",
+								...(event.actor === undefined ? {} : { actor: event.actor }),
+								eventId: event.id,
+								commandId,
+							})
 							continue
 						}
 						if (event.type === "user.tool_confirmation") {
@@ -4605,6 +4615,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									session_id: id,
 									workspace_id: workspaceId,
 									event_id: eventId,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 								})
 								if (res.status === "not_found") {
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
@@ -4617,6 +4628,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								return yield* persistReceipt({
 									type: "user.interrupt" as const,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 									id: eventId,
 									processed_at: null,
 								})
