@@ -62,7 +62,10 @@ it(
 			// One run never hears of the cost. The other takes it, and dies before the run above hears.
 			gate.held.add("before/arun_untold").add("after/arun_told")
 			const settling = ["untold", "told"].map(async (name) => {
-				expect(await call("POST", `/start?name=${name}&cost=${cost}`)).toEqual({ ok: true })
+				expect(await call("POST", `/start?name=${name}&cost=${cost}`)).toEqual({
+					ok: true,
+					capped: true,
+				})
 				await fetch(`${worker.baseUrl}/settle?name=${name}&cost=${cost}`, { method: "POST" }).then(
 					() => {
 						throw new Error("A settlement was answered while its report was held.")
