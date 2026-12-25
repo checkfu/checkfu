@@ -167,6 +167,7 @@ import {
 import { EvalSettlement } from "../Evals/EvalSettlement.ts"
 import type { SettledCase } from "../Evals/EvalSettlement.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
+import { makeGradingClaim, withGrading } from "../Evals/GradingClaim.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
 import {
 	MAX_SUGGESTION_ISSUES,
@@ -3391,28 +3392,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))
 						: []
 				// A list, a detail read and the last session can race. Only one may ask a paid judge.
-				const now = yield* Clock.currentTimeMillis
 				const needsClaim =
 					body.graders.some((g) => g.type === "code" || g.type === "rubric") &&
 					launches.some((l) => l._tag === "Started" && l.grades === undefined)
-				const claimed = needsClaim
-					? encodeEvalCaseLaunches(
-							launches.map((l) =>
-								l._tag === "Started" && l.grades === undefined
-									? { ...l, grading_until: now + 120_000 }
-									: l,
-							),
-						)
-					: row.cases_json
-				const mayGrade =
-					!needsClaim ||
-					(!launches.some((l) => l._tag === "Started" && (l.grading_until ?? 0) > now) &&
-						(yield* tenant.keepEvalCaseGrades({
-							workspace_id: workspaceId,
-							id,
-							before: row.cases_json,
-							after: claimed,
-						})))
+				const claim = makeGradingClaim({
+					launches,
+					stored: row.cases_json,
+					write: (before, after) =>
+						tenant.keepEvalCaseGrades({ workspace_id: workspaceId, id, before, after }),
+				})
+				const mayGrade = !needsClaim || (yield* claim.take)
 				if (local !== undefined && !mayGrade) {
 					// A reader may have claimed before this case settled. Redeliver after it saves.
 					return yield* Effect.die(new Error("Eval grading is in progress."))
@@ -3472,6 +3461,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 							const run = sent.success
+							const answered = launch.answered ?? []
 							const judged =
 								!mayGrade || launch.grades !== undefined || !settledRun(run)
 									? undefined
@@ -3479,13 +3469,24 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											body.graders,
 											evalCase,
 											run,
-											judgesFor(workspaceId, `${id}/${evalCase.id}`),
+											claim.judges(judgesFor(workspaceId, `${id}/${evalCase.id}`)),
+											answered,
+											(grades) => claim.keep(launch.case_id, { answered: grades }),
 										)
+							const grading =
+								judged?._tag === "Graded"
+									? { grades: judged.grades }
+									: judged !== undefined && judged.grades.length > answered.length
+										? { answered: judged.grades }
+										: undefined
+							if (needsClaim && judged?._tag === "Graded") {
+								yield* claim.keep(launch.case_id, { grades: judged.grades })
+							}
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
 								settledAt: run.completed_at?.epochMilliseconds ?? null,
 								unanswered: judged?._tag === "Later",
-								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
+								launch: grading === undefined ? launch : withGrading(launch, grading),
 								result: caseResult({
 									evalCase,
 									sessionId,
@@ -3500,20 +3501,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					mayGrade &&
 					(needsClaim || read.some(({ launch }, index) => launch !== launches[index]))
 				) {
-					yield* tenant.keepEvalCaseGrades({
-						workspace_id: workspaceId,
-						id,
-						before: claimed,
-						after: encodeEvalCaseLaunches(
-							read.map(({ launch }) => {
-								if (launch._tag === "Refused") {
-									return launch
-								}
-								const { grading_until: _, ...rest } = launch
-								return rest
-							}),
-						),
-					})
+					yield* claim.release(read.map(({ launch }) => launch))
 				}
 				const graded: ReadonlyArray<EvalCaseResult> =
 					row.results_json === null
@@ -4616,9 +4604,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								if (res.status === "terminated") {
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
-								}
-								if (res.status === "not_running") {
-									return yield* reject(409, `Session ${id} is not running.`)
 								}
 								return yield* persistReceipt({
 									type: "user.interrupt" as const,

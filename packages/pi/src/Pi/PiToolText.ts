@@ -2,9 +2,7 @@ import { utf8ByteLength } from "@earendil-works/chord/output"
 import type { ToolExecutionResult } from "@earendil-works/pi-durable"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-
-/** Maximum UTF-8 bytes and line count allowed in model-facing tool text output. */
-export const MODEL_TEXT_LIMITS = { maxBytes: 50 * 1024, maxLines: 2000 } as const
+import { MODEL_TEXT_LIMITS } from "../Protocol/Limits.ts"
 
 const NOTE_BYTES = 512
 

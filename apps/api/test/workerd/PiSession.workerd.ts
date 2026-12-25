@@ -3057,14 +3057,13 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[6]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
 	}, 240_000)
 
-	it("starts a turn when a process the agent left running ends", async () => {
+	it.each([
+		{ name: "process_start", arguments: { command: "sleep 5; exit 3", wake_on_exit: true } },
+		{ name: "bash", arguments: { command: "sleep 8; exit 3", wait_seconds: 2 } },
+	])("starts a turn when a process left by $name ends", { timeout: 240_000 }, async (left) => {
 		fakeOpenAI.setHandler((req) =>
 			req.lastUserText === "Run the build." && req.toolOutputs.length === 0
-				? {
-						kind: "tool_call",
-						name: "process_start",
-						arguments: { command: "sleep 5; exit 3", wake_on_exit: true },
-					}
+				? { kind: "tool_call", ...left }
 				: { kind: "reply", text: `Heard: ${req.lastUserText}` },
 		)
 		const session = await createSession()
@@ -3078,7 +3077,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(events.findLast((e) => e.type === "agent.message")?.content?.[0]?.text).toContain(
 			`Background process ${id} exited with code 3.`,
 		)
-	}, 240_000)
+	})
 
 	it("records the machine time of a run's verify step, an API call and a process left running", async () => {
 		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "Ready." }))
