@@ -474,7 +474,7 @@ it("delivers a run's model usage again from its alarm when the workspace did not
 				true,
 			),
 		)
-		expect(spend).toEqual({ spent_micro_usd: 2500, unpriced_requests: 0 })
+		expect(spend).toEqual({ spent_micro_usd: 2500, unpriced_requests: 0, stored: true })
 		expect(delivered).toEqual([])
 		for (let attempt = 2; attempt <= 12; attempt += 1) {
 			expect(stuck).toBe(0)
@@ -508,7 +508,7 @@ it("delivers a run's model usage again from its alarm when the workspace did not
 					false,
 				),
 			),
-		).toEqual({ spent_micro_usd: 2500, unpriced_requests: 0 })
+		).toEqual({ spent_micro_usd: 2500, unpriced_requests: 0, stored: false })
 		expect(delivered).toEqual(["arun_1/call_1"])
 	} finally {
 		db.close()
