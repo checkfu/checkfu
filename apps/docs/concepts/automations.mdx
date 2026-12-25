@@ -453,6 +453,8 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
 
+A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended.
+
 `artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
 
 ```yaml
