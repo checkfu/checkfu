@@ -1650,6 +1650,107 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	}, 15_000)
 
+	const branchExists = (args: ReadonlyArray<unknown>) =>
+		JSON.stringify(args[0] ?? null).includes('"runId":"wfbranch_')
+	const branchSetUp = (args: ReadonlyArray<unknown>) =>
+		JSON.stringify(args[0] ?? null).includes("inherited_steps")
+
+	it.each([
+		["one branch exists", "initRun", branchExists, 1],
+		["one branch is set up", "patchDetails", branchSetUp, 1],
+		["both branches are set up", "patchDetails", branchSetUp, 2],
+	] as const)(
+		"runs each branch once when the parent is cut as soon as %s",
+		async (_when, method, matches, count) => {
+			let clockMs = 1_700_009_800_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_fork")
+			const fetch = (path: string) => ({
+				type: "http" as const,
+				method: "GET" as const,
+				url: `https://example.com/${path}`,
+			})
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut fork", {
+				start: "seed",
+				nodes: {
+					seed: { ...fetch("seed"), then: { out: "fork", error: null, refused: null } },
+					fork: {
+						type: "parallel",
+						branches: {
+							left: { type: "inline", start: "left" },
+							right: { type: "inline", start: "right" },
+						},
+						then: { out: "done", error: null },
+					},
+					left: {
+						...fetch("left?{{nodes.seed.output.body}}"),
+						then: { out: "ended", error: null, refused: null },
+					},
+					right: {
+						...fetch("right?{{nodes.seed.output.body}}"),
+						then: { out: "ended", error: null, refused: null },
+					},
+					ended: { type: "end", result: "branch" },
+					done: {
+						type: "end",
+						result: "{{nodes.fork.output.left.result}} {{nodes.fork.output.right.result}}",
+					},
+				},
+			})
+			const sent: Array<string> = []
+			const http: WorkflowHttp["Service"] = {
+				send: ({ request }) =>
+					Effect.sync(() => {
+						sent.push(request.url)
+						return { output: { status: 200, body: "ok" } }
+					}),
+			}
+			let seen = 0
+			const cut = silencingClient(
+				cluster.client,
+				(called, args) => called === method && matches(args) && ++seen === count,
+			)
+			cluster.setRunWrapper(cut.hold)
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const parent = cluster.getRunEntry((yield* startByHand(executor, automationId)).run_id)
+						void parent.controller.fireAlarm(clockMs)
+						yield* waitUntil(cut.silenced, "the parent to be cut")
+						cut.speak()
+						const status = () => parent.controller.store.getRun()?.status
+						const branches = () =>
+							parent.controller.store
+								.listForkBranches("fork")
+								.map((row) => cluster.getRunEntry(row.branchId))
+						for (let round = 0; round < 3 && status() !== "completed"; round += 1) {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							for (const { controller } of [...branches(), parent]) {
+								yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							}
+							// what the alarms started in the background ends long before the next tick
+							yield* Effect.promise(
+								() =>
+									new Promise<void>((resolve) => {
+										setTimeout(resolve, 100)
+									}),
+							)
+						}
+						yield* waitUntil(() => status() === "completed", "the parent to go on")
+						expect(sent.toSorted()).toEqual(
+							["left?ok", "right?ok", "seed"].map((path) => `https://example.com/${path}`),
+						)
+						expect(
+							parseRunOutcome(parent.controller.store.getRun()?.outputsJson ?? ""),
+						).toMatchObject({ public_status: "succeeded", result: "branch branch" })
+					}),
+				{ client: cut.client, http },
+			)
+		},
+	)
+
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
