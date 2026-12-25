@@ -374,6 +374,46 @@ describe("inline workflow branches", () => {
 	)
 })
 
+it.effect("comes back to the step that ran out of time when a run is cut after recording it", () =>
+	Effect.gen(function* () {
+		const call = {
+			type: "http",
+			method: "GET",
+			url: "https://example.com",
+			then: { out: null, error: null, refused: null },
+		}
+		const graph = Option.getOrThrow(decodeGraph(JSON.stringify({ start: "call", nodes: { call } })))
+		const recorded: Array<AutomationRunStep> = []
+		let next: string | null | undefined
+		const effects: AutomationEffects<never> = {
+			startStep: () => Effect.succeed({ at: 1, stop: "timed_out" }),
+			code: () => Effect.die("Unexpected code step"),
+			http: () => Effect.die("Unexpected HTTP step"),
+			tool: () => Effect.die("Unexpected tool step"),
+			agent: () => Effect.die("Unexpected Agent step"),
+			wait: () => Effect.die("Unexpected wait"),
+			child: () => Effect.die("Unexpected child Automation"),
+			resumeStepStartedAt: (_node, visit) => (visit === 1 ? 1 : undefined),
+			finishStep: (_position, _startedAt, step, then) =>
+				Effect.sync(() => {
+					recorded.push(step)
+					next = then
+					return step
+				}),
+		}
+		const late = { kind: "failed", error_type: "workflow_deadline" }
+		expect(yield* walkGraph(graph, () => issue, answering([]), effects)).toMatchObject(late)
+		expect(next).toBe("call")
+		expect(
+			yield* walkGraph(graph, () => issue, answering([]), {
+				...effects,
+				priorSteps: [...recorded],
+			}),
+		).toMatchObject(late)
+		expect(recorded).toHaveLength(1)
+	}),
+)
+
 it.effect("maps and filters a list in order while preserving the JSON types of mapped fields", () =>
 	Effect.gen(function* () {
 		const graph = Option.getOrThrow(

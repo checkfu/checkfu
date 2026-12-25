@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import { describe, expect, it, vi } from "vitest"
 import { ObjectUpdating } from "../src/Placement.ts"
@@ -300,7 +301,7 @@ const makeIsolatedExecutor = (
 					}),
 				),
 			)
-		return { executor, close, tenantMem }
+		return { executor, close, tenantMem, sessionMem }
 	})
 
 /** Runs `body` with an executor that the cluster's alarms drive too, then closes both. */
@@ -1070,9 +1071,25 @@ describe("Automation run recovery after its driver goes silent", () => {
 						null
 					// the drive sends the step's turn, then its Worker request runs out of time
 					yield* waitUntil(client.silenced, "agent step to send its turn")
-					expect(activeSession()).not.toBeNull()
+					const session = iso.sessionMem.controllerFor(activeSession()?.session_id ?? "")
 					yield* waitUntil(() => turns === 1, "the session to run its turn on its own")
 					expect(runEntry.controller.store.getRun()?.status).toBe("running")
+					yield* session.getState().pipe(
+						Effect.repeat({
+							until: ({ status }) => status === "idle",
+							schedule: Schedule.spaced("10 millis"),
+							times: 200,
+						}),
+					)
+					// more events of a later turn than one read of the session holds
+					for (const index of Array.from({ length: 40 }).keys()) {
+						yield* session.appendEvent({
+							type: "agent.tool_result",
+							turn: 2,
+							eventId: `later_${index}`,
+							payload: {},
+						})
+					}
 
 					// a recovery tick later, the run object's alarm finds it silent
 					client.speak()
@@ -1163,11 +1180,12 @@ describe("Automation run recovery after its driver goes silent", () => {
 	)
 
 	it.each([
-		["wait", "before it opens the wait", String.raw`\"active_wait\":{`],
-		["child", "as it takes the result", String.raw`\"pending_join\":null`],
-		["each", "as it takes the result", String.raw`\"pending_join\":null`],
-		["parallel", "as it takes the result", String.raw`\"pending_join\":null`],
-	] as const)("goes on after a %s when it is cut %s", async (kind, _when, saved) => {
+		["wait", "before it opens the wait", String.raw`\"active_wait\":{`, '["one"]'],
+		["child", "as it takes the result", String.raw`\"pending_join\":null`, '["one"]'],
+		["each", "as it takes the result", String.raw`\"pending_join\":null`, '["one"]'],
+		["each", "before it waits for item two", String.raw`\"item_index\":1`, '["one","two"]'],
+		["parallel", "as it takes the result", String.raw`\"pending_join\":null`, '["one"]'],
+	] as const)("goes on after a %s when it is cut %s", async (kind, _when, saved, items) => {
 		let clockMs = 1_700_007_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 		const childId = AutomationId.make("auto_joined_child")
@@ -1207,9 +1225,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 			() => clockMs,
 			({ executor }) =>
 				Effect.gen(function* () {
-					const parent = cluster.getRunEntry(
-						(yield* startByHand(executor, parentId, '["one"]')).run_id,
-					)
+					const parent = cluster.getRunEntry((yield* startByHand(executor, parentId, items)).run_id)
 					const run = () => parent.controller.store.getRun()
 					const children = [1, 2].map((n) => cluster.getRunEntry(automationRunId(childId, n)))
 					void parent.controller.fireAlarm(clockMs)
@@ -1226,9 +1242,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 					for (let ring = 0; ring < 2; ring += 1) {
 						clockMs += 60_000
 						yield* Effect.promise(() => parent.controller.fireAlarm(clockMs))
+						for (const { controller } of children) {
+							void controller.fireAlarm(clockMs)
+						}
 					}
 					yield* waitUntil(() => run()?.status === "completed", "the parent to go on")
 					expect(parseRunOutcome(run()?.outputsJson ?? "")?.result).toBe("joined")
+					expect(
+						cluster.getRunEntry(automationRunId(childId, 3)).controller.store.getRun(),
+					).toBeNull()
 				}),
 			{ client: cut.client },
 		)
