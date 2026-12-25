@@ -141,4 +141,4 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
 ```
 
 - `requests_per_minute`: `3000` (default), `15000`, or `60000` (`ws_default` is fixed at `3000`). Excess requests return `429 workspace_rate_limited` with `Retry-After`.
-- `max_running_sessions`: `1`–`10000` (default `100`). Exceeding it on new turns returns `429 workspace_concurrency_limited` (a `sessions.create` with `initial_events` still creates the Session; retry with the same `Idempotency-Key` or send events once a slot frees). Automation `agent` steps wait up to the step `timeout` before failing with `workspace_concurrency_limited`.
+- `max_running_sessions`: `1`–`10000` (default `100`). Exceeding it on new turns returns `429 workspace_concurrency_limited` (a `sessions.create` with `initial_events` still creates the Session; retry with the same `Idempotency-Key` or send events once a slot frees). To let messages wait instead, set `limits.when_full` to `"queue"` or [send one with `admission: "queue"`](/concepts/workspaces). Automation `agent` steps wait up to the step `timeout` before failing with `workspace_concurrency_limited`.
