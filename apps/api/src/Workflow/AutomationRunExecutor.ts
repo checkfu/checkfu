@@ -227,6 +227,10 @@ const MODEL_BUDGETS_UNREADABLE = {
 	error_type: "budget_unavailable",
 	message: "The workspace's budgets could not be read, so the model call was refused.",
 }
+const RUN_BUDGET_UNREADABLE = {
+	error_type: "budget_unavailable",
+	message: "The run's budget could not be read, so the model call was refused.",
+}
 const RUN_BUDGET_REACHED = {
 	error_type: "budget_reached",
 	message: "The run has spent its budget, so the model call was refused.",
@@ -745,7 +749,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			Effect.catchDefect((defect) =>
 				Effect.as(
 					Effect.logWarning("Run budget not read", rootRunId, defect),
-					MODEL_BUDGETS_UNREADABLE,
+					RUN_BUDGET_UNREADABLE,
 				),
 			),
 		)
