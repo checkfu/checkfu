@@ -20,12 +20,9 @@ const styles = stylex.create({
 	},
 	actions: { display: "flex", flexWrap: "wrap", gap: space.sm },
 })
-const Message = UiSchema.TaggedEnum({
-	Edited: { title: Schema.String },
-	Saved: {},
-	Cancelled: {},
-	Refused: {},
-})
+const events = { Edited: { title: Schema.String }, Saved: {}, Cancelled: {} }
+const Events = UiSchema.TaggedEnum(events)
+const Message = UiSchema.TaggedEnum({ ...events, Refused: {} })
 const TitleInput = Html.ref("SessionRename.title", "input")
 const focusTitle = HtmlCommand.focus(TitleInput, () => Component.noop)
 
@@ -40,7 +37,7 @@ export const SessionRename = Html.component({
 	}),
 	model: Schema.Null,
 	message: Message,
-	events: Message,
+	events: Events,
 	restore: false,
 }).make({
 	init: ($) => $.set(null).run(focusTitle),
