@@ -535,7 +535,7 @@ const agentsCreateCommand = CommandMake(
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
+				"A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -1399,7 +1399,7 @@ const agentsPutByKeyCommand = CommandMake(
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
+				"A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
