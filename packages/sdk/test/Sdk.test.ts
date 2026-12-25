@@ -171,6 +171,7 @@ describe("stable JSON retry", () => {
 					idempotencyKey?: string
 					headers?: Readonly<Record<string, string>>
 				}) => Promise<void>,
+				post: (idempotencyKey: string) => Promise<void>,
 			) => {
 				for (const options of [
 					{ idempotencyKey: "business-界" },
@@ -186,6 +187,11 @@ describe("stable JSON retry", () => {
 						/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
 					)
 				}
+				const generic = post("business\u007fkey")
+				await expect(generic).rejects.toBeInstanceOf(BadRequestError)
+				await expect(generic).rejects.toThrow(
+					/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
+				)
 				expect(adapterCalls).toBe(0)
 				await create()
 				expect(adapterCalls).toBe(2)
@@ -196,21 +202,38 @@ describe("stable JSON retry", () => {
 			if (facade === "promise") {
 				const client = new Checkfu(config)
 				try {
-					await check(async (options) => {
-						await client.agents.create(body, options)
-					})
+					await check(
+						async (options) => {
+							await client.agents.create(body, options)
+						},
+						async (idempotencyKey) => {
+							await client.post("/v1/agents", { body, idempotencyKey })
+						},
+					)
 				} finally {
 					await client.close()
 				}
 			} else {
 				const runtime = ManagedRuntime.make(CheckfuClient.layerFetch(config))
 				try {
-					await check((options) =>
-						runtime.runPromise(
-							Effect.asVoid(
-								Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+					await check(
+						(options) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+								),
 							),
-						),
+						(idempotencyKey) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) =>
+										client.request(
+											{ method: "POST", path: "/v1/agents", body },
+											{ idempotencyKey },
+										),
+									),
+								),
+							),
 					)
 				} finally {
 					await runtime.dispose()
