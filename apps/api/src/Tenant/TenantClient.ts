@@ -42,6 +42,10 @@ const untilFilesExpire = (tenant: TenantStub): TenantStub => ({
 		Effect.zipWith(tenant.getFile(id), Clock.currentTimeMillis, (file, nowMs) =>
 			file === null ? null : fileAt(file, nowMs),
 		),
+	keepFile: (id) =>
+		Effect.zipWith(tenant.keepFile(id), Clock.currentTimeMillis, (file, nowMs) =>
+			file === null ? null : fileAt(file, nowMs),
+		),
 	getFiles: (ids) =>
 		Effect.zipWith(tenant.getFiles(ids), Clock.currentTimeMillis, (files, nowMs) =>
 			files.map((file) => fileAt(file, nowMs)),

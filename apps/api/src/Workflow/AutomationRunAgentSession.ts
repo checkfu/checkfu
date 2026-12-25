@@ -135,6 +135,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		readonly itemSpendLimit?: number
 		readonly itemOutputSchema?: Schema.JsonObject
 		readonly budgeted: boolean
+		/** The run ends here, so it ends as this Session's first turn does. */
+		readonly endsRun?: boolean
 	}): Effect.fn.Return<
 		| {
 				readonly opened: true
@@ -246,6 +248,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		// A Session reused by key spends for several runs, so no one run's budget holds it.
 		const budgetedRun =
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
+		const endedRun =
+			params.endsRun === true && sessionKey === undefined ? { ends_run_id: params.runId } : {}
 		// The same for every drive of the step, so the Session keeps one message.
 		const eventId = `workflow-message/${params.candidateSessionId}`
 		const sessionName = sessionKey === undefined ? "session" : "reused session"
@@ -433,6 +437,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 							node: params.nodeId,
 						},
 						...budgetedRun,
+						...endedRun,
 						agent_id: agentId,
 						agent_version: agentVersion,
 						environment_id: environmentId,
@@ -542,6 +547,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 					node: params.nodeId,
 				},
 				...budgetedRun,
+				...endedRun,
 			})
 			.pipe(Effect.result)
 		if (Result.isFailure(opened)) {

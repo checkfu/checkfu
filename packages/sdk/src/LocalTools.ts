@@ -1,5 +1,6 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 import { isAPIStatusError } from "./ErrorClasses.ts"
+import { droppedMessages } from "./DroppedMessages.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type {
 	JsonRequiresActionStopReason,
@@ -306,13 +307,6 @@ const readMessageReceipt = (response: unknown) => {
 	}
 	throw new Error("Missing or invalid user.message receipt for local tools.")
 }
-
-/** The messages an admission_timeout error names, listed at the end of its text. */
-const droppedMessages = (message = ""): ReadonlyArray<string> =>
-	message
-		.slice(message.lastIndexOf(": ") + 2)
-		.slice(0, -1)
-		.split(", ")
 
 const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const type = textOf(event.type)

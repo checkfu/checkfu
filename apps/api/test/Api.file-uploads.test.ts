@@ -669,6 +669,65 @@ describe("Files API", () => {
 		)
 	})
 
+	it("refuses a workflow's File step from the moment the File's lifetime ends, and does not keep the File", () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		return withFiles(
+			({ call, send, upload, store, retryDeletes, expired }) =>
+				Effect.gen(function* () {
+					const { id } = yield* json<FileBody>(
+						yield* upload("filename=a.txt&expires_in_seconds=3600", bytesOf(8), {
+							"content-type": "text/plain",
+						}),
+					)
+					const graph = {
+						start: "read",
+						nodes: {
+							read: { type: "file", action: "read", file_id: id, then: { out: null, error: null } },
+						},
+					}
+					const save = (name: string) =>
+						send({
+							method: "POST",
+							path: "/v1/automations",
+							headers: { "idempotency-key": name },
+							body: { name, ...graph },
+						})
+					const preview = Effect.flatMap(
+						send({
+							method: "POST",
+							path: "/v1/automations/test",
+							body: { ...graph, trigger: { body: {} }, step: { node: "read" } },
+						}),
+						(answer) =>
+							Effect.map(json<unknown>(answer), (body) => ({ status: answer.status, body })),
+					)
+
+					now += 3_600_000 - 1
+					expect((yield* save("before")).status).toBeLessThan(300)
+					expect((yield* preview).status).toBe(200)
+
+					now += 1
+					const refused = {
+						status: 400,
+						body: {
+							error: { message: "read: choose an available resource in this workspace." },
+						},
+					}
+					const late = yield* save("after")
+					expect({ status: late.status, body: yield* json<unknown>(late) }).toMatchObject(refused)
+					expect(yield* preview).toMatchObject(refused)
+
+					yield* retryDeletes(now)
+					yield* retryDeletes(now + 60_000)
+					expect(expired).toEqual([id])
+					expect(store.objects.size).toBe(0)
+					expect((yield* call("GET", `/v1/files/${id}`)).status).toBe(404)
+				}),
+			undefined,
+			() => now,
+		)
+	})
+
 	it("marks a session's mounted File as deleted once the File is deleted or its lifetime ends", () => {
 		let now = Date.parse("2026-01-05T12:00:00.000Z")
 		return withFiles(

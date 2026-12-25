@@ -4932,7 +4932,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
@@ -7918,6 +7918,7 @@ export type JsonAutomationPlatformTrigger = {
 	readonly event:
 		| "session.status_idled"
 		| "session.status_terminated"
+		| "session.outputs_recorded"
 		| "automation_run.succeeded"
 		| "automation_run.failed"
 		| "automation_run.skipped"
@@ -7957,6 +7958,7 @@ export type JsonAutomationIncomingTrigger = {
 		| "stripe"
 	readonly event?: string
 }
+export type JsonAutomationLastRunOutcome = "succeeded" | "failed" | "cancelled"
 export type JsonAutomationDecisionCalibration = {
 	readonly samples: number
 	readonly ignored: number
@@ -8593,6 +8595,7 @@ export type JsonAutomationPlatformTriggerInput = {
 	readonly event:
 		| "session.status_idled"
 		| "session.status_terminated"
+		| "session.outputs_recorded"
 		| "automation_run.succeeded"
 		| "automation_run.failed"
 		| "automation_run.skipped"
@@ -12176,6 +12179,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12261,6 +12270,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12360,6 +12375,12 @@ export interface PromiseOperationTypes {
 					readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 				}
 				readonly last_poll?: { readonly at: string; readonly problem: string | null }
+				readonly last_run?: {
+					readonly id: string
+					readonly run: number
+					readonly outcome: JsonAutomationLastRunOutcome
+					readonly ended_at: string
+				}
 				readonly run_count: number
 				readonly started_count?: number
 				readonly skipped_count?: number
@@ -12435,6 +12456,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12542,6 +12569,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12781,6 +12814,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12854,6 +12893,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -15715,6 +15760,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -15851,6 +15897,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -15999,6 +16046,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16164,6 +16212,7 @@ export interface PromiseOperationTypes {
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 				readonly machine?:
 					| { readonly state: "asleep" }
+					| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 					| {
 							readonly state: "awake"
 							readonly reason: "command" | "background_process" | "idle_timer"
@@ -16300,6 +16349,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16436,6 +16486,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16572,6 +16623,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16702,6 +16754,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"

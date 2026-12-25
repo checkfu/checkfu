@@ -662,6 +662,36 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("exits 1 and says why when a budget stopped the run", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const stopped = yield* cli.run(["run", "hello", "--transform", "text", "-r"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const response = await next(request)
+						if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/runs")) {
+							return response
+						}
+						const run = (await response.json()) as object
+						return Response.json(
+							{
+								...run,
+								status: "stopped",
+								stop_reason: { type: "budget_reached" },
+								text: null,
+							},
+							{ status: response.status },
+						)
+					},
+				})
+				expect(stopped.exitCode).toBe(1)
+				expect(stopped.stdout).toBe("")
+				expect(stopped.stderr).toContain("ended stopped (budget_reached)")
+			}),
+		),
+	)
+
 	it.live("names the new session when its first run is refused, and only then", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -806,6 +836,46 @@ describe("checkfu run", () => {
 					})
 					.pipe(Effect.provideService(FirstAnswerLimit, Duration.millis(300)))
 				expect(result.exitCode, result.stderr).toBe(0)
+			}),
+		),
+	)
+
+	it.live("prints a refusal and exits 1 with the reason, as sessions wait does", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					generate: () =>
+						Effect.succeed({
+							thinking: null,
+							text: "I cannot help with that.",
+							input_tokens: 1,
+							output_tokens: 1,
+							stop_reason: { type: "refusal" as const },
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const json = yield* cli.run(["run", "hello"], { env })
+				const refused = JSON.parse(json.stdout) as { readonly session_id: string }
+				expect(refused).toMatchObject({
+					status: "completed",
+					stop_reason: { type: "refusal" },
+					text: "I cannot help with that.",
+				})
+				const waited = yield* cli.run(["sessions", "wait", "--session-id", refused.session_id], {
+					env,
+				})
+				expect(JSON.parse(waited.stdout)).toMatchObject({ text: "I cannot help with that." })
+				const texts = [["-r"], ["--transform", "text", "-r"]]
+				const printed = yield* Effect.forEach(texts, (flags) =>
+					cli.run(["run", "hello", ...flags], { env }),
+				)
+				for (const { stdout } of printed) {
+					expect(stdout).toBe("I cannot help with that.\n")
+				}
+				for (const { exitCode, stderr } of [json, waited, ...printed]) {
+					expect(exitCode).toBe(1)
+					expect(stderr).toMatch(/Session sess_\w+ run srun_\w+ ended in a refusal/u)
+				}
 			}),
 		),
 	)

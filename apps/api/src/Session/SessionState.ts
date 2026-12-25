@@ -133,6 +133,13 @@ export const acceptsModelRequest = (
 		? state.status !== "terminated"
 		: state.status === "running" && state.turn === request.turn
 
+/**
+ * The turn a request's spend is reported under to the Automation run that holds the session. A run that has ended still
+ * counts the first turn, but no context change, so one made after it reports as a later turn.
+ */
+export const budgetReportTurn = (requestId: string, turn: number): number =>
+	isContextChangeRequest(requestId) ? Math.max(2, turn) : turn
+
 /** Admission decision returned when evaluating whether a new model request may start. */
 export type SpendAdmissionDecision =
 	| { readonly ok: true }
@@ -632,6 +639,7 @@ export interface OpenSessionInput {
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
 	readonly budget_run_id?: string
+	readonly ends_run_id?: string
 	readonly channel_conversation?: string
 	/** The workspace model a fork or a subagent's copy keeps; read from the workspace when the model names it. */
 	readonly workspace_model?: WorkspaceModel

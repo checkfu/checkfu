@@ -119,3 +119,24 @@ it("counts one question for each rubric and case", () => {
 		"The 3 rubrics ask the decision model 30 questions,",
 	)
 })
+
+it("moves the focus into the run form, and back to Run when it closes", async () => {
+	stubApi(({ path }) =>
+		path === setPath ? { body: set } : path === "/auth/session" ? { body: {} } : list([]),
+	)
+	const page = await mountRoute("/evals/evset_refunds")
+	try {
+		const run = await page.findByRole<HTMLButtonElement>("button", { name: "Run" })
+		await waitFor(() => expect(run.disabled).toBe(false))
+		run.focus()
+		await click(run)
+		const form = await page.findByRole("region", { name: "Run this eval set" })
+		await waitFor(() => expect(document.activeElement).toBe(form))
+		const cancel = page.getByRole("button", { name: "Cancel" })
+		cancel.focus()
+		await click(cancel)
+		await waitFor(() => expect(document.activeElement).toBe(run))
+	} finally {
+		await page.unmount()
+	}
+})

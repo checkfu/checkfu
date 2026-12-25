@@ -182,7 +182,7 @@ checkfu agents get-profile --agent-id "$AGENT_ID" --name stable
 checkfu agents move-profile --agent-id "$AGENT_ID" --name stable --generation 1 --at-version 3
 ```
 
-Pass the generation you just read. Each move advances it. A profile following the latest version also advances whenever a version is published. A stale move returns `409`. Read the profile again before deciding whether to move it.
+Pass the generation you just read. Each move advances it. A profile following the latest version also advances when a version is published. While an [experiment](#experiments) runs, it stays on the baseline. Promoting moves it to the candidate, and discarding moves it to the version that restores the baseline. A stale move returns `409`. Read the profile again before deciding whether to move it.
 
 ```ts
 await client.sessions.create({

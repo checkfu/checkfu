@@ -389,6 +389,16 @@ describe("Code Mode MCP", () => {
 		},
 	)
 
+	it.each([
+		["createAgent", "agents_createAgent"],
+		["automationRuns", "automationRuns_list"],
+	])("finds an endpoint by the half %s of its name", async (query, name) => {
+		const { result } = await callServedTool("search", { query })
+		expect(result.structuredContent).toMatchObject({
+			endpoints: expect.arrayContaining([expect.objectContaining({ name })]),
+		})
+	})
+
 	it("adds no note when a search names no endpoint or finds the one it names", async () => {
 		for (const query of ["agents_createAgent", "agents_create", "inbound_bindings", "zzznoentry"]) {
 			const { result } = await callServedTool("search", { query, limit: 1 })

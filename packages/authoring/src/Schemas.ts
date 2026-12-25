@@ -12,6 +12,7 @@ import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import {
 	AgentSubagents,
 	AutomationAgentNode,
+	AutomationBatchNode,
 	AutomationNode,
 	AutomationNodeId,
 	AutomationSessionResourceInput,
@@ -49,12 +50,29 @@ export const projectNodeAgentReference = Schema.Union([
 	AgentFileReference,
 ])
 
+const stepEnvironmentId = Schema.optionalKey(
+	Schema.Union([AutomationAgentNode.fields.environment_id.schema, ScalarResourcePath]),
+)
+
+const projectVaultIds = Schema.optionalKey(
+	Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_SESSION_VAULTS)),
+)
+
 const ProjectAutomationNode = Schema.Union([
 	Schema.Struct({
 		...AutomationAgentNode.fields,
 		agent: Schema.optionalKey(projectNodeAgentReference),
+		environment_id: stepEnvironmentId,
+		vault_ids: projectVaultIds,
 	}),
-	...AutomationNode.members.filter((node) => node !== AutomationAgentNode),
+	Schema.Struct({
+		...AutomationBatchNode.fields,
+		agent: Schema.optionalKey(projectNodeAgentReference),
+		environment_id: stepEnvironmentId,
+	}).annotate({ ...Schema.resolveAnnotations(AutomationBatchNode) }),
+	...AutomationNode.members.filter(
+		(node) => node !== AutomationAgentNode && node !== AutomationBatchNode,
+	),
 ]).annotate({ identifier: "AutomationNode" })
 
 const metadata = (kind: string) => ({
@@ -65,9 +83,7 @@ const metadata = (kind: string) => ({
 const automationProject = Schema.Struct({
 	...CreateAutomationBody.fields,
 	...metadata("automation"),
-	vault_ids: Schema.optionalKey(
-		Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_SESSION_VAULTS)),
-	),
+	vault_ids: projectVaultIds,
 	resources: Schema.optionalKey(
 		Schema.Array(
 			Schema.Union([

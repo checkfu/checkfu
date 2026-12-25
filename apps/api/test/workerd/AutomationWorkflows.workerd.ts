@@ -131,7 +131,16 @@ describe("automation workflows through native Workers", () => {
 					body: {
 						status: "failed",
 						session_id: null,
-						steps: [{ type: "http", exit: "error", error }],
+						steps: [
+							{
+								type: "http",
+								exit: "error",
+								error: {
+									...error,
+									message: `${error.message} The request was POST orders.example.com.`,
+								},
+							},
+						],
 					},
 				})
 		},
