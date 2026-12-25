@@ -6194,7 +6194,7 @@ export class EffectBudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PathParam<"budgets", "update", "budget_id">,
 		params: RequestBody<"budgets", "update">,

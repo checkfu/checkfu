@@ -96,7 +96,10 @@ const gatedModel = () => {
 			if (!open) {
 				await gate(text).promise
 			}
-			return makeAssistantReply(model, null, "ok", 1, 1)
+			const reply = makeAssistantReply(model, null, "ok", 1, 1)
+			return text === "refused"
+				? { ...reply, stopReason: "error" as const, rawStopReason: "refusal" }
+				: reply
 		}) satisfies Parameters<typeof makePiDurableTestLayer>[0],
 	}
 }
@@ -477,6 +480,7 @@ const runsOf = (call: Call, session: string) =>
 interface RunOptions {
 	readonly admission?: "queue"
 	readonly wait?: boolean
+	readonly timeout_ms?: number
 	readonly output_schema?: typeof OUTPUT_SCHEMA
 	readonly output_schema_retries?: number
 }
@@ -552,6 +556,40 @@ it(
 					[2, "completed", "bob", false],
 				])
 				expect(model.asked).toEqual(["one", "a", "b"])
+			}),
+		)
+	},
+)
+
+it(
+	"answers a waiting run at once when a refusal holds an earlier sender's turn before it",
+	{ timeout: 60_000 },
+	async () => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call) =>
+			Effect.gen(function* () {
+				const [session = ""] = yield* setUp(call, 1, 1)
+				yield* ask(call, session, "refused", "alice")
+				yield* waitFor(call, session, "running", 1)
+				yield* ask(call, session, "a", "alice")
+				const waiting = yield* Effect.forkChild(
+					ask(call, session, "b", "bob", { wait: true, timeout_ms: 20_000 }),
+				)
+				yield* call("GET", `/v1/sessions/${session}/inputs`).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("10 millis"),
+						times: 100,
+						until: ({ body }) => JSON.stringify(body).includes('"b"'),
+					}),
+				)
+				const releasedAt = yield* Clock.currentTimeMillis
+				model.releaseAll()
+				expect((yield* Fiber.join(waiting)).body).toMatchObject({
+					turn: 3,
+					status: "queued",
+					held_by: { type: "refusal" },
+				})
+				expect((yield* Clock.currentTimeMillis) - releasedAt).toBeLessThan(10_000)
 			}),
 		)
 	},

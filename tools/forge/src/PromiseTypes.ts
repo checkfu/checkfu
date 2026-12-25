@@ -129,8 +129,10 @@ const makePrinter = (): Printer => {
 
 	const inline = (ast: AST.AST, mode: Mode): string => {
 		switch (ast._tag) {
-			case "String":
-				return "string"
+			case "String": {
+				const known = ast.checks?.at(-1)?.annotations?.["knownValues"]
+				return AST.isAST(known) ? print(known, mode) : "string"
+			}
 			case "Number":
 				return "number"
 			case "Boolean":
