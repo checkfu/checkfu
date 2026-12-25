@@ -135,3 +135,102 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 		await world.closeAll()
 	}
 })
+
+it("keeps a profile that follows the latest version on the baseline until the experiment is decided", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async () => {
+								const answer = (await response.json()) as A
+								expect(response.ok, JSON.stringify(answer)).toBe(true)
+								return answer
+							}),
+					)
+				const { id } = yield* call<{ id: string }>("POST", "/v1/agents", {
+					name: "Support",
+					model: "gpt-4o-mini",
+				})
+				const agent = `/v1/agents/${id}`
+				const environment = yield* call<{ id: string }>("POST", "/v1/environments", {
+					name: "Test",
+				})
+				const follow = (name: string) =>
+					call("POST", `${agent}/profiles`, { name, follow: "latest" })
+				/** The version each profile names, and the one a new session of it gets. */
+				const versions = Effect.gen(function* () {
+					const { data } = yield* call<{ data: Array<{ name: string; version: number }> }>(
+						"GET",
+						`${agent}/profiles`,
+					)
+					return yield* Effect.forEach(data, ({ name, version }) =>
+						Effect.map(
+							call<{ agent: { version: number } }>("POST", "/v1/sessions", {
+								agent: { type: "agent", id, profile: name },
+								environment_id: environment.id,
+							}),
+							(session) => [name, version, session.agent.version],
+						),
+					)
+				})
+				const change = (type: string) =>
+					Effect.gen(function* () {
+						const { confirmation } = yield* call<{ confirmation: string }>(
+							"GET",
+							`${agent}/experiment`,
+						)
+						yield* call("POST", `${agent}/experiment`, { type, confirmation })
+					})
+				const start = (name: string) =>
+					Effect.gen(function* () {
+						yield* call("POST", agent, { target: "draft", name })
+						yield* call("POST", `${agent}/experiment`, { type: "plan", share: 10 })
+						yield* change("apply")
+					})
+
+				yield* follow("early")
+				yield* start("Candidate")
+				yield* follow("late")
+				expect(yield* versions).toEqual([
+					["early", 1, 1],
+					["late", 1, 1],
+				])
+				yield* change("promote")
+				expect(yield* versions).toEqual([
+					["early", 2, 2],
+					["late", 2, 2],
+				])
+				yield* start("Second candidate")
+				expect(yield* versions).toEqual([
+					["early", 2, 2],
+					["late", 2, 2],
+				])
+				// Going back to the baseline publishes it as a new version.
+				yield* change("discard")
+				expect(yield* versions).toEqual([
+					["early", 4, 4],
+					["late", 4, 4],
+				])
+				yield* call("POST", agent, { name: "Published" })
+				expect(yield* versions).toEqual([
+					["early", 5, 5],
+					["late", 5, 5],
+				])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
