@@ -6,11 +6,13 @@ import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import { FileStore } from "../src/Files/FileStore.ts"
 import { sessionFileId } from "../src/Files/OutputsSaverLive.ts"
 import { SessionArtifactSaves, sessionArtifactId } from "../src/SessionArtifactSaves.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeWorkflowFiles } from "../src/Workflow/WorkflowFiles.ts"
 import {
 	MAX_TOOL_ARTIFACT_FILES,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -106,7 +108,9 @@ const withSessions = async (
 	) => Effect.Effect<
 		void,
 		never,
-		Effect.Services<typeof SessionArtifactSaves> | Effect.Services<typeof makeApiHandler>
+		| Effect.Services<typeof SessionArtifactSaves>
+		| Effect.Services<typeof makeApiHandler>
+		| Effect.Services<typeof makeWorkflowFiles>
 	>,
 ) => {
 	const pending = Promise.withResolvers<void>()
@@ -688,12 +692,27 @@ describe("An artifact the agent saves", () => {
 						body: { name: "Posted", files },
 					}),
 				)
+				const writeFile = yield* makeWorkflowFiles.pipe(Effect.provideService(TenantClient, cut))
+				const written = yield* again(
+					writeFile(DEFAULT_WORKSPACE_ID, "arun_cut", "save", {
+						type: "file",
+						action: "write",
+						name: "b.txt",
+						mime_type: "text/plain",
+						content: "b",
+						then: { out: null, error: null },
+					}).pipe(Effect.orDie),
+				)
+				const { file_id } = yield* Schema.decodeUnknownEffect(
+					Schema.Struct({ file_id: Schema.String }),
+				)(written.output).pipe(Effect.orDie)
 				const { lookupFileWorkspace, lookupArtifactWorkspace } = tenants.directory
 				expect([
 					yield* lookupFileWorkspace(file.file_id),
+					yield* lookupFileWorkspace(file_id),
 					yield* lookupArtifactWorkspace(saved.ok ? saved.artifact_id : ""),
 					yield* lookupArtifactWorkspace((yield* json<ArtifactBody>(posted)).id),
-				]).toEqual([DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_ID])
+				]).toEqual(Array.from({ length: 4 }, () => DEFAULT_WORKSPACE_ID))
 			}),
 		))
 

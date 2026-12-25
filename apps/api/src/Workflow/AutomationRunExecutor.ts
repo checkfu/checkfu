@@ -921,13 +921,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
-			if (existing !== null && existing.status !== "terminated") {
+			// A step without exits runs once in a run, so a drive cut in it opened this Session.
+			const openedHere =
+				params.node?.then === undefined &&
+				existing?.automation_run?.run_id === params.rootRunId &&
+				existing.automation_run.automation_id === params.automationId &&
+				existing.automation_run.node === params.nodeId
+			if (existing !== null && existing.status !== "terminated" && !openedHere) {
 				const sent = yield* whenRunningSlotFrees(
 					sessionRunner.sendUserMessage({
 						session_id: sessionId,
 						workspace_id: params.workspaceId,
 						automationId: params.automationId,
 						text: rendered.text,
+						// the same for a drive that takes the step up again, so the Session keeps one message
+						event_id: `workflow-message/${params.candidateSessionId}`,
 					}),
 					(result) => result.status === "concurrency_limited",
 					slotTimeoutSeconds,
@@ -1062,6 +1070,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 
 		// Direct SessionRunner open when no custom session_inputs are needed
+		if ((yield* sessionRunner.getSession(sessionId, params.workspaceId)) !== null) {
+			return yield* startFirstTurn()
+		}
 		const tenant = tenants.forTenant(params.workspaceId)
 		const agentHead = yield* tenant.getAgentV2(agentId)
 		if (
@@ -3402,7 +3413,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 
 			if (outcome.kind === "agent") {
-				const lastNodeId = outcome.steps.at(-1)?.node ?? graph.start
+				const lastNodeId = recordedSteps.at(-1)?.node ?? graph.start
 				const rawNode = graph.nodes[lastNodeId]
 				const agentNode = rawNode?.type === "agent" ? rawNode : undefined
 				const opened = yield* openAgentSession({
@@ -3417,7 +3428,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					trigger: params.trigger,
 					nodeId: lastNodeId,
 					node: agentNode,
-					steps: [...(hydratedInheritedSteps ?? []), ...recordedSteps],
+					steps: [...(hydratedInheritedSteps ?? []), ...(yield* hydrateSteps(recordedSteps))],
 					candidateSessionId: SessionId.make(params.trigger.session_id),
 					budgeted,
 				})
