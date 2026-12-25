@@ -11,7 +11,7 @@ import {
 	automationRunId,
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
-import { Harness } from "@checkfu/domain/Session"
+import { Harness, submittedSessionEventId } from "@checkfu/domain/Session"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -1329,6 +1329,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["after it sent its message", undefined, 1],
 		["after it sent the first message of a session to reuse", "triage", 1],
 		["after it sent its message to a session it reuses", "triage", 2],
+		["after v0.0.9 sent the first message of a session to reuse", "triage", 1],
 		["and the session it opened is archived before it goes on", "triage", 1],
 		["and the session it reused is archived before it goes on", "triage", 2],
 	] as const)(
@@ -1436,6 +1437,17 @@ describe("Automation run recovery after its driver goes silent", () => {
 							yield* waitUntil(() => session.getState().status === "idle", "the turn to end")
 							session.patchDetails({ archived: true })
 						}
+						if (when.includes("v0.0.9")) {
+							const db = sessionMem.dbFor(session_id)
+							db.prepare("UPDATE events SET event_id = ? WHERE type = 'user.message'").run(
+								submittedSessionEventId(session_id, "evt_initial_0"),
+							)
+							db.exec("DELETE FROM session_idempotency")
+							const { keyed_session: _, ...position } = parseRunPosition(
+								last.store.getDetails().position_json,
+							)
+							last.store.patchDetails({ position_json: JSON.stringify(position) })
+						}
 						cut.speak()
 						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
 						yield* Effect.promise(() => last.fireAlarm(clockMs))
@@ -1457,82 +1469,99 @@ describe("Automation run recovery after its driver goes silent", () => {
 		},
 	)
 
-	it("fails the run when the session it reuses is archived before it takes the message", async () => {
-		const clockMs = 1_700_008_600_000
-		const cluster = makeSharedAutomationCluster(() => clockMs)
-		const automationId = AutomationId.make("auto_archived_reuse")
-		registerAutomation(
-			cluster.getAutomationStore(automationId),
-			automationId,
-			"Archived reuse",
-			{
-				start: "ask",
-				nodes: {
-					ask: {
-						type: "agent",
-						agent: { type: "agent", id: "agnt_reuse", version: 1 },
-						environment_id: "env_reuse",
-						prompt: "Look again.",
+	it.each([
+		["archived", 1, "was archived or deleted"],
+		["deleted", 0, "was archived or deleted"],
+		["waiting for an action", 1, "is waiting for an action"],
+	] as const)(
+		"fails the run when the session it reuses is %s before it takes the message",
+		async (gone, kept, message) => {
+			const clockMs = 1_700_008_600_000
+			const cluster = makeSharedAutomationCluster(() => clockMs)
+			const automationId = AutomationId.make("auto_archived_reuse")
+			registerAutomation(
+				cluster.getAutomationStore(automationId),
+				automationId,
+				"Archived reuse",
+				{
+					start: "ask",
+					nodes: {
+						ask: {
+							type: "agent",
+							agent: { type: "agent", id: "agnt_reuse", version: 1 },
+							environment_id: "env_reuse",
+							prompt: "Look again.",
+						},
 					},
 				},
-			},
-			"triage",
-		)
-		let turns = 0
-		const harness: Harness["Service"] = {
-			...noopHarness,
-			runTurn: () =>
-				Effect.sync(() => {
-					turns += 1
-					return {
-						thinking: null,
-						text: "Done.",
-						stop_reason: { type: "end_turn" as const },
-						input_tokens: 1,
-						output_tokens: 1,
-					}
-				}),
-		}
-		let archive: (() => void) | undefined
-		const { client } = silencingClient(cluster.client, (method, args) => {
-			if (
-				method === "patchDetails" &&
-				JSON.stringify(args[0] ?? null).includes(String.raw`\"keyed_session\":{`)
-			) {
-				archive?.()
+				"triage",
+			)
+			let turns = 0
+			const harness: Harness["Service"] = {
+				...noopHarness,
+				runTurn: () =>
+					Effect.sync(() => {
+						turns += 1
+						return {
+							thinking: null,
+							text: "Done.",
+							stop_reason: { type: "end_turn" as const },
+							input_tokens: 1,
+							output_tokens: 1,
+						}
+					}),
 			}
-			return false
-		})
-		await withExecutor(
-			cluster,
-			() => clockMs,
-			({ executor, sessionMem, tenantMem }) =>
-				Effect.gen(function* () {
-					seedAgent(tenantMem, clockMs, "agnt_reuse", "env_reuse")
-					const session = sessionMem.storeFor(yield* keyedSessionId("triage", WORKSPACE_ID))
-					const outcomeOf = (run_id: string) =>
-						Effect.gen(function* () {
-							const { store } = cluster.getRunEntry(run_id).controller
-							yield* waitUntil(() => store.getRun()?.status !== "running", "the run to end")
-							return parseRunOutcome(store.getRun()?.outputsJson ?? "")
+			let end: (() => void) | undefined
+			const { client } = silencingClient(cluster.client, (method, args) => {
+				if (
+					method === "patchDetails" &&
+					JSON.stringify(args[0] ?? null).includes(String.raw`\"keyed_session\":{`)
+				) {
+					end?.()
+				}
+				return false
+			})
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor, sessionMem, tenantMem }) =>
+					Effect.gen(function* () {
+						seedAgent(tenantMem, clockMs, "agnt_reuse", "env_reuse")
+						const session = sessionMem.storeFor(yield* keyedSessionId("triage", WORKSPACE_ID))
+						const outcomeOf = (run_id: string) =>
+							Effect.gen(function* () {
+								const { store } = cluster.getRunEntry(run_id).controller
+								yield* waitUntil(() => store.getRun()?.status !== "running", "the run to end")
+								return parseRunOutcome(store.getRun()?.outputsJson ?? "")
+							})
+						const first = yield* startByHand(executor, automationId)
+						expect(yield* outcomeOf(first.run_id)).toMatchObject({ public_status: "started" })
+						yield* waitUntil(
+							() => turns === 1 && session.getState().status === "idle",
+							"the first run's turn to end",
+						)
+						end = () => {
+							if (gone === "archived") {
+								session.patchDetails({ archived: true })
+							} else if (gone === "waiting for an action") {
+								end = undefined
+								session.applyAction({ type: "start_turn", runId: "run_waiting" })
+								session.applyAction({ type: "pause_for_action", callIds: ["call"] })
+							} else {
+								session.beginDeletion({ retireId: true })
+							}
+						}
+						const second = yield* startByHand(executor, automationId)
+						expect(yield* outcomeOf(second.run_id)).toMatchObject({
+							public_status: "failed",
+							error: { message: expect.stringContaining(message) },
 						})
-					const first = yield* startByHand(executor, automationId)
-					expect(yield* outcomeOf(first.run_id)).toMatchObject({ public_status: "started" })
-					yield* waitUntil(
-						() => turns === 1 && session.getState().status === "idle",
-						"the first run's turn to end",
-					)
-					archive = () => session.patchDetails({ archived: true })
-					const second = yield* startByHand(executor, automationId)
-					expect(yield* outcomeOf(second.run_id)).toMatchObject({
-						public_status: "failed",
-						error: { message: expect.stringContaining("was archived or deleted") },
-					})
-					expect(session.listEvents({ types: ["user.message"] }).data).toHaveLength(1)
-				}),
-			{ client, harness },
-		)
-	})
+						expect(session.listEvents({ types: ["user.message"] }).data).toHaveLength(kept)
+					}),
+				{ client, harness },
+			)
+		},
+	)
 
 	it("sends a branch's last agent step its own message each time the branch runs, in one reused session", async () => {
 		const clockMs = 1_700_008_700_000
