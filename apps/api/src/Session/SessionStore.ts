@@ -1717,6 +1717,27 @@ export const makeSessionStore = (
 		return row === undefined ? null : rowNumber(row, "scheduled_for")
 	}
 
+	/** The message a scheduled one was sent as, while it still waits for its turn. */
+	const waitingFromSchedule = (inputId: string) => {
+		const sentAs = `${inputId}_`
+		const waiting = listPendingInputs().find(
+			(pending) =>
+				pending.inputId === inputId ||
+				(pending.inputId.startsWith(sentAs) && !pending.inputId.slice(sentAs.length).includes("_")),
+		)
+		const event =
+			waiting === undefined
+				? undefined
+				: sqlOne(
+						sql,
+						"SELECT event_id, payload_json FROM events WHERE event_id = ?",
+						waiting.inputId,
+					)
+		return event === undefined
+			? null
+			: { eventId: rowString(event, "event_id"), payloadJson: rowString(event, "payload_json") }
+	}
+
 	/**
 	 * Takes a due message out of the schedule, or moves one that repeats to its next time, and answers
 	 * the ID it is sent under. Null when it is not due, or when the one sent before it still waits.
@@ -1752,16 +1773,10 @@ export const makeSessionStore = (
 				encodeMessageRepeat(repeat),
 			)
 		}
-		const sentAs = `${inputId}_`
-		if (
-			listPendingInputs().some(
-				(waiting) =>
-					waiting.inputId.startsWith(sentAs) && !waiting.inputId.slice(sentAs.length).includes("_"),
-			)
-		) {
+		if (waitingFromSchedule(inputId) !== null) {
 			return null
 		}
-		const eventId = `${sentAs}${rowNumber(row, "scheduled_for")}`
+		const eventId = `${inputId}_${rowNumber(row, "scheduled_for")}`
 		return { ...due, eventId, payload: { ...due.payload, event_id: eventId } }
 	}
 
@@ -4667,6 +4682,7 @@ FROM session_meta WHERE id=1`,
 		scheduleUserMessage,
 		scheduledTime,
 		releaseScheduledInput,
+		waitingFromSchedule,
 		countPendingInputs,
 		importHistory,
 		clearPendingInputs,

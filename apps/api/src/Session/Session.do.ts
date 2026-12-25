@@ -1839,19 +1839,18 @@ export const makeSessionObjectController = (
 				if (snapshot === null) {
 					return
 				}
-				if (released === null) {
-					// The message sent before may still wait: from this repeating one, or from a try that was cut.
-					if (snapshot.state.status === "idle") {
-						await syncRecoveryAlarm(nowMs, snapshot.state)
-					}
-					return
+				if (released !== null) {
+					await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
 				}
-				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
+				// With nothing released, the message sent before may still wait: from this repeating one, or from
+				// a try that was cut.
+				const waiting = released ?? currentStore.waitingFromSchedule(payload.input_id)
 				// A message that comes due while the turn waits for answers ends that turn, as a sent one does. Word
 				// that a process ended waits for the turn: nobody chose to give up what it asks for.
 				if (
 					snapshot.state.status === "paused" &&
-					!isProcessWake(released.payloadJson) &&
+					waiting !== null &&
+					!isProcessWake(waiting.payloadJson) &&
 					canBuildInDoRunner()
 				) {
 					localSessionId = snapshot.meta.sessionId
@@ -1860,7 +1859,7 @@ export const makeSessionObjectController = (
 							runner.sendUserInterrupt({
 								session_id: SessionId.make(snapshot.meta.sessionId),
 								workspace_id: WorkspaceId.make(snapshot.meta.tenantId),
-								event_id: `${released.eventId}_interrupt`,
+								event_id: `${waiting.eventId}_interrupt`,
 							}),
 						),
 					)

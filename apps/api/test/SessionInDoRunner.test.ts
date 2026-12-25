@@ -2783,89 +2783,105 @@ describe("Messages scheduled for later", () => {
 			repoMem.close()
 		}
 	})
-	it("ends a turn waiting on a confirmation when a scheduled message comes due, and starts the message's turn", async () => {
-		const db = new DatabaseSync(":memory:")
-		let clockMs = 1_700_950_000_000
-		const tenantMem = makeTenantClientMemory(() => clockMs)
-		const repoMem = makeRepoClientMemory(() => clockMs)
-		const sessionId = SessionId.make("sesn_in_do_scheduled_paused")
-		const asked: Array<string> = []
-		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
-			sql: makeNodeDoSql(db),
-			alarmPlatform: NOOP_ALARM,
-			now: () => clockMs,
-			tenants: tenantMem.service,
-			repos: repoMem.service,
-			harness: {
-				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
-				runTurn: (args) =>
-					Effect.gen(function* () {
-						asked.push(args.input.join(" | "))
-						if (args.turn > 1) {
-							return makeReply("stretching")
-						}
-						yield* controller.putToolConfirmation({
-							id: toolConfirmationId(sessionId, "call_1"),
-							turn: args.turn,
-							tool_use_id: "call_1",
-							tool_name: "deploy",
-							input_json: "{}",
-							kind: "confirmation",
-							expires_at: clockMs + 3_600_000,
-						})
-						return yield* Effect.fail({
-							_tag: "TurnPaused" as const,
-							model_usage: { input_tokens: 0, output_tokens: 0 },
-						})
-					}),
-			},
-		})
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const scope = yield* Scope.make()
-					const rpc = makeSimulatedDoRpcClient(() => controller)
-					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
-					try {
-						yield* runner.openSession(makeOpenSessionInput(sessionId))
-						yield* runner.sendUserMessage({
-							session_id: sessionId,
-							workspace_id: WORKSPACE_ID,
-							text: "deploy",
-						})
-						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
-						expect((yield* controller.getState()).status).toBe("paused")
-						const due = clockMs + 15_000
-						expect(
-							yield* controller.scheduleUserMessage({
-								input_id: "evt_reminder",
-								text: "Remind me to stretch.",
-								blocks: [{ type: "text", text: "Remind me to stretch." }],
-								images: [],
-								scheduled_for_ms: due,
-							}),
-						).toEqual({ status: "scheduled", turn: 2 })
 
-						clockMs = due
-						yield* Effect.promise(() => controller.fireAlarm(clockMs))
-						const settled = yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
-						expect(settled.snapshot?.status).toBe("idle")
-						expect(asked).toEqual(["deploy", "Remind me to stretch."])
-						expect(
-							(yield* controller.getToolConfirmation(toolConfirmationId(sessionId, "call_1")))
-								?.status,
-						).not.toBe("pending")
-					} finally {
-						yield* Scope.close(scope, Exit.void)
-					}
-				}),
-			)
-		} finally {
-			db.close()
-			tenantMem.close()
-			repoMem.close()
-		}
-	})
+	it.each([
+		["scheduled", false],
+		["scheduled", true],
+		["repeating", false],
+		["repeating", true],
+	] as const)(
+		"ends a turn waiting on a confirmation when a %s message comes due, and starts the message's turn (cut after the send: %s)",
+		async (kind, cut) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_950_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_scheduled_paused")
+			const asked: Array<string> = []
+			const controller: ReturnType<typeof makeSessionObjectController> =
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					alarmPlatform: NOOP_ALARM,
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: {
+						...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+						runTurn: (args) =>
+							Effect.gen(function* () {
+								asked.push(args.input.join(" | "))
+								if (args.turn > 1) {
+									return makeReply("stretching")
+								}
+								yield* controller.putToolConfirmation({
+									id: toolConfirmationId(sessionId, "call_1"),
+									turn: args.turn,
+									tool_use_id: "call_1",
+									tool_name: "deploy",
+									input_json: "{}",
+									kind: "confirmation",
+									expires_at: clockMs + 3_600_000,
+								})
+								return yield* Effect.fail({
+									_tag: "TurnPaused" as const,
+									model_usage: { input_tokens: 0, output_tokens: 0 },
+								})
+							}),
+					},
+				})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							yield* runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text: "deploy",
+							})
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							expect((yield* controller.getState()).status).toBe("paused")
+							const due = clockMs + 15_000
+							expect(
+								yield* controller.scheduleUserMessage({
+									input_id: "evt_reminder",
+									text: "Remind me to stretch.",
+									blocks: [{ type: "text", text: "Remind me to stretch." }],
+									images: [],
+									scheduled_for_ms: due,
+									...(kind === "repeating"
+										? { repeat: { expression: "0 * * * *", timezone: "UTC" } }
+										: {}),
+								}),
+							).toEqual({ status: "scheduled", turn: 2 })
+
+							clockMs = due
+							if (cut) {
+								expect(controller.store.releaseScheduledInput("evt_reminder", due)).not.toBeNull()
+							}
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							const settled = yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+							expect(settled.snapshot?.status).toBe("idle")
+							expect(asked).toEqual(["deploy", "Remind me to stretch."])
+							expect(
+								(yield* controller.getToolConfirmation(toolConfirmationId(sessionId, "call_1")))
+									?.status,
+							).not.toBe("pending")
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
 
 	describe("messages that wait in a workspace that starts no turn", () => {
 		const text = "The one that waits."
@@ -2936,6 +2952,9 @@ describe("Messages scheduled for later", () => {
 				update,
 				pause: (paused: boolean) => update({ admission: { paused, reason: "" } }),
 				erase: tenantMem.service.directory.beginWorkspaceErasure(WORKSPACE_ID),
+				skip: (ms: number) => {
+					clockMs += ms
+				},
 				/** Two recovery ticks for every session, so whatever may start has started. */
 				tick: Effect.gen(function* () {
 					for (let n = 0; n < 2; n++) {
@@ -2965,7 +2984,13 @@ describe("Messages scheduled for later", () => {
 		const sessionId = SessionId.make("sesn_in_do_waits")
 		const at = { session_id: sessionId, workspace_id: WORKSPACE_ID }
 
-		it.each(["behind a turn", "behind a stopped turn", "scheduled", "an ended process"] as const)(
+		it.each([
+			"behind a turn",
+			"behind a stopped turn",
+			"scheduled",
+			"repeating",
+			"an ended process",
+		] as const)(
 			"keeps a message waiting while the workspace is paused and runs it once after that: %s",
 			async (kind) => {
 				const world = makeWorld([sessionId])
@@ -2995,15 +3020,26 @@ describe("Messages scheduled for later", () => {
 							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
 							if (!behind) {
 								yield* world.pause(true)
-								yield* kind === "scheduled"
-									? world
-											.object(sessionId)
-											.scheduleUserMessage(messageDue("later", world.now() + 1000))
-									: world.object(sessionId).wakeForProcess({ input_id: "evt_ended", turn: 1, text })
+								yield* kind === "an ended process"
+									? world.object(sessionId).wakeForProcess({ input_id: "evt_ended", turn: 1, text })
+									: world.object(sessionId).scheduleUserMessage({
+											...messageDue("later", world.now() + 1000),
+											...(kind === "repeating"
+												? {
+														repeat: {
+															expression: `${(DateTime.getPartUtc(DateTime.makeUnsafe(world.now()), "minute") + 30) % 60} * * * *`,
+															timezone: "UTC",
+														},
+													}
+												: {}),
+										})
 							}
 
-							yield* world.tick
-							yield* world.tick
+							// A repeating message is due three times.
+							for (let hour = 0; hour < 3; hour++) {
+								yield* world.tick
+								world.skip(kind === "repeating" && hour < 2 ? 3_600_000 : 0)
+							}
 							expect(yield* world.object(sessionId).getState()).toMatchObject({
 								status: "idle",
 								turn: 1,
