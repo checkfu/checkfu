@@ -192,6 +192,8 @@ The Session logs [`session.agent_updated`](/reference/events#session-and-span-ev
 
 `POST /v1/sessions/{session_id}/runs` submits a prompt and tracks one turn as a Run object. Pass `wait: true` to hold the request until the run settles or `timeout_ms` elapses (default `30,000`, max `120,000`). Pass `Idempotency-Key` for safe retries.
 
+The run is the record of a turn; events are for display. Show progress from the [event stream](/reference/events), but take the outcome from the run: `GET /v1/sessions/{session_id}/runs/{run_id}` has its `status`, `text`, `output` and `error`, also when your stream dropped or missed an event.
+
 <CodeGroup>
 
 ```ts TypeScript

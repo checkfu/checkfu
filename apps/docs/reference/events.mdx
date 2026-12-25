@@ -74,7 +74,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 - On tool-use events, `id` equals `tool_use_id`.
 - `rejected` is `"unavailable"`, `"invalid_arguments"`, or `"blocked"`. `unconfirmed: true` indicates Checkfu could not confirm whether a remote side effect completed. `truncated: true` marks truncated text or inputs.
-- Tool calls made by a [subagent](/concepts/agents#subagents) carry `subagent_id` (the parent `subagent` call's `tool_use_id`). Subagents do not emit `agent.message` or `agent.thinking` events.
+- `subagent_id` is only on tool calls of turns from earlier releases, where a subagent worked inside its parent's turn; it is the `tool_use_id` of the parent's `subagent` call. A [subagent](/concepts/agents#subagents) now has a Session and events of its own, which `subagent_session_id` names.
 
 ## Session and span events
 
