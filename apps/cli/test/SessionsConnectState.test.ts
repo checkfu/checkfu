@@ -302,6 +302,49 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		}
 	})
 
+	it("waits for the later turn of a handed-over message, and notices when nothing starts it", () => {
+		const idle = (seq: number, turn: number, type: "end_turn" | "refusal"): Step => ({
+			_tag: "event",
+			event: {
+				seq,
+				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
+				turn,
+				stop_reason: { type },
+			},
+		})
+		const requeued: ReadonlyArray<Step> = [
+			{ _tag: "event", event: { seq: 1, type: "session.status_running", turn: 1 } },
+			{ _tag: "begin_send", label: "m1" },
+			{ _tag: "receipt", label: "m1", receipt: { id: "sevt_mine", turn: 2, queued: true } },
+			{
+				_tag: "event",
+				event: { seq: 2, type: "user.message_steered", steered_event_id: "sevt_mine", turn: 1 },
+			},
+			{
+				_tag: "event",
+				event: { seq: 3, type: "user.message_requeued", requeued_event_id: "sevt_mine", turn: 2 },
+			},
+		]
+
+		const ended = runSequence(pipedIdleInitial(), [...requeued, idle(4, 1, "end_turn")])
+		expect(ended.wokeAtEvents).toEqual([])
+		expect(evaluatePipedSettlement(ended.state)).toBe("wait")
+
+		const answered = runSequence(pipedIdleInitial(), [
+			...requeued,
+			idle(4, 1, "end_turn"),
+			{ _tag: "event", event: { seq: 5, type: "session.status_running", turn: 2 } },
+			idle(6, 2, "end_turn"),
+		])
+		expect(evaluatePipedSettlement(answered.state)).toBe("settled")
+		expect(resolveFinalPipedError(answered.state)).toBeUndefined()
+
+		const held = runSequence(pipedIdleInitial(), [...requeued, idle(4, 1, "refusal")])
+		expect(held.wokeAtEvents).toEqual([4])
+		expect(evaluatePipedSettlement(held.state)).toBe("check_halted_queue")
+	})
+
 	it("stops waiting for a message that was taken back, says so, and still waits for the others", () => {
 		const queued = (label: string, turn: number): ReadonlyArray<Step> => [
 			{ _tag: "begin_send", label },

@@ -109,6 +109,14 @@ describe("transcript view", () => {
 				...at,
 			},
 			{
+				id: "evt_0_requeued_4",
+				seq: 4,
+				type: "user.message_requeued",
+				requeued_event_id: "evt_0",
+				turn: 5,
+				...at,
+			},
+			{
 				id: "evt_2",
 				seq: 2,
 				type: "session.agent_updated",
@@ -137,6 +145,7 @@ describe("transcript view", () => {
 		])
 		const text = html.replaceAll(/<[^>]+>/gu, "")
 		expect(text).toContain("A waiting message was handed to turn 4.")
+		expect(text).toContain("A message handed to this turn now waits for turn 5.")
 		expect(text).toContain(
 			"Moved from version 1 to version 3 of the agent. No longer mounted: Notes.",
 		)

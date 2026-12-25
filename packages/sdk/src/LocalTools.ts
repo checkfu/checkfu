@@ -3,6 +3,7 @@ import { isAPIStatusError } from "./ErrorClasses.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 import { generateIdempotencyKey } from "./PromiseTransport.ts"
+import { startsQueuedTurn } from "./SessionFold.ts"
 
 export type LocalToolJsonPrimitive = string | number | boolean | null
 export type LocalToolJsonValue =
@@ -100,6 +101,7 @@ export interface LocalToolEvent {
 	readonly turn?: number
 	readonly cancelled_event_id?: string
 	readonly steered_event_id?: string
+	readonly requeued_event_id?: string
 	readonly type: string
 	readonly name?: string
 	readonly input?: LocalToolJsonValue
@@ -133,6 +135,7 @@ export interface StreamedSessionEvent {
 	readonly turn?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly steered_event_id?: unknown
+	readonly requeued_event_id?: unknown
 	readonly name?: unknown
 	readonly input?: unknown
 	readonly tool_use_id?: unknown
@@ -316,6 +319,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(typeof event.steered_event_id === "string"
 			? { steered_event_id: event.steered_event_id }
 			: {}),
+		...(typeof event.requeued_event_id === "string"
+			? { requeued_event_id: event.requeued_event_id }
+			: {}),
 		...(name === undefined ? {} : { name }),
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
 		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
@@ -387,6 +393,7 @@ export const runWithLocalTools = async (
 	)
 	let answeringTurn = receipt?.turn
 	let activeTurn: number | undefined
+	let requeuedTurn: number | undefined
 
 	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
 		if (receipt !== undefined && outstanding === undefined) {
@@ -514,6 +521,13 @@ export const runWithLocalTools = async (
 					// The turn was already running, so no running status follows.
 					activeTurn = event.turn
 				}
+				if (
+					event.type === "user.message_requeued" &&
+					receipt.id !== undefined &&
+					event.requeued_event_id === receipt.id
+				) {
+					requeuedTurn = event.turn
+				}
 				// Text and tool events inherit the turn from the running status on the wire.
 				if (event.type === "session.status_running" || event.type === "session.status_idle") {
 					activeTurn = event.turn
@@ -577,7 +591,13 @@ export const runWithLocalTools = async (
 			} else if (event.type === "session.status_idle") {
 				const stopReason = event.stop_reason?.type ?? "end_turn"
 				if (stopReason !== "requires_action") {
-					return settled(stopReason)
+					if (requeuedTurn === undefined || !startsQueuedTurn(stopReason)) {
+						return settled(stopReason)
+					}
+					answeringTurn = requeuedTurn
+					requeuedTurn = undefined
+					assistantText = ""
+					continue
 				}
 				const outstanding = event.stop_reason?.event_ids
 				await answer(outstanding)

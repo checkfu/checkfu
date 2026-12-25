@@ -75,7 +75,7 @@ A message sent while a turn runs waits for a later turn, unless it was sent with
 await client.sessions.inputs.steer(session.id, inputId)
 ```
 
-The turn reads it before its next model call. The message keeps its sender, the other waiting messages keep their turns, and the ID of the message's own run answers with the run that holds it.
+The turn reads it before its next model call. The message keeps its sender, the other waiting messages keep their turns, and the ID of the message's own run answers with the run that holds it. A message that comes after the turn's last model call, or whose turn ends without an answer, waits for a later turn again, and a `user.message_requeued` event names that turn.
 
 It answers `409`, and the message goes on waiting, when no running turn can still read it, when the running turn is another [person's](#actors), or when the message has images or its run set `output_schema`, `verify` or a spend limit. If the Session restarts at that moment, the agent may read the message twice. The call needs an API key; a session token cannot make it.
 
