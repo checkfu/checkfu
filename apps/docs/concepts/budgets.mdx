@@ -122,7 +122,7 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12
 
 </CodeGroup>
 
-`groups` holds at most 100 values, those with the highest cost first, and has no next page. `totals` always counts every request.
+`groups` holds at most 100 values, those with the highest cost first, and has no next page. When it leaves others out, the answer has `groups_truncated: true`; `totals` still counts every request. To read an agent that is left out, filter by `agent_id`. For a person, use the runs, as [below](#cost-per-person).
 
 `GET /v1/usage` also answers `machine.duration_ms` and `agent.duration_ms`, the machine time and agent time under the same filters. `GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets, each with its `machine` and `agent` time.
 
