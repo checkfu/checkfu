@@ -137,17 +137,19 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 
 ## Exit codes
 
-| Code  | Meaning                                                          |
-| :---- | :--------------------------------------------------------------- |
-| `0`   | Success                                                          |
-| `1`   | General failure                                                  |
-| `2`   | Invalid arguments or configuration                               |
-| `3`   | Action required (for example, turn paused on `requires_action`)  |
-| `4`   | Not found (`404`)                                                |
-| `5`   | Conflict (`409`, `412`)                                          |
-| `6`   | Authentication or permission denied (`401`, `403`)               |
-| `7`   | Transient failure (`429`, `502`, `503`, `504`, or network)—retry |
-| `130` | Ctrl-C                                                           |
-| `143` | `SIGTERM`                                                        |
+| Code  | Meaning                                                         |
+| :---- | :-------------------------------------------------------------- |
+| `0`   | Success                                                         |
+| `1`   | General failure                                                 |
+| `2`   | Invalid arguments or configuration                              |
+| `3`   | Action required (for example, turn paused on `requires_action`) |
+| `4`   | Not found (`404`)                                               |
+| `5`   | Conflict (`409`, `412`)                                         |
+| `6`   | Authentication or permission denied (`401`, `403`)              |
+| `7`   | Transient failure (`429`, `502`, `503`, `504`, or network)      |
+| `130` | Ctrl-C                                                          |
+| `143` | `SIGTERM`                                                       |
+
+After exit code `7`, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
 
 API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.
