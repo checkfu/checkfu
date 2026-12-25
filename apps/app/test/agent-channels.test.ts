@@ -323,6 +323,71 @@ describe("adding a channel", () => {
 		expect(button(view.container, "Connect").disabled).toBe(false)
 	})
 
+	const mountTelegram = async (create: () => Promise<{ status?: number; body: unknown }>) => {
+		const sent = stubApi((request) => {
+			const path = pathOf(request)
+			if (path.startsWith("/v1/catalog_entries/")) {
+				return { body: telegram }
+			}
+			if (path === "/v1/environments") {
+				return { body: { data: [environment("env_newest", "Newest")], next_page: null } }
+			}
+			if (path === "/v1/vaults") {
+				return {
+					body: { data: [vault("vlt_channel", "Channel credentials")], next_page: null },
+				}
+			}
+			if (path === "/v1/vaults/vlt_channel/catalog_credentials") {
+				return { status: 201, body: { id: "vcr_token" } }
+			}
+			return path === "/v1/inbound_channels" ? create() : { status: 204, body: null }
+		})
+		const view = await mountAdd({
+			agent,
+			source: "telegram",
+			back: "/agents/agt_channel?view=channels",
+			backLabel: "Channels",
+		})
+		await type(
+			await view.findByLabelText<HTMLInputElement>("Telegram bot token", undefined, wait),
+			"123456:telegram-fixture-token",
+		)
+		await waitFor(() => expect(button(view.container, "Connect").disabled).toBe(false), wait)
+		await submit(view.container.querySelector("form"))
+		await waitFor(() => expect(posts(sent, "/v1/inbound_channels")).toHaveLength(1), wait)
+		return { sent, view }
+	}
+
+	it.each([
+		["the connection is lost", () => Promise.reject(new TypeError("Failed to fetch"))],
+		[
+			"the server fails",
+			() =>
+				Promise.resolve({
+					status: 502,
+					body: { error: { type: "api_error", message: "Bad gateway." } },
+				}),
+		],
+	])("keeps the token of a channel that may exist when %s", async (_, create) => {
+		const { sent, view } = await mountTelegram(create)
+		await view.findByText(/The channel may have been added/u, undefined, wait)
+		expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
+	})
+
+	it("keeps the token of a channel that may exist when the page is left during the save", async () => {
+		const { sent, view } = await mountTelegram(
+			() =>
+				new Promise((_, reject) => {
+					setTimeout(() => reject(new DOMException("Aborted", "AbortError")), 50)
+				}),
+		)
+		await view.unmount()
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100)
+		})
+		expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
+	})
+
 	it("creates a Slack channel before its app and opens the channel's page", async () => {
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
@@ -713,6 +778,16 @@ describe("a pending channel", () => {
 		])
 		expect(view.container.innerHTML).not.toContain(token)
 		expect(view.container.innerHTML).not.toContain(secret)
+	})
+
+	it("keeps the token when the answer to a finish is lost", async () => {
+		const sent = stubPending(() => {
+			throw new TypeError("Failed to fetch")
+		})
+		const view = await mountPending()
+		await fillFinish(view)
+		await view.findByText(/The channel may have been finished/u, undefined, wait)
+		expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
 	})
 
 	it("shows a refused finish next to its field and removes the stored token", async () => {
