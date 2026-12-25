@@ -99,6 +99,10 @@ summarize:
 
 Supports strict `output_schema` JSON validation. At-most-once execution: an interrupted reply fails with `workflow_model_outcome_unconfirmed`. Requests count toward workspace [Budgets](/concepts/budgets).
 
+### `consolidate`
+
+Folds what the Sessions of `agent_id` said since the last run into the notes file at `path` in `memory_store_id`, with `model` and `provider_credential_id`. Takes `out` when it read something new and `none` when nothing was new, with no model call. It takes `conflict` when an edit made meanwhile cannot be merged. The output holds `chunks`, `sessions`, `cost_micro_usd` and `stopped` (`caught_up`, `budget` or `conflict`). `max_cost_micro_usd` stops it after the chunk that reaches that spend. See [Keep notes from an Agent's Sessions](/concepts/memory-stores#keep-notes-from-an-agents-sessions) for two complete files.
+
 ### `http`
 
 Calls a public HTTPS URL with optional Vault credential, bounded to 256 KiB response size (`http_result_too_large` otherwise). `GET` and `HEAD` support `retry: { max_attempts: 3, backoff_seconds: 5 }` on transport errors and `408`/`429`/`502`/`503`/`504`.
