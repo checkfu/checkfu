@@ -10884,6 +10884,7 @@ export type JsonMemoryStoreSnapshot = {
 	readonly type: "memory_store"
 	readonly name: string
 	readonly description: string
+	readonly memory_count?: number
 	readonly metadata: JsonResourceMetadata
 	readonly created_at: string
 	readonly updated_at: string
@@ -15056,6 +15057,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -15071,6 +15073,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -15098,6 +15101,7 @@ export interface PromiseOperationTypes {
 				readonly type: "memory_store"
 				readonly name: string
 				readonly description: string
+				readonly memory_count?: number
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -15115,6 +15119,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -15130,6 +15135,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string

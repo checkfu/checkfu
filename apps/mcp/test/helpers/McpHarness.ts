@@ -18,6 +18,7 @@ import { dashboardSession } from "@checkfu/api/Http/ApiKeyAuth"
 import { TokenSigningTest } from "@checkfu/api/Session/TokenSigning"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
+import { ResourceEventsNoop } from "@checkfu/api/ResourceEvents"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
@@ -182,6 +183,7 @@ export const makeTestServer = Effect.gen(function* () {
 			skillReaderLayer,
 			fileStore.layer,
 			artifactStore.layer,
+			ResourceEventsNoop,
 		]),
 	)
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
@@ -228,6 +230,7 @@ export const makeTestServer = Effect.gen(function* () {
 		auditStore.layer,
 		webhooksTest.layer,
 		WebhookEventsNoop,
+		ResourceEventsNoop,
 		OutputsUnsaved,
 		SessionInputsRuntimeLive,
 		SystemOneJudgmentLive,
