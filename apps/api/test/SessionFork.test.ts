@@ -570,6 +570,7 @@ interface ForkedSession {
 	readonly id: string
 	readonly turn: number
 	readonly runtime?: { readonly model: { readonly id: string } }
+	readonly resources?: ReadonlyArray<object>
 }
 
 const systemContext = (context: TranscriptContext): ReadonlyArray<string> =>
@@ -679,6 +680,46 @@ describe("Session fork conversation", () => {
 						"assistant: Reply to The hill is Schiehallion",
 						"user: And the loch?",
 					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("mounts a writable artifact read-only in a fork whose files can be older than it", async () => {
+		const { layer, closeAll } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post, fork, lastSeq } = yield* calls
+					const created = (response: Response) =>
+						Effect.promise(() => response.json() as Promise<{ readonly id: string }>)
+					const notes = yield* created(
+						yield* post("/v1/artifacts", {
+							name: "Notes",
+							files: [{ path: "a.md", content: "a0" }],
+						}),
+					)
+					const agent = yield* created(
+						yield* post("/v1/agents", { name: "Forked", model: "claude-sonnet-4-6" }),
+					)
+					const source = yield* created(
+						yield* post("/v1/sessions", {
+							agent: agent.id,
+							resources: [{ type: "artifact", artifact_id: notes.id, access: "read_write" }],
+						}),
+					)
+					yield* sendAndSettle(fetch, source.id, ["One"], 1)
+					const afterFirst = yield* lastSeq(source.id)
+					yield* sendAndSettle(fetch, source.id, ["Two"], 2)
+					const latest = yield* lastSeq(source.id)
+
+					const writable = [expect.objectContaining({ access: "read_write" })]
+					const readOnly = [expect.not.objectContaining({ access: "read_write" })]
+					expect((yield* fork(source.id)).resources).toEqual(writable)
+					expect((yield* fork(source.id, { at_seq: latest })).resources).toEqual(writable)
+					expect((yield* fork(source.id, { at_seq: afterFirst })).resources).toEqual(readOnly)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

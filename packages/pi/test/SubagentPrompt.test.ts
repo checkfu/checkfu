@@ -16,7 +16,7 @@ describe("the subagents prompt", () => {
 			"subagent_start starts a subagent as a session of its own, with your agent or the listed agent you name, on its own copy of the workspace as you last saved it.",
 		)
 		expect(section).toContain(
-			"subagent_read, subagent_message, subagent_wait, subagent_stop, subagent_list",
+			"subagent_read, subagent_message, subagent_wait, subagent_diff, subagent_merge, subagent_stop, subagent_list",
 		)
 		expect(section).toContain("- reader: Reads notes.")
 		expect(section).not.toContain("within this turn")
