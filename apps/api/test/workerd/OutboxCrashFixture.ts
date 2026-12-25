@@ -1,6 +1,6 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
-import { FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
+import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
 import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
 import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
@@ -64,17 +64,20 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 	"OutboxCrashWorker",
 ) {}
 
+const FileObjectsLayer = FileObjectsLive.pipe(
+	Layer.provide(Layer.succeed(FileExpiredDriver, () => Effect.void)),
+)
 const PurgeLive = Layer.effect(
 	TenantBytePurge,
 	Effect.gen(function* () {
 		return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
 	}),
 ).pipe(
-	Layer.provide([FileObjectsLive, ArtifactObjectsLive]),
+	Layer.provide([FileObjectsLayer, ArtifactObjectsLive]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 )
 const FileStoreLayer = FileStoreR2.pipe(
-	Layer.provide(FileObjectsLive),
+	Layer.provide(FileObjectsLayer),
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
 const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
