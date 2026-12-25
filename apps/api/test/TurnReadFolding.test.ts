@@ -60,6 +60,7 @@ import {
 	readSseUntil,
 	sendRequest,
 	TEST_RUNTIME,
+	runSessionTurn,
 } from "./helpers/ApiHarness.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
@@ -1556,7 +1557,12 @@ describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths"
 					]),
 				)
 				const services = yield* Layer.buildWithScope(layer, scope)
-				return yield* fn(yield* Harness.pipe(Effect.provide(services)))
+				const harness = yield* Harness.pipe(Effect.provide(services))
+				return yield* fn({
+					...harness,
+					runTurn: (args) =>
+						runSessionTurn(harness, args).pipe(Effect.provideService(SessionClient, sessions)),
+				})
 			}),
 		)
 
