@@ -104,13 +104,13 @@ Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels 
 
 ## What remains at the vendor
 
-| Channel  | Done by Checkfu                                                                                     | Left at the vendor                                                                                              |
-| :------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Nothing. People message the bot directly; a message in a group is ignored.                                      |
-| Discord  | Reads application ID and public key from bot token and sets Interactions Endpoint URL.              | Register a slash command (e.g. `/ask`) with contexts `[0, 1]`, install to servers, enable User Install for DMs. |
-| LINE     | Reads bot ID and sets webhook URL.                                                                  | Enable **Use webhook** in the Messaging API tab (LINE's API cannot toggle it).                                  |
-| Slack    | Generates app manifest pointing at `receiver_url` and reads `team_id` from bot token on completion. | Create the app from the manifest, install it, and submit the bot token and signing secret.                      |
-| Others   | Validates bot token (and auto-registers webhook where the catalog entry supports it, e.g. Viber).   | Follow `setup.steps`—typically pasting `receiver_url` into the vendor's webhook settings.                       |
+| Channel  | Done by Checkfu                                                                                     | Left at the vendor                                                                                                                |
+| :------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Nothing. People message the bot directly; a message in a group is ignored.                                                        |
+| Discord  | Reads application ID and public key from bot token and sets Interactions Endpoint URL.              | Register a slash command (e.g. `/ask`) with a text option and contexts `[0, 1]`, install to servers, enable User Install for DMs. |
+| LINE     | Reads bot ID and sets webhook URL.                                                                  | Enable **Use webhook** in the Messaging API tab (LINE's API cannot toggle it).                                                    |
+| Slack    | Generates app manifest pointing at `receiver_url` and reads `team_id` from bot token on completion. | Create the app from the manifest, install it, and submit the bot token and signing secret.                                        |
+| Others   | Validates bot token (and auto-registers webhook where the catalog entry supports it, e.g. Viber).   | Follow `setup.steps`—typically pasting `receiver_url` into the vendor's webhook settings.                                         |
 
 Revoking a Telegram or Discord channel removes its webhook or clears its Interactions Endpoint URL automatically.
 
