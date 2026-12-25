@@ -74,15 +74,12 @@ export const exchange = (issuer: string, url: string, values: Readonly<Record<st
 			oauth: { issuer, refresh: result.refresh_token, expires: now + result.expires_in * 1000 },
 		}
 	})
+
+/** Whether the dashboard confirmed that the grant is revoked. */
 export const revokeBrowserLogin = (issuer: string, token: string) =>
-	Effect.flatMap(send(issuer, "revoke", { token }), (answer) =>
-		Option.isSome(answer)
-			? Effect.void
-			: Effect.fail(
-					configError(
-						`The dashboard at ${issuer} refused to revoke browser access, so the saved connection was kept. Sign out of the dashboard to end the grant.`,
-					),
-				),
+	send(issuer, "revoke", { token }).pipe(
+		Effect.map(Option.isSome),
+		Effect.orElseSucceed(() => false),
 	)
 
 const listener = (issuer: string, state: string) =>

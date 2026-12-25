@@ -88,6 +88,7 @@ import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import { interruptedByUser } from "../Session/SessionRunStatus.ts"
 import type { SessionEventRow } from "../Session/SessionStore.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
@@ -1121,7 +1122,9 @@ const channelObject = Effect.gen(function* () {
 						settled =
 							stopType === "requires_action"
 								? "requires_action"
-								: stopType === "end_turn" || stopType === "interrupted"
+								: // A person who interrupts a turn expects no answer. A turn the runtime dropped gets one.
+									stopType === "end_turn" ||
+									  (stopType === "interrupted" && interruptedByUser(event.payloadJson))
 									? "silent"
 									: "stopped"
 						pendingReply = undefined

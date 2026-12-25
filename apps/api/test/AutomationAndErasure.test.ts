@@ -768,34 +768,57 @@ it("rolls back a partial publication and repairs Agent references from the commi
 	}
 })
 
+const CLAIMED_AGENT = "agnt_claimed"
+const claimedAgent = (workspace: string) => ({
+	id: CLAIMED_AGENT,
+	harness: "pi",
+	replies_only: false,
+	model_id: "anthropic/claude-sonnet-4-5",
+	provider_credential_id: "",
+	model_effort: "",
+	has_system: true,
+	has_description: false,
+	description: "",
+	mcp_servers: "[]",
+	tools: "[]",
+	skills: "[]",
+	skill_history: "[]",
+	subagents: "[]",
+	metadata_json: "{}",
+	workspace_id: workspace,
+	version_id: "agver_claimed",
+	name: "Claimed",
+	system: "v1",
+})
+const creation = (automationId: string, workspace: string, environment_id: string) => ({
+	automationId,
+	workspace,
+	parentSessionId: null,
+	scheduleCron: null,
+	metadata: "{}",
+	marks: {},
+	definition: {
+		name: "Claims",
+		agent_id: CLAIMED_AGENT,
+		agent_version: 1,
+		environment_id,
+		text: "",
+		description: null,
+		schedule_json: null,
+		polling_json: null,
+		platform_config_json: null,
+		session_inputs_json: "{}",
+		graph_json: "",
+	},
+})
+
 it("gives the references of a create back when it was cut before the automation was written", async () => {
 	const { sql, close } = makeTestDoSql()
 	const tenants = makeTenantClientMemory()
 	try {
 		const workspace = "ws_cut_create"
-		const agent = "agnt_claimed"
 		const owner = tenants.storeFor(workspace)
-		owner.createAgentV2({
-			id: agent,
-			harness: "pi",
-			replies_only: false,
-			model_id: "anthropic/claude-sonnet-4-5",
-			provider_credential_id: "",
-			model_effort: "",
-			has_system: true,
-			has_description: false,
-			description: "",
-			mcp_servers: "[]",
-			tools: "[]",
-			skills: "[]",
-			skill_history: "[]",
-			subagents: "[]",
-			metadata_json: "{}",
-			workspace_id: workspace,
-			version_id: "agver_claimed",
-			name: "Claimed",
-			system: "v1",
-		})
+		owner.createAgentV2(claimedAgent(workspace))
 		const jobs = makeAlarmJobs(sql, { setAlarm: () => {} })
 		const store = makeAutomationStore(sql)
 		const cut = {
@@ -805,40 +828,11 @@ it("gives the references of a create back when it was cut before the automation 
 				registerAutomationDirectory: () => Effect.die(new Error("Directory offline")),
 			},
 		}
-		const create = createAutomation(
-			store,
-			cut,
-			{
-				automationId: "auto_never_written",
-				workspace,
-				parentSessionId: null,
-				scheduleCron: null,
-				metadata: "{}",
-				marks: {},
-				definition: {
-					name: "Cut",
-					agent_id: agent,
-					agent_version: 1,
-					environment_id: "",
-					text: "",
-					description: null,
-					schedule_json: null,
-					polling_json: null,
-					platform_config_json: null,
-					session_inputs_json: "{}",
-					graph_json: "",
-				},
-			},
-			jobs,
-		)
+		const create = createAutomation(store, cut, creation("auto_never_written", workspace, ""), jobs)
 		expect(Exit.isFailure(await Effect.runPromiseExit(create))).toBe(true)
 		expect(store.getConfig()).toBeNull()
-		const claims = () =>
-			tenants
-				.dbFor(workspace)
-				.prepare("SELECT automation_id, resource_id FROM automation_resource_refs")
-				.all()
-		expect(claims()).toEqual([{ automation_id: "auto_never_written", resource_id: agent }])
+		const archive = () => owner.archiveAgentV2({ id: CLAIMED_AGENT, expected_version: 1 }).status
+		expect(archive()).toBe("in_use")
 		const pending = jobs.list()[0]
 		if (pending === undefined) {
 			throw new Error("missing repair job")
@@ -847,7 +841,60 @@ it("gives the references of a create back when it was cut before the automation 
 			[REVISION_JOB]: (job) => Effect.runPromise(repairRevision(store, tenants.service, job)),
 		})
 		expect(jobs.list()).toEqual([])
-		expect(claims()).toEqual([])
+		expect(archive()).toBe("ok")
+	} finally {
+		tenants.close()
+		close()
+	}
+})
+
+it("refuses an archive or a delete that arrives between a create's claim and its listing", async () => {
+	const { sql, close } = makeTestDoSql()
+	const tenants = makeTenantClientMemory()
+	try {
+		const workspace = "ws_claimed"
+		const environment = "env_claimed"
+		const owner = tenants.storeFor(workspace)
+		owner.createAgentV2(claimedAgent(workspace))
+		owner.createEnvironmentV2({
+			id: environment,
+			workspace_id: workspace,
+			name: "Claimed",
+			description: null,
+			config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
+			metadata_json: "{}",
+		})
+		const attempt = () => [
+			owner.archiveAgentV2({ id: CLAIMED_AGENT }).status,
+			owner.archiveEnvironmentV2({ id: environment }).status,
+			owner.deleteEnvironmentV2(environment)?.status,
+		]
+		const refused = ["in_use", "in_use", "in_use"]
+		const beforeListing: Array<ReturnType<typeof attempt>> = []
+		const service = {
+			...tenants.service,
+			forTenant: (id: string) => {
+				const tenant = tenants.service.forTenant(id)
+				return {
+					...tenant,
+					recordListingRows: (...input: Parameters<typeof tenant.recordListingRows>) =>
+						Effect.suspend(() => {
+							beforeListing.push(attempt())
+							return tenant.recordListingRows(...input)
+						}),
+				}
+			},
+		}
+		const created = await Effect.runPromise(
+			createAutomation(
+				makeAutomationStore(sql),
+				service,
+				creation("auto_claims", workspace, environment),
+			),
+		)
+		expect(created.kind).toBe("created")
+		expect(beforeListing).toEqual([refused])
+		expect(attempt()).toEqual(refused)
 	} finally {
 		tenants.close()
 		close()
