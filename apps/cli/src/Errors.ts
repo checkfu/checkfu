@@ -32,7 +32,7 @@ export class CliFailure extends Data.TaggedError("CliFailure")<{
 	readonly message: string
 	readonly exitCode: number
 	/** Set when the server the command used is the likely cause, so its address and key are worth naming. */
-	readonly server?: "unreachable" | "refused_key"
+	readonly server?: "address" | "refused_key"
 }> {
 	override readonly [Runtime.errorReported] = false
 	override get [Runtime.errorExitCode](): number {
@@ -46,6 +46,12 @@ export const isCliFailure = (value: unknown): value is CliFailure =>
 	typeof value.message === "string" &&
 	"exitCode" in value &&
 	typeof value.exitCode === "number"
+
+/** The same failure, with the reason to name the server under it. */
+export const aboutServer = (
+	{ message, exitCode }: CliFailure,
+	server: NonNullable<CliFailure["server"]>,
+): CliFailure => new CliFailure({ message, exitCode, server })
 
 export const failure = (message: string): CliFailure =>
 	new CliFailure({ message, exitCode: FAILURE_EXIT_CODE })
@@ -111,16 +117,12 @@ export const formatApiErrorEnvelope = (
 		error.request_id !== undefined && PRINTABLE_REQUEST_ID.test(error.request_id)
 			? ` [request_id: ${error.request_id}]`
 			: ""
-	const { message, exitCode } = apiFailure(
+	const refusal = apiFailure(
 		status,
 		error.error.type,
 		`${error.error.message}${detail}${requestId}`,
 	)
-	return new CliFailure({
-		message,
-		exitCode,
-		...(error.error.type === "authentication_error" ? { server: "refused_key" } : {}),
-	})
+	return error.error.type === "authentication_error" ? aboutServer(refusal, "refused_key") : refusal
 }
 
 const GATEWAY_STATUS_TEXT = new Map([
@@ -143,6 +145,26 @@ export const isGatewayError = (error: unknown): boolean =>
 		error.reason._tag === "EmptyBodyError") &&
 	GATEWAY_STATUS_TEXT.has(error.reason.response.status)
 
+const REPEAT_WITH_KEY = "try again with the same --idempotency-key."
+
+/** The failure for an error status whose body says nothing the CLI can read, as a gateway or another site sends. */
+const unexplainedStatus = (method: string, status: number, ownKey: boolean): CliFailure => {
+	if (!isTransientHttpStatus(status)) {
+		return aboutServer(
+			httpFailure(status, `The server did not answer like a Checkfu API (HTTP ${status}).`),
+			"address",
+		)
+	}
+	const name = GATEWAY_STATUS_TEXT.get(status)
+	const mayBeDone = method !== "GET" && method !== "HEAD" && status !== 429
+	const next = !mayBeDone ? "; try again." : ownKey ? `; ${REPEAT_WITH_KEY}` : `. ${MAY_BE_DONE}`
+	return httpFailure(
+		status,
+		`The API answered HTTP ${status}${name === undefined ? "" : ` ${name}`}${next}`,
+	)
+}
+
+/** Turns a failed request into the CLI's failure. `ownKey` says that the user gave the write its Idempotency-Key. */
 export const formatClientError = (
 	error:
 		| ApiError
@@ -152,38 +174,22 @@ export const formatClientError = (
 		| Sse.Retry
 		| CliFailure,
 	baseUrl?: string,
+	ownKey = false,
 ): CliFailure => {
 	if ("_tag" in error && error._tag === "CliFailure") {
 		return error
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
-		if (reason._tag === "StatusCodeError") {
-			return httpFailure(reason.response.status, `HTTP ${reason.response.status}: ${error.message}`)
-		}
 		if (reason._tag === "TransportError") {
 			return new CliFailure({
-				message: connectionFailureMessage(reason.cause, reason.methodAndUrl),
+				message: `${connectionFailureMessage(reason.cause, reason.methodAndUrl, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
 				exitCode: RETRY_EXIT_CODE,
-				server: "unreachable",
+				server: "address",
 			})
 		}
-		if (
-			(reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&
-			reason.response.status >= 400
-		) {
-			const status = reason.response.status
-			const mayBeDone =
-				reason.request.method !== "GET" &&
-				reason.request.method !== "HEAD" &&
-				status >= 500 &&
-				status !== 503
-			return httpFailure(
-				status,
-				reason._tag === "DecodeError" && reason.description === "undeclared status code"
-					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}${mayBeDone ? `. ${MAY_BE_DONE}` : "; try again."}`
-					: error.message,
-			)
+		if ("response" in reason && reason.response.status >= 400) {
+			return unexplainedStatus(reason.request.method, reason.response.status, ownKey)
 		}
 		return failure(error.message)
 	}

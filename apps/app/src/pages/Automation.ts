@@ -36,6 +36,7 @@ import {
 	automationRunHistoryEntries,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
@@ -902,13 +903,7 @@ export const Automation = Html.component({
 					runRecovery,
 					problem === undefined
 						? h.p.attr("role", "status").children("Loading automation…")
-						: Callout(h, "error", [
-								problem.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Retry())
-									.children("Try again"),
-							]),
+						: Callout(h, "error", [problem.message, " ", retryButton(h, problem, Message.Retry())]),
 				)
 			}
 			const runs = valueOf(h.queries.runs)

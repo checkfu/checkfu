@@ -7,6 +7,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { JsonSessionOutputs } from "../src/api.ts"
+import { CONNECTION_LOST } from "../src/dashboard-fetch.ts"
 import { readSessionImages } from "../src/effect-ui/ReadSessionImages.ts"
 import { Navigate } from "../src/effect-ui/Navigation.ts"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
@@ -252,6 +253,11 @@ const open = async (
 			sendEvent: async (event: JsonSessionEvent) => {
 				const connected = await stream()
 				connected.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+			},
+			reopenStream: async () => {
+				const connected = await stream()
+				connected.dispatchEvent(new Event("error"))
+				connected.dispatchEvent(new Event("open"))
 			},
 			expireStream: async () => {
 				const connected = await stream()
@@ -723,6 +729,31 @@ describe("sending a message from a session's page", () => {
 			expect(changed).not.toBe(first)
 		} finally {
 			random.mockRestore()
+			await page.unmount()
+		}
+	})
+
+	it.each([
+		["the event stream reopens", (page: Awaited<ReturnType<typeof open>>) => page.reopenStream()],
+		["the browser is online again", async () => void window.dispatchEvent(new Event("online"))],
+	])("takes the lost connection's notice away when %s, and keeps the draft", async (_, recover) => {
+		const page = await open(settled, undefined, {
+			reply: ({ method }) => {
+				if (method === "POST") {
+					throw new TypeError("Failed to fetch")
+				}
+				return undefined
+			},
+		})
+		try {
+			fireEvent.input(message(page.container), { target: { value: "still here" } })
+			await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+			button(page.container, "Send").click()
+			await waitFor(() => expect(page.container.textContent).toContain(CONNECTION_LOST))
+			await recover(page)
+			await waitFor(() => expect(page.container.textContent).not.toContain(CONNECTION_LOST))
+			expect(message(page.container).value).toBe("still here")
+		} finally {
 			await page.unmount()
 		}
 	})
