@@ -2,11 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
-import {
-	COMPATIBILITY_DATE,
-	LEAN_BUILD_OUTPUT,
-	LEAN_CODE_UPDATE_STRATEGY,
-} from "../Compatibility.ts"
+import { BUILD_OUTPUT, COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { MetricWriterLive } from "../MetricWriter.ts"
 import { RepoLineageDOLive } from "./RepoLineage.do.ts"
@@ -17,7 +13,7 @@ export { RepoWorker }
 /** Worker deployment properties for the lean `RepoWorker` hosting `RepoLineageDO`. */
 export const REPO_WORKER_PROPS = {
 	main: import.meta.url,
-	build: { output: LEAN_BUILD_OUTPUT },
+	build: { output: BUILD_OUTPUT },
 	workersDev: false,
 	compatibility: {
 		date: COMPATIBILITY_DATE,
