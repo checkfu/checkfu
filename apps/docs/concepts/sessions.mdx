@@ -125,7 +125,7 @@ const trial = await client.sessions.create({
 })
 ```
 
-`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`). `effort` changes the same way, so one hard question does not need a new Session.
+`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`). The new list applies from the next turn. A turn that waits for an answer keeps the tools it started with. `effort` changes the same way, so one hard question does not need a new Session.
 
 ### Title and metadata
 
@@ -160,7 +160,7 @@ checkfu sessions select-runtime --session-id "$SESSION_ID" --model openai/gpt-6.
 
 ### Move to another Agent version
 
-A Session keeps the Agent version it started with when you publish a new one. Send `agent_version` to move it, to a newer version or an older one, and keep its conversation:
+A Session keeps the Agent version it started with when you publish a new one, unless it is a conversation of a channel that [follows its Agent](/concepts/channels#update-test-and-inspect-events). Send `agent_version` to move it, to a newer version or an older one, and keep its conversation:
 
 ```ts
 const moved = await client.sessions.update(session.id, { agent_version: 4 })
@@ -392,7 +392,7 @@ For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-git
 
 `GET /v1/sessions` returns Sessions newest first. Use `order=asc` for oldest first, `limit` to set the page size and `include_archived=true` to include archived Sessions. Pass `next_page` as `page` even when a filtered page is empty. Stop when `next_page` is null.
 
-For creation times, use ISO 8601 timestamps with a time zone, such as `2026-05-01T00:00:00Z`.
+For creation times, use RFC 3339 times with a time zone, such as `2026-05-01T00:00:00Z`.
 
 <SessionListFilters />
 

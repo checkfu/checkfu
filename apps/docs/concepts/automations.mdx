@@ -588,7 +588,7 @@ For a typed decision, label the expected answer with `POST /v1/automation_runs/{
 
 ## Pause and archive
 
-- **Pause** suspends schedules, platform events, and polling and keeps manual runs available. A new, valid signed delivery to a paused Automation returns 409 with `This automation is paused.` Retry it after unpausing.
+- **Pause** suspends schedules, platform events, and polling and keeps manual runs available. A new, valid signed delivery to a paused Automation returns 409 with `This automation is paused.` Retry it after unpausing. A delivery that already started a run gets that run again, paused or not.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
 - **Archive** stops the Automation permanently and frees a live slot. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
