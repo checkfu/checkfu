@@ -158,6 +158,7 @@ export type AutomationObjectShape = {
 		readonly allowPaused?: boolean
 		readonly cutAdmittedAt?: number
 	}) => Effect.Effect<AdmitRunResult>
+	readonly runOfSlot: (slotId: string) => Effect.Effect<string | null>
 	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
 	readonly pauseAfterRun: (runId: string, reason: string) => Effect.Effect<boolean>
 	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
@@ -188,6 +189,7 @@ export type AutomationObjectShape = {
 		readonly payload_json: string
 		readonly status: string
 	}) => Effect.Effect<McpEventFiringRecord>
+	readonly getMcpEventFiring: (firingId: string) => Effect.Effect<McpEventFiringRecord | null>
 	readonly redactMcpEventFiring: (firingId: string) => Effect.Effect<boolean>
 	readonly eraseMcpEventFiring: (firingId: string) => Effect.Effect<boolean>
 	readonly listMcpEventFirings: (
@@ -447,6 +449,7 @@ export const AutomationDOLive = AutomationDO.make(
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
+			runOfSlot: (slotId) => Effect.sync(() => store().runOfSlot(slotId)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
 			pauseAfterRun: (runId, reason) => Effect.sync(() => store().pauseAfterRun(runId, reason)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
@@ -470,6 +473,7 @@ export const AutomationDOLive = AutomationDO.make(
 			setSessionCursor: (cursorKey, cursorJson) =>
 				Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),
+			getMcpEventFiring: (firingId) => Effect.sync(() => store().getMcpEventFiring(firingId)),
 			redactMcpEventFiring: (firingId) => Effect.sync(() => store().redactMcpEventFiring(firingId)),
 			eraseMcpEventFiring: (firingId) => Effect.sync(() => store().eraseMcpEventFiring(firingId)),
 			listMcpEventFirings: (subscriptionId, limit) =>
