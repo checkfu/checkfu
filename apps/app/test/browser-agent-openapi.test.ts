@@ -185,7 +185,7 @@ it.skipIf(!required && !chrome)(
 						})
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, choose, fill, text } = connectionControls(browser)
+								const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 								await browser.send("Page.navigate", {
 									url: `${origin}/automations/${automation.id}`,
 								})
@@ -196,12 +196,10 @@ it.skipIf(!required && !chrome)(
 								await choose("workflow-read-map-path-id", "trigger.body.id")
 								await click("Test workflow")
 								await text("Would call OpenAPI operation")
-								await click("Save workflow")
-								await expect
-									.poll(() => client.automations.retrieve(automation.id))
-									.toMatchObject({
-										nodes: { read: { arguments: { path: { id: "{{trigger.body.id}}" } } } },
-									})
+								await saveWorkflow()
+								expect(await client.automations.retrieve(automation.id)).toMatchObject({
+									nodes: { read: { arguments: { path: { id: "{{trigger.body.id}}" } } } },
+								})
 							}),
 						)
 					} finally {
@@ -279,7 +277,7 @@ it.skipIf(!required && !chrome)(
 						chrome,
 						async (browser) => {
 							const { send, evaluate } = browser
-							const { click, choose, fill, text } = connectionControls(browser)
+							const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 							const openNode = (id: string) =>
 								until(
 									() =>
@@ -339,8 +337,8 @@ it.skipIf(!required && !chrome)(
 							await click("Test workflow")
 							await text("Would call OpenAPI operation")
 							expect(inventory.calls).toEqual([])
-							await click("Save workflow")
-							await expect.poll(read).toMatchObject({
+							await saveWorkflow()
+							expect(await read()).toMatchObject({
 								revision: automation.revision + 1,
 								start: "tool_1",
 								nodes: {
@@ -378,8 +376,8 @@ it.skipIf(!required && !chrome)(
 							)
 							await choose("workflow-tool_1-operation", "getEntry")
 							await choose("workflow-tool_1-credential", nextAccount.id)
-							await click("Save workflow")
-							await expect.poll(read).toMatchObject({
+							await saveWorkflow()
+							expect(await read()).toMatchObject({
 								revision: automation.revision + 2,
 								nodes: {
 									tool_1: {
