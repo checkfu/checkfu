@@ -920,10 +920,9 @@ export const startRunnerEgressProxy = async (
 		)
 		if (!verdict.allowed) {
 			if (!clientSocket.destroyed) {
+				// Many clients show only the status line of a refused tunnel, so it holds the reason too.
 				clientSocket.end(
-					verdict.status === 403
-						? "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"
-						: "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n",
+					`HTTP/1.1 ${verdict.status} ${verdict.reason}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(verdict.reason)}\r\nConnection: close\r\n\r\n${verdict.reason}`,
 				)
 			}
 			return
