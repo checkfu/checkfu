@@ -60,6 +60,8 @@ export const HarnessTurnInput = Schema.Struct({
 	environment_id: ResourceId,
 	resources: SessionResources,
 	turn: PositiveInt,
+	/** Set on the session's first turn when the turn numbers before it were skipped. */
+	first_turn: Schema.optionalKey(Schema.Literal(true)),
 	input: Schema.Array(MessageLineText),
 	/** The person the turn is for, as the message that started it named them. */
 	actor: Schema.optionalKey(Schema.String),

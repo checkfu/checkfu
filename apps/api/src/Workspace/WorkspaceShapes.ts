@@ -10,7 +10,11 @@ import {
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
 
-export const TurnToken = Schema.Struct({ turn: Schema.Finite })
+export const TurnToken = Schema.Struct({
+	turn: Schema.Finite,
+	/** Sent when the workspace is prepared for a session whose first turn is not turn 1. */
+	first: Schema.optionalKey(Schema.Literal(true)),
+})
 export type TurnToken = typeof TurnToken.Type
 
 export const RepositoryMount = Schema.Struct({

@@ -487,6 +487,7 @@ export const customToolsExtension = (tools: ReadonlyArray<CustomTool>): Extensio
 			name: tool.name,
 			description: tool.description,
 			parameters: tool.input_schema,
+			...(tool.deferred === true ? { deferred: true } : {}),
 			callers: ["model"],
 			replay: "safe",
 			execute: async (args, api, context) => {

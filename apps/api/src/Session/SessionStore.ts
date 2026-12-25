@@ -1228,6 +1228,15 @@ export const makeSessionStore = (
 		return decodeMeta(row)
 	}
 
+	/** The model spend settled so far, 0 for a session that was never opened. */
+	const getSettledSpend = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
+		)
+		return row === undefined ? 0 : rowNumber(row, "settled")
+	}
+
 	const getState = (): SessionCoreState => {
 		const row = sqlOne(sql, "SELECT state_json FROM session_meta WHERE id = 1")
 		if (row === undefined) {
@@ -2376,6 +2385,15 @@ FROM session_meta WHERE id=1`,
 		return opening === undefined ? null : rowNullableString(opening, "actor")
 	}
 
+	/** The first turn with a message: 1, or a later one when the messages of every turn before it were taken back. */
+	const getFirstTurn = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT MIN(turn) AS turn FROM events WHERE turn > 0 AND type = 'user.message'",
+		)
+		return (row === undefined ? null : rowNullableNumber(row, "turn")) ?? 1
+	}
+
 	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
 		const bounds = sqlOne(
 			sql,
@@ -2488,7 +2506,7 @@ FROM session_meta WHERE id=1`,
 		return {
 			lineageId: getMeta().lineageId,
 			// A fork may fall back to its inherited head for diffs. Only an explicit pre-turn save is a reusable checkout.
-			cloneCommitId: turn === 1 ? before : null,
+			cloneCommitId: turn === getFirstTurn() ? before : null,
 			fromCommitId: before ?? getState().headCommitId,
 			toCommitId: commitSavedBy(turn) ?? getState().headCommitId,
 		}
@@ -4127,6 +4145,7 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
+		getSettledSpend,
 		getSnapshot,
 		applyAction,
 		admitModelRequest,
@@ -4172,6 +4191,7 @@ FROM session_meta WHERE id=1`,
 		getRun,
 		getRunForEvent,
 		getTurnActor,
+		getFirstTurn,
 		readTurnEvents,
 		getRunCommits,
 		listRuns,

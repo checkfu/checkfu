@@ -308,7 +308,7 @@ function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): Vie
 			: h.p.attrs({ id: denialErrorId, ...sx(ui.controlError) }).children(denialError),
 		h.div.attrs(sx(styles.row)).children(
 			Button(h, { size: "sm" })
-				.disabled(answer.disabled)
+				.disabled(answer.disabled || call.inputTruncated)
 				.on("click", answer.send("allow"))
 				.children("Allow"),
 			Button(h, { size: "sm", variant: "destructive" })
@@ -372,9 +372,12 @@ function toolCard<M>(
 			: statusOf[call.status]
 	const waiting = call.status === "waiting"
 	const elicitation = asksForInput(call)
+	const { code, ...besideCode } = call.input
 	const script =
-		call.name === "codemode" && typeof call.input["code"] === "string"
-			? call.input["code"]
+		call.name === "codemode" &&
+		typeof code === "string" &&
+		!(waiting && Object.keys(besideCode).length > 0)
+			? code
 			: undefined
 	const shownInput = script === undefined ? showArguments(call.input) : showScript(script)
 	const outcome = call.outcome
@@ -453,7 +456,7 @@ function toolCard<M>(
 						: null,
 					waiting && !elicitation && call.inputTruncated
 						? Callout(h, "error", [
-								"The log keeps only part of this input. Allowing it runs the whole call, including what is not shown.",
+								"The log keeps only part of this input, so you cannot allow the call here. You can deny it.",
 							])
 						: null,
 					call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting
