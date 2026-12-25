@@ -28,8 +28,8 @@ KEY = b"fixture-signing-key"
 SECRET = "whsec_" + base64.b64encode(KEY).decode()
 
 
-def headers(timestamp=1234567890):
-    signature = hmac.digest(KEY, f"evt_test.{timestamp}.".encode() + BODY, "sha256")
+def headers(timestamp=1234567890, body=BODY):
+    signature = hmac.digest(KEY, f"evt_test.{timestamp}.".encode() + body, "sha256")
     return {
         "Webhook-Id": "evt_test",
         "Webhook-Timestamp": str(timestamp),
@@ -51,6 +51,11 @@ class Webhooks(unittest.TestCase):
         for delta in (-301, 301):
             with self.assertRaises(WebhookVerificationError):
                 verify_webhook(BODY, headers(1234567890 + delta), SECRET)
+
+    def test_rejects_a_signed_body_that_is_not_an_event(self, _):
+        for body in (b"", b"{", b"\xff", b"[]", b'{"type":"other"}'):
+            with self.subTest(body), self.assertRaises(WebhookVerificationError):
+                verify_webhook(body, headers(body=body), SECRET)
 
 
 class Client(unittest.TestCase):
