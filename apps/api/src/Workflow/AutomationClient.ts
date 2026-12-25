@@ -77,6 +77,7 @@ export const AutomationClientLive = Layer.effect(
 				publishRevision: (input) => call("publishRevision", (s) => s.publishRevision(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
+				setPauseReason: (reason) => call("setPauseReason", (s) => s.setPauseReason(reason)),
 				getConfig: () => call("getConfig", (s) => s.getConfig()),
 				getRecord: (cursorKeys) => call("getRecord", (s) => s.getRecord(cursorKeys)),
 				armNextSchedule: (nextDueAtMs) =>
@@ -243,6 +244,7 @@ export const makeAutomationClientFromStores = (
 					}),
 				),
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
+			setPauseReason: (reason) => runSync(() => s().setPauseReason(reason)),
 			getConfig: () => runSync(() => s().getConfig()),
 			getRecord: (cursorKeys) => runSync(() => s().getRecord(cursorKeys)),
 			armNextSchedule: () => Effect.void,

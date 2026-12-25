@@ -38,8 +38,8 @@ import { makeWorkClient } from "../SelfHosted/Work.ts"
 import { withSigintHandler } from "../Signals.ts"
 import { escapeTerminalControlCharacters, writeStderrLine } from "../TerminalOutput.ts"
 
-export const RUNNER_KEY_ENV = "CHECKFU_RUNNER_KEY"
-export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/checkfu/sandbox"
+const RUNNER_KEY_ENV = "CHECKFU_RUNNER_KEY"
+const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/checkfu/sandbox"
 
 const MEMORY_SIZE = /^[1-9][0-9]*[mg]$/u
 
@@ -196,6 +196,7 @@ export const runnerCommand = Command.make(
 					ownNetwork === undefined
 						? yield* scopedEgressNetwork({
 								runnerId,
+								environmentId,
 								image,
 								...(platform === undefined ? {} : { platform }),
 								proxyHost: flags.containerProxyHost,

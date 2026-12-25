@@ -22,7 +22,7 @@ net.createServer((client) => {
 	client.pipe(upstream).pipe(client)
 }).listen(listen, "0.0.0.0")`
 
-export class EgressNetworkFailed extends Data.TaggedError("EgressNetworkFailed")<{
+class EgressNetworkFailed extends Data.TaggedError("EgressNetworkFailed")<{
 	readonly message: string
 }> {}
 
@@ -30,6 +30,7 @@ const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
 export interface EgressNetworkOptions {
 	readonly runnerId: string
+	readonly environmentId: string
 	readonly image: string
 	readonly platform?: string
 	/** The host name the forwarder reaches the runner's host by. */
@@ -41,7 +42,7 @@ export interface EgressNetworkOptions {
  * The forwarder that is the only way out of each session's network, and the networks
  * themselves: one for each session, so a session reaches no other session's container.
  */
-export interface EgressNetwork {
+interface EgressNetwork {
 	readonly forwarder: string
 	/** Makes the session's own internal network with the forwarder on it, and answers its name. */
 	readonly join: (session: string) => Effect.Effect<string, EgressNetworkFailed>
@@ -91,9 +92,9 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 					? Effect.void
 					: Effect.fail(new EgressNetworkFailed({ message: `${step}: ${ran.stderr}` })),
 			)
-		const prefix = `checkfu-runner-${safeName(options.runnerId)}`
+		const prefix = `checkfu-runner-${safeName(options.runnerId)}-${safeName(options.environmentId)}`
 		const forwarder = `${prefix}-egress`
-		const label = `checkfu.runner-egress=${options.runnerId}`
+		const label = `checkfu.runner-egress=${options.runnerId}/${options.environmentId}`
 		const networkOf = (session: string) => `${prefix}-session-${safeName(session)}`
 		const removeNetwork = (network: string) =>
 			Effect.andThen(

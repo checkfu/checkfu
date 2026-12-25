@@ -87,11 +87,11 @@ import { COMMAND } from "../Invocation.ts"
 import { checkoutRoot, isStandalone } from "../Standalone.ts"
 import { writeStderrLine } from "../TerminalOutput.ts"
 
-export const STACK_NAME = "Checkfu"
+const STACK_NAME = "Checkfu"
 export const DEFAULT_STAGE = "live"
 const API_KEY_ENV = API_KEY_SECRET_NAME
 
-export interface ModelProvider {
+interface ModelProvider {
 	readonly id?: string
 	readonly name: string
 	readonly env: string
@@ -126,7 +126,7 @@ const CLOUDFLARE_WORKERS_AI_PROVIDER: ModelProvider = {
 		"cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017",
 }
 
-export const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
+const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
 	singleKeyProvider("anthropic"),
 	singleKeyProvider("openai"),
 	singleKeyProvider("openrouter"),

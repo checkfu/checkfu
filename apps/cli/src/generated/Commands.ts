@@ -18070,6 +18070,26 @@ const workspacesMembersUpdateCommand = CommandMake(
 	),
 )
 
+/** The fields each command reads only from stdin, because they carry a secret. */
+export const stdinOnlyFields = {
+	"automation-runs resume": ["token"],
+	"coding-tasks delegate-task": ["credential"],
+	"inbound-bindings confirm": ["verification_token"],
+	"inbound-bindings set-signing-secret": ["signing_secret"],
+	"inbound-channels create": ["signing_secret", "reply_signing_secret", "verification_token"],
+	"inbound-channels update": ["signing_secret"],
+	"oauth-clients create": ["client_secret"],
+	"oauth-clients update": ["client_secret"],
+	"otel-exporters create": ["headers"],
+	"provider-credentials create": ["key"],
+	"provider-credentials update": ["key"],
+	"sessions create": ["resources"],
+	"sessions:resources update": ["authorization_token"],
+	"vaults:catalog-credentials create": ["token"],
+	"vaults:credentials create": ["auth"],
+	"vaults:credentials update": ["token", "auth"],
+} satisfies Readonly<Record<string, ReadonlyArray<string>>>
+
 export const buildGeneratedResourceCommands = <
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],

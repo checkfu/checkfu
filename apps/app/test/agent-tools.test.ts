@@ -407,6 +407,7 @@ describe("agent revision navigation", () => {
 		initialAgent = head,
 		history: ReadonlyArray<JsonAgent> = [revision],
 		beforeRevisionRead?: (version: string) => Promise<void>,
+		keys: ReadonlyArray<object> = [],
 	) => {
 		let current = initialAgent
 		vi.stubGlobal(
@@ -421,6 +422,8 @@ describe("agent revision navigation", () => {
 			switch (url.pathname) {
 				case "/auth/session":
 					return dashboardSession
+				case "/v1/provider_credentials":
+					return { body: { data: keys, next_page: null } }
 				case "/v1/sessions":
 					return { body: { data: [session], next_page: null } }
 				case `/v1/sessions/${session.id}`:
@@ -588,6 +591,25 @@ describe("agent revision navigation", () => {
 		)
 		expect(asking.container.textContent).toContain("Browser tools")
 		expect(asking.container.textContent).toContain("Run without asking (default)")
+	})
+
+	it("names the key an agent is pinned to, and says when it was revoked", async () => {
+		const saved = {
+			id: `pcrd_${"a".repeat(32)}`,
+			provider: "openai",
+			source: "curated",
+			display_name: "Team",
+		}
+		const pinned = { ...agent, model: { id: "gpt-5.4", provider_credential_id: saved.id } }
+		const view = await openRoute(agentPath, pinned, [], undefined, [saved])
+		await view.findByText("Team · OpenAI", undefined, routeRenderWait)
+		await view.unmount()
+		const revoked = await openRoute(agentPath, pinned)
+		await revoked.findByText(
+			"Revoked. Choose another key to run this agent.",
+			undefined,
+			routeRenderWait,
+		)
 	})
 
 	it("says built-in tools are on with their defaults for an agent with no tools entry", async () => {
