@@ -2876,29 +2876,38 @@ const channelObject = Effect.gen(function* () {
 					id: commandId,
 					sent: { seq, ...from },
 				})
+				// An earlier try may have sent the message and lost the receipt.
+				const sentBefore = Effect.gen(function* () {
+					const session =
+						(yield* holderOf(owned, job.thread)) ??
+						(yield* sessionIdFor(owned, job, identityFor)).session
+					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
+					if (view === null) {
+						return undefined
+					}
+					const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
+					return sent === undefined ? undefined : replyTo(session, sent)
+				})
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
-					// An earlier try may have sent it and lost the receipt. A message this old only reads. None of
-					// these reads has a typed failure, so the catch ends the message however one fails, where a
-					// retry would hold its conversation's later messages.
-					const taken = yield* Effect.gen(function* () {
-						const session =
-							(yield* holderOf(owned, job.thread)) ??
-							(yield* sessionIdFor(owned, job, identityFor)).session
-						const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-						if (view === null) {
-							return undefined
-						}
-						const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
-						return sent === undefined ? undefined : replyTo(session, sent)
-					}).pipe(Effect.catchDefect(() => Effect.undefined))
+					// A message this old only reads. None of these reads has a typed failure, so the catch ends
+					// the message however one fails, where a retry would hold its conversation's later messages.
+					const taken = yield* sentBefore.pipe(Effect.catchDefect(() => Effect.undefined))
 					return taken ?? "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
 					return access === "unavailable" ? "retry" : "credential_unavailable"
 				}
-				// An identity deleted since the delivery arrived no longer admits its sender.
-				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
+				// The channel may have stopped admitting the sender since the delivery arrived.
+				if (!(yield* admitsSender(owned, job.sender))) {
+					const taken = yield* sentBefore
+					if (taken !== undefined) {
+						return taken
+					}
+					yield* record(owned.channel.id, "ignored", job.thread, {
+						...senderOf(job.sender),
+						reason: "sender_not_admitted",
+					})
 					return null
 				}
 				const holder = yield* holderOf(owned, job.thread)

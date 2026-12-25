@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { KeepReadingPlace } from "../effect-ui/KeepReadingPlace.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { CONNECTION_LOST } from "../dashboard-fetch.ts"
@@ -1324,7 +1325,7 @@ export const SessionDetail = Html.component({
 														.children("Find in transcript"),
 												),
 									more !== undefined && more._tag !== "End"
-										? h.div.children(
+										? h.div.onMount(KeepReadingPlace({})).children(
 												Button(h, { variant: "ghost", size: "sm" })
 													.disabled(more._tag === "Loading")
 													.on("click", Message.LoadEarlier())

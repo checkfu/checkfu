@@ -70,6 +70,7 @@ import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	acceptsModelRequest,
+	budgetReportTurn,
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
 	checkRunSpendAdmission,
@@ -1147,9 +1148,9 @@ const decodeMeta = (row: SqlRow): SessionMeta => ({
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
-/** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
+/** The highest turn number after a turn that a message left: handed to that turn, taken back, or dropped from the queue. One row, null when none did. */
 const LEFT_TURN_COLUMN =
-	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled')"
+	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled', 'session.status_queued')"
 
 /**
  * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
@@ -1367,12 +1368,16 @@ export const makeSessionStore = (
 	/**
 	 * What to report to the Automation run whose budget holds this session, once a request settled: the
 	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
+	 * A context change is counted only by a run still going, so the first turn's report leaves it out.
 	 * Null when no budget holds the session.
 	 */
 	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
+		const counted = isContextChangeRequest(requestId)
+			? "turn <= r.turn"
+			: `turn <= r.turn AND (r.turn > 1 OR ${MADE_BY_ITS_TURN})`
 		const row = sqlOne(
 			sql,
-			"SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE turn <= r.turn) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE turn <= r.turn) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL",
+			`SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE ${counted}) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE ${counted}) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL`,
 			requestId,
 		)
 		return row === undefined
@@ -1381,7 +1386,7 @@ export const makeSessionStore = (
 					runId: rowString(row, "run_id"),
 					report: {
 						payer_id: rowString(row, "session_id"),
-						turn: rowNumber(row, "turn"),
+						turn: budgetReportTurn(requestId, rowNumber(row, "turn")),
 						spent_micro_usd: rowNumber(row, "spent"),
 						unpriced_requests: rowNumber(row, "unpriced"),
 					},
@@ -2105,9 +2110,19 @@ export const makeSessionStore = (
 			}
 			forgetReceiptsInTx(late.map(({ inputId }) => inputId))
 			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
-			for (const left of new Set(late.map(({ payload }) => payload.turn))) {
-				if (!kept.has(left)) {
-					clearRunSettings(left)
+			for (const { inputId, payload } of late) {
+				const left = payload.turn
+				if (kept.has(left)) {
+					continue
+				}
+				clearRunSettings(left)
+				// Keeps the number from the next message, whose run would answer to the dropped one's ID.
+				if (left > 1) {
+					sql.exec(
+						"UPDATE events SET turn = ? WHERE event_id = ?",
+						left,
+						queuedInputEventId(readSessionIds().sessionId, inputId),
+					)
 				}
 			}
 			const { sessionId, tenantId } = readSessionIds()
