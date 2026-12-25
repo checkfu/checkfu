@@ -14,16 +14,13 @@ import { BEARER_SEND, credentialBinding, matchesBinding } from "@checkfu/sdk/Cre
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import {
-	CREDENTIAL_LOCKED_MESSAGE,
-	defaultCustodyEncryption,
-	rewrapCustodyValue,
-} from "./CustodyCipher.ts"
+import { CREDENTIAL_LOCKED_MESSAGE, defaultCustodyEncryption } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
+import { rewrapRows } from "./RewrapRows.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
 import { OAuthFailureReason } from "./OAuthRefreshOutcome.ts"
 
@@ -81,9 +78,6 @@ const GrantJson = Schema.fromJsonString(StoredOAuthGrant)
 const OAUTH_GRANTS_TABLE =
 	"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)"
 const decodeRawRow = Schema.decodeUnknownOption(Schema.Struct({ grant: Schema.String }))
-const decodeRawIdRow = Schema.decodeUnknownOption(
-	Schema.Struct({ credential_id: Schema.String, grant: Schema.String }),
-)
 const decodeGrant = Schema.decodeUnknownOption(GrantJson)
 const encode = Schema.encodeOption(GrantJson)
 const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
@@ -456,35 +450,10 @@ export const makeOAuthGrantStore = (
 			sql.exec("DELETE FROM oauth_grants")
 		},
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
-			sql.transaction(() => {
-				let updated = 0
-				let skipped = 0
-				let lockedCount = 0
-				for (const row of sql.exec("SELECT credential_id, grant FROM oauth_grants")) {
-					const parsed = Option.getOrNull(decodeRawIdRow(row))
-					if (parsed === null) {
-						continue
-					}
-					const next = rewrapCustodyValue(
-						cipher,
-						parsed.grant,
-						aad(parsed.credential_id),
-						direction,
-					)
-					if (next.status === "updated") {
-						sql.exec(
-							"UPDATE oauth_grants SET grant = ? WHERE credential_id = ?",
-							next.value,
-							parsed.credential_id,
-						)
-						updated += 1
-					} else if (next.status === "locked") {
-						lockedCount += 1
-					} else {
-						skipped += 1
-					}
-				}
-				return { updated, skipped, locked: lockedCount }
+			rewrapRows(sql, cipher, aad, direction, {
+				name: "oauth_grants",
+				id: "credential_id",
+				sealed: "grant",
 			}),
 	}
 }

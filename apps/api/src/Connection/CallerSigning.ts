@@ -4,12 +4,13 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { canSealCustody, rewrapCustodyValue } from "./CustodyCipher.ts"
+import { canSealCustody } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
+import { rewrapRows } from "./RewrapRows.ts"
 import type { CustodySql } from "./SecretCustody.ts"
 import type { CallerClaims } from "@checkfu/pi/mcp"
 
@@ -149,27 +150,12 @@ export const makeCallerSigning = (
 		}))
 	}
 
-	const rewrap = (direction: CustodyRewrapDirection): CustodyRewrapResult => {
-		let updated = 0
-		let skipped = 0
-		let locked = 0
-		for (const row of rows()) {
-			const outcome = rewrapCustodyValue(cipher, row.private_key, aad(row.kid), direction)
-			if (outcome.status === "updated") {
-				sql.exec(
-					"UPDATE caller_signing_keys SET private_key = ? WHERE kid = ?",
-					outcome.value,
-					row.kid,
-				)
-				updated += 1
-			} else if (outcome.status === "locked") {
-				locked += 1
-			} else {
-				skipped += 1
-			}
-		}
-		return { updated, skipped, locked }
-	}
+	const rewrap = (direction: CustodyRewrapDirection): CustodyRewrapResult =>
+		rewrapRows(sql, cipher, aad, direction, {
+			name: "caller_signing_keys",
+			id: "kid",
+			sealed: "private_key",
+		})
 
 	return { sign, publicKeys, rewrap }
 }

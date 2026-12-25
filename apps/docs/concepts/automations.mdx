@@ -594,4 +594,4 @@ For a typed decision, label the expected answer with `POST /v1/automation_runs/{
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped. If a one-time run was missed, unpausing returns 400 and names its time. Send the new time in the same request, or `schedule: null` to unpause for the other triggers only: `checkfu automations unpause --automation-id "$AUTOMATION_ID" --schedule null`.
 - **Archive** stops the Automation permanently and frees a live slot. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
-An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.
+An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause. An Automation whose schedule has no run left, and that nothing else starts, pauses with `schedule_exhausted`. Give it a new schedule, which changes the reason to `manual`, and unpause it to start that schedule.

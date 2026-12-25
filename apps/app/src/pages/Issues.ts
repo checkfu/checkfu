@@ -1,3 +1,4 @@
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { MAX_ISSUE_NOTE_LENGTH } from "@checkfu/sdk/Limits"
 import { issuesUpdate } from "@checkfu/sdk/fetch"
@@ -183,8 +184,8 @@ export const Issues = Html.component({
 				return change._tag === "Saving"
 					? $.evolve({ change: Change.Idle(), drafts: Records.remove(drafts, change.id) }).run(
 							$.props.status === undefined
-								? HtmlCommand.focus(NoteButton.at(change.id), () => Component.noop)
-								: focusFilter($.props.status),
+								? focusWhenLost(NoteButton.at(change.id))
+								: focusWhenLost(StatusFilter.at($.props.status ?? "all")),
 						)
 					: $.model
 			},
@@ -196,8 +197,8 @@ export const Issues = Html.component({
 				}
 				return failed.run(
 					drafts[change.id] === undefined
-						? HtmlCommand.focus(NoteButton.at(change.id), () => Component.noop)
-						: HtmlCommand.focus(NoteInput.at(change.id), () => Component.noop),
+						? focusWhenLost(NoteButton.at(change.id))
+						: focusWhenLost(NoteInput.at(change.id)),
 				)
 			},
 		},

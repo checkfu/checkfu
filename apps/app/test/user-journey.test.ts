@@ -635,7 +635,9 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 		})
 		await click(button(page.container, "Save new version"))
 		await waitFor(() => {
-			expect(button(page.container, "Apply my edits to v2")).toBeDefined()
+			expect(
+				button(page.container, "Apply my edits to v2").closest('[role="alert"]')?.textContent,
+			).toContain("This agent was saved as v2 while you were editing v1.")
 		})
 		expect(field(page.container, "Description").value).toBe("My unsaved description")
 		const before = await otherUser.agents.retrieve(agent.id)
@@ -763,8 +765,10 @@ const integrationJourney = async (
 			expect(button(empty.container, "CLI").getAttribute("aria-pressed")).toBe("true")
 			expect(empty.container.querySelector("pre code")?.textContent).toContain(created[0]?.id)
 			expect(empty.container.querySelector("pre code")?.textContent).toContain('"version":1')
-			expect(empty.container.ownerDocument.activeElement).toBe(
-				empty.container.querySelector("#agent-example-environment"),
+			await observe(() =>
+				expect(empty.container.ownerDocument.activeElement).toBe(
+					empty.container.querySelector("#agent-example-environment"),
+				),
 			)
 		} finally {
 			await empty.unmount()

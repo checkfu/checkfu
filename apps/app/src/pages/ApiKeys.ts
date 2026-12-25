@@ -11,6 +11,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Clock, Effect, Option, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { ApiError, apiRequest, errorMessage, isSignedOut, withSignal } from "../api.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -312,9 +313,7 @@ export const ApiKeys = Html.component({
 						)
 			},
 			Created: ($, { receipt }) =>
-				$.evolve({ creation: "closed", name: "", receipt }).run(
-					HtmlCommand.focus(ReceiptTitle, ignoreFocusResult),
-				),
+				$.evolve({ creation: "closed", name: "", receipt }).run(focusWhenLost(ReceiptTitle)),
 			FailedCreate: ($, { message, forbidden }) =>
 				$.evolve({
 					creation: "draft",

@@ -1,7 +1,7 @@
 import { OAuthEpoch } from "@checkfu/domain/Vault"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { defaultCustodyEncryption, rewrapCustodyValue } from "./CustodyCipher.ts"
+import { defaultCustodyEncryption } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
 	CustodyRewrapDirection,
@@ -10,6 +10,7 @@ import type {
 import type { PreparedOAuthAuthorization } from "./OAuthAuthorization.ts"
 import { liveGrant, OAuthProfile } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, OAuthTokenPair } from "./OAuthGrantStore.ts"
+import { rewrapRows } from "./RewrapRows.ts"
 import type { CustodySql } from "./SecretCustody.ts"
 
 const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536))
@@ -33,9 +34,6 @@ const OAuthAuthorizationAttempt = Schema.Struct({
 type Attempt = typeof OAuthAuthorizationAttempt.Type
 const json = Schema.fromJsonString(OAuthAuthorizationAttempt)
 const decodeRawRow = Schema.decodeUnknownOption(Schema.Struct({ record: Schema.String }))
-const decodeRawIdRow = Schema.decodeUnknownOption(
-	Schema.Struct({ id: Schema.String, record: Schema.String }),
-)
 const decodeAttempt = Schema.decodeUnknownOption(json)
 const encode = Schema.encodeOption(json)
 const OAUTH_AUTHORIZATIONS_TABLE =
@@ -335,30 +333,10 @@ export const makeOAuthAuthorizations = (
 			sql.exec("DELETE FROM oauth_authorizations_v1")
 		},
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
-			sql.transaction(() => {
-				let updated = 0
-				let skipped = 0
-				let lockedCount = 0
-				for (const row of sql.exec("SELECT id, record FROM oauth_authorizations_v1")) {
-					const parsed = Option.getOrNull(decodeRawIdRow(row))
-					if (parsed === null) {
-						continue
-					}
-					const next = rewrapCustodyValue(cipher, parsed.record, aad(parsed.id), direction)
-					if (next.status === "updated") {
-						sql.exec(
-							"UPDATE oauth_authorizations_v1 SET record = ? WHERE id = ?",
-							next.value,
-							parsed.id,
-						)
-						updated += 1
-					} else if (next.status === "locked") {
-						lockedCount += 1
-					} else {
-						skipped += 1
-					}
-				}
-				return { updated, skipped, locked: lockedCount }
+			rewrapRows(sql, cipher, aad, direction, {
+				name: "oauth_authorizations_v1",
+				id: "id",
+				sealed: "record",
 			}),
 	}
 }
