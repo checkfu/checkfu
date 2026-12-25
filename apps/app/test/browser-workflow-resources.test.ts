@@ -579,7 +579,7 @@ it.skipIf(!required && !chrome)(
 						await choose("workflow-step-kind", "artifact_save")
 						await choose("workflow-step-position", "entry")
 						await fill("#workflow-artifact_save-add-artifact_id", artifact.id)
-						await fill("#workflow-artifact_save-add-expected_version", "1")
+						await choose("workflow-artifact_save-add-expected_version-sample", "trigger.body.count")
 						await click("Add Artifact file")
 						await choose(
 							"workflow-artifact_save-add-files-1-path-sample",
@@ -605,7 +605,7 @@ it.skipIf(!required && !chrome)(
 							.toMatchObject({
 								nodes: {
 									artifact_1: {
-										expected_version: 1,
+										expected_version: "{{trigger.body.count}}",
 										files: [
 											{
 												path: "{{trigger#/body/file.name}}",
@@ -619,7 +619,7 @@ it.skipIf(!required && !chrome)(
 				TEST_API_KEY,
 			)
 			const run = await sdk.automations.runWithInput(automation.id, {
-				input: { "file.name": "daily.md", "file/body": "Fresh report", count: 2 },
+				input: { "file.name": "daily.md", "file/body": "Fresh report", count: 1 },
 			})
 			await expect
 				.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 30_000 })
@@ -627,7 +627,7 @@ it.skipIf(!required && !chrome)(
 			const saved = await sdk.artifacts.versions.content(artifact.id, 2, { file: "daily.md" })
 			expect(await saved.text()).toBe("Fresh report")
 			const stale = await sdk.automations.runWithInput(automation.id, {
-				input: { "file.name": "stale.md", "file/body": "Stale report" },
+				input: { "file.name": "stale.md", "file/body": "Stale report", count: 1 },
 			})
 			await expect
 				.poll(() => sdk.automationRuns.retrieve(stale.id), { timeout: 30_000 })
