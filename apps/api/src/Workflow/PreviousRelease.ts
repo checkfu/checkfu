@@ -1,7 +1,11 @@
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
-import { POLL_JOB, pollJob, scheduleJob } from "./AutomationStore.ts"
+import type { AutomationRunObjectShape } from "./AutomationRun.do.ts"
+import { parseRunOutcome } from "./AutomationRunRecords.ts"
+import { AutomationRunSettlement, POLL_JOB, pollJob, scheduleJob } from "./AutomationStore.ts"
+import type { AutomationRunFinish } from "./AutomationStore.ts"
 
 /**
  * Calls that only an API Worker of the release before still makes. It writes an Automation's fields
@@ -24,4 +28,36 @@ export const previousReleaseCalls = (alarms: () => ReturnType<typeof makeAlarmJo
 				}
 			}),
 		),
+})
+
+const isSettledStatus = Schema.is(AutomationRunSettlement.fields.public_status)
+
+/** The call with which a run object or an API Worker of v0.0.9 ends a run, or a parallel path of one. */
+export const previousReleaseRunCalls = (
+	run: Pick<AutomationRunObjectShape, "endRun" | "getDetails">,
+) => ({
+	finishRun: (
+		status: AutomationRunFinish["status"],
+		outputsJson: string,
+		error: string | null = null,
+	): Effect.Effect<void> =>
+		Effect.flatMap(run.getDetails(), ({ position_json }) => {
+			const settled = parseRunOutcome(outputsJson)?.public_status
+			return Effect.asVoid(
+				run.endRun({
+					status,
+					outputsJson,
+					error,
+					// The caller writes the position and settles the run next; the alarm settles it if it is cut.
+					positionJson: position_json,
+					settlement: {
+						public_status: isSettledStatus(settled)
+							? settled
+							: status === "completed"
+								? "succeeded"
+								: status,
+					},
+				}),
+			)
+		}),
 })
