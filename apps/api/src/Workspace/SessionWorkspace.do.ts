@@ -1677,7 +1677,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											conversationId,
 											text,
 											files,
-											takeReplies,
+											...(takeReplies ? ([true] as const) : []),
 										),
 										{ signal },
 									),

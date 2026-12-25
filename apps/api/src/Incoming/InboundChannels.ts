@@ -460,7 +460,16 @@ type ChannelSend =
 	  }
 	| { readonly status: "rate_limited"; readonly retryAt: number }
 	| { readonly status: "too_long"; readonly limit: number }
-	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" | "no_thread" }
+	| {
+			/** `uncertain` had no answer, so the message may have been posted. */
+			readonly status:
+				| "not_found"
+				| "unrelated"
+				| "unavailable"
+				| "refused"
+				| "uncertain"
+				| "no_thread"
+	  }
 
 interface SendWindow {
 	readonly start: number
@@ -2264,8 +2273,14 @@ const channelObject = Effect.gen(function* () {
 					text,
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
-					// Several people can write to one that took the thread, so each message names its own.
-					...(holder === null || job.sender === undefined ? {} : { actor: job.sender }),
+					// Several people can write to one that took the thread: each message names its own sender, and
+					// joins a running turn only when that turn is the same person's.
+					...(holder === null
+						? {}
+						: {
+								steers_own_turn_only: true as const,
+								...(job.sender === undefined ? {} : { actor: job.sender }),
+							}),
 					while_running: "steer",
 				})
 				if (
@@ -4399,7 +4414,7 @@ const channelObject = Effect.gen(function* () {
 								[owned.channel.id, id],
 							)
 				if (sent.status !== "sent") {
-					return { status: "refused" }
+					return { status: sent.status === "uncertain" ? "uncertain" : "refused" }
 				}
 				if (takeFor === null || address === undefined || sent.messageId === undefined) {
 					return { status: "sent", id, conversationId, createdAt: now, takesReplies: false }
@@ -4413,13 +4428,27 @@ const channelObject = Effect.gen(function* () {
 					lastActivityAt: now,
 					address: { ...address, thread: sent.messageId },
 				}
-				yield* storage.transaction(
-					Effect.andThen(
-						storage.put(conversationKey(taken.id), taken),
-						storage.put(takenKey(taken.id), takeFor),
-					),
-				)
-				return { status: "sent", id, conversationId: taken.id, createdAt: now, takesReplies: true }
+				// The message is posted by now, so a thread that could not be recorded is still a sent message.
+				const recorded = yield* storage
+					.transaction(
+						Effect.andThen(
+							storage.put(conversationKey(taken.id), taken),
+							storage.put(takenKey(taken.id), takeFor),
+						),
+					)
+					.pipe(
+						Effect.as(true),
+						Effect.catchCause((cause) =>
+							Effect.as(Effect.logError("A thread's holder was not recorded", cause), false),
+						),
+					)
+				return {
+					status: "sent",
+					id,
+					conversationId: recorded ? taken.id : conversationId,
+					createdAt: now,
+					takesReplies: recorded,
+				}
 			})
 			return {
 				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),

@@ -102,9 +102,9 @@ export const sessionChannelMessage = (
 					"This agent may not take replies: take_replies is not set to true on send_channel_message in its agent_toolset. Nothing was sent. Send the message without take_replies.",
 				)
 			}
-			if (openedForOnePerson(meta, context)) {
+			if (openedForOnePerson(meta, context) || (yield* stub.getTurnActor(turn)) !== null) {
 				return refused(
-					"This session may hold one person's conversation or credentials, so it cannot take replies from others. Nothing was sent. Send the message without take_replies.",
+					"This session may speak for one person or hold their conversation or credentials, so it cannot take replies from others. Nothing was sent. Send the message without take_replies.",
 				)
 			}
 		}
@@ -116,20 +116,30 @@ export const sessionChannelMessage = (
 				"This channel cannot link to files yet: it was set up before it could. Any update to the channel turns it on. The message was not sent.",
 			)
 		}
-		const sent = yield* channels.send(
-			channel,
+		const linked = yield* (yield* makeWithFileLinks)(
 			WorkspaceId.make(workspace),
-			target,
-			yield* (yield* makeWithFileLinks)(
-				WorkspaceId.make(workspace),
-				origin ?? undefined,
-				text,
-				files,
-				sessionId,
-			),
-			meta.agentId,
-			takeReplies ? sessionId : null,
+			origin ?? undefined,
+			text,
+			files,
+			sessionId,
 		)
+		const sent = yield* channels
+			.send(
+				channel,
+				WorkspaceId.make(workspace),
+				target,
+				linked,
+				meta.agentId,
+				takeReplies ? sessionId : null,
+			)
+			.pipe(
+				// The channel's answer was lost, which says nothing about whether it posted.
+				Effect.catchDefect((defect) =>
+					Effect.as(Effect.logError("A channel did not answer a send", defect), {
+						status: "uncertain" as const,
+					}),
+				),
+			)
 		switch (sent.status) {
 			case "sent":
 				return {
@@ -156,6 +166,10 @@ export const sessionChannelMessage = (
 				)
 			case "unavailable":
 				return refused("The channel's credential is unavailable; try again later.")
+			case "uncertain":
+				return refused(
+					"The channel did not answer, so the message may have been posted. Do not send it again without looking at the channel first.",
+				)
 			case "refused":
 				return refused(
 					"The channel refused the message or could not be reached. The bot may have been removed from the conversation.",

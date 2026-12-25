@@ -43,6 +43,7 @@ import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
+import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
@@ -5337,6 +5338,7 @@ const pendingSlackFixture =
 				method: string,
 				path: string,
 				body?: unknown,
+				key?: string,
 			) => Effect.Effect<Response, never, never>
 			readonly created: InboundChannel
 			readonly signed: (body: string) => Effect.Effect<Response>
@@ -5345,6 +5347,16 @@ const pendingSlackFixture =
 			readonly replies: ReadonlyArray<string>
 			/** The texts Slack takes without naming the message it made of them. */
 			readonly unnamed: Set<string>
+			/** The texts Slack takes without its answer arriving. */
+			readonly unanswered: Set<string>
+			/** The messages that joined a running turn. */
+			readonly steered: ReadonlyArray<string>
+			/** Keeps the turn that answers a prompt running until it is released. */
+			readonly hold: (prompt: string) => {
+				readonly running: () => boolean
+				readonly release: () => void
+			}
+			readonly turnActor: (session: string, turn: number) => Effect.Effect<string | null>
 			readonly posts: ReadonlyArray<{
 				readonly space: string
 				readonly thread: string | null
@@ -5355,8 +5367,8 @@ const pendingSlackFixture =
 			readonly sendFromTurn: (
 				session: string,
 				message: {
-					readonly turn: number
 					readonly prompt: string
+					readonly actor?: string
 					readonly text: string
 					readonly conversation: string
 					readonly takeReplies: boolean
@@ -5369,14 +5381,28 @@ const pendingSlackFixture =
 	async () => {
 		let now = Date.parse("2026-01-05T12:00:00.000Z")
 		const duringTurn = new Map<string, () => Promise<void>>()
-		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
-			const text = extractLastUserText(context)
-			await duringTurn.get(text)?.()
-			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
-		})
+		const steered: Array<string> = []
+		let held = false
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const text = extractLastUserText(context)
+				await duringTurn.get(text)?.()
+				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+			},
+			{
+				steer: (text) => {
+					if (!held) {
+						return "idle"
+					}
+					steered.push(text)
+					return "steered"
+				},
+			},
+		)
 		const replies: Array<string> = []
 		const posts: Array<{ space: string; thread: string | null; ts: string; text: string }> = []
 		const unnamed = new Set<string>()
+		const unanswered = new Set<string>()
 		let credentialChecks = 0
 		const secret = "slack-pending-signing-secret"
 		const test = Effect.gen(function* () {
@@ -5425,6 +5451,9 @@ const pendingSlackFixture =
 									const ts = `1760000000.${String(posts.length + 1).padStart(6, "0")}`
 									replies.push(text)
 									posts.push({ space, thread, ts, text })
+									if (unanswered.has(text)) {
+										return { status: "uncertain" } as const
+									}
 									return unnamed.has(text)
 										? ({ status: "sent" } as const)
 										: ({ status: "sent", messageId: ts } as const)
@@ -5438,12 +5467,13 @@ const pendingSlackFixture =
 				yield* Effect.context<Layer.Success<typeof layer> | RuntimeContext>(),
 			)
 			const { fetch } = yield* makeApiHandler.pipe(Effect.provideService(InboundChannels, channels))
-			const api = (method: string, path: string, body?: unknown) =>
+			const sessions = yield* SessionClient
+			const api = (method: string, path: string, body?: unknown, key = TEST_API_KEY) =>
 				sendRequest(fetch, {
 					method,
 					path,
 					body,
-					headers: { authorization: `Bearer ${TEST_API_KEY}` },
+					headers: { authorization: `Bearer ${key}` },
 				})
 			const make = Effect.fnUntraced(function* (path: string, body: unknown) {
 				const response = yield* api("POST", path, body)
@@ -5498,19 +5528,44 @@ const pendingSlackFixture =
 				replies,
 				posts,
 				unnamed,
-				sendFromTurn: (session, { turn, prompt, text, conversation, takeReplies }) =>
+				unanswered,
+				steered,
+				hold: (prompt) => {
+					const released = Promise.withResolvers<void>()
+					duringTurn.set(prompt, () => {
+						held = true
+						return released.promise
+					})
+					return {
+						running: () => held,
+						release: () => {
+							held = false
+							released.resolve()
+						},
+					}
+				},
+				turnActor: (session, turn) => sessions.forSession(session).getTurnActor(turn),
+				sendFromTurn: (session, { prompt, actor, text, conversation, takeReplies }) =>
 					Effect.gen(function* () {
 						const done = Promise.withResolvers<SentChannelMessage>()
 						duringTurn.set(prompt, () =>
 							runPromise(
-								sessionChannelMessage(session, turn, conversation, text, [], takeReplies).pipe(
+								Effect.flatMap(sessions.forSession(session).getState(), ({ turn }) =>
+									sessionChannelMessage(session, turn, conversation, text, [], takeReplies),
+								).pipe(
 									Effect.provideService(InboundChannels, channels),
 									Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
 								),
 							).then(done.resolve, done.reject),
 						)
 						const sent = yield* api("POST", `/v1/sessions/${session}/events`, {
-							events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: prompt }],
+									...(actor === undefined ? {} : { actor }),
+								},
+							],
 						})
 						expect(sent.status, yield* Effect.promise(() => sent.clone().text())).toBe(200)
 						return yield* Effect.promise(() => done.promise)
@@ -5703,8 +5758,9 @@ it(
 it(
 	"answers a mention in a Slack room, starts a thread there for a message that takes its replies, and sends the replies in it to the session that posted it",
 	{ timeout: 90_000 },
-	pendingSlackFixture(({ api, created, signed, advance, posts, unnamed, sendFromTurn }) =>
+	pendingSlackFixture((slack) =>
 		Effect.gen(function* () {
+			const { api, created, signed, advance, posts, unnamed, unanswered, sendFromTurn } = slack
 			const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
 			const agentPath = `/v1/agents/${created.agent_id}`
 			const allow = (name: string) => ({
@@ -5776,22 +5832,25 @@ it(
 				input: {
 					readonly agent?: { readonly type: string; readonly id: string; readonly version: number }
 					readonly vault_ids?: ReadonlyArray<string>
+					readonly connect?: { readonly vault_id: string }
 				} = {},
+				key?: string,
 			) =>
 				Effect.gen(function* () {
-					const response = yield* api("POST", "/v1/sessions", {
-						agent: created.agent_id,
-						environment_id: created.environment_id,
-						...input,
-					})
+					const response = yield* api(
+						"POST",
+						"/v1/sessions",
+						{ agent: created.agent_id, environment_id: created.environment_id, ...input },
+						key,
+					)
 					const session = yield* json<{ id: string }>(response)
 					expect(response.status, JSON.stringify(session)).toBe(201)
 					return session.id
 				})
-			const take = (session: string, text: string, conversation = room, turn = 1) =>
+			const take = (session: string, text: string, conversation = room, actor?: string) =>
 				sendFromTurn(session, {
-					turn,
 					prompt: `Send ${text}`,
+					...(actor === undefined ? {} : { actor }),
 					text,
 					conversation,
 					takeReplies: true,
@@ -5807,12 +5866,30 @@ it(
 				ok: false,
 				message: expect.stringContaining("take_replies is not set to true"),
 			})
-			const personal = { ok: false, message: expect.stringContaining("one person's") }
+			const personal = { ok: false, message: expect.stringContaining("speak for one person") }
 			expect(yield* take(yield* open({ vault_ids: [vault.id] }), "With a vault")).toMatchObject(
 				personal,
 			)
+			const connecting = yield* open({ vault_ids: [vault.id], connect: { vault_id: vault.id } })
+			expect(yield* take(connecting, "With a vault to connect")).toMatchObject(personal)
+			const member = yield* json<{ id: string }>(
+				yield* api("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}/members`, {
+					identifier: "member@example.test",
+					display_name: "Member",
+					role: "member",
+				}),
+			)
+			const key = yield* json<{ secret: string }>(
+				yield* api("POST", "/v1/api_keys", {
+					name: "Member",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					member_id: member.id,
+				}),
+			)
+			expect(yield* take(yield* open({}, key.secret), "From a member")).toMatchObject(personal)
+			expect(yield* take(yield* open(), "For a person", room, "user_1")).toMatchObject(personal)
 			expect(posts).toHaveLength(quiet)
-			expect(yield* take(first?.session_id ?? "", "From a chat", room, 2)).toMatchObject(personal)
+			expect(yield* take(first?.session_id ?? "", "From a chat")).toMatchObject(personal)
 			expect(posts.map(({ text }) => text)).not.toContain("From a chat")
 
 			const report = (day: string, conversation = room) =>
@@ -5842,6 +5919,15 @@ it(
 			})
 			expect(yield* holderOf(room)).toBe(first?.session_id)
 
+			// Without Slack's answer nobody knows whether it was posted, so the agent is not told it was not.
+			unanswered.add("Lost report")
+			const lost = yield* take(yield* open(), "Lost report")
+			expect(lost).toMatchObject({
+				ok: false,
+				message: expect.stringContaining("may have been posted"),
+			})
+			expect(JSON.stringify(lost)).not.toContain("refused")
+
 			// In a direct conversation the post starts a thread too, and the person keeps their own.
 			yield* ask(pendingMessage("1750000000.000003", "In private"))
 			const direct = (yield* conversations).find(({ space }) => space === "DLOCAL")
@@ -5870,6 +5956,47 @@ it(
 			]
 			expect(yield* heard(monday.session)).toEqual(answered)
 			expect(yield* heard(tuesday.session)).toHaveLength(1)
+
+			const fork = yield* json<{ id: string }>(
+				yield* api("POST", `/v1/sessions/${monday.session}/fork`, {}),
+			)
+			expect(yield* take(fork.id, "From a fork")).toMatchObject(personal)
+			expect(posts.map(({ text }) => text)).not.toContain("From a fork")
+
+			// A reply joins a running turn only when that turn is its writer's; another person's waits.
+			yield* advance(60_001)
+			const wednesday = yield* report("Wednesday")
+			const settle = (done: Effect.Effect<boolean>) =>
+				Effect.gen(function* () {
+					const settled = yield* advance(3001).pipe(
+						Effect.andThen(done),
+						Effect.repeat({
+							times: 40,
+							schedule: Schedule.spaced("75 millis"),
+							until: (ready) => ready,
+						}),
+					)
+					expect(settled).toBe(true)
+				})
+			const question = slack.hold("<@UBOT> Long question")
+			const write = (id: string, text: string, user: string) =>
+				Effect.gen(function* () {
+					const response = yield* signed(reply(id, text, user, wednesday.ts))
+					expect(yield* json(response)).toEqual({ status: "accepted" })
+				})
+			yield* write("1770000000.000011", "Long question", "UHUMAN")
+			yield* settle(Effect.sync(question.running))
+			yield* write("1770000000.000012", "From a colleague", "UCOLLEAGUE")
+			yield* settle(Effect.map(heard(wednesday.session), (messages) => messages.length === 3))
+			yield* write("1770000000.000013", "One more thing", "UHUMAN")
+			yield* settle(Effect.sync(() => slack.steered.length > 0))
+			expect(slack.steered).toEqual(["<@UBOT> One more thing"])
+			question.release()
+			yield* settle(
+				Effect.sync(() => posts.some(({ text }) => text === "Reply to <@UBOT> From a colleague")),
+			)
+			expect(yield* slack.turnActor(wednesday.session, 2)).toBe("UHUMAN")
+			expect(yield* slack.turnActor(wednesday.session, 3)).toBe("UCOLLEAGUE")
 
 			// A session that ended gives its thread back, and the next message there opens another.
 			expect((yield* api("POST", `/v1/sessions/${monday.session}/archive`)).status).toBe(200)

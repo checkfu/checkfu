@@ -64,7 +64,7 @@ const told = (text: string, isError: boolean): WorkspaceToolResult => ({
 const repliesNote = (taken: boolean) =>
 	taken
 		? " Replies in its thread come to this session."
-		: " The platform did not name the message, so replies to it do not come to this session. Do not send it again."
+		: " Replies to it do not come to this session. Do not send it again."
 
 export const sendChannelMessage = async (
 	args: unknown,
