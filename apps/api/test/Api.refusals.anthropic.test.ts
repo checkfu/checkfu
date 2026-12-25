@@ -403,7 +403,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				error: {
 					error_type: "model_request_failed_error",
 					message:
-						"Anthropic's answer broke off before it was complete: Anthropic stream ended before message_stop",
+						"Anthropic's answer broke off before it was complete: Anthropic stream ended before message_stop. Send the message again.",
 					terminal: false,
 				},
 			})
@@ -650,6 +650,55 @@ describe("Anthropic Messages refusals and stream errors", () => {
 			}
 		}
 	})
+
+	it.each([
+		{
+			status: 404,
+			error: { type: "not_found_error", message: "model: claude-sonnet-4-5" },
+			error_type: "model_request_failed_error",
+			message:
+				'Anthropic returned 404: model: claude-sonnet-4-5. If the provider does not offer "claude-sonnet-4-5" to this key, choose another model on the agent, and switch this session with POST /v1/sessions/{session_id}/runtime.',
+		},
+		{
+			status: 400,
+			error: {
+				type: "invalid_request_error",
+				message: "prompt is too long: 213462 tokens > 200000 maximum",
+			},
+			error_type: "prompt_too_long",
+			message:
+				"Anthropic returned 400: prompt is too long: 213462 tokens > 200000 maximum. Send a shorter message, start a new session, or give this one a model with a larger context window with POST /v1/sessions/{session_id}/runtime.",
+		},
+	])(
+		"ends a turn Anthropic answers with $status by saying what to do ($error_type)",
+		async ({ status, error, error_type, message }) => {
+			const originalFetch = globalThis.fetch
+			globalThis.fetch = async () => Response.json({ type: "error", error }, { status })
+			const backend = await createInMemoryPiDurableBackend(
+				createPiModels({ openai: null, anthropic: Redacted.make("sk-ant-test") }),
+			)
+			try {
+				const result = await Effect.runPromise(
+					runPiDurableTurn(backend, {
+						operationId: "turn:1",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "anthropic",
+						modelId: "claude-sonnet-4-5",
+						system: null,
+						text: "Hello",
+					}),
+				)
+				expect(result).toMatchObject({
+					ok: false,
+					error: { error_type, message, terminal: false },
+				})
+			} finally {
+				globalThis.fetch = originalFetch
+				await backend.close()
+			}
+		},
+	)
 
 	it.each(["Request blocked: timeout policy", "Provider stopped with: sensitive"])(
 		"hands Pi a refusal without Anthropic's explanation %j, so a compaction neither stores nor retries it",
