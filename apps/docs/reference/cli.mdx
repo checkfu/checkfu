@@ -150,6 +150,6 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 | `130` | Ctrl-C                                                          |
 | `143` | `SIGTERM`                                                       |
 
-After exit code `7`, repeat a command that only reads, one that got a `429` or `503`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
+After exit code `7`, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
 
 API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.
