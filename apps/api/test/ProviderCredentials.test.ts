@@ -13,6 +13,7 @@ import {
 	ProviderCredentialId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import type { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { FIREWORKS_MODELS } from "@earendil-works/pi-ai/providers/fireworks.models"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"
@@ -288,19 +289,37 @@ it("treats only a 401 from the model list as a refused key", async () => {
 	)
 	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 	try {
+		const save = (index: number, provider: ProviderCredentialProvider) =>
+			store.createChecked(
+				ProviderCredentialId.make(`pcrd_${String(index).repeat(32)}`),
+				provider,
+				"Checked",
+				{},
+				tokenA,
+				null,
+				null,
+			)
 		const answers = []
 		for (let index = 0; index < 5; index += 1) {
-			answers.push(await store.checkNewKey("groq", null, tokenA))
+			const saved = await save(index, "groq")
+			answers.push(saved === "key_refused" ? saved : saved?.provider)
 		}
-		expect(answers).toEqual(["refused", null, null, null, null])
+		expect(answers).toEqual(["key_refused", "groq", "groq", "groq", "groq"])
+		expect(store.list(null, 50).data).toHaveLength(4)
 		const sent = new Request(network.mock.calls[0]?.[0] ?? dest)
 		expect([sent.method, sent.url, sent.headers.get("authorization")]).toEqual([
 			"GET",
 			`${providers.groq.routes["openai-completions"].base_url}/models`,
 			`Bearer ${tokenA}`,
 		])
-		expect(await store.checkNewKey(HOST_CREDENTIAL_PROVIDER, null, tokenA)).toBeNull()
-		expect(await store.checkReplacementKey(first, tokenA)).toBeNull()
+		expect(await save(5, HOST_CREDENTIAL_PROVIDER)).toMatchObject({
+			provider: HOST_CREDENTIAL_PROVIDER,
+		})
+		expect(
+			await store.updateChecked(ProviderCredentialId.make(`pcrd_${"9".repeat(32)}`), {
+				secret: tokenA,
+			}),
+		).toEqual({ status: "missing" })
 		expect(network).toHaveBeenCalledTimes(5)
 	} finally {
 		db.close()
