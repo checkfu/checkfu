@@ -667,7 +667,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		artifactId: PromiseOperationTypes["artifacts.createLink"]["path"]["artifact_id"],
 		params: PromiseOperationTypes["artifacts.createLink"]["body"],
@@ -2380,7 +2380,7 @@ export class FilesResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		fileId: PromiseOperationTypes["files.createLink"]["path"]["file_id"],
 		params: PromiseOperationTypes["files.createLink"]["body"],

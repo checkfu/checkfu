@@ -3822,7 +3822,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		params: RequestBody<"artifacts", "createLink">,
@@ -7755,7 +7755,7 @@ export class EffectFilesResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		fileId: PathParam<"files", "createLink", "file_id">,
 		params: RequestBody<"files", "createLink">,
