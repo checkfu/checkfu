@@ -3,7 +3,7 @@
 import type { SdkFetchRoute } from "./FetchBindings.ts"
 
 export const activityList =
-	"activity.list GET /v1/activity 0 from to agent_id session_id actor include page" as SdkFetchRoute<"activity.list">
+	"activity.list GET /v1/activity 0 from to agent_id session_id actor include limit page" as SdkFetchRoute<"activity.list">
 export const agentsArchive =
 	"agents.archive POST /v1/agents/{agent_id}/archive 0 version" as SdkFetchRoute<"agents.archive">
 export const agentsChangeExperiment =

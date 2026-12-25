@@ -257,7 +257,7 @@ describe("Workspace history tools", () => {
 		expect(asked).toHaveLength(3)
 	})
 
-	it("declares the history tools, and lets only the two that read run again or side by side", async () => {
+	it("declares the history tools, and lets only the two that read run again", async () => {
 		const declared = await workspaceToolDeclarations()
 		const named = (name: string) => declared.find((tool) => tool.name === name)
 		expect(named("workspace_history")?.parameters).toMatchObject({
@@ -270,11 +270,6 @@ describe("Workspace history tools", () => {
 		])
 		expect(named("workspace_diff")?.parameters.required ?? []).toEqual([])
 		expect(named("workspace_restore")?.parameters).toMatchObject({ required: ["commit_id"] })
-		expect(
-			["workspace_history", "workspace_diff", "workspace_restore"].map(
-				(name) => named(name)?.parallel === true,
-			),
-		).toEqual([true, true, false])
 		const { tools } = workspaceExtension(declared, () => Promise.reject(new Error("not called")))
 		expect(
 			(tools ?? [])

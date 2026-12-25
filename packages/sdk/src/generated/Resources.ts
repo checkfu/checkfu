@@ -2328,7 +2328,7 @@ export class EffectActivityResource {
 		this.#runtime = runtime
 	}
 
-	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
+	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"activity", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -2356,6 +2356,7 @@ export class EffectActivityResource {
 							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
 							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
 							...(params?.["include"] === undefined ? {} : { include: params["include"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 						},
 						responseMode: "decoded-and-response",
@@ -2366,7 +2367,7 @@ export class EffectActivityResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
+	/** Auto-paginate pages for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
 		options?: RequestOptions<never>,
@@ -2381,7 +2382,7 @@ export class EffectActivityResource {
 		})
 	}
 
-	/** Auto-paginate items for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
+	/** Auto-paginate items for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
 		options?: RequestOptions<never>,
@@ -6278,7 +6279,7 @@ export class EffectBudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PathParam<"budgets", "update", "budget_id">,
 		params: RequestBody<"budgets", "update">,

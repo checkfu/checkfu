@@ -78,6 +78,16 @@ const activityListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -118,7 +128,14 @@ const activityListCommand = CommandMake(
 			FlagOptional,
 		),
 		include: FlagLiterals("include", ["inputs"]).pipe(
-			FlagWithDescription("inputs adds each call's input. Outputs are never included."),
+			FlagWithDescription(
+				"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
 		page: FlagString("page").pipe(
@@ -129,7 +146,7 @@ const activityListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(activityListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log.",
+		"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
 	),
 )
 
@@ -6101,6 +6118,22 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6128,11 +6161,21 @@ const budgetsUpdateCommand = CommandMake(
 			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
 			FlagOptional,
 		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Answer with the budget as it would be, and with its effect, and save nothing.",
+			),
+			FlagOptional,
+		),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the budget changes, kept in the audit log."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a budget's name, thresholds, or enforcement action. dry_run previews the change. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

@@ -28,7 +28,10 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
-import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import {
+	AutomationClient,
+	makeAutomationClientFromStores,
+} from "../src/Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../src/Workflow/AutomationClient.ts"
 import {
 	LocalAutomationRun,
@@ -213,52 +216,10 @@ const makeSharedAutomationCluster = (
 	}
 
 	const client: AutomationClientService = {
-		forAutomation: (automationId) => {
-			const s = () => getAutomationStore(automationId)
-			return {
-				changeDraft: (input) => Effect.sync(() => s().changeDraft(input)),
-				publishRevision: (input) => Effect.sync(() => s().publishRevision(input)),
-				archive: (input) => Effect.sync(() => s().archive(input)),
-				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
-				setPauseReason: (reason) => Effect.sync(() => s().setPauseReason(reason)),
-				getConfig: () => Effect.sync(() => s().getConfig()),
-				getRecord: (cursorKeys) => Effect.sync(() => s().getRecord(cursorKeys)),
-				armNextSchedule: () => Effect.void,
-				armMcpEventRecovery: () => Effect.void,
-				armPolling: () => Effect.void,
-				getPollingCursor: (cursorKey) => Effect.sync(() => s().getPollingCursor(cursorKey)),
-				setPollingCursor: (cursorKey, cursorValue) =>
-					Effect.sync(() => s().setPollingCursor(cursorKey, cursorValue)),
-				admitRun: (input) => Effect.sync(() => s().admitRun(input)),
-				releaseRun: (runId, status) => Effect.sync(() => s().releaseRun(runId, status)),
-				pauseAfterRun: (runId, reason) => Effect.sync(() => s().pauseAfterRun(runId, reason)),
-				getDetails: () => Effect.sync(() => s().getDetails()),
-				patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
-				recordVersion: (input) => Effect.sync(() => s().recordVersion(input)),
-				getVersion: (version) => Effect.sync(() => s().getVersion(version)),
-				listVersions: (limit) => Effect.sync(() => s().listVersions(limit)),
-				getDraft: () => Effect.sync(() => s().getDraft()),
-				getStateValues: () => Effect.sync(() => s().getStateValues()),
-				setStateValue: (key, valueJson) => Effect.sync(() => s().setStateValue(key, valueJson)),
-				resetStateValues: () => Effect.sync(() => s().resetStateValues()),
-				getSamplePin: () => Effect.sync(() => s().getSamplePin()),
-				setSamplePin: (sampleJson) => Effect.sync(() => s().setSamplePin(sampleJson)),
-				getDecisionFeedback: (decisionKey) =>
-					Effect.sync(() => s().getDecisionFeedback(decisionKey)),
-				setDecisionFeedback: (decisionKey, labelsJson) =>
-					Effect.sync(() => s().setDecisionFeedback(decisionKey, labelsJson)),
-				eraseDecisionFeedback: () => Effect.sync(() => s().eraseDecisionFeedback()),
-				getSessionCursor: (cursorKey) => Effect.sync(() => s().getSessionCursor(cursorKey)),
-				setSessionCursor: (cursorKey, cursorJson) =>
-					Effect.sync(() => s().setSessionCursor(cursorKey, cursorJson)),
-				recordMcpEventFiring: (input) => Effect.sync(() => s().recordMcpEventFiring(input)),
-				redactMcpEventFiring: (firingId) => Effect.sync(() => s().redactMcpEventFiring(firingId)),
-				eraseMcpEventFiring: (firingId) => Effect.sync(() => s().eraseMcpEventFiring(firingId)),
-				listMcpEventFirings: (subscriptionId, limit) =>
-					Effect.sync(() => s().listMcpEventFirings(subscriptionId, limit)),
-				erase: () => Effect.sync(() => s().eraseAll()),
-			}
-		},
+		...makeAutomationClientFromStores(
+			getAutomationStore,
+			(runId) => getRunEntry(runId).controller.store,
+		),
 		forRun: (runId) => getRunEntry(runId).controller,
 	}
 

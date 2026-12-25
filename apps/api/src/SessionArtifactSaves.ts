@@ -463,24 +463,29 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							yield* releaseReservation
 							return ended
 						}
-						const created = yield* tenant
-							.createArtifactV2({
-								id,
-								workspace_id: workspaceId,
-								reservation,
-								name,
-								manifest: built.manifest_hash,
-								capabilities: "",
-								made_from,
-								creation_request: "",
-								file_count: built.file_count,
-								total_bytes: built.total_bytes,
-							})
-							.pipe(Effect.onError(() => releaseReservation))
+						// A cut after the create leaves a record that a retry finds complete, so its row comes first.
+						const created = yield* tenants.directory
+							.registerArtifactDirectory(id, workspaceId)
+							.pipe(
+								Effect.andThen(
+									tenant.createArtifactV2({
+										id,
+										workspace_id: workspaceId,
+										reservation,
+										name,
+										manifest: built.manifest_hash,
+										capabilities: "",
+										made_from,
+										creation_request: "",
+										file_count: built.file_count,
+										total_bytes: built.total_bytes,
+									}),
+								),
+								Effect.onError(() => releaseReservation),
+							)
 						if (created.status !== "ok") {
 							return yield* retry()
 						}
-						yield* tenants.directory.registerArtifactDirectory(id, workspaceId)
 						yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
 						if (webhookEvents !== undefined) {
 							yield* webhookEvents

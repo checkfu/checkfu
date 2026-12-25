@@ -28,6 +28,12 @@ export const LEAN_CODE_UPDATE_STRATEGY = {
 	maxDelay: "5 minutes",
 } as const
 
+/**
+ * Every chunk of the tenant and repo Workers loads at start-up and none imports the entry back, so
+ * plain module order is enough. Alchemy's default wraps each module in an initializer instead.
+ */
+export const LEAN_BUILD_OUTPUT = { strictExecutionOrder: false } as const
+
 export const TURN_WORKER_PROPS = {
 	compatibility: {
 		date: COMPATIBILITY_DATE,

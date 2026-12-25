@@ -33,7 +33,7 @@ export const SDK_OPERATION_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/activity",
 		pathParams: [],
-		queryParams: ["from", "to", "agent_id", "session_id", "actor", "include", "page"],
+		queryParams: ["from", "to", "agent_id", "session_id", "actor", "include", "limit", "page"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		retrySafety: "idempotent",
