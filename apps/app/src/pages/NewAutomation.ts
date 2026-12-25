@@ -1,5 +1,5 @@
 import { PageHeader } from "@checkfu/ui/compact-page-header"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "effect/ui"
@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { ReloadSessionSchedule, SessionSchedule } from "../effect-ui/SessionSchedule.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { incomingSetupHref, isSource, sources } from "../incoming-setup-paths.ts"
@@ -125,13 +126,7 @@ export const NewAutomation = Html.component({
 							),
 				error === undefined
 					? null
-					: Callout(h, "error", [
-							error.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Retry())
-								.children("Try again"),
-						]),
+					: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 				seed === undefined
 					? null
 					: Callout(h, "info", [

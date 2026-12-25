@@ -18,6 +18,7 @@ import { agentsRollback } from "@checkfu/sdk/fetch"
 import { apiRequest, errorMessage } from "../api.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -281,13 +282,7 @@ export const AgentVersionHistory = Html.component({
 							}),
 					error === undefined
 						? null
-						: Callout(h, "error", [
-								error.message,
-								" ",
-								Button(h, { variant: "outline", size: "sm" })
-									.on("click", Message.Retry())
-									.children("Try again"),
-							]),
+						: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 					state._tag === "Failed"
 						? Callout(h, "error", [state.error])
 						: state._tag === "Saved"
