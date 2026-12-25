@@ -6017,6 +6017,56 @@ it("prevents versioned archive of an agent or environment used only by a workflo
 		}),
 	))
 
+it("refuses to delete an environment while a live automation uses it, and deletes it after", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const defaults = yield* prerequisites(apiFetch)
+			const node = yield* prerequisites(apiFetch)
+			const { body: automation } = yield* call<AutomationBody>(
+				apiFetch,
+				"POST",
+				"/v1/automations",
+				{
+					name: "Two environments",
+					agent: defaults.agentId,
+					environment_id: defaults.environmentId,
+					initial_events: message("Write the report."),
+					start: "worker",
+					nodes: {
+						worker: {
+							type: "agent",
+							agent: { type: "agent", id: node.agentId, version: 1 },
+							environment_id: node.environmentId,
+						},
+					},
+				},
+			)
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			const ids = [defaults.environmentId, node.environmentId]
+			for (const id of ids) {
+				const refused = yield* call<ErrorBody>(apiFetch, "DELETE", `/v1/environments/${id}`)
+				expect([refused.status, refused.body.error]).toEqual([
+					409,
+					{
+						type: "conflict_error",
+						message: `Automation ${automation.id} still references this resource.`,
+						code: "automation_dependency_in_use",
+						automation_id: automation.id,
+					},
+				])
+				expect(yield* tenant.deleteEnvironmentV2(id)).toEqual({
+					status: "in_use",
+					automation_id: automation.id,
+				})
+				expect((yield* call(apiFetch, "GET", `/v1/environments/${id}`)).status).toBe(200)
+			}
+			yield* call(apiFetch, "POST", `/v1/automations/${automation.id}/archive`)
+			for (const id of ids) {
+				expect((yield* call(apiFetch, "DELETE", `/v1/environments/${id}`)).status).toBe(200)
+			}
+		}),
+	))
+
 interface TokenBudget {
 	readonly id: string
 	readonly spent_units: number

@@ -138,6 +138,12 @@ export type TenantEnvironmentMutationResult =
 	| { readonly status: "type_change" }
 	| { readonly status: "runner_key_needs_self_hosted" }
 
+/** The deleted environment, null when there is none, or the live automation that still uses it. */
+export type TenantEnvironmentDeletion =
+	| TenantEnvironmentRecord
+	| Extract<TenantEnvironmentMutationResult, { readonly status: "in_use" }>
+	| null
+
 /** Cursor-paginated page of tenant environment records. */
 export interface TenantEnvironmentPage {
 	readonly data: ReadonlyArray<TenantEnvironmentRecord>
@@ -1238,7 +1244,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, environment: updated }
 		})
 
-	const deleteEnvironmentV2 = (id: string, nowMs?: number): TenantEnvironmentRecord | null =>
+	const deleteEnvironmentV2 = (id: string, nowMs?: number): TenantEnvironmentDeletion =>
 		sql.transaction(() => {
 			const existing = getEnvironmentV2(id)
 			if (existing === null) {
@@ -1246,6 +1252,14 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			if (existing.status === "deleted") {
 				return existing
+			}
+			const refRow = sqlOne(
+				sql,
+				"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'environment' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
+				id,
+			)
+			if (refRow !== undefined) {
+				return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
 			}
 			const ts = nowMs ?? now()
 			sql.exec("UPDATE environments_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)

@@ -66,6 +66,7 @@ import type {
 	TenantCredentialPage,
 	TenantCredentialRecord,
 	TenantEnvironmentCreateResult,
+	TenantEnvironmentDeletion,
 	TenantEnvironmentMutationResult,
 	TenantEnvironmentPage,
 	TenantEnvironmentRecord,
@@ -945,7 +946,7 @@ export type TenantObjectShape = {
 		readonly id: string
 		readonly expected_version?: number | null
 	}) => Effect.Effect<TenantEnvironmentMutationResult>
-	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentRecord | null>
+	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentDeletion>
 	readonly listEnvironmentsV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
