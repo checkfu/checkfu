@@ -3,7 +3,7 @@ import { SESSION_STATE_DIRECTORY, WORKING_DIRECTORY } from "../Workspace/Workspa
 import type { TreeEntry } from "./RepoStore.ts"
 
 /** Why a merge left one path as the merging ref had it. */
-export type MergeConflictReason =
+type MergeConflictReason =
 	/** Both sides changed the same lines. */
 	| "changed_apart"
 	/** Both sides changed a file that is not text, or is too large to merge. */
