@@ -21,11 +21,17 @@ const file = {
 	expires_at: null,
 }
 
+/** The two ways a caller names an idempotency key. */
+interface UploadKey {
+	readonly idempotencyKey?: string
+	readonly headers?: { readonly "Idempotency-Key": string }
+}
+
 const upload = async (
 	facade: "promise" | "effect",
 	fetch: typeof globalThis.fetch,
 	params: UploadFileParams,
-	options = { idempotencyKey: "same-upload" },
+	options: UploadKey = { idempotencyKey: "same-upload" },
 ) => {
 	const config = { apiKey: "ck_test_key", baseURL: "http://localhost:1337", fetch, maxRetries: 1 }
 	if (facade === "promise") {
@@ -439,85 +445,92 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 			}
 		})
 
-		it("sends a file over 16 MiB in parts, retries a failed part, and completes it with its SHA-256", async () => {
-			const partSize = FILE_PART_BYTES
-			const data = new Uint8Array(2 * partSize + 5)
-			for (let index = 0; index < data.length; index++) {
-				data[index] = (index * 13) % 256
-			}
-			const digest = await sha256Hex(data)
-			const parts = new Map<number, Uint8Array>()
-			const seen: Array<string> = []
-			let failedOnce = false
-			let completed: unknown
-			const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-				const request = new Request(input, init)
-				const path = new URL(request.url).pathname
-				seen.push(`${request.method} ${path} key=${request.headers.get("idempotency-key")}`)
-				const uploadBody = {
-					id: file.id,
-					type: "file_upload",
-					filename: "big.bin",
-					content_type: "application/x-big",
-					size: data.byteLength,
-					part_size: partSize,
-					parts: 3,
-					uploaded_parts: [...parts.keys()],
-					expires_at: "2026-11-29T00:00:00.000Z",
+		it.each<readonly [string, UploadKey]>([
+			["an option", { idempotencyKey: "same-upload" }],
+			["a header", { headers: { "Idempotency-Key": "same-upload" } }],
+		])(
+			"sends a file over 16 MiB in parts, retries a failed part, and completes it with its SHA-256, leaving out a key given as %s",
+			async (_form, keyed) => {
+				const partSize = FILE_PART_BYTES
+				const data = new Uint8Array(2 * partSize + 5)
+				for (let index = 0; index < data.length; index++) {
+					data[index] = (index * 13) % 256
 				}
-				if (path === "/v1/files/uploads") {
-					expect(await request.json()).toEqual({
+				const digest = await sha256Hex(data)
+				const parts = new Map<number, Uint8Array>()
+				const seen: Array<string> = []
+				let failedOnce = false
+				let completed: unknown
+				const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+					const request = new Request(input, init)
+					const path = new URL(request.url).pathname
+					seen.push(`${request.method} ${path} key=${request.headers.get("idempotency-key")}`)
+					const uploadBody = {
+						id: file.id,
+						type: "file_upload",
 						filename: "big.bin",
-						size: data.byteLength,
 						content_type: "application/x-big",
-					})
-					return Response.json(uploadBody, { status: 201 })
-				}
-				const part = /\/parts\/(\d+)$/u.exec(path)
-				if (part !== null) {
-					if (part[1] === "2" && !failedOnce) {
-						failedOnce = true
-						return Response.json(
-							{ error: { type: "api_error", message: "busy" } },
-							{ status: 503, headers: { "retry-after-ms": "0" } },
-						)
-					}
-					parts.set(Number(part[1]), new Uint8Array(await request.arrayBuffer()))
-					return Response.json({ ...uploadBody, uploaded_parts: [...parts.keys()] })
-				}
-				completed = await request.json()
-				return Response.json(
-					{
-						...file,
-						filename: "big.bin",
 						size: data.byteLength,
-						sha256: digest,
-					},
-					{ status: 201 },
+						part_size: partSize,
+						parts: 3,
+						uploaded_parts: [...parts.keys()],
+						expires_at: "2026-11-29T00:00:00.000Z",
+					}
+					if (path === "/v1/files/uploads") {
+						expect(await request.json()).toEqual({
+							filename: "big.bin",
+							size: data.byteLength,
+							content_type: "application/x-big",
+						})
+						return Response.json(uploadBody, { status: 201 })
+					}
+					const part = /\/parts\/(\d+)$/u.exec(path)
+					if (part !== null) {
+						if (part[1] === "2" && !failedOnce) {
+							failedOnce = true
+							return Response.json(
+								{ error: { type: "api_error", message: "busy" } },
+								{ status: 503, headers: { "retry-after-ms": "0" } },
+							)
+						}
+						parts.set(Number(part[1]), new Uint8Array(await request.arrayBuffer()))
+						return Response.json({ ...uploadBody, uploaded_parts: [...parts.keys()] })
+					}
+					completed = await request.json()
+					return Response.json(
+						{
+							...file,
+							filename: "big.bin",
+							size: data.byteLength,
+							sha256: digest,
+						},
+						{ status: 201 },
+					)
+				}
+				const created = await upload(
+					facade,
+					fetch,
+					{ body: data, filename: "big.bin", content_type: "application/x-big" },
+					keyed,
 				)
-			}
-			const created = await upload(facade, fetch, {
-				body: data,
-				filename: "big.bin",
-				content_type: "application/x-big",
-			})
-			expect(created).toMatchObject({ id: file.id, size: data.byteLength })
-			expect(completed).toEqual({ sha256: digest })
-			expect([...parts.keys()]).toEqual([1, 2, 3])
-			const joined = new Uint8Array(data.byteLength)
-			for (const [number, bytes] of parts) {
-				joined.set(bytes, (number - 1) * partSize)
-			}
-			expect(await sha256Hex(joined)).toBe(digest)
-			expect(seen.map((line) => line.replace(file.id, "ID"))).toEqual([
-				"POST /v1/files/uploads key=null",
-				"PUT /v1/files/ID/parts/1 key=null",
-				"PUT /v1/files/ID/parts/2 key=null",
-				"PUT /v1/files/ID/parts/2 key=null",
-				"PUT /v1/files/ID/parts/3 key=null",
-				"POST /v1/files/ID/complete key=null",
-			])
-		})
+				expect(created).toMatchObject({ id: file.id, size: data.byteLength })
+				expect(completed).toEqual({ sha256: digest })
+				expect([...parts.keys()]).toEqual([1, 2, 3])
+				const joined = new Uint8Array(data.byteLength)
+				for (const [number, bytes] of parts) {
+					joined.set(bytes, (number - 1) * partSize)
+				}
+				expect(await sha256Hex(joined)).toBe(digest)
+				expect(seen.map((line) => line.replace(file.id, "ID"))).toEqual([
+					"POST /v1/files/uploads key=null",
+					"PUT /v1/files/ID/parts/1 key=null",
+					"PUT /v1/files/ID/parts/2 key=null",
+					"PUT /v1/files/ID/parts/2 key=null",
+					"PUT /v1/files/ID/parts/3 key=null",
+					"POST /v1/files/ID/complete key=null",
+				])
+			},
+		)
 
 		it("rejects oversized and unreadable files locally", async () => {
 			const fetch = async () => {
