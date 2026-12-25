@@ -50,7 +50,7 @@ it.skipIf(!required && !chrome)(
 							await send("Page.navigate", { url: origin + `/environments/${environment.id}` })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await evaluate<void>("document.querySelector('button[type=\"submit\"]').click()")
-							const widths: Record<string, number> = {}
+							const beyond: Record<string, number> = {}
 							for (const path of [
 								`/environments/${environment.id}`,
 								`/agents/${agent.id}`,
@@ -67,15 +67,15 @@ it.skipIf(!required && !chrome)(
 										),
 									`the long word on ${path}`,
 								)
-								widths[path.split("/")[1] ?? path] = await evaluate<number>(
-									"document.documentElement.scrollWidth",
+								beyond[path.split("/")[1] ?? path] = await evaluate<number>(
+									"document.documentElement.scrollWidth - document.documentElement.clientWidth",
 								)
 							}
-							expect(widths).toEqual({
-								environments: 390,
-								agents: 390,
-								automations: 390,
-								"memory-stores": 390,
+							expect(beyond).toEqual({
+								environments: 0,
+								agents: 0,
+								automations: 0,
+								"memory-stores": 0,
 							})
 						}),
 					)
