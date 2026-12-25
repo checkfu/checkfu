@@ -13,7 +13,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
-import { DELETED } from "@checkfu/domain/Listing"
+import type { DELETED } from "@checkfu/domain/Listing"
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -110,7 +110,7 @@ export const fileDeletedListingRow = (
 	workspace_id: workspaceId,
 	created_at: deletedAt,
 	agent_id: null,
-	status: DELETED,
+	status: 2 satisfies typeof DELETED,
 	resource_created_at: null,
 	resource_name_search: null,
 	resource_name_version: null,

@@ -63,6 +63,15 @@ export {
 } from "./AutomationPolling.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
+import { WORKSPACE_DEFAULT_MODEL, WORKSPACE_FAST_MODEL, WorkspaceModel } from "./WorkspaceModel.ts"
+export {
+	ConcreteModelId,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
+	WorkspaceModel,
+	isWorkspaceModelAlias,
+} from "./WorkspaceModel.ts"
+export type { WorkspaceModelAlias } from "./WorkspaceModel.ts"
 export { SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import { credentialHost } from "./CredentialTargetUrl.ts"
@@ -248,29 +257,6 @@ export const AgentModelWithCredential = Schema.Struct({
 	}),
 })
 export type AgentModelWithCredential = typeof AgentModelWithCredential.Type
-
-export const WORKSPACE_DEFAULT_MODEL = "workspace-default"
-export const WORKSPACE_FAST_MODEL = "workspace-fast"
-export type WorkspaceModelAlias = typeof WORKSPACE_DEFAULT_MODEL | typeof WORKSPACE_FAST_MODEL
-
-/** Whether an agent's model id names its workspace's model instead of a model. */
-export const isWorkspaceModelAlias = (modelId: string): modelId is WorkspaceModelAlias =>
-	modelId === WORKSPACE_DEFAULT_MODEL || modelId === WORKSPACE_FAST_MODEL
-
-/** The ID of a model itself, never the name of a workspace's setting. */
-export const ConcreteModelId = NonEmptyString.annotate({
-	description: "Model ID, as an agent names one.",
-})
-	.check(Schema.makeFilter((id: string) => !isWorkspaceModelAlias(id) || "Name a model."))
-	.pipe(Schema.brand("ConcreteModelId"))
-
-export const WorkspaceModel = Schema.Struct({
-	id: ConcreteModelId,
-	provider_credential_id: Schema.NullOr(Schema.String).annotate({
-		description: "The saved credential the model runs on. Null uses deployment credentials.",
-	}),
-})
-export type WorkspaceModel = typeof WorkspaceModel.Type
 
 export const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20
