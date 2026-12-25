@@ -79,7 +79,7 @@ export const NOT_AN_EVAL_CASE =
 export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "actor" | "day"
 
 /** The runs that share one key, and how they went. */
-interface TenantRunIndexGroup {
+export interface TenantRunIndexGroup {
 	readonly key: string | null
 	readonly runs: number
 	readonly completed: number
@@ -91,12 +91,6 @@ interface TenantRunIndexGroup {
 	readonly p90_first_token_ms: number | null
 }
 
-/** At most `MAX_GROUPS` groups; `truncated` says that the read left others out. */
-export interface TenantRunIndexGroups {
-	readonly groups: ReadonlyArray<TenantRunIndexGroup>
-	readonly truncated: boolean
-}
-
 /** Newest first; `after` is the last row of the page before. */
 export interface TenantRunIndexPage {
 	readonly data: ReadonlyArray<TenantRunIndexRow>
@@ -105,7 +99,8 @@ export interface TenantRunIndexPage {
 
 /** How long runs stay in the index, from when they finished. */
 export const RUN_INDEX_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
-const MAX_GROUPS = 100
+/** Most groups one grouped run read answers. */
+export const MAX_RUN_GROUPS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const GROUP_KEY: Record<TenantRunIndexGroupBy, string> = {
@@ -260,13 +255,14 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		}
 	}
 
+	/** Answers one group more than `MAX_RUN_GROUPS` when there are more, so that the caller can tell. */
 	const groupRuns = (
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
-	): TenantRunIndexGroups => {
+	): ReadonlyArray<TenantRunIndexGroup> => {
 		const where = whereOf(filter)
 		const key = GROUP_KEY[groupBy]
-		const groups = sqlAll(
+		return sqlAll(
 			sql,
 			`SELECT ${key} AS key, COUNT(*) AS runs,
 				SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed,
@@ -277,7 +273,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			FROM runs_index WHERE ${where.clauses.join(" AND ")}
 			GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
 			...where.bindings,
-			MAX_GROUPS + 1,
+			MAX_RUN_GROUPS + 1,
 		).map((row) => {
 			const value = rowNullableString(row, "key")
 			return {
@@ -292,7 +288,6 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 				p90_first_token_ms: rowNullableNumber(row, "p90_first_token_ms"),
 			}
 		})
-		return { groups: groups.slice(0, MAX_GROUPS), truncated: groups.length > MAX_GROUPS }
 	}
 
 	const pruneRuns = (nowMs: number, limit: number): void => {

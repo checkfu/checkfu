@@ -1187,7 +1187,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (experiment === null) {
 					return null
 				}
-				const { groups } = yield* tenant.groupRunIndex(
+				const groups = yield* tenant.groupRunIndex(
 					{ workspace_id: workspace, agent_id: agent, experiment_id: experiment.id },
 					"version",
 				)
