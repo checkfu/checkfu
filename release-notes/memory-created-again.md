@@ -4,4 +4,6 @@ When you delete a memory and create one at the same path, listing the new memory
 
 Redacting without a `version_id` redacts the version whose content the memory has now.
 
+Breaking: once a memory was deleted and created again at its path, a version from before the deletion answers 404, also by its version ID.
+
 Config changes: none.

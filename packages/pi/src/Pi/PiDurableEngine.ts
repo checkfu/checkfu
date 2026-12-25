@@ -1038,6 +1038,10 @@ export const changePiContext = (
 					await conversation.reset(change.summary, BACKGROUND_CONTEXT)
 					return null
 				}
+				// A fork gets its model with its first turn.
+				if ((await conversation.agent(BACKGROUND_CONTEXT)).model === undefined) {
+					return undefined
+				}
 				return { pi, task: await conversation.compact(change.instructions, BACKGROUND_CONTEXT) }
 			}),
 		)

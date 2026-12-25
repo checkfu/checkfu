@@ -94,6 +94,15 @@ describe("Session context", () => {
 					expect(afterCompact).not.toContain("Part one:")
 					expect(afterCompact).toContain("Part six:")
 
+					// A fork holds the context and gets its model with its first turn.
+					const fork = yield* post(apiFetch, `${path}/fork`, {})
+					expect(fork.status).toBe(201)
+					const forkPath = `/v1/sessions/${(fork.body as { readonly id: string }).id}`
+					expect(yield* post(apiFetch, `${forkPath}/compact`, {})).toMatchObject({
+						status: 409,
+						body: { error: { message: expect.stringContaining("Send it a message first.") } },
+					})
+
 					const events = yield* Effect.flatMap(
 						sendRequest(apiFetch, {
 							method: "GET",

@@ -469,6 +469,23 @@ describe("Evals", () => {
 						unpriced: true,
 						occurred_at_ms: yield* Clock.currentTimeMillis,
 					})
+					// Dearer sessions of others in the workspace, as many as one grouped usage answer holds.
+					for (let other = 0; other < 100; other++) {
+						yield* usageStore.service.record({
+							id: `req_other_${other}`,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							session_id: SessionId.make(`sesn_other_${other}`),
+							agent_id: AgentId.make(agent.body.id),
+							automation_id: null,
+							automation_run_id: null,
+							model: "gpt-4o-mini",
+							input_tokens: 20,
+							output_tokens: 3,
+							total_tokens: 23,
+							cost_micro_usd: 1_000_000,
+							occurred_at_ms: yield* Clock.currentTimeMillis,
+						})
+					}
 					const costed = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${two.id}`)
 					expect(costed.body.results[3]).toMatchObject({
 						cost_micro_usd: 103,
@@ -479,7 +496,9 @@ describe("Evals", () => {
 						cost_micro_usd: 20 * 100 + (19 * 20) / 2,
 						unpriced_requests: 1,
 					})
-					expect(one.summary.cost_micro_usd).toBe(0)
+					// Nothing was recorded for the first run's sessions, though each used the model.
+					expect(one.summary).toMatchObject({ cost_micro_usd: 0, unpriced_requests: 20 })
+					expect(one.results[0]).toMatchObject({ cost_micro_usd: null, unpriced_requests: 1 })
 
 					const caseSession = two.results[0]?.session_id
 					const session = yield* call<{ readonly metadata: Record<string, string> }>(
@@ -491,6 +510,7 @@ describe("Evals", () => {
 
 					const compared = yield* call<{
 						readonly better: string
+						readonly other: Pick<EvalRun, "summary">
 						readonly cases: ReadonlyArray<{
 							readonly case_id: string
 							readonly base_passed: boolean | null
@@ -499,6 +519,7 @@ describe("Evals", () => {
 					}>(apiFetch, "GET", `/v1/eval_runs/${one.id}/compare?with=${two.id}`)
 					expect(compared.status).toBe(200)
 					expect(compared.body.better).toBe("other")
+					expect(compared.body.other.summary.cost_micro_usd).toBe(20 * 100 + (19 * 20) / 2)
 					expect(compared.body.cases).toHaveLength(20)
 					expect(compared.body.cases.find((row) => row.case_id === "sum-3")).toEqual({
 						case_id: "sum-3",
@@ -534,7 +555,9 @@ describe("Evals", () => {
 						`/v1/eval_sets/${set.body.id}/runs?limit=1&page=${listed.body.next_page ?? ""}`,
 					)
 					expect(older.body).toMatchObject({
-						data: [{ id: one.id, agent_version: 1, summary: { passed: 10 } }],
+						data: [
+							{ id: one.id, agent_version: 1, summary: { passed: 10, unpriced_requests: 20 } },
+						],
 						next_page: null,
 					})
 					const badPage = yield* call<unknown>(

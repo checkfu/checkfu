@@ -286,6 +286,16 @@ type MessageQueue =
 	| { readonly reason: "running_turn" }
 	| { readonly reason: "running_session_limit"; readonly position: number }
 
+/** The limit that refused the summary of a context change. `unknown`: it could not be read, or holds no longer. */
+export type SummaryRefusal =
+	| {
+			readonly limit: "workspace"
+			readonly reason: BudgetStop["reason"]
+			readonly budget: NonNullable<BudgetStop["budget"]>
+	  }
+	| { readonly limit: "automation_run" | "session"; readonly reason: BudgetStop["reason"] }
+	| { readonly limit: "unknown" }
+
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
 	readonly openSession: (
@@ -402,8 +412,7 @@ export interface SessionRunnerService {
 		| { readonly status: "no_context" }
 		| { readonly status: "unavailable" }
 		| { readonly status: "conflict" }
-		| { readonly status: "budget_reached" }
-		| { readonly status: "budget_unavailable" }
+		| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 	>
 	readonly sendUserInterrupt: (input: {
 		readonly session_id: SessionId
@@ -637,11 +646,24 @@ const resolveAutomationUnattended = (
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
 
+/** `turn` is left out for a context change: only a run that is still going counts it. */
+const runSpendReport = (
+	sessionId: string,
+	spend: SessionCoreState["spend"],
+	turn: number | undefined,
+) => ({
+	payer_id: sessionId,
+	...(turn === undefined ? {} : { turn }),
+	spent_micro_usd: spend.settledMicroUsd,
+	unpriced_requests: spend.unpricedRequests,
+})
+
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
 const reportToRun = (
 	runId: string | undefined,
 	sessionId: string,
-	{ spend, turn }: SessionCoreState,
+	spend: SessionCoreState["spend"],
+	turn: number | undefined,
 ): Effect.Effect<RunBudgetStanding> =>
 	runId === undefined
 		? Effect.succeed("open")
@@ -649,13 +671,101 @@ const reportToRun = (
 				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 				return automations === undefined
 					? "budget_unavailable"
-					: yield* runBudgetStanding(automations, runId, {
-							payer_id: sessionId,
-							turn,
-							spent_micro_usd: spend.settledMicroUsd,
-							unpriced_requests: spend.unpricedRequests,
-						})
+					: yield* runBudgetStanding(automations, runId, runSpendReport(sessionId, spend, turn))
 			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
+
+// Names the budget a budget stop came from, read when the stop is written. None blocking means the
+// session's own spend limit stopped the turn; a workspace that cannot answer names none.
+const budgetStopOf = (
+	tenants: Pick<TenantClientService, "forTenant">,
+	workspaceId: string,
+	agentId: string,
+	sessionId: SessionId,
+	stop: "budget_reached" | "budget_unavailable",
+): Effect.Effect<BudgetStop | null> =>
+	tenants
+		.forTenant(WorkspaceId.make(workspaceId))
+		.blockingWorkspaceBudget({
+			workspace_id: workspaceId,
+			agent_id: agentId,
+			session_id: sessionId,
+		})
+		.pipe(
+			Effect.map((found): BudgetStop =>
+				found === null
+					? {
+							reason: stop === "budget_reached" ? "limit_reached" : "unpriced_request",
+							budget: null,
+						}
+					: {
+							reason: found.reason,
+							budget: {
+								id: BudgetId.make(found.budget.id),
+								name: found.budget.name,
+								scope_kind: found.budget.scope_kind,
+							},
+						},
+			),
+			Effect.catchDefect(() => Effect.succeed(null)),
+			Effect.orElseSucceed(() => null),
+		)
+/** Which limit refused the summary of a context change, asked in the order the request itself was. */
+const summaryRefusal = (
+	deps: {
+		readonly sessions: SessionClientService
+		readonly tenants: Pick<TenantClientService, "forTenant">
+	},
+	sessionId: SessionId,
+	{ meta, state, details }: SessionSnapshot,
+	stop: "budget_reached" | "budget_unavailable",
+): Effect.Effect<SummaryRefusal> =>
+	Effect.gen(function* () {
+		const workspace = yield* budgetStopOf(
+			deps.tenants,
+			meta.tenantId,
+			meta.agentId,
+			sessionId,
+			stop,
+		)
+		if (workspace === null) {
+			return { limit: "unknown" as const }
+		}
+		if (workspace.budget !== null) {
+			return { limit: "workspace" as const, reason: workspace.reason, budget: workspace.budget }
+		}
+		const runId = decodeSessionExtendedContext(details.system_context_json).budget_run_id
+		const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
+		if (runId !== undefined && automations !== undefined) {
+			const run = yield* runBudgetStanding(
+				automations,
+				runId,
+				runSpendReport(sessionId, state.spend, undefined),
+			)
+			if (run === "budget_reached" || run === "budget_unavailable") {
+				return {
+					limit: "automation_run" as const,
+					reason:
+						run === "budget_reached" ? ("limit_reached" as const) : ("unpriced_request" as const),
+				}
+			}
+		}
+		const children = yield* deps.sessions.forSession(sessionId).listSubagentSessions()
+		const own = checkSpendAdmission({
+			...state.spend,
+			tenantBudgetBlocked: false,
+			settledMicroUsd:
+				state.spend.settledMicroUsd + (yield* subagentsSettledSpend(deps.sessions, children)),
+		})
+		return own.ok
+			? { limit: "unknown" as const }
+			: {
+					limit: "session" as const,
+					reason:
+						own.stopReason === "budget_reached"
+							? ("limit_reached" as const)
+							: ("unpriced_request" as const),
+				}
+	}).pipe(Effect.catchDefect(() => Effect.succeed({ limit: "unknown" as const })))
 
 const toPreloadedWebhookPage = (
 	workspaceId: string,
@@ -723,40 +833,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
 
-	// Names the budget a budget stop came from, read when the stop is written. None blocking means the
-	// session's own spend limit stopped the turn; a workspace that cannot answer names none.
-	const budgetStopOf = (
-		workspaceId: string,
-		agentId: string,
-		sessionId: SessionId,
-		stop: "budget_reached" | "budget_unavailable",
-	): Effect.Effect<BudgetStop | null> =>
-		tenants
-			.forTenant(WorkspaceId.make(workspaceId))
-			.blockingWorkspaceBudget({
-				workspace_id: workspaceId,
-				agent_id: agentId,
-				session_id: sessionId,
-			})
-			.pipe(
-				Effect.map((found): BudgetStop =>
-					found === null
-						? {
-								reason: stop === "budget_reached" ? "limit_reached" : "unpriced_request",
-								budget: null,
-							}
-						: {
-								reason: found.reason,
-								budget: {
-									id: BudgetId.make(found.budget.id),
-									name: found.budget.name,
-									scope_kind: found.budget.scope_kind,
-								},
-							},
-				),
-				Effect.catchDefect(() => Effect.succeed(null)),
-				Effect.orElseSucceed(() => null),
-			)
 	const bus = yield* SessionEventBus
 	const repoClientOpt = yield* Effect.serviceOption(RepoClient)
 	const harnessOpt = yield* Effect.serviceOption(Harness)
@@ -1441,7 +1517,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 				first?.type === "needs_budget_stop"
 					? yield* stub.endTurnSegment({
 							...input,
-							budgetStop: yield* budgetStopOf(workspaceId, first.agentId, sessionId, first.reason),
+							budgetStop: yield* budgetStopOf(
+								tenants,
+								workspaceId,
+								first.agentId,
+								sessionId,
+								first.reason,
+							),
 						})
 					: first
 			if (end === null || end.type === "needs_budget_stop") {
@@ -2640,7 +2722,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const changeContext: SessionRunnerService["changeContext"] = (input) => {
 		const { idempotency } = input
-		const change = executeChangeContext({ sessions, turns: turnExecutor }, input)
+		const change = executeChangeContext({ sessions, tenants, turns: turnExecutor }, input)
 		if (idempotency === undefined) {
 			return withSessionLock(input.session_id, change)
 		}
@@ -3305,7 +3387,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const run = yield* reportToRun(
 				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 				input.session_id,
-				snapshot.state,
+				snapshot.state.spend,
+				isContextChangeRequest(input.request_id) ? undefined : snapshot.state.turn,
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
@@ -3355,7 +3438,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const { settledAt, transition } = settledRequest
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
-			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
+			yield* reportToRun(
+				input.budget_run_id,
+				input.session_id,
+				stateAfter.spend,
+				isContextChangeRequest(input.request_id) ? undefined : stateAfter.turn,
+			)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
 			const budgetSettlement =
@@ -3440,6 +3528,7 @@ export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)
 const executeChangeContext = (
 	deps: {
 		readonly sessions: SessionClientService
+		readonly tenants: Pick<TenantClientService, "forTenant">
 		readonly turns: Pick<TurnExecutorService, "changeContext"> | undefined
 	},
 	input: Parameters<SessionRunnerService["changeContext"]>[0],
@@ -3469,6 +3558,12 @@ const executeChangeContext = (
 			.pipe(Effect.option)
 		if (Option.isNone(changed)) {
 			return { status: "unavailable" as const }
+		}
+		if (changed.value === "budget_reached" || changed.value === "budget_unavailable") {
+			return {
+				status: "spend_refused" as const,
+				by: yield* summaryRefusal(deps, input.session_id, snapshot, changed.value),
+			}
 		}
 		return { status: changed.value }
 	})
@@ -3751,7 +3846,7 @@ export const makeSessionRunnerRemote = (
 		// With a key it runs in the session, which finishes it and keeps the result if the caller is gone.
 		changeContext: (input) =>
 			input.idempotency === undefined
-				? executeChangeContext({ sessions, turns }, input)
+				? executeChangeContext({ sessions, tenants, turns }, input)
 				: sessions.forSession(input.session_id).runnerChangeContext(input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))

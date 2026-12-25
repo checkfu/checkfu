@@ -535,7 +535,7 @@ const agentsCreateCommand = CommandMake(
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
+				"A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -1399,7 +1399,7 @@ const agentsPutByKeyCommand = CommandMake(
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version.",
+				"A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -13041,7 +13041,7 @@ const sessionsCompactCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCompactCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. (accepts flags and/or JSON/YAML on stdin)",
+		"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

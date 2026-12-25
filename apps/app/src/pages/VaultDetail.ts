@@ -15,6 +15,7 @@ import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction, Erasure } from "../effect-ui/ConfirmAction.ts"
+import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
 import { VaultCredentialActions } from "../effect-ui/VaultCredentialActions.ts"
 import {
@@ -366,6 +367,9 @@ export const VaultDetail = Html.component({
 						return $.model
 					}
 					if (message.signedOut) {
+						if (vault !== undefined && $.model.credentialForm !== "unopened") {
+							return $.model
+						}
 						const destination = hrefWith(`/vaults/${encodeURIComponent(vaultId)}`, {
 							connector,
 							server,
@@ -467,6 +471,7 @@ export const VaultDetail = Html.component({
 				? errorOf(h.queries.focusedCredential)
 				: (errorOf(h.queries.credentials) ??
 					(listed?.more._tag === "Failed" ? listed.more.error : undefined))
+			const signedOut = readError?.signedOut === true || loadError?.signedOut === true
 			const from = catalogOrigin(h.props.from, "/vaults")
 			const vaultsPath = from ?? hrefWith("/vaults", { connector: h.props.connector })
 			const back =
@@ -571,7 +576,13 @@ export const VaultDetail = Html.component({
 								.children(
 									`Save the ${connector.name} connection here. Then choose Use with an Agent beside the account.`,
 								),
-					loadError === undefined
+					signedOut
+						? Callout(h, "error", [
+								"Sign in again, then return here. What you entered is still here. ",
+								SignInNewTab(h),
+							])
+						: null,
+					loadError === undefined || signedOut
 						? null
 						: Callout(h, "error", [
 								loadError.message,

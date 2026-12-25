@@ -8,6 +8,7 @@ import type {
 	EvalRunSummary,
 	SessionRunResource,
 } from "@checkfu/sdk/Api"
+import type { UsageGroup } from "../Usage/UsageStore.ts"
 
 /** Whether a case's run has stopped, so its reply can be graded. */
 export const settled = (run: SessionRunResource): boolean =>
@@ -198,24 +199,24 @@ export const caseResult = (input: {
 	}
 }
 
-/** What a case's session spent on model requests, from the usage ledger grouped by session. */
+/** What a case's session spent on model requests, from what the usage ledger holds for that session. */
 export const caseSpend = (
-	groups:
-		| ReadonlyArray<{
-				readonly key: string
-				readonly cost_micro_usd: number
-				readonly unpriced_requests: number
-		  }>
-		| undefined,
-	sessionId: string | null,
+	recorded: Pick<UsageGroup, "cost_micro_usd" | "unpriced_requests"> | undefined,
+	result: Pick<EvalCaseResult, "session_id" | "usage">,
 ): Pick<EvalCaseResult, "cost_micro_usd" | "unpriced_requests"> => {
-	if (sessionId === null) {
+	if (result.session_id === null) {
 		return { cost_micro_usd: null, unpriced_requests: 0 }
 	}
-	const group = groups?.find((one) => one.key === sessionId)
+	if (recorded === undefined) {
+		const { input_tokens = 0, output_tokens = 0 } = result.usage ?? {}
+		// The run used a model and the ledger has no request of it, so the cost is unknown.
+		return input_tokens + output_tokens > 0
+			? { cost_micro_usd: null, unpriced_requests: 1 }
+			: { cost_micro_usd: 0, unpriced_requests: 0 }
+	}
 	return {
-		cost_micro_usd: group?.cost_micro_usd ?? 0,
-		unpriced_requests: group?.unpriced_requests ?? 0,
+		cost_micro_usd: recorded.cost_micro_usd,
+		unpriced_requests: recorded.unpriced_requests,
 	}
 }
 

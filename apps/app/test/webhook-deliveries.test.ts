@@ -6,6 +6,7 @@ import {
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,
 } from "../session-scope.ts"
+import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import type { JsonWebhook, JsonWebhookDelivery } from "../src/api.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
@@ -782,6 +783,41 @@ it("lets operators correct a fresh Webhook registration rejected by the API", as
 		expect(await page.findByRole("region", { name: "Webhook created" })).toBeTruthy()
 		const creates = sent.filter(({ path, method }) => path === "/v1/webhooks" && method === "POST")
 		expect(new Set(creates.map(({ headers }) => headers.get("idempotency-key"))).size).toBe(2)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("finds a webhook event by what it tells and keeps the chosen ones in the list", async () => {
+	stubApi(({ path }) =>
+		path === "/auth/session"
+			? { status: 204, body: null }
+			: { body: { data: [], next_page: null } },
+	)
+	const page = await mountRoute("/webhooks")
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Add webhook" }))
+		const search = await page.findByLabelText("Search events")
+		const offered = () =>
+			[...page.container.querySelectorAll("fieldset label")].map((label) => label.textContent)
+		expect(offered()).toHaveLength(WEBHOOK_EVENT_TYPES.length)
+		expect(page.getByRole("group", { name: "Automation runs" })).toBeTruthy()
+
+		fireEvent.input(search, { target: { value: "fails" } })
+		await waitFor(() =>
+			expect(offered()).toEqual(["automation_run.failed", "session.status_idled"]),
+		)
+		fireEvent.click(page.getByLabelText("automation_run.failed"))
+		fireEvent.input(search, { target: { value: "agent waits" } })
+		await waitFor(() =>
+			expect(offered()).toEqual(["automation_run.failed", "session.status_idled"]),
+		)
+		expect(page.getByLabelText("automation_run.failed")).toHaveProperty("checked", true)
+		expect(page.getByText("Events (1)")).toBeTruthy()
+
+		fireEvent.click(page.getByLabelText("automation_run.failed"))
+		fireEvent.input(search, { target: { value: "no such event" } })
+		expect(await page.findByText("No event matches.")).toBeTruthy()
 	} finally {
 		await page.unmount()
 	}

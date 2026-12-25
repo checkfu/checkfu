@@ -12,7 +12,6 @@ import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.t
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
-import { signInSearch } from "../return-to.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -154,23 +153,10 @@ export const CreateResource = Html.component({
 				const failed = $.evolve({ previous: submission, saving: false, error: message })
 				return submission === null ? failed.emit(Events.ChangedCreate({ pending: false })) : failed
 			},
-			LostSession: ($, { uncertain }) =>
-				uncertain
-					? $.evolve({ saving: false, requiresSignIn: true })
-					: $.evolve({ saving: false }).run(
-							Navigate.make({
-								href: hrefWith(
-									"/sign-in",
-									signInSearch(
-										hrefWith(`/${$.props.kind}/new`, {
-											connector: $.props.connector,
-											server: $.props.server,
-										}),
-									),
-								),
-								replace: true,
-							}),
-						),
+			LostSession: ($, { uncertain }) => {
+				const kept = $.evolve({ saving: false, requiresSignIn: true })
+				return uncertain ? kept : kept.emit(Events.ChangedCreate({ pending: false }))
+			},
 		},
 		view: (h, { name, description, saving, error, requiresSignIn }) => {
 			const { kind, connector } = h.props
