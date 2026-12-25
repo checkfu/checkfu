@@ -4706,11 +4706,18 @@ FROM session_meta WHERE id=1`,
 			if (state.status !== "running" || state.turn !== input.turn) {
 				return { allowed: false, reason: "turn_ended" }
 			}
+			const runLimit = runSpendLimitInTx(input.turn)
+			const allowed: ModelAdmission =
+				runLimit !== undefined ||
+				spend.limitMicroUsd !== undefined ||
+				input.workspace_budget === "guarded"
+					? { allowed: true, capped: true }
+					: { allowed: true }
 			// A repeated begin for a request already started is admitted without counting it again.
 			const existing = runtimeStore.getModelRequest(input.request_id)
 			if (existing !== null) {
 				return existing.status === "started" && existing.turn === input.turn
-					? { allowed: true }
+					? allowed
 					: { allowed: false, reason: "turn_ended" }
 			}
 			// A delivery is either still pending or has advanced the acknowledgment count since the Tenant read.
@@ -4721,7 +4728,6 @@ FROM session_meta WHERE id=1`,
 					"SELECT 1 FROM session_meta WHERE id=1 AND (unpriced_acks != ? OR EXISTS (SELECT 1 FROM tenant_outbox WHERE kind='usage_settlement' AND json_type(payload_json,'$.costMicroUsd')='null'))",
 					input.unpriced_acks ?? 0,
 				) !== undefined
-			const runLimit = runSpendLimitInTx(input.turn)
 			const admission =
 				runLimit === undefined
 					? checkSpendAdmission(spend, stale)
@@ -4743,7 +4749,7 @@ FROM session_meta WHERE id=1`,
 					? {}
 					: { reserved_micro_usd: input.max_cost_micro_usd }),
 			})
-			return { allowed: true }
+			return allowed
 		})
 
 	/** Null once stored, or why the change is refused. */

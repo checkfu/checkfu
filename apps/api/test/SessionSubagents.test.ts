@@ -531,7 +531,7 @@ describe("a session with a model spend limit", () => {
 				return { before, after }
 			}),
 		)
-		expect(answers.before).toEqual({ allowed: true })
+		expect(answers.before).toEqual({ allowed: true, capped: true })
 		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
 	})
 })

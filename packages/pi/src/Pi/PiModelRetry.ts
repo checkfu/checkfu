@@ -6,6 +6,7 @@ import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry"
 import { logWarning } from "../Log.ts"
 import {
+	isUnderSpendCap,
 	providerFailureOf,
 	providerFailureStatus,
 	providerRetryAfterMs,
@@ -63,9 +64,14 @@ const isProviderOutage = (message: AssistantMessage): boolean =>
 const isUnsent = (message: AssistantMessage): boolean =>
 	message.stopReason === "error" && providerFailureOf(message).error_type === "harness_unavailable"
 
-/** The model sent nothing for the turn's idle timeout. */
-const isSilence = (message: AssistantMessage): boolean =>
-	message.stopReason === "error" && providerFailureOf(message).error_type === "model_stream_idle"
+/**
+ * The model sent nothing for the turn's idle timeout, and the request may go out again. Under a spend cap it may not:
+ * what the silent request cost is unknown, so another could pass the cap.
+ */
+const isRepeatableSilence = (message: AssistantMessage): boolean =>
+	message.stopReason === "error" &&
+	providerFailureOf(message).error_type === "model_stream_idle" &&
+	!isUnderSpendCap(message)
 
 const isModelMissing = (message: AssistantMessage): boolean =>
 	message.stopReason === "error" &&
@@ -83,7 +89,7 @@ const isRetryableNotFound = (
  * The wait before retrying `message`, the failed attempt numbered `attempt`, or undefined when it is not retried:
  * only a failure classified retryable, with an HTTP status or a transient transport error, is. A request that never
  * reached the session also is, and once a 404, when the session's model had `answeredBefore`. The first silence is
- * too, unless a backup is left: each one already took the turn's whole idle timeout.
+ * too, unless a backup is left or a spend cap holds the turn: each one already took the turn's whole idle timeout.
  */
 export const modelRetryDelayMs = (
 	message: AssistantMessage,
@@ -97,7 +103,7 @@ export const modelRetryDelayMs = (
 		!(
 			isProviderOutage(message) ||
 			isUnsent(message) ||
-			(firstSilence && isSilence(message)) ||
+			(firstSilence && isRepeatableSilence(message)) ||
 			isRetryableNotFound(message, attempt, answeredBefore)
 		)
 	) {
@@ -170,8 +176,9 @@ const streamErrorEvent = (model: Model<Api>, error: unknown): AssistantMessageEv
 /**
  * Decorates a `MutableModels` registry to retry a request that failed transiently before streaming anything, with
  * jittered exponential backoff that honours `Retry-After`, and then to send it to the turn's next backup model. A
- * silent model is asked once more only when no backup is left. A request that streamed output is never sent again. Each
- * attempt goes through the decorated registry, so each is admitted and recorded on its own.
+ * silent model is asked once more only when no backup is left, and nothing is sent after its silence under a spend cap.
+ * A request that streamed output is never sent again. Each attempt goes through the decorated registry, so each is
+ * admitted and recorded on its own.
  */
 export const retryTransientModelFailures = (
 	models: MutableModels,
@@ -225,14 +232,14 @@ export const retryTransientModelFailures = (
 										!silent && available === undefined,
 									)
 							if (delay !== undefined) {
-								silent ||= isSilence(event.error)
+								silent ||= isRepeatableSilence(event.error)
 								retry = { failed: event.error, delay }
 								continue
 							}
 							if (
 								available !== undefined &&
 								(isProviderOutage(event.error) ||
-									isSilence(event.error) ||
+									isRepeatableSilence(event.error) ||
 									isModelMissing(event.error))
 							) {
 								backup?.moved(model, available, event.error)

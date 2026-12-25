@@ -662,7 +662,7 @@ it("stops every session a blocking budget covers after one of them makes a reque
 						pricing_json: '{"type":"unknown"}',
 					})
 
-				expect(yield* begin(a, "a-1")).toEqual({ allowed: true })
+				expect(yield* begin(a, "a-1")).toEqual({ allowed: true, capped: true })
 				yield* runner.settleModelUsage({
 					session_id: a.id,
 					workspace_id: DEFAULT_WORKSPACE_ID,
@@ -704,7 +704,7 @@ it("stops every session a blocking budget covers after one of them makes a reque
 				expect((yield* call("POST", `/v1/budgets/${budgetId}/resume`)).status).toBe(200)
 
 				const d = yield* running
-				expect(yield* begin(d, "d-1")).toEqual({ allowed: true })
+				expect(yield* begin(d, "d-1")).toEqual({ allowed: true, capped: true })
 				yield* runner.settleModelUsage({
 					session_id: d.id,
 					workspace_id: DEFAULT_WORKSPACE_ID,
@@ -724,7 +724,7 @@ it("stops every session a blocking budget covers after one of them makes a reque
 				expect((yield* call("POST", `/v1/budgets/${budgetId}`, { hard_limit: 2000 })).status).toBe(
 					200,
 				)
-				expect(yield* begin(e, "e-2")).toEqual({ allowed: true })
+				expect(yield* begin(e, "e-2")).toEqual({ allowed: true, capped: true })
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {

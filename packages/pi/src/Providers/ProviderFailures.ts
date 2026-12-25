@@ -215,6 +215,7 @@ const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure =
 }
 
 const PROVIDER_STATUS_DIAGNOSTIC = "checkfu.provider_status"
+const SPEND_CAP_DIAGNOSTIC = "checkfu.spend_cap"
 const PROVIDER_FAILURE_DIAGNOSTIC = "checkfu.provider_failure"
 
 const FAILURE_TYPES: ReadonlySet<string> = new Set<ProviderFailureType>([
@@ -273,6 +274,19 @@ export const withProviderFailure = (message: AssistantMessage, failure: Provider
 		details: { ...failure },
 	})
 }
+
+/** Marks a failed request of a turn that a spend cap holds. */
+export const withSpendCap = (message: AssistantMessage): void => {
+	appendAssistantMessageDiagnostic(message, {
+		type: SPEND_CAP_DIAGNOSTIC,
+		timestamp: Date.now(),
+		details: {},
+	})
+}
+
+/** Tests whether a spend cap holds the turn of a failed request. */
+export const isUnderSpendCap = (message: AssistantMessage): boolean =>
+	message.diagnostics?.some((diagnostic) => diagnostic.type === SPEND_CAP_DIAGNOSTIC) === true
 
 const diagnosticDetails = (message: AssistantMessage, type: string) =>
 	message.diagnostics?.findLast((diagnostic) => diagnostic.type === type)?.details

@@ -38,6 +38,8 @@ type Step =
 	/** The request is refused before any send, as a blocked endpoint is. */
 	| { readonly kind: "unsent"; readonly message: string; readonly before?: () => void }
 	| { readonly kind: "partial"; readonly text: string }
+	/** Nothing at all until the idle limit ends the stream. */
+	| { readonly kind: "silent" }
 	/** Text, and then nothing until the idle limit ends the stream. */
 	| { readonly kind: "silent-after"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
@@ -83,8 +85,11 @@ const run = async (
 		readonly signal?: AbortSignal
 		/** Answer one call first, so the session has had a successful model call. */
 		readonly warm?: boolean
-		/** The session's answer to a request, "lost" when it cannot be reached. Admits every request by default. */
-		readonly begin?: () => "admitted" | "refused" | "lost" | "ended"
+		/**
+		 * The session's answer to a request, "lost" when it cannot be reached and "earlier release" when it does not say
+		 * whether a spend cap applies. Admits every request without a cap by default.
+		 */
+		readonly begin?: () => "admitted" | "capped" | "earlier release" | "refused" | "lost" | "ended"
 		readonly turn?: () => number
 		readonly backups?: BackupModels
 	} = {},
@@ -134,6 +139,10 @@ const run = async (
 				})
 				return
 			}
+			if (step.kind === "silent") {
+				output.push({ type: "error", reason: "error", error: idled(from, []) })
+				return
+			}
 			if (step.kind === "http") {
 				const message = failed(from, `${step.status} ${step.message}`)
 				output.push({ type: "error", reason: "error", error: message })
@@ -179,7 +188,11 @@ const run = async (
 					}
 					return answer === "ended"
 						? { ok: false as const, turn_ended: true as const }
-						: { ok: answer === "admitted" }
+						: answer === "refused"
+							? { ok: false as const }
+							: answer === "earlier release"
+								? { ok: true as const }
+								: { ok: true as const, capped: answer === "capped" }
 				},
 				settle: (input) => {
 					settled.push(input)
@@ -365,6 +378,57 @@ describe("retryTransientModelFailures", () => {
 			expect(result.message.content).toEqual([{ type: "text", text: "Half an ans" }])
 		},
 	)
+
+	it.each([
+		["admitted", false, 2],
+		["admitted", true, 2],
+		["capped", false, 1],
+		["capped", true, 1],
+		["earlier release", false, 1],
+		["earlier release", true, 1],
+	] as const)(
+		"after a silent request that the session answered with %s (backup: %s), sends %i in all",
+		async (answer, backup, sent) => {
+			const moved: Array<string> = []
+			const result = await run([{ kind: "silent" }, { kind: "reply", text: "Answered." }], {
+				begin: () => answer,
+				...(backup
+					? {
+							backups: {
+								current: (from) => from,
+								after: (from) => (moved.length === 0 ? { ...from, id: "backup" } : undefined),
+								moved: (_from, to) => {
+									moved.push(to.id)
+								},
+							},
+						}
+					: {}),
+			})
+			expect(result.requests).toHaveLength(sent)
+			expect(result.settled).toHaveLength(sent)
+			expect(moved).toEqual(backup && sent === 2 ? ["backup"] : [])
+			if (sent === 1) {
+				expect(providerFailureOf(result.message)).toMatchObject({
+					error_type: "model_stream_idle",
+					message: "Nothing came.",
+				})
+			} else {
+				expect(result.message.content).toEqual([{ type: "text", text: "Answered." }])
+			}
+		},
+	)
+
+	it("still retries a 503 under a spend cap", async () => {
+		const result = await run(
+			[
+				{ kind: "http", status: 503, message: "Service unavailable" },
+				{ kind: "reply", text: "Answered." },
+			],
+			{ begin: () => "capped" },
+		)
+		expect(result.requests).toHaveLength(2)
+		expect(result.message.content).toEqual([{ type: "text", text: "Answered." }])
+	})
 
 	it("waits for a session it cannot reach, on the same model, and sends the request once", async () => {
 		const answers = ["lost", "lost", "lost", "admitted"] as const

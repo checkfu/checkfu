@@ -667,6 +667,7 @@ describe("PiSession turn setup", () => {
 	it.each([
 		{
 			name: "asks the same model once more",
+			capped: false,
 			silent: 1,
 			fallbacks: [],
 			asked: ["gpt-4o-mini", "gpt-4o-mini"],
@@ -674,6 +675,7 @@ describe("PiSession turn setup", () => {
 		},
 		{
 			name: "fails when the second request is silent too",
+			capped: false,
 			silent: 2,
 			fallbacks: [],
 			asked: ["gpt-4o-mini", "gpt-4o-mini"],
@@ -687,6 +689,7 @@ describe("PiSession turn setup", () => {
 		},
 		{
 			name: "moves to the backup model",
+			capped: false,
 			silent: 1,
 			fallbacks: [{ provider: "openai", modelId: "gpt-4.1" }],
 			asked: ["gpt-4o-mini", "gpt-4.1"],
@@ -698,10 +701,28 @@ describe("PiSession turn setup", () => {
 				],
 			},
 		},
+		{
+			name: "sends nothing more under a spend cap",
+			capped: true,
+			silent: 1,
+			fallbacks: [],
+			asked: ["gpt-4o-mini"],
+			outcome: { ok: false, error: { error_type: "model_stream_idle" } },
+		},
+		{
+			name: "sends nothing more under a spend cap, even with a backup model",
+			capped: true,
+			silent: 1,
+			fallbacks: [{ provider: "openai", modelId: "gpt-4.1" }],
+			asked: ["gpt-4o-mini"],
+			outcome: { ok: false, error: { error_type: "model_stream_idle" } },
+		},
 	])(
 		"when a model sends nothing, $name",
-		async ({ silent, fallbacks, asked, outcome }) => {
-			const fakeDo = makeTestObjectState(`sess_silent_${silent}_${fallbacks.length}`)
+		async ({ capped, silent, fallbacks, asked, outcome }) => {
+			const fakeDo = makeTestObjectState(
+				`sess_silent_${silent}_${fallbacks.length}_${String(capped)}`,
+			)
 			const requests: Array<string> = []
 			const begun: Array<string> = []
 			const settled: Array<string> = []
@@ -733,6 +754,7 @@ describe("PiSession turn setup", () => {
 					usage: {
 						begin: async (input) => {
 							begun.push(input.request_id)
+							return capped ? "capped" : undefined
 						},
 						settle: async (input) => {
 							settled.push(input.request_id)

@@ -7,6 +7,7 @@ import {
 	retryAfterMs,
 	withProviderFailure,
 	withProviderStatus,
+	withSpendCap,
 } from "../Providers/ProviderFailures.ts"
 import { observeProviderRequests } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence, ProviderRequestObserver } from "../Providers/Runtime.ts"
@@ -222,7 +223,7 @@ export const recordModelRequests = (
 			}
 			try {
 				ensureActive()
-				await recorder.begin(input, signal)
+				const capped = (await recorder.begin(input, signal)) === "capped"
 				admitted = true
 				ensureActive()
 				const source = start(admittedModel, observe)
@@ -242,6 +243,9 @@ export const recordModelRequests = (
 								event.error.errorMessage = `${status} ${failure.message}`
 							}
 							withProviderStatus(event.error, status, retryAfter, failure?.errorType)
+						}
+						if (event.type === "error" && capped) {
+							withSpendCap(event.error)
 						}
 						const counts = countsOf(message)
 						settling = true

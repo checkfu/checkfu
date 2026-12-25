@@ -340,44 +340,60 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		}
 	}, 240_000)
 
-	it("asks a model that sends nothing for the agent's stream idle timeout once more, then ends the turn", async () => {
-		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
-		const prompt = "stalled-stream"
-		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
-			request.lastUserText === prompt ? { kind: "hold" } : scripted(request),
-		)
-		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
-			name: "Stream idle agent",
-			model: TEST_MODEL,
-			stream_idle_timeout_seconds: 5,
-		})
-		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
-			agent: agent.id,
-			environment_id: environmentId,
-		})
-		const startedAt = Date.now()
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage(prompt)] },
-		})
-		expect(sent.status).toBe(200)
-		const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
-		await waitForSession(
-			session.id,
-			(current) => current.status === "idle" && current.turn === 1,
-			60_000,
-		)
-		expect(Date.now() - startedAt).toBeGreaterThanOrEqual(10_000)
-		expect(held.aborted()).toBe(true)
-		const events = await listAllEvents(session.id)
-		expect(events.find((event) => event.type === "session.error")).toMatchObject({
-			error: { type: "model_stream_idle" },
-		})
-		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(2)
-		expect(
-			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
-		).toMatchObject({ stop_reason: { type: "retries_exhausted" } })
-	}, 180_000)
+	it.each([
+		{ cap: "no spend cap", sent: 2, session: {}, run: {} },
+		{
+			cap: "a Session limit",
+			sent: 1,
+			session: { model_spend_limit_micro_usd: 1_000_000 },
+			run: {},
+		},
+		{ cap: "a run cap", sent: 1, session: {}, run: { model_spend_limit_micro_usd: 1_000_000 } },
+	])(
+		"ends a turn whose model stays silent under $cap after $sent requests",
+		async (limits) => {
+			const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
+			const prompt = `stalled-stream under ${limits.cap}`
+			fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
+				request.lastUserText === prompt ? { kind: "hold" } : scripted(request),
+			)
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Stream idle agent",
+				model: TEST_MODEL,
+				stream_idle_timeout_seconds: 5,
+			})
+			const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				...limits.session,
+			})
+			const startedAt = Date.now()
+			const sent = await apiJson(`/v1/sessions/${session.id}/runs`, {
+				method: "POST",
+				body: { prompt, ...limits.run },
+			})
+			expect(sent.status).toBe(201)
+			const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+			await waitForSession(
+				session.id,
+				(current) => current.status === "idle" && current.turn === 1,
+				60_000,
+			)
+			expect(Date.now() - startedAt).toBeGreaterThanOrEqual(limits.sent * 5000)
+			expect(held.aborted()).toBe(true)
+			const events = await listAllEvents(session.id)
+			expect(events.find((event) => event.type === "session.error")).toMatchObject({
+				error: { type: "model_stream_idle" },
+			})
+			expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(
+				limits.sent,
+			)
+			expect(
+				events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+			).toMatchObject({ stop_reason: { type: "retries_exhausted" } })
+		},
+		180_000,
+	)
 
 	it("ends a turn with a refusal once the model repeats the same call and result the agent's limit of times", async () => {
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
