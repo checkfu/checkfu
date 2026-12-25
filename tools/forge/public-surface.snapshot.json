@@ -4420,7 +4420,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "b477d35958725fb4de11b6d8c50aaa2a7643a90ce85a5be527eb32ac62ef0837"
+						"schemaHash": "d118cc9e1a616cfddb94ed60fe34747d2f26be19218bf088621fae583e6c9d8e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4513,7 +4513,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
+						"schemaHash": "692acaaba26c8afd341549d56c04e7e4710a82f09d452600a1b6410f2d7f7823"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13559,7 +13559,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
+						"schemaHash": "692acaaba26c8afd341549d56c04e7e4710a82f09d452600a1b6410f2d7f7823"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13667,7 +13667,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
+						"schemaHash": "692acaaba26c8afd341549d56c04e7e4710a82f09d452600a1b6410f2d7f7823"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13768,7 +13768,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
+						"schemaHash": "692acaaba26c8afd341549d56c04e7e4710a82f09d452600a1b6410f2d7f7823"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13861,7 +13861,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
+						"schemaHash": "692acaaba26c8afd341549d56c04e7e4710a82f09d452600a1b6410f2d7f7823"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13954,7 +13954,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
+						"schemaHash": "692acaaba26c8afd341549d56c04e7e4710a82f09d452600a1b6410f2d7f7823"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

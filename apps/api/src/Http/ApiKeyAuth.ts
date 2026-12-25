@@ -391,11 +391,13 @@ const presentedCredential = (own: string) =>
 const missingScope = (scope: string) =>
 	reject(403, `This API key does not have the ${scope} scope.`)
 
+/** Whether the caller's key has a scope that only part of an answer needs. */
+export const callerMay = (scope: string) =>
+	Effect.map(CallerScopes, (scopes) => scopes === null || scopes.includes(scope))
+
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. */
 export const requireScope = (scope: string) =>
-	Effect.flatMap(CallerScopes, (scopes) =>
-		scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope),
-	)
+	Effect.flatMap(callerMay(scope), (may) => (may ? Effect.void : missingScope(scope)))
 
 /** Refuses an API key the endpoint does not name, or a named key without the operation's scope, before its handler runs. */
 const admit = (

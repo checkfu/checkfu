@@ -12820,11 +12820,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -12854,11 +12856,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -12894,11 +12898,13 @@ export interface PromiseOperationTypes {
 				readonly hard_threshold_reached: boolean
 				readonly blocked_by_unpriced_request: boolean
 				readonly effect?: {
-					readonly daily_average_units: number | null
-					readonly reaches_limit_at: string | null
+					readonly daily_average_units?: number | null
+					readonly reaches_limit_at?: string | null
 					readonly blocks_now: boolean
-					readonly running_sessions: ReadonlyArray<string>
-					readonly running_automation_runs: ReadonlyArray<string>
+					readonly running_session_count: number
+					readonly running_automation_run_count: number
+					readonly running_sessions?: ReadonlyArray<string>
+					readonly running_automation_runs?: ReadonlyArray<string>
 				}
 				readonly created_at: string
 				readonly updated_at: string
@@ -12930,11 +12936,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -12964,11 +12972,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -12998,11 +13008,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -13032,11 +13044,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
