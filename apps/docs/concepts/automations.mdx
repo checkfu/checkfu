@@ -277,6 +277,8 @@ Each answer holds the values a `decide` node exposes: `answer` is the exit it wo
 
 An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
+The error of a failed `http` step names the request's method and host, and never its path, query, headers or body. When a template can change the host, only the reason is given.
+
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
 
 ### Generate text or JSON with a model

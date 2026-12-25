@@ -2604,6 +2604,45 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
+		const rejectSummarySpend = (
+			sessionId: SessionId,
+			workspaceId: WorkspaceId,
+			stop: "budget_reached" | "budget_unavailable",
+		) =>
+			Effect.gen(function* () {
+				const session = yield* existing(sessionId)
+				const blocking = yield* tenants
+					.forTenant(workspaceId)
+					.blockingWorkspaceBudget({
+						workspace_id: workspaceId,
+						agent_id: session.agent_id,
+						session_id: sessionId,
+					})
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (blocking !== null) {
+					return yield* reject(
+						429,
+						blocking.reason === "limit_reached"
+							? `Budget "${blocking.budget.name}" (${blocking.budget.id}) has reached its hard limit, so the summary was not written. Raise its hard_limit or pause it, or wait for its window to end.`
+							: `Budget "${blocking.budget.name}" (${blocking.budget.id}) covers a request of unknown price, so the summary was not written. Pause it, or wait for its window to end.`,
+					)
+				}
+				if (session.model_spend_limit_micro_usd !== null) {
+					return yield* reject(
+						429,
+						stop === "budget_reached"
+							? `Session ${sessionId} has reached its model_spend_limit_micro_usd, so the summary was not written. Raise the limit first.`
+							: `Session ${sessionId} has a model_spend_limit_micro_usd and made a request of unknown price, so the summary was not written. Remove the limit first.`,
+					)
+				}
+				return yield* stop === "budget_reached"
+					? reject(
+							429,
+							`The budget of the automation run that session ${sessionId} belongs to is spent, so the summary was not written.`,
+						)
+					: reject(503, "The session's budgets could not be read. Try again.")
+			})
+
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2640,6 +2679,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
+					case "budget_reached":
+					case "budget_unavailable":
+						return yield* rejectSummarySpend(sessionId, workspaceId, result.status)
 				}
 			})
 
@@ -3114,6 +3156,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
+				// Before the session exists: a repeat of a create that was cut short only finds the session.
+				if (given.experimentId !== undefined) {
+					yield* tenants
+						.forTenant(workspaceId)
+						.recordExperimentSession(given.experimentId, id, given.agent_version)
+				}
 				const opened = yield* runner
 					.openSession({
 						...baseline,
@@ -3163,11 +3211,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					)
 
-				if (given.experimentId !== undefined) {
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, given.agent_version)
-				}
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
