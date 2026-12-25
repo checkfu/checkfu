@@ -20,7 +20,7 @@ export type Uploadable =
 	| ArrayBuffer
 
 export interface UploadFileParams {
-	/** The file's bytes. A file never changes after upload. */
+	/** The file's bytes, or a `Blob`, `File`, `Response` or stream of them, not a path: read a local file first. A file never changes after upload. */
 	readonly body: Uploadable
 	/** Inferred from a `File` name, a read stream's path or a `Response` URL when omitted. */
 	readonly filename?: string | undefined
