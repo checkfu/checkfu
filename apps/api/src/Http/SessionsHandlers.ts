@@ -776,6 +776,10 @@ const serializeSession = (
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 
+const queueFields = <const Reason extends string>(
+	queue: { readonly reason: Reason; readonly position?: number } | null,
+) => ({ queue_reason: queue?.reason ?? null, queue_position: queue?.position ?? null })
+
 const RUNTIME_REFUSALS: Record<Exclude<RuntimeSelection, "selected" | "terminated">, string> = {
 	running: "cannot change runtime while running.",
 	requires_action: "cannot change runtime while a tool action is unanswered.",
@@ -826,6 +830,7 @@ export type DomainSessionEvent = {
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
 	readonly reason?: unknown
+	readonly position?: unknown
 	readonly subagent_session_id?: unknown
 	readonly subagent_turn?: unknown
 	readonly subagent_stop_reason?: unknown
@@ -1334,6 +1339,14 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.status_queued":
+			return {
+				...base,
+				type,
+				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+				reason: "running_session_limit",
+				position: typeof parsed.position === "number" ? parsed.position : 1,
+			}
 		case "session.model_fallback":
 			return {
 				...base,
@@ -2446,6 +2459,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ concurrency: 8 },
 				)
 				return !views.some((child) => child?.status === "running")
+			})
+
+		const queueOf = (sessionId: SessionId) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(yield* CurrentWorkspace)
+				const place = yield* tenant.admissionPlace(sessionId)
+				if (place !== null) {
+					return { reason: "running_session_limit" as const, position: place.position }
+				}
+				const { status } = yield* sessions.forSession(sessionId).getState()
+				return { reason: status === "idle" ? ("held" as const) : ("running_turn" as const) }
 			})
 
 		const storeToken = (
@@ -4694,6 +4718,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									queued: true,
 									content: messageBlocks(item.content, item.images),
 									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
+									...queueFields(null),
 								})
 							}
 							const res = yield* runner.sendUserMessage({
@@ -4737,6 +4762,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								queued: !res.started,
 								content: messageBlocks(item.content, item.images),
 								scheduled_for: null,
+								...(res.queue === undefined ? {} : queueFields(res.queue)),
 							})
 						})
 
@@ -5124,9 +5150,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						// The session lives only as long as the request; its usage stays with the workspace. A keyed
 						// request that died without an answer leaves its session to a repeat, or to the session's own end.
 						return yield* Effect.onExit(answered, (exit) =>
-							key === undefined ||
-							Exit.isSuccess(exit) ||
-							(isFirst && Cause.hasFails(exit.cause))
+							key === undefined || Exit.isSuccess(exit) || (isFirst && Cause.hasFails(exit.cause))
 								? Effect.ignore(runner.deleteSession(sessionId, workspaceId))
 								: Effect.void,
 						)
@@ -5678,6 +5702,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const stub = sessions.forSession(params.session_id)
 					const waiting = yield* stub.listPendingInputs()
 					const scheduled = yield* stub.listScheduledInputs()
+					const queue = waiting.length === 0 ? null : yield* queueOf(params.session_id)
 					const item = (
 						payload: (typeof waiting)[number]["payload"],
 						createdAt: number,
@@ -5692,6 +5717,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							payload.images.length === 0 ? undefined : payload.images,
 						),
 						scheduled_for: scheduledFor === null ? null : DateTime.makeUnsafe(scheduledFor),
+						...queueFields(scheduledFor === null ? queue : null),
 					})
 					return listPage(
 						[

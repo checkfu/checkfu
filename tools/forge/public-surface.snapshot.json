@@ -8344,7 +8344,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "2acba2f11beb3cb3193b1651a0952d049edcf0173c6a8f66df4e6fe408f1cfb9"
+						"schemaHash": "2c92e8c82a0d5c40e4bb15dab5e042c13913082271b581bb4c24636676be3f16"
 					}
 				],
 				"responses": {
@@ -8478,7 +8478,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "01859c797e7e32e007eddba83a7c3e466385ab9e4dd20c811ab155faef9f1244"
+						"schemaHash": "2d452357d4f9c5a5123fd26560c1d06137d3704047bd1172bd9725e5ae830405"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23192,6 +23192,8 @@
 					"id",
 					"is_error",
 					"processed_at",
+					"queue_position",
+					"queue_reason",
 					"queued",
 					"result",
 					"scheduled_for",
@@ -23210,7 +23212,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "8cc1694b0ee754d2be736cb70afa56ad18c52368a7e8e7a98e375123d596147d"
+				"schemaHash": "0cfc4f88d0b5936e135e57dde3f3f8267460f00133e691719885d1e4d6f6871f"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -23241,6 +23243,7 @@
 					"name",
 					"permission_rule",
 					"permission_source",
+					"position",
 					"processed_at",
 					"reason",
 					"rejected",
@@ -23282,6 +23285,7 @@
 					"model_request_start_id",
 					"model_usage",
 					"name",
+					"position",
 					"processed_at",
 					"reason",
 					"result",
@@ -23296,7 +23300,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "9ec5d04483970b3bd1edee11bc2418c26eaaf8469dc99430608aec0ce7a5f16d"
+				"schemaHash": "4af81a10294774a6890ae85b2bf830fdd90235c805a8af57df70aafe78edb80e"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23671,6 +23675,20 @@
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
 				"schemaHash": "986d83c01af576dda4f7d6a68f4ee62897c69f281bfa06059ec2182714fcfa6e"
+			},
+			"session.status_queued": {
+				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
+				"required": [
+					"created_at",
+					"id",
+					"position",
+					"processed_at",
+					"reason",
+					"seq",
+					"turn",
+					"type"
+				],
+				"schemaHash": "8ad973e3528cf0dee9b71e399198134dfb2c9f5abb9fa8b2aaac5fc96f782add"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],
@@ -24570,6 +24588,7 @@
 					"SessionRunStatus",
 					"SessionRunToolCall",
 					"SessionStatusIdleEvent",
+					"SessionStatusQueuedEvent",
 					"SessionStatusRunningEvent",
 					"SessionStatusTerminatedEvent",
 					"SessionStreamEvent",
@@ -25129,6 +25148,7 @@
 					"SessionRunStatus",
 					"SessionRunToolCall",
 					"SessionStatusIdleEvent",
+					"SessionStatusQueuedEvent",
 					"SessionStatusRunningEvent",
 					"SessionStatusTerminatedEvent",
 					"SessionStreamEvent",

@@ -25614,6 +25614,7 @@
 									"session.status_idle",
 									"session.error",
 									"session.model_fallback",
+									"session.status_queued",
 									"session.status_terminated",
 									"session.archived",
 									"session.subagent_idle",
@@ -56770,6 +56771,9 @@
 						"$ref": "#/components/schemas/SessionModelFallbackEvent"
 					},
 					{
+						"$ref": "#/components/schemas/SessionStatusQueuedEvent"
+					},
+					{
 						"$ref": "#/components/schemas/SessionStatusTerminatedEvent"
 					},
 					{
@@ -69892,6 +69896,31 @@
 							}
 						],
 						"description": "When a scheduled message is sent; null for one waiting behind the running turn."
+					},
+					"queue_reason": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["running_turn", "running_session_limit", "held"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. held: another message, because the turn before it was stopped. Null for a scheduled message."
+					},
+					"queue_position": {
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit."
 					}
 				},
 				"required": ["type", "id", "turn", "queued_at", "content"],
@@ -70296,6 +70325,65 @@
 				},
 				"required": ["id", "type", "name", "is_error"],
 				"additionalProperties": false
+			},
+			"SessionStatusQueuedEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session.status_queued"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The turn the message starts once a slot frees."
+					},
+					"reason": {
+						"type": "string",
+						"enum": ["running_session_limit"],
+						"description": "The workspace already runs max_running_sessions sessions."
+					},
+					"position": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The session's place in the workspace's line when the message was sent; 1 is next."
+					}
+				},
+				"required": [
+					"id",
+					"seq",
+					"type",
+					"created_at",
+					"processed_at",
+					"turn",
+					"reason",
+					"position"
+				],
+				"additionalProperties": false,
+				"description": "A message sent with admission queue waits for one of the workspace's running sessions to go idle. session.status_running follows when its turn starts, or a session.error of type admission_timeout after an hour."
 			},
 			"SessionStatusRunningEvent": {
 				"type": "object",
@@ -72720,6 +72808,31 @@
 							}
 						],
 						"description": "When a scheduled message is sent; null for one sent now."
+					},
+					"queue_reason": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["running_turn", "running_session_limit"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. Null when it started a turn, reached the running one, or is scheduled. Absent when the same message was sent before."
+					},
+					"queue_position": {
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit."
 					}
 				},
 				"required": ["type", "id", "processed_at", "turn", "queued", "content"],

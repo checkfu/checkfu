@@ -2113,6 +2113,16 @@ export const SessionEventFields = {
 			description: "What the provider answered, such as model_overloaded_error.",
 		}),
 	},
+	"session.status_queued": {
+		turn: PositiveInt.annotate({ description: "The turn the message starts once a slot frees." }),
+		reason: Schema.Literal("running_session_limit").annotate({
+			description: "The workspace already runs max_running_sessions sessions.",
+		}),
+		position: PositiveInt.annotate({
+			description:
+				"The session's place in the workspace's line when the message was sent; 1 is next.",
+		}),
+	},
 	"session.status_terminated": {},
 	"session.archived": {},
 	"session.subagent_idle": {
