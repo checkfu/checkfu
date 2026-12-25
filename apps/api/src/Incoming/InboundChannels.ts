@@ -107,6 +107,7 @@ import {
 	makePairingCode,
 	MAX_LIVE_PAIRING_CODES,
 	mayTryPairing,
+	pairingCodesIn,
 	shownPairingCode,
 	triesAt,
 	typedPairingCode,
@@ -2027,7 +2028,7 @@ const channelObject = Effect.gen(function* () {
 			/**
 			 * Links the sender of a direct message that is one of the channel's live codes, in one step with
 			 * the code's removal. False leaves the message to be treated as any other: it was no live code,
-			 * or this sender or channel used up the hour's tries.
+			 * or this sender or channel used up the hour's tries. A repeated delivery ends here.
 			 */
 			const pairSender = Effect.fnUntraced(function* (
 				owned: Binding,
@@ -2053,10 +2054,13 @@ const channelObject = Effect.gen(function* () {
 				const replyId = pairingReplyKey(deliveryId)
 				return yield* storage.transaction(
 					Effect.gen(function* () {
+						if ((yield* storage.get(seen)) !== undefined) {
+							yield* record(channelId, "deduplicated", thread, { sender })
+							return true
+						}
 						const live = yield* storage.list<PairingOffer>({ prefix: PAIRING_OFFER })
 						const tries = triesAt(yield* storage.get<PairingTries>(PAIRING_TRIES), now)
 						if (
-							(yield* storage.get(seen)) !== undefined ||
 							(yield* binding) === undefined ||
 							![...live.values()].some(({ expiresAt }) => now < expiresAt) ||
 							!mayTryPairing(tries, sender)
@@ -2096,6 +2100,24 @@ const channelObject = Effect.gen(function* () {
 						return true
 					}),
 				)
+			})
+
+			/** Ends the live codes a message shows to others than the person they were made for. */
+			const endShownCodes = Effect.fnUntraced(function* (channelId: string, text: string) {
+				const shown = pairingCodesIn(text)
+				if (shown.size === 0) {
+					return
+				}
+				const live = yield* storage.list({ prefix: PAIRING_OFFER })
+				if (live.size === 0) {
+					return
+				}
+				for (const code of shown) {
+					const key = yield* pairingOfferKey(digest, channelId, code)
+					if (live.has(key)) {
+						yield* storage.delete(key)
+					}
+				}
 			})
 
 			// Replaces the pressed buttons with the decision; null where the vendor cannot edit.
@@ -4040,6 +4062,7 @@ const channelObject = Effect.gen(function* () {
 							queued = true
 							continue
 						}
+						yield* endShownCodes(owned.channel.id, message.text)
 						let route = admits ? proven : null
 						if (
 							route !== null &&

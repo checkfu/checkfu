@@ -3,7 +3,6 @@ import type { ChannelAddress } from "@checkfu/integrations/channel-messages"
 import type { VaultId } from "@checkfu/sdk/Schemas"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
-import * as Schema from "effect/Schema"
 
 /**
  * The platforms that prove who wrote a direct message: they sign each delivery, or send it with a
@@ -28,9 +27,11 @@ export const vouchesForSender = (type: string) => VOUCHING_CHANNELS.has(type)
 const ALPHABET = "34679BCDFGHJKMNPQRTVWXY"
 const HALF = 4
 const CODE_LENGTH = 2 * HALF
-const isPairingCode = Schema.is(
-	Schema.String.check(Schema.isPattern(new RegExp(`^[${ALPHABET}]{${CODE_LENGTH}}$`, "u"))),
-)
+// Two halves, with the hyphen they are shown with, a space or nothing between them.
+const CODE = `([${ALPHABET}]{${HALF}})[ -]?([${ALPHABET}]{${HALF}})`
+const WHOLE_CODE = new RegExp(`^${CODE}$`, "u")
+// Looks ahead without taking the text, so a half can end one code and start the next.
+const CODE_IN_TEXT = new RegExp(`(?<![0-9A-Z])(?=${CODE}(?![0-9A-Z]))`, "gu")
 
 export const MAX_LIVE_PAIRING_CODES = 100
 export const DEFAULT_PAIRING_SECONDS = 600
@@ -69,15 +70,19 @@ export const makePairingCode = (random: SecureRandom.SecureRandom["Service"]) =>
 /** The code as people are shown it: two halves with a hyphen between them. */
 export const shownPairingCode = (code: string) => `${code.slice(0, HALF)}-${code.slice(HALF)}`
 
-/** The code a message consists of, however its letters and halves were typed; null for any other text. */
+/** The code a message consists of, in either case; null for any other text. */
 export const typedPairingCode = (text: string): string | null => {
-	const typed = text.trim()
-	if (typed.length > CODE_LENGTH + 1) {
-		return null
-	}
-	const code = typed.replace(/[ -]/u, "").toUpperCase()
-	return isPairingCode(code) ? code : null
+	const [, first, second] = WHOLE_CODE.exec(text.trim().toUpperCase()) ?? []
+	return first === undefined || second === undefined ? null : `${first}${second}`
 }
+
+/** Every text in a message that could be a code. */
+export const pairingCodesIn = (text: string): ReadonlySet<string> =>
+	new Set(
+		[...text.toUpperCase().matchAll(CODE_IN_TEXT)].map(
+			([, first = "", second = ""]) => `${first}${second}`,
+		),
+	)
 
 /** The tries of the running hour; an hour starts with its first try. */
 export const triesAt = (tries: PairingTries | undefined, now: number): PairingTries =>

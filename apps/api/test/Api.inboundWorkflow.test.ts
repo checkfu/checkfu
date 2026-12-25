@@ -5680,7 +5680,7 @@ const linkedSlack = ({ api, created, signed, advance, replies }: PendingSlack) =
 const LINKED = "This account is now linked. Send a message to start."
 
 it(
-	"links whoever types a pairing code in a direct message to its vaults, once, and keeps the code nowhere",
+	"links whoever types a pairing code in a direct message, as shown or with a space or nothing for its hyphen, once, and keeps the code nowhere",
 	{ timeout: 90_000 },
 	pendingSlackFixture((slack) =>
 		Effect.gen(function* () {
@@ -5709,7 +5709,8 @@ it(
 			expect((yield* api("POST", `${channel}/pairing_codes`, missing)).status).toBe(400)
 
 			expect(yield* say("UHUMAN", "Hello")).toBe("ignored")
-			// In a room the code is one more message that is not read.
+			// Everyone in a room can read a code written there, so it links nobody.
+			const leaked = yield* pair()
 			const shown = yield* signed(
 				JSON.stringify({
 					type: "event_callback",
@@ -5724,18 +5725,23 @@ it(
 						type: "app_mention",
 						channel: "CROOM",
 						user: "UHUMAN",
-						text: first.code,
+						text: `<@UBOT> ${leaked.code}`,
 						ts: "1750000000.000001",
 					},
 				}),
 			)
 			expect(yield* json(shown)).toEqual({ status: "ignored" })
+			expect(yield* say("UOTHER", leaked.code)).toBe("ignored")
+			const quoted = yield* pair()
+			expect(yield* say("UHUMAN", `My code is ${quoted.code}.`)).toBe("ignored")
+			expect(yield* say("UHUMAN", quoted.code)).toBe("ignored")
 			expect(yield* people).toEqual([])
 
 			const delivery = pendingMessage("1750000000.000002", ` ${typed} `)
 			expect(yield* json(yield* signed(delivery))).toEqual({ status: "accepted" })
 			expect(yield* heard(1)).toEqual([LINKED])
 			expect(yield* people).toEqual([{ sender: "UHUMAN", vault_ids: [vault.id] }])
+			// The platform's second delivery of the code starts no turn: the next answer is to the next message.
 			expect(yield* json(yield* signed(delivery))).toEqual({ status: "accepted" })
 			expect(yield* say("UHUMAN", "Hello again")).toBe("accepted")
 			expect(yield* heard(2)).toEqual(["Reply to Hello again"])
@@ -5743,7 +5749,9 @@ it(
 			// The person who has an account linked leaves the code to the one it was made for.
 			const second = yield* pair()
 			expect(second.code).not.toBe(first.code)
-			expect(yield* say("UHUMAN", second.code)).toBe("accepted")
+			const unused = pendingMessage("1750000000.000003", second.code)
+			expect(yield* json(yield* signed(unused))).toEqual({ status: "accepted" })
+			expect(yield* json(yield* signed(unused))).toEqual({ status: "accepted" })
 			expect(yield* heard(3)).toEqual(["This account is already linked, so the code was not used."])
 			expect(yield* say("UOTHER", second.code)).toBe("accepted")
 			expect(yield* heard(4)).toEqual([LINKED])
@@ -5752,9 +5760,13 @@ it(
 
 			// Of two people who send one code at the same moment, one is linked.
 			const third = yield* pair()
-			const raced = yield* Effect.forEach(["UFOURTH", "UFIFTH"], (user) => say(user, third.code), {
-				concurrency: "unbounded",
-			})
+			const raced = yield* Effect.forEach(
+				["UFOURTH", "UFIFTH"],
+				(user) => say(user, third.code.replace("-", " ")),
+				{
+					concurrency: "unbounded",
+				},
+			)
 			expect(raced.toSorted()).toEqual(["accepted", "ignored"])
 			expect(yield* heard(5)).toEqual([LINKED])
 			expect(yield* people).toHaveLength(3)
@@ -5782,9 +5794,10 @@ it(
 				written.push(yield* Effect.promise(() => told.text()))
 			}
 			const everything = written.join("\n").toUpperCase()
-			for (const { code } of [first, second, third]) {
-				expect(everything).not.toContain(code)
-				expect(everything).not.toContain(code.replace("-", ""))
+			for (const { code } of [first, second, third, leaked, quoted]) {
+				for (const separator of ["-", " ", ""]) {
+					expect(everything).not.toContain(code.replace("-", separator))
+				}
 			}
 		}),
 	),
@@ -5807,6 +5820,8 @@ it(
 			expect(yield* say("UHUMAN", expired.code)).toBe("ignored")
 
 			const held = yield* pair(3600)
+			// Keeps a code to guess at once the sender over the limit has used the other up.
+			yield* pair(3600)
 			for (let guess = 0; guess < 5; guess += 1) {
 				expect(yield* say("UHUMAN", "BBBB-BBBB")).toBe("ignored")
 			}
@@ -5817,10 +5832,12 @@ it(
 			}
 			yield* advance(30 * minute)
 			const later = yield* pair(3600)
-			expect(yield* say("UOTHER", held.code)).toBe("ignored")
+			expect(yield* say("UOTHER", later.code)).toBe("ignored")
 			expect(yield* people).toEqual([])
 			yield* advance(30 * minute + 1)
-			expect(yield* say("UHUMAN", later.code)).toBe("accepted")
+			const fresh = yield* pair()
+			expect(yield* say("UHUMAN", later.code)).toBe("ignored")
+			expect(yield* say("UHUMAN", fresh.code)).toBe("accepted")
 			expect(yield* heard(1)).toEqual([LINKED])
 			expect((yield* people).map(({ sender }) => sender)).toEqual(["UHUMAN"])
 		}),
