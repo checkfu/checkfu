@@ -38,6 +38,7 @@ import {
 	retiredModelMessage,
 } from "@checkfu/pi/providers"
 import {
+	AGENT_FIELD_DEFAULTS,
 	DEFAULT_AGENT_HARNESS,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
@@ -81,6 +82,7 @@ import {
 	decodeHandoffTools,
 	encodeHandoffTools,
 	handoffToolsField,
+	maxToolCallsField,
 	modelFallbacksField,
 } from "../Tenant/TenantResourceHelpers.ts"
 import type {
@@ -283,21 +285,9 @@ type AgentUpdate = Omit<UpdateAgentBody, "target">
 
 /** What an update sends to leave a field as a new agent has it. */
 const NEW_AGENT = {
-	replies_only: false,
+	...AGENT_FIELD_DEFAULTS,
 	system: null,
 	description: null,
-	mcp_servers: [],
-	tools: [],
-	skills: [],
-	subagents: null,
-	requires_action_timeout_seconds: null,
-	git_identity: null,
-	default_model_spend_limit_micro_usd: null,
-	memory_stores: [],
-	turn_timeout_seconds: null,
-	stream_idle_timeout_seconds: null,
-	max_identical_tool_calls: null,
-	handoff_tools: [],
 } satisfies Required<Omit<AgentUpdate, "version" | "name" | "model" | "metadata">>
 
 /** The update that makes an agent what the payload says, clearing what it leaves out. */
@@ -362,6 +352,7 @@ const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 	...(record.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
+	...maxToolCallsField(record.max_tool_calls_per_turn),
 	...handoffToolsField(record.handoff_tools),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	draft: decodeAgentDraft(record.draft_json),
@@ -407,6 +398,7 @@ const agentVersionResource =
 		...(snapshot.max_identical_tool_calls === null
 			? {}
 			: { max_identical_tool_calls: snapshot.max_identical_tool_calls }),
+		...maxToolCallsField(snapshot.max_tool_calls_per_turn),
 		...handoffToolsField(snapshot.handoff_tools),
 		...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 		draft: null,
@@ -928,6 +920,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				named.max_identical_tool_calls === undefined
 					? head.max_identical_tool_calls
 					: named.max_identical_tool_calls
+			const nextMaxToolCallsPerTurn =
+				named.max_tool_calls_per_turn === undefined
+					? head.max_tool_calls_per_turn
+					: named.max_tool_calls_per_turn
 			const nextHandoffTools =
 				named.handoff_tools === undefined
 					? head.handoff_tools
@@ -967,6 +963,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				nextTurnTimeout === head.turn_timeout_seconds &&
 				nextStreamIdleTimeout === head.stream_idle_timeout_seconds &&
 				nextMaxIdenticalToolCalls === head.max_identical_tool_calls &&
+				nextMaxToolCallsPerTurn === head.max_tool_calls_per_turn &&
 				nextHandoffTools === head.handoff_tools &&
 				nextMetadataJson === head.metadata_json
 			if (mode.type === "draft") {
@@ -1009,6 +1006,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				turn_timeout_seconds: nextTurnTimeout,
 				stream_idle_timeout_seconds: nextStreamIdleTimeout,
 				max_identical_tool_calls: nextMaxIdenticalToolCalls,
+				max_tool_calls_per_turn: nextMaxToolCallsPerTurn,
 				handoff_tools: nextHandoffTools,
 				clear_draft: mode.clearDraft,
 				...(mode.experiment ? { experiment: mode.experiment } : {}),
@@ -1076,6 +1074,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				turn_timeout_seconds: turnTimeout,
 				stream_idle_timeout_seconds: streamIdleTimeout,
 				max_identical_tool_calls: maxIdenticalToolCalls,
+				max_tool_calls_per_turn: maxToolCallsPerTurn,
 				handoff_tools: handoffTools,
 			} = normalizeAgentCreateBody(payload)
 			const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
@@ -1112,6 +1111,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					...(maxIdenticalToolCalls === undefined
 						? {}
 						: { max_identical_tool_calls: maxIdenticalToolCalls }),
+					...(maxToolCallsPerTurn === undefined
+						? {}
+						: { max_tool_calls_per_turn: maxToolCallsPerTurn }),
 					...(handoffTools === undefined ? {} : { handoff_tools: handoffTools }),
 					...(metadata === undefined ? {} : { metadata }),
 				},
@@ -1193,6 +1195,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				turn_timeout_seconds: turnTimeout ?? null,
 				stream_idle_timeout_seconds: streamIdleTimeout ?? null,
 				max_identical_tool_calls: maxIdenticalToolCalls ?? null,
+				max_tool_calls_per_turn: maxToolCallsPerTurn ?? null,
 				handoff_tools: encodeHandoffTools(handoffTools ?? []),
 				metadata_json: metadataJson,
 				...(identity.options === undefined

@@ -18,7 +18,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
@@ -220,6 +220,7 @@ const makeSharedAutomationCluster = (
 				publishRevision: (input) => Effect.sync(() => s().publishRevision(input)),
 				archive: (input) => Effect.sync(() => s().archive(input)),
 				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
+				setPauseReason: (reason) => Effect.sync(() => s().setPauseReason(reason)),
 				getConfig: () => Effect.sync(() => s().getConfig()),
 				getRecord: (cursorKeys) => Effect.sync(() => s().getRecord(cursorKeys)),
 				armNextSchedule: () => Effect.void,
@@ -788,6 +789,66 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		}
 	})
 
+	it("cancels every child of a cancelled run, one out of reach at the parent's next ring", async () => {
+		let clockMs = 1_700_004_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const parentId = AutomationId.make("auto_cancelled_parent")
+		const childId = AutomationId.make("auto_cancelled_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "hold",
+			nodes: { hold: { type: "wait", for: 600, then: { out: null } } },
+		})
+		const child = { automation_id: childId }
+		registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: { first: child, second: child },
+					then: { out: null, error: null },
+				},
+			},
+		})
+		let unreachable: string | undefined
+		const status = (id: string) => cluster.getRunEntry(id).controller.store.getRun()?.status
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) =>
+				id === unreachable
+					? { ...cluster.client.forRun(id), getRun: () => Effect.die(new Error("Reset")) }
+					: cluster.client.forRun(id),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, parentId)
+					const { controller } = cluster.getRunEntry(started.run_id)
+					const children = () => {
+						const join = parseRunPosition(controller.store.getDetails().position_json).pending_join
+						return join?.kind === "parallel"
+							? join.branches.flatMap(({ run_id }) => run_id ?? [])
+							: []
+					}
+					yield* waitUntil(
+						() => children().filter((id) => status(id) === "waiting").length === 2,
+						"both children to wait",
+					)
+					const [first = "", second = ""] = children()
+					unreachable = first
+					expect(yield* executor.requestCancel(started.run_id)).toEqual({ cancelled: true })
+					expect([status(first), status(second)]).toEqual(["waiting", "cancelled"])
+
+					unreachable = undefined
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					expect(status(first)).toBe("cancelled")
+				}),
+			{ client },
+		)
+	})
+
 	it("re-drives an unresumed wait via RUN_RECOVERY_JOB_KIND if the initial timeout driver fails", async () => {
 		let clockMs = 1_700_004_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)
@@ -1054,6 +1115,76 @@ describe("Automation run recovery after its driver goes silent", () => {
 			{ client: client.client, harness },
 		)
 	})
+
+	it.each([
+		["child", 1],
+		["parallel", 2],
+	] as const)(
+		"finds the %s run it started when it is cut before it waits for it",
+		async (kind, runs) => {
+			let clockMs = 1_700_008_000_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const childId = AutomationId.make("auto_found_child")
+			const parentId = AutomationId.make("auto_cut_parent")
+			const childStore = cluster.getAutomationStore(childId)
+			registerAutomation(childStore, childId, "Child", {
+				start: "done",
+				nodes: { done: { type: "end", result: "ok" } },
+			})
+			const then = { out: "done", error: null }
+			registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+				start: "sub",
+				nodes: {
+					sub:
+						kind === "child"
+							? { type: "run", automation_id: childId, timeout: 300, then }
+							: {
+									type: "parallel",
+									branches: {
+										first: { automation_id: childId },
+										second: { automation_id: childId },
+									},
+									then,
+								},
+					done: { type: "end", result: "joined" },
+				},
+			})
+			// the parent's Worker is cut as soon as the child's run exists
+			let starts = 0
+			const cut = silencingClient(
+				cluster.client,
+				(method, args) =>
+					method === "patchDetails" &&
+					JSON.stringify(args[0] ?? null).includes("delivery_sealed") &&
+					++starts === 2,
+			)
+			cluster.setRunWrapper(cut.hold)
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const parent = cluster.getRunEntry((yield* startByHand(executor, parentId)).run_id)
+						const children = [1, 2]
+							.slice(0, runs)
+							.map((run) => cluster.getRunEntry(automationRunId(childId, run)))
+						void parent.controller.fireAlarm(clockMs)
+						yield* waitUntil(cut.silenced, "the parent to start its child and be cut")
+						cut.speak()
+						for (const { controller } of [...children, parent, ...children]) {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						}
+						yield* waitUntil(
+							() => parent.controller.store.getRun()?.status === "completed",
+							"the parent to go on",
+						)
+						expect(childStore.getDetails().runs_count).toBe(runs)
+					}),
+				{ client: cut.client },
+			)
+		},
+	)
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
@@ -1528,6 +1659,31 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("finishes a run while its workspace cannot list it", async () => {
+		const clockMs = 1_700_013_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const id = AutomationId.make("auto_unlisted")
+		registerAutomation(cluster.getAutomationStore(id), id, "Unlisted", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, tenantMem }) =>
+				Effect.gen(function* () {
+					vi.spyOn(tenantMem.storeFor(WORKSPACE_ID), "recordListingRows").mockImplementation(() => {
+						throw new Error("Reset")
+					})
+					const { store } = cluster.getRunEntry(
+						(yield* startByHand(executor, id)).run_id,
+					).controller
+					yield* waitUntil(() => store.getRun()?.status === "completed", "the run to end")
+					expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")?.result).toBe("ok")
+				}),
+		)
+	})
+
 	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {
 		let stale = false
 		await withEndedRun(
@@ -1707,12 +1863,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	it("starts one run for a poll page whose cursor could not be saved", async () => {
+	it("starts one run for a poll page whose cursor could not be saved or whose run's start was cut", async () => {
 		const body = { items: [{ id: 1 }], cursor: "page_1" }
 		await withStarts(
 			"auto_poll_cut",
-			({ store, poll, cutCursor }) =>
+			({ store, poll, cutCursor, cutInit, advance }) =>
 				Effect.gen(function* () {
+					cutInit()
+					yield* poll()
+					advance(60_000)
 					cutCursor()
 					expect(Exit.isFailure(yield* Effect.exit(poll()))).toBe(true)
 					yield* poll()

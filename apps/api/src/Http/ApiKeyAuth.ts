@@ -52,13 +52,17 @@ export const AuthenticatedApiKeyWorkspace = Context.Reference<WorkspaceId | null
 )
 
 /**
- * For a caller that used a named API key: asks again whether the key still authenticates, so an answer that stays
- * open, such as an event stream, can end once the key is archived. `null` for every other caller.
+ * For a caller whose key or session token can be withdrawn: asks again whether it still authenticates, so an answer
+ * that stays open, such as an event stream, can end once it does not. `null` for every other caller.
  */
 export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
 	"@checkfu/api/CallerKeyCheck",
 	{ defaultValue: () => null },
 )
+
+// A check that cannot reach the record keeps the answer open: only a refusal ends it.
+const keepUnlessRefused = (check: Effect.Effect<boolean>) =>
+	check.pipe(Effect.catchDefect(() => Effect.succeed(true)))
 
 /** The scopes the authenticated caller's key is limited to; `null` when it may use every one. */
 export const CallerScopes = Context.Reference<ReadonlyArray<string> | null>(
@@ -448,7 +452,7 @@ const authenticationLayer = <R>(
 					}
 					const presented = yield* presentedCredential(Redacted.value(credential))
 					if (presented.startsWith(SESSION_TOKEN_PREFIX)) {
-						const claims = yield* verifySessionToken(presented, endpoint)
+						const { claims, unrevoked } = yield* verifySessionToken(presented, endpoint)
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "session"),
 							Effect.provideService(
@@ -456,6 +460,7 @@ const authenticationLayer = <R>(
 								WorkspaceId.make(claims.tenantId),
 							),
 							Effect.provideService(SessionTokenGrant, claims),
+							Effect.provideService(CallerKeyCheck, keepUnlessRefused(unrevoked)),
 							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
@@ -512,13 +517,15 @@ const authenticationLayer = <R>(
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),
 						Effect.provideService(
 							CallerKeyCheck,
-							// A check that cannot reach the key's record keeps the stream: only a refusal ends it.
-							Effect.map(
-								lookup,
-								(again) =>
-									again.caller === "named" &&
-									(again.scopes === null || again.scopes.includes(operationScope(group, endpoint))),
-							).pipe(Effect.catchDefect(() => Effect.succeed(true))),
+							keepUnlessRefused(
+								Effect.map(
+									lookup,
+									(again) =>
+										again.caller === "named" &&
+										(again.scopes === null ||
+											again.scopes.includes(operationScope(group, endpoint))),
+								),
+							),
 						),
 					)
 				})
