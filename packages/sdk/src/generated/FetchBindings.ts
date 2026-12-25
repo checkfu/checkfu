@@ -2151,14 +2151,20 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: PromiseOperationTypes["evalRuns.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["evalRuns.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "evalRuns.create", method: "POST", path: "/v1/eval_runs", safety: "pre-commit-only" },
+			{
+				id: "evalRuns.create",
+				method: "POST",
+				path: "/v1/eval_runs",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)

@@ -983,11 +983,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "evalRuns_create",
 		title: "Run an eval set",
 		description:
-			"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+			"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 		method: "POST",
 		path: "/v1/eval_runs",
 		readOnly: false,
 		body: "{ eval_set_id: string, eval_set_version?: integer, agent_id: string, agent_version?: integer, environment_id?: string, system?: string }",
+		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: false,
 	},

@@ -7171,33 +7171,33 @@ export class EffectEvalRunsResource {
 		)
 	}
 
-	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createEvalRun">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "createEvalRun">, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "createEvalRun">
 		| WithResponse<EndpointSuccess<"sessions", "createEvalRun">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("evalRuns.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.evalRuns.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.sessions.createEvalRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("sessions", "createEvalRun", params),
 							responseMode: "decoded-and-response",
 						}),

@@ -250,6 +250,7 @@ import {
 	rejectQueueFull,
 	rejectWorkspacePaused,
 	settled,
+	canonicalJsonDigest,
 	sha256Json,
 	toApiError,
 	rejectWorkspaceErasing,
@@ -3178,8 +3179,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const startEvalRun = (workspaceId: WorkspaceId, payload: CreateEvalRunBody) =>
+		const startEvalRun = (
+			workspaceId: WorkspaceId,
+			payload: CreateEvalRunBody,
+			idempotencyKey?: string,
+		) =>
 			Effect.gen(function* () {
+				const key =
+					idempotencyKey === undefined
+						? undefined
+						: {
+								key_hash: yield* sha256Json(digest, [
+									"eval-run-create-key",
+									workspaceId,
+									idempotencyKey,
+								]),
+								fingerprint: yield* canonicalJsonDigest(digest, payload),
+							}
+				if (key !== undefined) {
+					const claim = yield* tenants.forTenant(workspaceId).claimedEvalRun(key)
+					if (!claim.ok) {
+						return yield* reusedKey
+					}
+					if (claim.id !== null) {
+						return yield* readEvalRun(workspaceId, claim.id)
+					}
+				}
 				if (yield* tenants.workspacePaused(workspaceId)) {
 					return yield* rejectWorkspacePaused(workspaceId)
 				}
@@ -3224,18 +3249,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					},
 					{ concurrency: 4 },
 				)
-				yield* tenant.createEvalRun({
-					workspace_id: workspaceId,
-					id: runId,
-					created_at: createdAt,
-					eval_set_id: set.id,
-					eval_set_version: set.version,
-					agent_id: payload.agent_id,
-					agent_version: agentVersion,
-					system_override: payload.system ?? null,
-					cases_json: encodeEvalCaseLaunches(launches),
-				})
-				return yield* readEvalRun(workspaceId, runId)
+				const stored = yield* tenant.createEvalRun(
+					{
+						workspace_id: workspaceId,
+						id: runId,
+						created_at: createdAt,
+						eval_set_id: set.id,
+						eval_set_version: set.version,
+						agent_id: payload.agent_id,
+						agent_version: agentVersion,
+						system_override: payload.system ?? null,
+						cases_json: encodeEvalCaseLaunches(launches),
+					},
+					key,
+				)
+				// A tenant object still on v0.0.9 answers the stored row, which has an id and no ok.
+				if ("error" in stored) {
+					return yield* reusedKey
+				}
+				return yield* readEvalRun(workspaceId, stored.id ?? runId)
 			})
 
 		const suggestionSet = (workspaceId: WorkspaceId, id: string) =>
@@ -5333,10 +5365,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return { id, type: "eval_set_deleted" as const }
 				}).pipe(handled),
 			)
-			.handle("createEvalRun", ({ payload }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) => startEvalRun(workspaceId, payload)).pipe(
-					handled,
-				),
+			.handle("createEvalRun", ({ headers, payload }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					startEvalRun(workspaceId, payload, headers["idempotency-key"]),
+				).pipe(handled),
 			)
 			.handle("suggestInstructions", ({ params, query }) =>
 				Effect.gen(function* () {

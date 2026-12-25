@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema"
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { EvalRunClaim } from "../src/Tenant/TenantEvalStore.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -29,12 +30,13 @@ const call = <A>(
 	method: "GET" | "POST" | "DELETE",
 	path: string,
 	body?: unknown,
+	headers: Readonly<Record<string, string>> = {},
 ) =>
 	Effect.gen(function* () {
 		const res = yield* sendRequest(apiFetch, {
 			method,
 			path,
-			headers: AUTH_HEADERS,
+			headers: { ...AUTH_HEADERS, ...headers },
 			...(body === undefined ? {} : { body }),
 		})
 		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as A }
@@ -1122,7 +1124,9 @@ describe("Eval mistakes", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler
-					yield* body((method, path, payload) => call(fetch, method, path, payload))
+					yield* body((method, path, payload, headers) =>
+						call(fetch, method, path, payload, headers),
+					)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -1133,12 +1137,14 @@ describe("Eval mistakes", () => {
 		readonly id: string
 		readonly status?: string
 		readonly better?: string
+		readonly data?: ReadonlyArray<{ readonly id: string; readonly status: string }>
 		readonly error?: { readonly message: string; readonly code?: string }
 	}
 	type Send = (
 		method: "GET" | "POST" | "DELETE",
 		path: string,
 		body?: unknown,
+		headers?: Readonly<Record<string, string>>,
 	) => Effect.Effect<{ readonly status: number; readonly body: Answer }>
 	const one = (id: string, expected?: string) => ({
 		id,
@@ -1154,15 +1160,19 @@ describe("Eval mistakes", () => {
 				graders: [{ type: "contains" }],
 			})
 			expect(set.status).toBe(201)
-			const start = (more?: {
-				readonly environment_id?: string
-				readonly eval_set_version?: number
-			}) =>
-				send("POST", "/v1/eval_runs", {
-					eval_set_id: set.body.id,
-					agent_id: agent.body.id,
-					...more,
-				})
+			const start = (
+				more?: {
+					readonly environment_id?: string
+					readonly eval_set_version?: number
+				},
+				key?: string,
+			) =>
+				send(
+					"POST",
+					"/v1/eval_runs",
+					{ eval_set_id: set.body.id, agent_id: agent.body.id, ...more },
+					key === undefined ? {} : { "idempotency-key": key },
+				)
 			return { set: set.body.id, start }
 		})
 
@@ -1260,6 +1270,94 @@ describe("Eval mistakes", () => {
 			}),
 		),
 	)
+
+	it(
+		"starts one run for an Idempotency-Key, however often and with whatever since changed it is sent",
+		inWorld((send) =>
+			Effect.gen(function* () {
+				const { set, start } = yield* prepare(send, [one("a", "yes")])
+				const [first, again] = yield* Effect.all([start({}, "nightly-1"), start({}, "nightly-1")], {
+					concurrency: 2,
+				})
+				expect([first.status, again.status]).toEqual([201, 201])
+				expect(again.body.id).toBe(first.body.id)
+
+				yield* send("POST", `/v1/eval_sets/${set}`, { cases: [one("b", "yes")] })
+				yield* send("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+					admission: { new_work: "paused" },
+				})
+				expect(yield* start({}, "nightly-1")).toMatchObject({
+					status: 201,
+					body: { id: first.body.id, eval_set_version: 1 },
+				})
+				expect(yield* start({ eval_set_version: 2 }, "nightly-1")).toMatchObject({
+					status: 409,
+					body: { error: { code: "idempotency_key_reused" } },
+				})
+				yield* send("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+					admission: { new_work: "allowed" },
+				})
+
+				const other = yield* start({}, "nightly-2")
+				expect(other.status).toBe(201)
+				expect(other.body.id).not.toBe(first.body.id)
+				const list = Effect.map(
+					send("GET", `/v1/eval_sets/${set}/runs`),
+					({ body }) => body.data ?? [],
+				)
+				yield* list.pipe(
+					Effect.repeat({
+						times: 200,
+						schedule: Schedule.spaced("25 millis"),
+						until: (runs) => runs.every(({ status }) => status === "completed"),
+					}),
+				)
+				expect((yield* list).map(({ id, status }) => [id, status])).toEqual([
+					[other.body.id, "completed"],
+					[first.body.id, "completed"],
+				])
+				expect(ran.toSorted()).toEqual(["a", "b"])
+			}),
+		),
+	)
+
+	it("starts a run while the tenant object is still on the release that answers the stored row", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "yes", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspace) => {
+								const client = tenants.forTenant(workspace)
+								return {
+									...client,
+									createEvalRun: (input) =>
+										Effect.map(
+											client.createEvalRun(input),
+											({ ok: _, ...row }) => row as EvalRunClaim,
+										),
+								}
+							},
+						}),
+					)
+					const { start } = yield* prepare(
+						(method, path, payload) => call(fetch, method, path, payload),
+						[one("a", "yes")],
+					)
+					const run = yield* start()
+					expect(run.status).toBe(201)
+					expect((yield* settledRun(fetch, run.body.id)).summary.passed).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 
 	it.each(["before", "after"] as const)(
 		"loses no paid case when the request dies just %s the run is stored",

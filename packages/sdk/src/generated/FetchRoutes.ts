@@ -204,7 +204,7 @@ export const environmentsUpdate =
 export const evalRunsCompare =
 	"evalRuns.compare GET /v1/eval_runs/{eval_run_id}/compare 0 with!" as SdkFetchRoute<"evalRuns.compare">
 export const evalRunsCreate =
-	"evalRuns.create POST /v1/eval_runs 24" as SdkFetchRoute<"evalRuns.create">
+	"evalRuns.create POST /v1/eval_runs 26" as SdkFetchRoute<"evalRuns.create">
 export const evalRunsRetrieve =
 	"evalRuns.retrieve GET /v1/eval_runs/{eval_run_id} 0" as SdkFetchRoute<"evalRuns.retrieve">
 export const evalSetsCreate =
