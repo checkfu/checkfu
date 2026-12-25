@@ -39,10 +39,29 @@ it("runs the Dashboard's browser journeys only for a change to the Dashboard or 
 	expect(changesDashboard(["apps/api/src/a-file.ts", "apps/docs/a-page.mdx"])).toBe(false)
 })
 
+it("runs only the lanes that load a changed test or CLI test helper", () => {
+	expect(
+		names(
+			"apps/api/test/Api.sessions.test.ts",
+			"apps/api/test/workerd/SelfHostedRunner.workerd.ts",
+			"apps/cli/test/Cli.apply.test.ts",
+			"packages/pi/test/PiModelRetry.test.ts",
+			"apps/docs/a-page.mdx",
+		),
+	).toEqual([])
+	expect(names("apps/api/test/workerd/TurnBudget.workerd.ts")).toEqual(["turn-budget"])
+	expect(names("apps/cli/test/helpers/ProcessEnv.ts")).toEqual(["pi-and-bundle"])
+	expect(names("apps/cli/test/Cli.apply.test.ts", "apps/app/src/a-file.tsx")).toEqual([
+		"pi-and-bundle",
+	])
+	expect(names("apps/cli/test/Cli.apply.test.ts", "packages/pi/src/index.ts")).toEqual(every)
+})
+
 it("runs every lane for any other change, also beside one that no lane loads", () => {
 	for (const file of [
 		"packages/pi/src/index.ts",
-		"apps/cli/test/helpers/ProcessEnv.ts",
+		"apps/api/test/workerd/MachineImages.ts",
+		"tools/release/Journeys.ts",
 		"bun.lock",
 		"tsconfig.base.json",
 		".github/workflows/a-workflow.yml",

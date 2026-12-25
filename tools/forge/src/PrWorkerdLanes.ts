@@ -30,6 +30,9 @@ const PARTS: ReadonlyArray<ReadonlyArray<string>> = [
 	["release-notes/"],
 ]
 
+/** Tests, and what the CLI's tests share. A lane runs for a change in one only when it loads that very file. */
+const LOADED_BY_NAME = /^apps\/cli\/test\/|\.(?:test|workerd)\.tsx?$/u
+
 /** A change here can alter what the Dashboard's browser journeys see. */
 const DASHBOARD = ["apps/app/", "packages/ui/", "tools/release/Journeys.ts"]
 
@@ -82,8 +85,14 @@ const scan = (file: string): Scan => {
 	return result
 }
 
+const loads = new Map<string, ReadonlySet<string>>()
+
 /** Every file of the repository that a lane reaches. */
 const loadedBy = (testFile: string): ReadonlySet<string> => {
+	const known = loads.get(testFile)
+	if (known !== undefined) {
+		return known
+	}
 	const entry = `apps/api/test/workerd/${testFile}`
 	const loaded = new Set([entry])
 	// Without a fixture, Alchemy starts the whole deployment, dashboard included.
@@ -95,23 +104,25 @@ const loadedBy = (testFile: string): ReadonlySet<string> => {
 			loaded.add(next)
 		}
 	}
+	loads.set(testFile, loaded)
 	return loaded
 }
 
-export const lanesFor = (changed: ReadonlyArray<string>) => {
-	const parts = new Set(
-		changed.map((file) => PARTS.find((part) => part.some((path) => file.startsWith(path)))),
-	)
-	if (parts.size === 0 || parts.has(undefined)) {
-		return LANES
+const reaches = (changed: string, testFile: string) => {
+	if (LOADED_BY_NAME.test(changed)) {
+		return loadedBy(testFile).has(changed)
 	}
-	return LANES.filter(({ file }) => {
-		const loaded = [...loadedBy(file)]
-		return [...parts].some((part) =>
-			part?.some((path) => loaded.some((name) => name.startsWith(path))),
-		)
-	})
+	const part = PARTS.find((paths) => paths.some((path) => changed.startsWith(path)))
+	return (
+		part === undefined ||
+		[...loadedBy(testFile)].some((name) => part.some((path) => name.startsWith(path)))
+	)
 }
+
+export const lanesFor = (changed: ReadonlyArray<string>) =>
+	changed.length === 0
+		? LANES
+		: LANES.filter(({ file }) => changed.some((path) => reaches(path, file)))
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
 	const changed = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD")
