@@ -112,7 +112,7 @@ export const rewrapPlaintextProviderCredentials = (
 	})
 }
 
-export const rewrapPlaintextOAuthClients = (
+const rewrapPlaintextOAuthClients = (
 	sql: CustodySql,
 	encryption: CustodyEncryption,
 ): CustodyRewrapResult => {

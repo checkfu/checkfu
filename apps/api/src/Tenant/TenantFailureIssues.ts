@@ -17,13 +17,13 @@ export type FailureIssueStatus = typeof FailureIssueStatus.Type
 const decodeStatus = Schema.decodeUnknownSync(FailureIssueStatus)
 
 /** How many failures of one error type in one agent version, within a day, open an issue. */
-export const FAILURE_ISSUE_THRESHOLD = 3
+const FAILURE_ISSUE_THRESHOLD = 3
 /** How many of an issue's newest failed runs it shows. */
-export const FAILURE_ISSUE_EXAMPLES = 5
+const FAILURE_ISSUE_EXAMPLES = 5
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** One failed run an issue shows as an example. */
-export interface FailureIssueExample {
+interface FailureIssueExample {
 	readonly run_id: string
 	readonly session_id: string
 	readonly finished_at: number

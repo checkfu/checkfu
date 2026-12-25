@@ -73,7 +73,7 @@ import type {
 } from "./SessionStore.ts"
 
 /** Wire-safe input payload for `SessionDO.runnerSendInitialMessages`. */
-export interface RunnerSendInitialMessagesInput {
+interface RunnerSendInitialMessagesInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly messages: ReadonlyArray<{
@@ -87,7 +87,7 @@ export interface RunnerSendInitialMessagesInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendInitialMessages`. */
-export interface RunnerSendInitialMessagesResult {
+interface RunnerSendInitialMessagesResult {
 	readonly started: boolean
 	readonly turn: number
 	/** Set when the first turn did not start because the workspace runs its limit of sessions. */
@@ -95,7 +95,7 @@ export interface RunnerSendInitialMessagesResult {
 }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserMessage`. */
-export interface RunnerSendUserMessageInput {
+interface RunnerSendUserMessageInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly text: string
@@ -113,7 +113,7 @@ export interface RunnerSendUserMessageInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */
-export type RunnerSendUserMessageResult =
+type RunnerSendUserMessageResult =
 	| {
 			readonly status: "ok"
 			readonly event: SessionEventRow
@@ -131,7 +131,7 @@ export type RunnerSendUserMessageResult =
 	  }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
-export interface RunnerSendSystemMessageInput {
+interface RunnerSendSystemMessageInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly text: string
@@ -140,7 +140,7 @@ export interface RunnerSendSystemMessageInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendSystemMessage`. */
-export type RunnerSendSystemMessageResult =
+type RunnerSendSystemMessageResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow }
 	| { readonly status: "not_found" }
 	| { readonly status: "terminated" }
@@ -148,21 +148,21 @@ export type RunnerSendSystemMessageResult =
 	| { readonly status: "context_full" }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
-export interface RunnerSendUserInterruptInput {
+interface RunnerSendUserInterruptInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly event_id?: string
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserInterrupt`. */
-export type RunnerSendUserInterruptResult =
+type RunnerSendUserInterruptResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow }
 	| { readonly status: "not_found" }
 	| { readonly status: "not_running" }
 	| { readonly status: "terminated" }
 
 /** Wire-safe input payload for `SessionDO.runnerAnswerToolConfirmation`. */
-export interface RunnerAnswerToolConfirmationInput {
+interface RunnerAnswerToolConfirmationInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly tool_use_id: string
@@ -173,14 +173,14 @@ export interface RunnerAnswerToolConfirmationInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerAnswerToolConfirmation`. */
-export type RunnerAnswerToolConfirmationResult =
+type RunnerAnswerToolConfirmationResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
 	| { readonly status: "not_found" }
 	| { readonly status: "not_pending" }
 	| { readonly status: "terminated" }
 
 /** Wire-safe input payload for `SessionDO.runnerReturnCustomToolResult`. */
-export interface RunnerReturnCustomToolResultInput {
+interface RunnerReturnCustomToolResultInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly tool_use_id: string
@@ -208,13 +208,13 @@ export type RunnerReturnCustomToolResultResult =
 	| { readonly status: "terminated" }
 
 /** Wire-safe outcome returned by `SessionDO.runnerWaitForTurnSettlement` (plain JSON snapshot, no `DateTime`). */
-export interface RunnerWaitForTurnSettlementResult {
+interface RunnerWaitForTurnSettlementResult {
 	readonly settled: boolean
 	readonly snapshot: SessionSnapshot | null
 }
 
 /** Wire-safe input payload for `SessionDO.runnerBeginModelUsage`. */
-export interface RunnerBeginModelUsageInput {
+interface RunnerBeginModelUsageInput {
 	readonly session_id: SessionId
 	readonly workspace_id?: WorkspaceId
 	readonly request_id: string
@@ -226,7 +226,7 @@ export interface RunnerBeginModelUsageInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerBeginModelUsage`. */
-export type RunnerBeginModelUsageResult =
+type RunnerBeginModelUsageResult =
 	| { readonly allowed: true }
 	| {
 			readonly allowed: false
@@ -234,7 +234,7 @@ export type RunnerBeginModelUsageResult =
 	  }
 
 /** Wire-safe input payload for `SessionDO.runnerSettleModelUsage`. */
-export interface RunnerSettleModelUsageInput {
+interface RunnerSettleModelUsageInput {
 	readonly session_id: SessionId
 	readonly workspace_id?: WorkspaceId
 	readonly agent_id?: string
@@ -252,13 +252,13 @@ export interface RunnerSettleModelUsageInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSettleModelUsage`. */
-export interface RunnerSettleModelUsageResult {
+interface RunnerSettleModelUsageResult {
 	readonly ok: boolean
 	readonly abortRunaway: boolean
 }
 
 /** A message to hold until its time, as the session's events endpoint received it. */
-export interface ScheduleUserMessageInput {
+interface ScheduleUserMessageInput {
 	readonly input_id: string
 	readonly text: string
 	readonly blocks: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -352,6 +352,7 @@ export type SessionObjectShape = {
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
+	readonly getFirstTurn: () => Effect.Effect<number>
 	readonly readTurnEvents: (
 		turn: number,
 		payloadTypes?: ReadonlyArray<string>,

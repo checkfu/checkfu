@@ -5,7 +5,7 @@ import type { McpRefusal } from "@checkfu/pi/mcp"
 
 export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/pi/mcp"
 
-export interface CredentialLease {
+interface CredentialLease {
 	readonly held: HeldSecret
 	readonly valid: () => boolean
 	readonly rejected?: () => void

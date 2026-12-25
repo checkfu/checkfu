@@ -52,7 +52,7 @@ export class McpEventRunner extends Context.Service<McpEventRunner, McpEventRunn
 	"@checkfu/api/Incoming/McpEventRunner",
 ) {}
 
-export const makeMcpEventRunner = Effect.gen(function* () {
+const makeMcpEventRunner = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const automations = yield* AutomationClient
 	const remote = yield* Effect.serviceOption(McpEventRegistration)

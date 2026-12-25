@@ -12,7 +12,7 @@ import type {
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
 
-export const CUSTODY_TABLES = {
+const CUSTODY_TABLES = {
 	secrets:
 		"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
 	tombstones: "CREATE TABLE IF NOT EXISTS tombstones (credential_id TEXT PRIMARY KEY)",

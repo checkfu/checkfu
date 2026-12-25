@@ -49,7 +49,7 @@ export const workflowText = (bytes: Uint8Array) =>
 	Effect.try({ try: () => decoder.decode(bytes), catch: () => unsupported })
 
 /** Shared with hosts that reserve durable ownership before writing the File. */
-export const workflowFileId = (
+const workflowFileId = (
 	digest: Digest.Digest["Service"],
 	workspace: WorkspaceId,
 	run: string,

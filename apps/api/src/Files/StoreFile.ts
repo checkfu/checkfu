@@ -12,7 +12,7 @@ import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.
 import { FileStore } from "./FileStore.ts"
 import type { FileStoreError, StoredBytes } from "./FileStore.ts"
 
-export interface FileOrigin {
+interface FileOrigin {
 	readonly session_id: string
 	readonly turn: number
 	readonly path: string

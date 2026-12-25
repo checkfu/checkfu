@@ -20,9 +20,9 @@ export type ToolMetricName = BuiltinToolName | "custom" | "mcp"
 
 export type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
 
-export type RejectionAggregate = string
+type RejectionAggregate = string
 
-export type RejectionName = string
+type RejectionName = string
 
 export interface MetricsService {
 	readonly turnFinished: (turn: {

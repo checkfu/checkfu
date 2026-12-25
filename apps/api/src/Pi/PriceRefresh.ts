@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema"
 import { REFRESHED_PRICES_KEY } from "./RefreshedPrices.ts"
 
 /** Where the deployment refreshes model prices from, if anywhere: off unless its operator sets it. */
-export const PriceRefreshSource = Schema.Literals(["off", "openrouter"])
+const PriceRefreshSource = Schema.Literals(["off", "openrouter"])
 
 /** The variable that turns the price refresh on. */
 export const PRICE_REFRESH_ENV = "CHECKFU_PRICE_REFRESH"
