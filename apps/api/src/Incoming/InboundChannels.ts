@@ -81,6 +81,7 @@ import * as Struct from "effect/Struct"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
+import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
@@ -102,6 +103,22 @@ import {
 	sharedChannelDelivery,
 	tokenChannel,
 } from "./CatalogChannels.ts"
+import {
+	ALREADY_LINKED_TEXT,
+	DEFAULT_PAIRING_SECONDS,
+	LINKED_TEXT,
+	makePairingCode,
+	MAX_LIVE_PAIRING_CODES,
+	mayTryPairing,
+	pairingCodesIn,
+	pausedText,
+	shouldTellPaused,
+	shownPairingCode,
+	triesAt,
+	typedPairingCode,
+	vouchesForSender,
+} from "./ChannelPairing.ts"
+import type { PairingOffer, PairingReply, PairingTries } from "./ChannelPairing.ts"
 import {
 	discordActionRequest,
 	discordActionUpdateRequest,
@@ -256,6 +273,14 @@ interface Service {
 		sender: string,
 		vaultIds: ReadonlyArray<VaultId>,
 	) => Effect.Effect<ChannelIdentity | "conflict" | { readonly inactive_vault: string } | null>
+	/** A code that links the sender who types it, or why the channel offers none. */
+	readonly createPairingCode: (
+		id: string,
+		workspace: WorkspaceId,
+		vaultIds: ReadonlyArray<VaultId>,
+		createdBy: string,
+		expiresInSeconds: number | undefined,
+	) => Effect.Effect<CreatedPairingCode>
 	readonly identities: (
 		id: string,
 		workspace: WorkspaceId,
@@ -389,6 +414,7 @@ interface Conversation {
 interface ChannelEvent {
 	readonly id: string
 	readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
+	readonly paired?: true
 	readonly at: number
 	readonly reason?: DeliveryFailure | "queue_full" | "sender_not_admitted" | "not_covered"
 	readonly conversation_id?: string
@@ -444,6 +470,14 @@ interface ChannelPage {
 	readonly data: ReadonlyArray<InboundChannel>
 	readonly next: string | null
 }
+
+type CreatedPairingCode =
+	| { readonly code: string; readonly expiresAt: number }
+	| { readonly inactive_vault: string }
+	| "unvouched"
+	| "sender_vaults"
+	| "too_many"
+	| null
 
 interface IdentityPage {
 	readonly data: ReadonlyArray<ChannelIdentity>
@@ -664,6 +698,9 @@ const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
 const takenKey = (id: string) => `taken:${id}`
 const IDENTITY = "identity:"
+const PAIRING_OFFER = "pairing-code:"
+const PAIRING_TRIES = "pairing-tries"
+const pairingReplyKey = (deliveryId: string) => `pairing-reply:${deliveryId}`
 const EVENT = "event:"
 const EVENT_COUNT = "event-count"
 const EVENT_SEQUENCE = "event-sequence"
@@ -696,6 +733,13 @@ const identityIdOf = (digest: Digest.Digest["Service"], channelId: string, sende
 	Effect.map(
 		sha256Json(digest, ["channel-identity", channelId, sender]),
 		(hash) => `chi_${channelId.slice(4)}${hash.slice(0, 24)}`,
+	)
+
+// The channel's ID in the digest keeps one channel's code from being looked up on another.
+const pairingOfferKey = (digest: Digest.Digest["Service"], channelId: string, code: string) =>
+	Effect.map(
+		sha256Json(digest, ["channel-pairing", channelId, code]),
+		(hash) => `${PAIRING_OFFER}${hash}`,
 	)
 
 const isSender = Schema.is(CreateChannelIdentity.fields.sender)
@@ -951,6 +995,16 @@ const channelObject = Effect.gen(function* () {
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 	const subscription = yield* InboundSubscription
 	const pendingWindow = yield* PendingChannelWindow
+	const auditStore = yield* AuditStore
+
+	/** The audit helpers look their services up when they run, and write nothing where one is missing. */
+	const audited = <A, E>(effect: Effect.Effect<A, E>) =>
+		effect.pipe(
+			Effect.provideService(AuditStore, auditStore),
+			Effect.provideService(TenantClient, tenants),
+			Effect.provideService(Digest.Digest, digest),
+			Effect.provideService(SecureRandom.SecureRandom, random),
+		)
 
 	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
 	const registerWebhook = Effect.fnUntraced(function* (
@@ -1162,6 +1216,7 @@ const channelObject = Effect.gen(function* () {
 		registerWebhook,
 		unregisterWebhook,
 		pendingWindow,
+		audited,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -1186,6 +1241,7 @@ const channelObject = Effect.gen(function* () {
 				registerWebhook,
 				unregisterWebhook,
 				pendingWindow,
+				audited,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -1196,7 +1252,7 @@ const channelObject = Effect.gen(function* () {
 				channelId: string,
 				outcome: ChannelEvent["outcome"],
 				thread: string | undefined,
-				detail: Pick<ChannelEvent, "reason" | "sender" | "session_id"> = {},
+				detail: Pick<ChannelEvent, "paired" | "reason" | "sender" | "session_id"> = {},
 			) {
 				const at = yield* Clock.currentTimeMillis
 				const conversation =
@@ -1331,6 +1387,20 @@ const channelObject = Effect.gen(function* () {
 						),
 				)
 
+			const inactiveVault = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				vaultIds: ReadonlyArray<VaultId>,
+			) {
+				const tenant = tenants.forTenant(workspace)
+				for (const vaultId of vaultIds) {
+					const held = yield* tenant.getVault(vaultId)
+					if (held === null || held.status !== "active" || held.workspace_id !== workspace) {
+						return vaultId
+					}
+				}
+				return null
+			})
+
 			const sendWithBearer = Effect.fnUntraced(function* (
 				owned: Binding,
 				source: string,
@@ -1393,14 +1463,9 @@ const channelObject = Effect.gen(function* () {
 				if (identity === undefined) {
 					return undefined
 				}
-				const tenant = tenants.forTenant(workspaceId)
-				for (const vaultId of identity.vaultIds) {
-					const held = yield* tenant.getVault(vaultId)
-					if (held === null || held.status !== "active" || held.workspace_id !== workspaceId) {
-						return undefined
-					}
-				}
-				return identity
+				return (yield* inactiveVault(workspaceId, identity.vaultIds)) === null
+					? identity
+					: undefined
 			})
 
 			const admitsSender = Effect.fnUntraced(function* (
@@ -1467,14 +1532,16 @@ const channelObject = Effect.gen(function* () {
 					}
 					yield* tenants.directory.registerVaultDirectory(vaultId, workspaceId)
 					if (created.status === "created") {
-						yield* publishVaultEvent(
-							{ webhookEvents, random },
-							{
-								event_type: "vault.created",
-								resource_type: "vault",
-								resource_id: vaultId,
-								workspace_id: workspaceId,
-							},
+						yield* audited(
+							publishVaultEvent(
+								{ webhookEvents, random },
+								{
+									event_type: "vault.created",
+									resource_type: "vault",
+									resource_id: vaultId,
+									workspace_id: workspaceId,
+								},
+							),
 						)
 					}
 					yield* storage.transaction(
@@ -2167,6 +2234,195 @@ const channelObject = Effect.gen(function* () {
 				(key: string) => Effect.orDie(storage.delete(key)),
 			)
 
+			/** One ID for a platform's message, however often it delivers it. */
+			const messageDeliveryId = (
+				{ channel }: Binding,
+				{ thread, deliveryId }: { readonly thread: string; readonly deliveryId: string },
+			) => idempotentId(digest, "event", [channel.id, thread, deliveryId])
+
+			const answerPairing: Callback.Callback<string> = yield* Callback.makeCallback(
+				"answerChannelPairing",
+				(key: string) =>
+					Effect.orDie(
+						hold.withPermits(1)(
+							Effect.gen(function* () {
+								const job = yield* storage.get<PairingReply>(key)
+								if (job?.linked !== undefined) {
+									const { linked, ...answer } = job
+									yield* audited(
+										appendWorkspaceAudit({
+											workspace_id: linked.workspaceId,
+											action: "channel_identity.created",
+											actor_id: linked.createdBy,
+											resource_id: linked.identityId,
+											detail: {
+												channel_id: linked.channelId,
+												sender: linked.sender,
+												vault_ids: linked.vaultIds,
+												paired: true,
+											},
+										}),
+									)
+									yield* storage.put(key, answer)
+								}
+								const owned = yield* binding
+								const route = owned === undefined ? null : replyRoute(owned)
+								if (job !== undefined && owned !== undefined && route !== null) {
+									yield* deliverText(
+										owned,
+										route,
+										job.thread,
+										job.address,
+										job.text,
+										`channel:${owned.channel.id}:${key}`,
+										[owned.channel.id, key],
+									).pipe(Effect.catchDefect(() => Effect.void))
+								}
+								yield* storage.delete(key)
+							}),
+						),
+					),
+			)
+
+			const answerPairingSoon = Effect.fnUntraced(function* (
+				deliveryId: string,
+				reply: PairingReply,
+			) {
+				const key = pairingReplyKey(deliveryId)
+				yield* storage.put(key, reply)
+				yield* answerPairing.schedule(key, { after: "1 second", payload: key })
+			})
+
+			/**
+			 * Links the sender of a direct message that is one of the channel's live codes, in one step with
+			 * the code's removal. "unread" leaves the message to be treated as any other, since it was no
+			 * live code; "paused" drops it, since this sender or channel used up the hour's tries. A repeated
+			 * delivery ends here.
+			 */
+			const pairSender = Effect.fnUntraced(function* (
+				owned: Binding,
+				sender: string,
+				code: string,
+				{
+					deliveryId,
+					thread,
+					address,
+				}: Pick<DeliveryJob, "deliveryId" | "thread"> & { readonly address: ChannelAddress },
+				now: number,
+			) {
+				const { id: channelId, sender_vaults } = owned.channel
+				if (sender_vaults !== undefined || !vouchesForSender(owned.channel.type)) {
+					return "unread" as const
+				}
+				const seen = seenKey(deliveryId)
+				const pausedOr = <A, E, R>(read: (tries: PairingTries) => Effect.Effect<A, E, R>) =>
+					storage.transaction(
+						Effect.gen(function* () {
+							if ((yield* storage.get(seen)) !== undefined) {
+								yield* record(channelId, "deduplicated", thread, { sender })
+								return "taken" as const
+							}
+							const tries = triesAt(yield* storage.get<PairingTries>(PAIRING_TRIES), now)
+							if (mayTryPairing(tries, sender)) {
+								return yield* read(tries)
+							}
+							yield* record(channelId, "ignored", undefined, { sender })
+							if ((yield* binding) !== undefined && shouldTellPaused(tries, sender)) {
+								yield* storage.put(PAIRING_TRIES, {
+									...tries,
+									told: [...tries.told, sender],
+								} satisfies PairingTries)
+								yield* answerPairingSoon(deliveryId, {
+									text: pausedText(tries, now),
+									thread,
+									address,
+								})
+							}
+							return "paused" as const
+						}),
+					)
+				// Before the code is looked up: a paused sender learns nothing about it.
+				const early = yield* pausedOr(() => Effect.succeed(null))
+				if (early !== null) {
+					return early
+				}
+				const offerKey = yield* pairingOfferKey(digest, channelId, code)
+				const offer = yield* storage.get<PairingOffer>(offerKey)
+				const usable =
+					offer !== undefined && (yield* inactiveVault(owned.workspaceId, offer.vaultIds)) === null
+				const identityId = yield* identityIdOf(digest, channelId, sender)
+				return yield* pausedOr((tries) =>
+					Effect.gen(function* () {
+						const live = yield* storage.list<PairingOffer>({ prefix: PAIRING_OFFER })
+						if (
+							(yield* binding) === undefined ||
+							![...live.values()].some(({ expiresAt }) => now < expiresAt)
+						) {
+							return "unread" as const
+						}
+						const held = live.get(offerKey)
+						const matches = usable && held !== undefined && now < held.expiresAt
+						const linked = (yield* storage.get(identityKey(identityId))) !== undefined
+						if (!matches || linked) {
+							yield* storage.put(PAIRING_TRIES, {
+								...tries,
+								senders: [...tries.senders, sender],
+							} satisfies PairingTries)
+						}
+						if (!matches) {
+							return "unread" as const
+						}
+						yield* storage.put(seen, true)
+						yield* forget.schedule(seen, { after: "1 day", payload: seen })
+						if (linked) {
+							yield* answerPairingSoon(deliveryId, { text: ALREADY_LINKED_TEXT, thread, address })
+							return "taken" as const
+						}
+						const { vaultIds, createdBy } = held
+						yield* storage.delete(offerKey)
+						yield* storage.put(identityKey(identityId), {
+							id: identityId,
+							sender,
+							vaultIds,
+							createdAt: now,
+						} satisfies ChannelIdentity)
+						yield* record(channelId, "received", thread, { sender, paired: true })
+						yield* answerPairingSoon(deliveryId, {
+							text: LINKED_TEXT,
+							thread,
+							address,
+							linked: {
+								workspaceId: owned.workspaceId,
+								channelId,
+								identityId,
+								sender,
+								vaultIds,
+								createdBy,
+							},
+						})
+						return "taken" as const
+					}),
+				)
+			})
+
+			/** Ends the live codes a message shows to others than the person they were made for. */
+			const endShownCodes = Effect.fnUntraced(function* (channelId: string, text: string) {
+				const shown = pairingCodesIn(text)
+				if (shown.size === 0) {
+					return
+				}
+				const live = yield* storage.list({ prefix: PAIRING_OFFER })
+				if (live.size === 0) {
+					return
+				}
+				for (const code of shown) {
+					const key = yield* pairingOfferKey(digest, channelId, code)
+					if (live.has(key)) {
+						yield* storage.delete(key)
+					}
+				}
+			})
+
 			// Replaces the pressed buttons with the decision; null where the vendor cannot edit.
 			const updatePrompt = Effect.fnUntraced(function* (
 				owned: Binding,
@@ -2400,6 +2656,11 @@ const channelObject = Effect.gen(function* () {
 					return null
 				}
 				const holder = yield* holderOf(owned, job.thread)
+				// Its session hears each message as the person who wrote it, so one that names nobody is left out.
+				if (holder !== null && job.sender === undefined) {
+					yield* record(owned.channel.id, "ignored", job.thread, { reason: "sender_not_admitted" })
+					return null
+				}
 				const session = holder ?? (yield* sessionFor(owned, job))
 				if (session === "retry") {
 					return "retry"
@@ -4134,7 +4395,28 @@ const channelObject = Effect.gen(function* () {
 							continue
 						}
 						const admits = yield* admitsSender(owned, message.sender)
-						let route = admits ? deliveryRoute(owned.channel, source, event, message) : null
+						const proven = deliveryRoute(owned.channel, source, event, message)
+						const code = message.kind === "direct" ? typedPairingCode(message.text) : null
+						if (
+							proven !== null &&
+							code !== null &&
+							isSender(message.sender) &&
+							(admits || owned.channel.senders?.type === "linked")
+						) {
+							const pairing = yield* pairSender(
+								owned,
+								message.sender,
+								code,
+								{ ...proven, deliveryId: yield* messageDeliveryId(owned, proven) },
+								now,
+							)
+							if (pairing !== "unread") {
+								queued ||= pairing === "taken"
+								continue
+							}
+						}
+						yield* endShownCodes(owned.channel.id, message.text)
+						let route = admits ? proven : null
 						if (
 							route !== null &&
 							owned.channel.application_id === undefined &&
@@ -4176,14 +4458,9 @@ const channelObject = Effect.gen(function* () {
 						]
 							.filter((line) => line !== "")
 							.join("\n")
-						const deliveryId = yield* idempotentId(digest, "event", [
-							owned.channel.id,
-							route.thread,
-							route.deliveryId,
-						])
 						const result = yield* enqueue(
 							{
-								deliveryId,
+								deliveryId: yield* messageDeliveryId(owned, route),
 								thread: route.thread,
 								text,
 								receivedAt: now,
@@ -4261,12 +4538,9 @@ const channelObject = Effect.gen(function* () {
 				if (owned?.workspaceId !== workspace) {
 					return null
 				}
-				const tenant = tenants.forTenant(workspace)
-				for (const vaultId of vaultIds) {
-					const held = yield* tenant.getVault(vaultId)
-					if (held === null || held.status !== "active" || held.workspace_id !== workspace) {
-						return { inactive_vault: vaultId }
-					}
+				const inactive = yield* inactiveVault(workspace, vaultIds)
+				if (inactive !== null) {
+					return { inactive_vault: inactive }
 				}
 				const identity: ChannelIdentity = {
 					id: yield* identityIdOf(digest, owned.channel.id, sender),
@@ -4285,6 +4559,53 @@ const channelObject = Effect.gen(function* () {
 						}
 						yield* storage.put(key, identity)
 						return identity
+					}),
+				)
+			})
+
+			const createPairingCode = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				vaultIds: ReadonlyArray<VaultId>,
+				createdBy: string,
+				expiresInSeconds: number = DEFAULT_PAIRING_SECONDS,
+			) {
+				const owned = yield* binding
+				if (owned?.workspaceId !== workspace) {
+					return null
+				}
+				if (!vouchesForSender(owned.channel.type)) {
+					return "unvouched" as const
+				}
+				if (owned.channel.sender_vaults !== undefined) {
+					return "sender_vaults" as const
+				}
+				const inactive = yield* inactiveVault(workspace, vaultIds)
+				if (inactive !== null) {
+					return { inactive_vault: inactive }
+				}
+				const code = yield* makePairingCode(random)
+				const key = yield* pairingOfferKey(digest, owned.channel.id, code)
+				const now = yield* Clock.currentTimeMillis
+				const expiresAt = now + expiresInSeconds * 1000
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) === undefined) {
+							return null
+						}
+						const live = yield* storage.list({ prefix: PAIRING_OFFER })
+						if (live.size >= MAX_LIVE_PAIRING_CODES) {
+							return "too_many" as const
+						}
+						yield* storage.put(key, {
+							vaultIds: [...new Set(vaultIds)],
+							expiresAt,
+							createdBy,
+						} satisfies PairingOffer)
+						yield* forget.schedule(key, {
+							after: Duration.seconds(expiresInSeconds),
+							payload: key,
+						})
+						return { code: shownPairingCode(code), expiresAt } satisfies CreatedPairingCode
 					}),
 				)
 			})
@@ -4765,9 +5086,11 @@ const channelObject = Effect.gen(function* () {
 											}
 											yield* storage.put(REVOKED, workspace)
 											yield* storage.delete(BINDING)
-											const linked = yield* storage.list({ prefix: IDENTITY })
-											for (const key of linked.keys()) {
-												yield* storage.delete(key)
+											for (const prefix of [IDENTITY, PAIRING_OFFER, PAIRING_TRIES]) {
+												const linked = yield* storage.list({ prefix })
+												for (const key of linked.keys()) {
+													yield* storage.delete(key)
+												}
 											}
 											if (owned.resource?.receipt !== undefined) {
 												yield* queueResourceCleanup(
@@ -4842,6 +5165,15 @@ const channelObject = Effect.gen(function* () {
 					sender: string,
 					vaultIds: ReadonlyArray<VaultId>,
 				) => reportDefects(Effect.orDie(createIdentity(workspace, sender, vaultIds))),
+				createPairingCode: (
+					workspace: WorkspaceId,
+					vaultIds: ReadonlyArray<VaultId>,
+					createdBy: string,
+					expiresInSeconds: number | undefined,
+				) =>
+					reportDefects(
+						Effect.orDie(createPairingCode(workspace, vaultIds, createdBy, expiresInSeconds)),
+					),
 				identities: (workspace: WorkspaceId, after: string | undefined, limit: number) =>
 					reportDefects(Effect.orDie(identities(workspace, after, limit))),
 				identity: (workspace: WorkspaceId, identityId: string) =>
@@ -5062,6 +5394,16 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<IdentityPage | null>(objects, id, "identities", workspace, after, limit),
 			identity: (id, workspace, identityId) =>
 				callPlacedObject<ChannelIdentity | null>(objects, id, "identity", workspace, identityId),
+			createPairingCode: (id, workspace, vaultIds, createdBy, expiresInSeconds) =>
+				callPlacedObject<CreatedPairingCode>(
+					objects,
+					id,
+					"createPairingCode",
+					workspace,
+					vaultIds,
+					createdBy,
+					expiresInSeconds,
+				),
 			deleteIdentity: (id, workspace, identityId) =>
 				callPlacedObject<boolean>(objects, id, "deleteIdentity", workspace, identityId),
 			send: (id, workspace, conversationId, text, agentId, takeFor) =>

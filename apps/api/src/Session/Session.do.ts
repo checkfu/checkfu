@@ -1089,6 +1089,8 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	// A stream drops a live row that is not above its cursor, so rows must be published in commit order:
+	// call this after the commit with nothing awaited in between except storage.
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -2425,7 +2427,10 @@ export const makeSessionObjectController = (
 				if (outcome.allowed) {
 					return { ok: true as const }
 				}
-				return outcome.reason === "not_found" || outcome.reason === "turn_ended"
+				if (outcome.reason === "turn_ended") {
+					return { ok: false as const, turn_ended: true as const }
+				}
+				return outcome.reason === "not_found"
 					? { ok: false as const }
 					: { ok: false as const, stop_reason: outcome.reason }
 			}).pipe(Effect.orElseSucceed(() => ({ ok: false as const }))),

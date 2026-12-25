@@ -74,6 +74,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
 import {
 	forkBackground,
 	isInsideWorkerRequest,
@@ -283,6 +284,8 @@ export interface SessionRunnerService {
 			readonly actor?: string
 			readonly traceparent?: string
 		}>
+		/** The JSON Schema the first turn's reply must match. */
+		readonly output?: TurnOutputContract
 	}) => Effect.Effect<{
 		readonly started: boolean
 		readonly turn: number
@@ -2027,6 +2030,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (turnCtx.limited !== null) {
 						return { limited: turnCtx.limited }
 					}
+					const { output } = input
+					if (output !== undefined) {
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							output_contracts: { [String(state.turn + 1)]: output },
+						}))
+					}
 					const transition = yield* stub.applyAction({
 						type: "start_turn",
 						runId: yield* nextUuid(),
@@ -3442,6 +3452,11 @@ const executeForkSession = (
 				? sourceExt.model_spend_limit_micro_usd
 				: (input.model_spend_limit_micro_usd ?? undefined)
 		const keptTurn = firstPage.endedTurnAtSeq
+		// A fork takes its files from the cut and its mounts from now. With older files, a save would put
+		// back what its source has replaced since.
+		const filesAreCurrent =
+			(input.at_seq === undefined || input.at_seq === firstPage.latestSeq) &&
+			keptTurn === firstPage.turnAtSeq
 		const published = (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
 		let initializedByThisCall = false
 		// A fork that fails before it is published is undone by its own object, which retries what fails.
@@ -3554,7 +3569,11 @@ const executeForkSession = (
 					input.configuration === undefined
 						? sourceDetails.overrides_json
 						: input.configuration.overrides_json,
-				resources: decodeSessionResourcesJson(sourceDetails.resources_json),
+				resources: decodeSessionResourcesJson(sourceDetails.resources_json).map((resource) =>
+					resource.type === "artifact" && !filesAreCurrent
+						? Struct.omit(resource, ["access", "older_copies"])
+						: resource,
+				),
 				mcp_server_credentials:
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,

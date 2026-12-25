@@ -451,11 +451,52 @@ function resourceFields<M>(
 				event._tag === "Chosen" ? change({ ...draft, artifactId: event.id }) : undefined,
 		}),
 		mountNotice(h, draft, check, retry),
-		text(h, `${id}-version`, "Version", draft.version, (version) => change({ ...draft, version }), {
-			type: "number",
-			min: "1",
-			description: "Defaults to the current version.",
-		}),
+		draft.type === "artifact"
+			? Field(
+					h,
+					{
+						id: `${id}-access`,
+						label: "Access",
+						...(draft.access === undefined
+							? {}
+							: {
+									description:
+										"The agent can save changed files as the Artifact's next version. Starts from the current version.",
+								}),
+					},
+					(attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(draft.access ?? "read_only")
+							.on("change", ({ value }) => {
+								const { access: _, ...mounted } = draft
+								return change(
+									value === "read_write"
+										? { ...mounted, version: "", access: "read_write" }
+										: mounted,
+								)
+							})
+							.children(
+								h.option.attr("value", "read_only").children("Read only"),
+								h.option.attr("value", "read_write").children("Read and write"),
+							),
+					],
+				)
+			: null,
+		draft.type === "artifact" && draft.access !== undefined
+			? null
+			: text(
+					h,
+					`${id}-version`,
+					"Version",
+					draft.version,
+					(version) => change({ ...draft, version }),
+					{
+						type: "number",
+						min: "1",
+						description: "Defaults to the current version.",
+					},
+				),
 		draft.type !== "artifact"
 			? null
 			: text(

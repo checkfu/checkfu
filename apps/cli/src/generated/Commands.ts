@@ -3573,6 +3573,14 @@ const automationRunsRerunCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "items",
+			flagName: "items",
+			wireName: "items",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -3593,6 +3601,12 @@ const automationRunsRerunCommand = CommandMake(
 		start: FlagString("start").pipe(
 			FlagWithDescription(
 				"The node to run from; left out, the workflow's entry or its one default agent node.",
+			),
+			FlagOptional,
+		),
+		items: FlagLiterals("items", ["failed"]).pipe(
+			FlagWithDescription(
+				"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd.",
 			),
 			FlagOptional,
 		),
@@ -10253,6 +10267,68 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a channel identity"))
 
+const inboundChannelsPairingCodesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:pairing-codes create",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "create_pairing_code",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsPairingCodesCreateCommand = CommandMake(
+	"create",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Channel ID"),
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsPairingCodesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const issuesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "issues list",
 	apiGroup: "sessions",
@@ -12203,6 +12279,181 @@ const providerCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const runsBatchCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "runs batch",
+	apiGroup: "automations",
+	apiEndpoint: "createBatchRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "items",
+			flagName: "items",
+			wireName: "items",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "outputSchema",
+			flagName: "output-schema",
+			wireName: "output_schema",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "concurrency",
+			flagName: "concurrency",
+			wireName: "concurrency",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "timeout",
+			flagName: "timeout",
+			wireName: "timeout",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "itemSpendLimitMicroUsd",
+			flagName: "item-spend-limit-micro-usd",
+			wireName: "item_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const runsBatchCommand = CommandMake(
+	"batch",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				'Name of the automation that keeps the batch, "Batch run" when left out.',
+			),
+			FlagOptional,
+		),
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The Environment of each item's Session."),
+			FlagOptional,
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription(
+				"Required. The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step.",
+			),
+			FlagOptional,
+		),
+		items: FlagString("items").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The items, each a JSON value. Together they take up to 64 KiB as JSON. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		outputSchema: FlagString("output-schema").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		concurrency: FlagInt("concurrency").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many items' Sessions run at once; 10 when absent. The next item starts as one finishes.",
+			),
+			FlagOptional,
+		),
+		timeout: FlagInt("timeout").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("How many seconds an item's Session may take, 3600 when left out."),
+			FlagOptional,
+		),
+		itemSpendLimitMicroUsd: FlagInt("item-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items.",
+			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(runsBatchCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "runs create",
 	apiGroup: "sessions",
@@ -12988,7 +13239,9 @@ const sessionsForkCommand = CommandMake(
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagWithDescription(
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -13018,7 +13271,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -18382,6 +18635,7 @@ export const buildGeneratedResourceCommands = <
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundChannelsPairingCodesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const IssuesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18443,6 +18697,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
+	readonly "inbound-channels:pairing-codes"?: InboundChannelsPairingCodesExtras
 	readonly issues?: IssuesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
@@ -18792,6 +19047,13 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["inbound-channels:identities"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("inbound-channels:pairing-codes").pipe(
+			CommandWithDescription("Make codes people type to link themselves to vaults"),
+			CommandWithSubcommands([
+				inboundChannelsPairingCodesCreateCommand,
+				...(extras?.["inbound-channels:pairing-codes"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("issues").pipe(
 			CommandWithDescription("List failure issues and mark them resolved or ignored"),
 			CommandWithSubcommands([
@@ -18881,6 +19143,7 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("runs").pipe(
 			CommandWithDescription("List workspace runs or run a prompt without keeping a session"),
 			CommandWithSubcommands([
+				runsBatchCommand,
 				runsCreateCommand,
 				runsListCommand,
 				...(extras?.["runs"] ?? ([] as const)),

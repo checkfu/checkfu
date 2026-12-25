@@ -6,6 +6,7 @@ import {
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import * as Effect from "effect/Effect"
+import type * as Schema from "effect/Schema"
 import { reject } from "./HttpHelpers.ts"
 import {
 	isSessionAutomationAddress,
@@ -17,6 +18,24 @@ import {
 	mcpAddressAllowed,
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
+
+export const checkOutputSchema = (outputSchema: Schema.JsonObject, name = "output_schema") =>
+	Effect.gen(function* () {
+		const [fault] = yield* (yield* CustomToolFaults)(
+			[{ name: "output_schema", input_schema: outputSchema }],
+			[],
+		).pipe(
+			Effect.catchTag("CustomToolsUncheckable", () =>
+				reject(503, `The ${name} could not be checked. Try again.`),
+			),
+		)
+		if (fault !== null && fault !== undefined) {
+			return yield* reject(
+				400,
+				`${name} is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
+			)
+		}
+	})
 
 export const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {

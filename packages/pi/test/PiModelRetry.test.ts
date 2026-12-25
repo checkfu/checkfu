@@ -31,7 +31,7 @@ type Step =
 	  }
 	| { readonly kind: "reply"; readonly text: string }
 	/** The request is refused before any send, as a blocked endpoint is. */
-	| { readonly kind: "unsent"; readonly message: string }
+	| { readonly kind: "unsent"; readonly message: string; readonly before?: () => void }
 	| { readonly kind: "partial"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
 	| {
@@ -67,7 +67,8 @@ const run = async (
 		/** Answer one call first, so the session has had a successful model call. */
 		readonly warm?: boolean
 		/** The session's answer to a request, "lost" when it cannot be reached. Admits every request by default. */
-		readonly begin?: () => "admitted" | "refused" | "lost"
+		readonly begin?: () => "admitted" | "refused" | "lost" | "ended"
+		readonly turn?: () => number
 		readonly backups?: BackupModels
 	} = {},
 ) => {
@@ -81,6 +82,7 @@ const run = async (
 		requests.push(Date.now())
 		void (async () => {
 			if (step.kind === "unsent") {
+				step.before?.()
 				output.push({ type: "error", reason: "error", error: failed(from, step.message) })
 				return
 			}
@@ -148,7 +150,7 @@ const run = async (
 				streamSimple: (from, _context, streamOptions) => respond(from, streamOptions),
 			},
 			"sess_retry",
-			() => 1,
+			options.turn ?? (() => 1),
 			() => ({ type: "catalog", source: "test", explicitlyFree: false }),
 			makeModelUsageRecorder({
 				begin: async () => {
@@ -156,7 +158,9 @@ const run = async (
 					if (answer === "lost") {
 						throw new Error("The Durable Object was reset.")
 					}
-					return { ok: answer === "admitted" }
+					return answer === "ended"
+						? { ok: false as const, turn_ended: true as const }
+						: { ok: answer === "admitted" }
 				},
 				settle: (input) => {
 					settled.push(input)
@@ -356,6 +360,56 @@ describe("retryTransientModelFailures", () => {
 		expect(result.requests).toEqual([])
 		expect(result.message.stopReason).toBe("error")
 	})
+
+	it("stops, and does not ask again, when the session says that the turn is over", async () => {
+		let asked = 0
+		const result = await run([], {
+			begin: () => {
+				asked++
+				return "ended"
+			},
+		})
+		expect(asked).toBe(1)
+		expect(result.requests).toEqual([])
+		expect(result.message).toMatchObject({
+			stopReason: "aborted",
+			errorMessage: "The model request's turn has ended.",
+		})
+	})
+
+	it.each(["while the session is asked", "before the request is sent"])(
+		"stops at no cost when the next turn starts %s",
+		async (when) => {
+			let turn = 1
+			const early = when === "while the session is asked"
+			const result = await run(
+				[
+					{
+						kind: "unsent",
+						message: "Connection error.",
+						before: () => {
+							turn = 2
+						},
+					},
+				],
+				{
+					turn: () => turn,
+					begin: () => {
+						turn = early ? 2 : 1
+						return "admitted"
+					},
+				},
+			)
+			expect(result.requests).toHaveLength(early ? 0 : 1)
+			expect(result.message).toMatchObject({
+				stopReason: "aborted",
+				errorMessage: "The model request's turn has ended.",
+			})
+			expect(result.settled).toMatchObject([
+				{ usage_known: true, cost: { type: "cancelled_before_dispatch", micro_usd: 0 } },
+			])
+		},
+	)
 
 	it("stops during the backoff when the turn is interrupted", async () => {
 		const controller = new AbortController()

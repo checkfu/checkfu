@@ -252,6 +252,7 @@ class InboundBindings[Result, Stream, Content]:
 
 class InboundChannels[Result, Stream, Content]:
     identities: InboundChannelsIdentities[Result, Stream, Content]
+    pairing_codes: InboundChannelsPairingCodes[Result, Stream, Content]
     def create(self, *, body: Mapping[str, Any]) -> Result:
         "Bind an agent to an incoming channel"
     def list(self, *, params: Mapping[str, Any] | None = ...) -> Result:
@@ -280,6 +281,10 @@ class InboundChannelsIdentities[Result, Stream, Content]:
         "Retrieve a channel identity"
     def delete(self, channel_id: str | int, identity_id: str | int, /) -> Result:
         "Delete a channel identity"
+
+class InboundChannelsPairingCodes[Result, Stream, Content]:
+    def create(self, channel_id: str | int, /, *, body: Mapping[str, Any]) -> Result:
+        "Make a pairing code for a channel"
 
 class Environments[Result, Stream, Content]:
     def create(self, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
@@ -370,6 +375,8 @@ class Runs[Result, Stream, Content]:
         "Run a prompt without keeping a session"
     def list(self, *, params: Mapping[str, Any] | None = ...) -> Result:
         "List runs across sessions"
+    def batch(self, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
+        "Run a prompt over a list of items"
 
 class EvalSets[Result, Stream, Content]:
     runs: EvalSetsRuns[Result, Stream, Content]

@@ -49,10 +49,13 @@ const problemWith = (line: string): string | undefined => {
 it("shows only commands and flags the CLI has", async () => {
 	const problems: Array<string> = []
 	let checked = 0
-	for await (const file of glob(["apps/docs/**/*.mdx", "apps/cli/README.md", "README.md"], {
-		cwd: root,
-		exclude: (name) => name.includes("node_modules"),
-	})) {
+	for await (const file of glob(
+		["apps/docs/**/*.mdx", "apps/cli/README.md", "README.md", "examples/**/README.md"],
+		{
+			cwd: root,
+			exclude: (name) => name.includes("node_modules"),
+		},
+	)) {
 		const text = readFileSync(`${root}/${file}`, "utf8").replaceAll("\\\n", " ")
 		for (const [, block, inline] of text.matchAll(
 			/^\s*(?:\$ )?(checkfu [^\n]+)$|`(checkfu [^`\n]+)`/gm,

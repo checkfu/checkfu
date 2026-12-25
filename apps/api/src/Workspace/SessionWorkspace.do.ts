@@ -93,6 +93,7 @@ import type { OutputBytes, OutputFiles, OutputRead, OutputsListing } from "./Ses
 import { makeTurnFence } from "./WorkspaceFence.ts"
 import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import type { CommitRecord, RefMerge } from "../Repo/RepoStore.ts"
 import { makeRepoWorkspaceDisk } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { hasSetup, machineSetupOf, runSetup } from "./MachineSetup.ts"
@@ -119,6 +120,7 @@ import { storeInParts } from "./PartUpload.ts"
 import { AGENT_COMMIT, isMachineStartFailed, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
 import { restoreWorkspace } from "./WorkspaceRestore.ts"
+import type { SubagentWorkspace } from "./SubagentFiles.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
@@ -165,6 +167,7 @@ import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
 	WorkspaceStorageScope,
+	PreparedSession,
 	WorkspaceStorageTarget,
 } from "./WorkspaceStorageProxy.ts"
 import {
@@ -476,6 +479,7 @@ export interface SessionWorkspaceShape {
 		environmentId: string,
 		gitIdentity?: AgentGitIdentity,
 		hostFolders?: RunnerMounts,
+		session?: PreparedSession,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -648,6 +652,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					storage.kv.put(MACHINE_CREDENTIALS, bound)
 					return bound
+				}
+				const withoutMachineCredentials = (): ReadonlyArray<MachineCredentialBinding> => {
+					if (machineCredentials().length > 0) {
+						storage.kv.put(MACHINE_CREDENTIALS, [])
+					}
+					return []
 				}
 				const vaultConnection = placedStub(connections, where)
 				let cachedLocalWrites: boolean | undefined
@@ -1127,11 +1137,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 				})
 				// With saving through the workspace agent turned off, the workspace saves archives.
-				const bindStorage = (): Promise<boolean> =>
+				const bindStorage = (known?: typeof WorkspaceStorageTarget.Type): Promise<boolean> =>
 					agentSaves
 						? bindWorkspaceStorage({
 								kv: storage.kv,
-								target: () => call(api.workspaceStorage(sessionId)),
+								target: () =>
+									known === undefined
+										? call(api.workspaceStorage(sessionId))
+										: Promise.resolve(known),
 								initLineage: (tenantId, lineageId) =>
 									runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
 							})
@@ -1200,15 +1213,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					repositories: ReadonlyArray<RepositoryMount>,
 					config: EnvironmentConfig | null,
 					signal: AbortSignal,
+					session: PreparedSession | undefined,
 				): Promise<WorkspacePreparation> => {
-					const binding = await refreshMachineCredentials(signal)
+					const binding =
+						session?.machine_credentials === false
+							? withoutMachineCredentials()
+							: await refreshMachineCredentials(signal)
 					if (binding === null) {
 						return signal.aborted ? INTERRUPTED : { ok: false, credentials_unavailable: true }
 					}
 					if (signal.aborted) {
 						return INTERRUPTED
 					}
-					await bindStorage().catch((error: unknown) => {
+					await bindStorage(session?.storage).catch((error: unknown) => {
 						fork(
 							Effect.logWarning("Workspace storage could not be bound").pipe(
 								Effect.annotateLogs({ error: String(error) }),
@@ -1534,8 +1551,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						? null
 						: runObject(repoStubs(scope.lineageId).listCommitHistory(scope.refName, limit))
 				}
-				const restoreTo = (
-					commitId: string,
+				/** Moves the session's ref to the commit `replace` makes, which its next machine starts from. */
+				const replaceFiles = (
+					turn: number,
+					replace: (scope: WorkspaceStorageScope) => Promise<CommitRecord | null>,
 					record: () => Promise<void>,
 					turnWorkEnded: () => Promise<void>,
 				): Promise<WorkspaceRestore> =>
@@ -1543,18 +1562,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
 						turnWorkEnded,
 						busy: machine.busy,
-						sleep: () => sleepNow(false),
+						sleep: async () => {
+							// Files written without a machine since the last save are saved by nothing else.
+							await saveLocalFiles(turn)
+							return sleepNow(false)
+						},
 						restore: async () => {
-							const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
-							return scope === null
-								? null
-								: runObject(
-										repoStubs(scope.lineageId).restoreCommit({
-											refName: scope.refName,
-											targetCommitId: commitId,
-											author: "restore",
-										}),
-									)
+							const scope = agentScope()
+							return scope === null ? null : replace(scope)
 						},
 						adopt: (restored) => {
 							storage.kv.put(AGENT_COMMIT, restored)
@@ -1562,6 +1577,85 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						},
 						record,
 					})
+				const restoreTo = (
+					turn: number,
+					commitId: string,
+					record: () => Promise<void>,
+					turnWorkEnded: () => Promise<void>,
+				): Promise<WorkspaceRestore> =>
+					replaceFiles(
+						turn,
+						(scope) =>
+							runObject(
+								repoStubs(scope.lineageId).restoreCommit({
+									refName: scope.refName,
+									targetCommitId: commitId,
+									author: "restore",
+								}),
+							),
+						record,
+						turnWorkEnded,
+					)
+				const subagentFiles = async (
+					tool: string,
+					subagent: SubagentWorkspace,
+					turn: number,
+				): Promise<WorkspaceToolResult> => {
+					const { diffSubagent, mergeSubagent } = await import("./SubagentFiles.ts")
+					const scope = (await bindStorage()) ? agentScope() : null
+					if (scope === null) {
+						return failed("This workspace saves no commits, so it takes none from a subagent.")
+					}
+					const repo = repoStubs(scope.lineageId)
+					const bounds = () => runObject(repo.mergeBounds(scope.refName, subagent.refName))
+					if (tool === "subagent_diff") {
+						const { diffOfCommits } = await import("../Repo/CommitDiff.ts")
+						const { isMergedPath } = await import("../Repo/RefMerge.ts")
+						return diffSubagent(subagent, {
+							bounds,
+							diff: (from, to, maxPatchBytes) =>
+								runObject(
+									diffOfCommits(
+										{
+											getBlob: (sha256) => repo.getBlob(sha256),
+											diffCommits: (before, after) =>
+												Effect.map(repo.diffCommits(before, after), (entries) =>
+													entries.filter(({ path }) => isMergedPath(path)),
+												),
+										},
+										from,
+										to,
+										maxPatchBytes,
+									),
+								),
+							limits: workspaceOutputLimits(tool),
+						})
+					}
+					return mergeSubagent(subagent, {
+						bounds,
+						merge: async () => {
+							let merged: RefMerge | undefined
+							const { status } = await replaceFiles(
+								turn,
+								async ({ lineageId, refName }) => {
+									merged = await runObject(
+										repoStubs(lineageId).mergeRef({
+											refName,
+											sourceRef: subagent.refName,
+											label: subagent.id,
+											author: "merge",
+											message: `merge subagent ${subagent.id}`,
+										}),
+									)
+									return merged.commit
+								},
+								() => Promise.resolve(),
+								() => Promise.resolve(),
+							)
+							return status === "busy" ? "busy" : merged
+						},
+					})
+				}
 
 				const answer = async (
 					call: WorkspaceToolCall,
@@ -1663,6 +1757,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						const { workspaceRestore } = await import("./WorkspaceHistoryTools.ts")
 						return workspaceRestore(call.arguments, (commitId) =>
 							restoreTo(
+								turn,
 								commitId,
 								() => Promise.resolve(),
 								() => Promise.resolve(),
@@ -1699,8 +1794,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (call.name.startsWith("subagent_")) {
 						const { runSubagentTool } = await import("./SubagentTools.ts")
-						return runSubagentTool(call.name, call.arguments, (body) =>
-							askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
+						return runSubagentTool(
+							call.name,
+							call.arguments,
+							(body) => askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
+							(subagent) => subagentFiles(call.name, subagent, turn),
 						).catch((error: unknown) => failed(messageOf(error)))
 					}
 					if (call.name === CONNECTION_REQUEST_TOOL.name) {
@@ -2288,7 +2386,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) =>
-							restoreTo(commitId, () => recordCommit(turn, signal), fence.drain),
+							restoreTo(turn, commitId, () => recordCommit(turn, signal), fence.drain),
 						),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {
@@ -2444,6 +2542,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						environmentId: string,
 						gitIdentity?: AgentGitIdentity,
 						folders: RunnerMounts = [],
+						session?: PreparedSession,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
@@ -2473,7 +2572,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
 									}
 									return metered("prepare", token.turn, signal, () =>
-										prepare(token.turn, repositories, pinned.config, signal),
+										prepare(token.turn, repositories, pinned.config, signal, session),
 									)
 								}),
 							)
