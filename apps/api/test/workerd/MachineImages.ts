@@ -127,7 +127,7 @@ const imageBuild = (
 ) =>
 	props.context === undefined ? [] : [build(name, props.context, props.dockerfile ?? "Dockerfile")]
 
-export const buildMachineImages = async () => {
+const buildMachineImages = async () => {
 	const sandbox = await Effect.runPromise(sandboxMachineProps)
 	await Promise.all(imageBuild("sandbox", sandbox))
 }
