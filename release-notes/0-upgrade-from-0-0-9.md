@@ -16,8 +16,17 @@ Before you deploy:
 8. Give apps that send `user.interrupt` and then wait for `session.status_idle` a time limit: an idle session now accepts the interrupt, and no such event follows (note "Let a bash call hand a long command over to the background").
 9. If agents, sessions or workflow steps run on `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` or `o3-pro` with an OpenAI key, move them to another model. OpenAI shut these down on 11 December.
 10. If `CHECKFU_API_DOMAIN` is set and already serves the API, read each OAuth client's `redirect_uri` through that domain and register it with the service beside the old one.
-11. Before you upgrade the command in a script, search "Breaking changes" for `checkfu`: some flags are gone, `checkfu apply .` reads more files, and some commands now exit with an error.
-12. Look for these requests in your apps. They need no client upgrade to change:
+11. Look at the Automations that start on platform events. In each workspace, read every page of `GET /v1/automations` and note the active ones with `platform_triggers`. These events start Automations more often after the upgrade, and that can cost money:
+    - `file.created`: also when a session saves an output, up to 500 in one turn, when a channel saves an attachment, and when a workflow step writes a File, up to 50 from one `each` step. Each File starts one run.
+    - `artifact.version_added`: also when a workflow step saves an Artifact version.
+    - `memory_store.created`: also when an Agent gets its own memory store at its first session.
+    - `automation_run.succeeded`: also after batch runs.
+
+    Pause each Automation that must not follow these before you deploy, or create a budget with `action: "block"`. Webhooks on the first three events receive them too.
+
+    An Automation no longer starts from the end of a turn that its own workflow's message or its session's subagent caused (`session.status_idled`, `session.status_terminated`), and the runs that a workflow starts in other Automations count in its chain of three.
+12. Before you upgrade the command in a script, search "Breaking changes" for `checkfu`: some flags are gone, `checkfu apply .` reads more files, and some commands now exit with an error.
+13. Look for these requests in your apps. They need no client upgrade to change:
     - Archiving an agent or environment, or deleting an environment, answers 409 while an automation uses it, even a paused one. Archive that automation first, or point it elsewhere.
     - Archiving an agent, environment, automation, memory store or vault over plain HTTP with a body, even `{}`, answers 400. Send no body.
     - `POST /v1/runs` answers `status: stopped` with an `error` of type `timeout` for a run still going at its `timeout_ms`. 0.0.9 answers `running`.
@@ -40,6 +49,7 @@ After the deploy:
 3. Upgrade the runners on your own machines, each when no turn runs on it: `checkfu sessions list --status running` lists the sessions of a workspace with a turn running; look in each workspace that uses the runner's environment. Stop the old runner with Ctrl-C or SIGTERM, not by killing it, and give it 60 seconds to clean up: `docker stop`, for one, waits only 10 unless you pass `-t 90`. If it was killed, remove its containers first with `docker rm -f $(docker ps -aq --filter label=checkfu.runner=<runner id>)`, then what the note "Two self-hosted runners can share a Docker host" names. The runner ID is the host name unless you set `--runner-id`, and the runner prints it when it starts. Files in the containers that were not saved yet are lost, and if two runners on this host share the ID, the command removes the containers of both. Remove `--unrestricted-egress` from the start command.
 4. Upgrade the other apps on the Promise client, and delete `allowUnknownEventTypes` from them.
 5. Upgrade the apps on the Python client. Install it from the source of this release: `python -m pip install --force-reinstall ./packages/sdk-python`. Its version number is still 0.0.9; the new one has `Checkfu.pages`, the old one does not. It needs Python 3.12, and it now reads `CHECKFU_WORKSPACE`: unset that variable where the app is to stay in the default workspace; an empty value is refused. Two more changes can stop a script; see the notes "Follow a session from Python for as long as it runs" and "Python rejects unsupported idempotency keys".
+6. To start one run for all the files a turn saves, instead of one for each file, change the Automation's `file.created` trigger to `session.outputs_recorded`. Release 0.0.9 does not accept that trigger. Then unpause the Automations that you paused for this upgrade and have checked.
 
 Upgrade no app and no installed `checkfu` command before the server, and do not keep an upgraded one on a server of 0.0.9; only the command that deploys comes first. An app on an upgraded SDK sends a request again when its answer is lost, and 0.0.9 can then start a second paid run, agent message or eval run, or store a second budget. 0.0.9 also ignores what it does not know in a query: `items=failed` on a rerun runs the whole batch again, and the new `from`, `to`, `actor_id` and `resource_id` filters of the audit log have no effect.
 
