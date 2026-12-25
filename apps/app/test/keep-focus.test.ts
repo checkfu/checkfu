@@ -6,7 +6,7 @@ import { BrowserHost, Html } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
 import { FocusOnMount } from "../src/effect-ui/FocusOnMount.ts"
 import { keepFocus } from "../src/effect-ui/KeepFocus.ts"
-import { click, mountRoute, mountView, stubApi } from "./native-dom.ts"
+import { click, mountRoute, mountView, settle, stubApi } from "./native-dom.ts"
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -200,4 +200,51 @@ it("leaves the focus on the page title when a control of the page asks for a fre
 	expect(document.activeElement).toBe(title)
 	await afterFrames()
 	expect(document.activeElement).toBe(title)
+})
+
+it("lets the answer to a request take the focus, however soon it comes after the button went off", async () => {
+	const view = document.defaultView
+	if (view === null) {
+		throw new Error("No window.")
+	}
+	const queued: Array<FrameRequestCallback> = []
+	const frames = vi
+		.spyOn(view, "requestAnimationFrame")
+		.mockImplementation((run) => queued.push(run))
+	const frame = async () => {
+		await settle()
+		for (const run of queued.splice(0)) {
+			run(0)
+		}
+	}
+	const main = document.createElement("main")
+	const button = document.createElement("button")
+	main.append(button)
+	document.body.append(main)
+	const { stop } = keepFocus(main)
+	try {
+		button.focus()
+		// A browser takes the focus from a button that goes off; this DOM leaves it there.
+		button.blur()
+		button.disabled = true
+		await frame()
+		expect(document.activeElement).toBe(document.body)
+		button.disabled = false
+		const answer = document.createElement("h2")
+		answer.tabIndex = -1
+		main.append(answer)
+		view.requestAnimationFrame(() => {
+			if (document.activeElement === document.body) {
+				answer.focus()
+			}
+		})
+		await frame()
+		await frame()
+		await frame()
+		expect(document.activeElement).toBe(answer)
+	} finally {
+		frames.mockRestore()
+		stop()
+		main.remove()
+	}
 })

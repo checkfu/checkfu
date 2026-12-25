@@ -90,7 +90,9 @@ export const keepFocus = (main: HTMLElement) => {
 				}
 			}
 		}
-		if (!waiting && document.activeElement === document.body) {
+		// A button that is off keeps its claim: the wait starts once it is on again, with what came of it.
+		const off = held.isConnected && held.closest(":disabled") !== null
+		if (!off && !waiting && document.activeElement === document.body) {
 			waiting = true
 			// A page that places the focus itself does so within one frame.
 			view?.requestAnimationFrame(() => {
