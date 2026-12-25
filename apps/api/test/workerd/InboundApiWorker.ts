@@ -3,11 +3,8 @@ import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import { ApiWorker } from "../../src/Api.ts"
 import { apiWorkerImplementation, apiWorkerProps } from "../../src/ApiWorker.ts"
-import {
-	compileMcpEventProfileYaml,
-	makeMcpEventProfileLookup,
-	McpEventProfiles,
-} from "../../src/Incoming/McpEventProfile.ts"
+import { makeMcpEventProfileLookup, McpEventProfiles } from "../../src/Incoming/McpEventProfile.ts"
+import { compileMcpEventProfileYaml } from "../helpers/McpEventProfileYaml.ts"
 import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV } from "../../src/Incoming/Inbound.ts"
 import { PendingChannelWindow } from "../../src/Incoming/InboundChannels.ts"
 import * as Duration from "effect/Duration"

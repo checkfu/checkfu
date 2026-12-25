@@ -146,6 +146,7 @@ export const AutomationClientLive = Layer.effect(
 				setPollingCursor: (cursorKey, cursorValue) =>
 					call("setPollingCursor", (s) => s.setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => call("admitRun", (s) => s.admitRun(input)),
+				forgetRunInput: (runId) => call("forgetRunInput", (s) => s.forgetRunInput(runId)),
 				runOfSlot: (slotId) =>
 					call("runOfSlot", (s) => s.runOfSlot(slotId)).pipe(whenUpdating(Effect.succeed(null))),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
@@ -282,6 +283,7 @@ export const AutomationClientLive = Layer.effect(
 				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+				eraseContents: () => call("eraseContents", (s) => s.eraseContents()),
 				eraseWithBranches: () => call("eraseWithBranches", (s) => s.eraseWithBranches()),
 			}
 		}
@@ -344,6 +346,7 @@ export const makeAutomationClientFromStores = (
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
+			forgetRunInput: (runId) => Effect.promise(() => s().forgetRunInput(runId)),
 			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
@@ -410,6 +413,7 @@ export const makeAutomationClientFromStores = (
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
+			eraseContents: () => runSync(() => s().eraseContents()),
 			eraseWithBranches: () => runSync(() => s().eraseAll()),
 		}
 	},

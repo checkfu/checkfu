@@ -61,6 +61,7 @@ import {
 	validatePathSegment,
 } from "./Transport.ts"
 import type { HeaderMap, HeadersLike, Logger, ReplayRequest, RetrySafety } from "./Transport.ts"
+import { afterUncertainAttempt, attemptMayBeDone, timeoutMessage } from "./TransportCore.ts"
 
 export { dropUndefinedKeys, forbidIdempotencyKey }
 
@@ -446,6 +447,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 		const maxRetries = yield* normalizeMaxRetries(options?.maxRetries, runtime.maxRetries)
 		const effectiveTimeout = yield* resolveTimeout(options?.timeout, runtime.timeout)
 		let replay: ReplayRequest | undefined
+		let sentMethod: string | undefined
 
 		const runAttempt = (): Effect.Effect<WithResponse<A>, CheckfuSdkError> =>
 			Effect.suspend(() => {
@@ -459,6 +461,9 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 									replay ??= transport
 								},
 							}),
+					onRequest: (method: string) => {
+						sentMethod = method
+					},
 					onResponse: (res: HttpClientResponse.HttpClientResponse) => {
 						lastResponse = res
 					},
@@ -518,7 +523,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 							}
 							return Effect.fail(
 								new APIConnectionTimeoutError({
-									message: `Request timed out after ${Duration.format(effectiveTimeout)}.`,
+									message: timeoutMessage(Duration.format(effectiveTimeout), sentMethod),
 								}),
 							)
 						},
@@ -527,6 +532,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 			})
 
 		let attemptNumber = 0
+		let mayBeDone = false
 		for (;;) {
 			const outcome = yield* Effect.result(runAttempt())
 			if (outcome._tag === "Success") {
@@ -534,8 +540,9 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 			}
 			const err = outcome.failure
 			if (attemptNumber >= maxRetries || !shouldRetryError(err, safety)) {
-				return yield* Effect.fail(err)
+				return yield* Effect.fail(mayBeDone ? afterUncertainAttempt(err) : err)
 			}
+			mayBeDone ||= attemptMayBeDone(err, sentMethod)
 			const nowMillis = yield* Clock.currentTimeMillis
 			const retryAfterMs =
 				isAPIStatusError(err) && err.headers !== undefined

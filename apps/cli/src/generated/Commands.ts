@@ -472,7 +472,7 @@ const agentsCreateCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
+				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),
@@ -556,7 +556,7 @@ const agentsCreateCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				'Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file). A list, for example ["<handoff_tools>"]',
 			),
 			FlagOptional,
 		),
@@ -1336,7 +1336,7 @@ const agentsPutByKeyCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
+				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),
@@ -1420,7 +1420,7 @@ const agentsPutByKeyCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				'Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file). A list, for example ["<handoff_tools>"]',
 			),
 			FlagOptional,
 		),
@@ -1988,7 +1988,7 @@ const agentsUpdateCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				'Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file). A list, for example ["<handoff_tools>"]',
 			),
 			FlagOptional,
 		),
@@ -2164,7 +2164,7 @@ const apiKeysCreateCommand = CommandMake(
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"What the key may do: <group>:read for the group's GET operations and <group>:write for the rest, such as sessions:read or agents:write. Omit for a key that may do everything its workspace can. (JSON, YAML, or @file)",
+				'What the key may do: <group>:read for the group\'s GET operations and <group>:write for the rest, such as sessions:read or agents:write. Omit for a key that may do everything its workspace can. (JSON, YAML, or @file). A list, for example ["<scopes>"]',
 			),
 			FlagOptional,
 		),
@@ -3241,7 +3241,7 @@ const automationRunsDeleteDeliveryCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsDeleteDeliveryCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
+		"Remove the trigger body, step outputs of any size, result, batch items, answers to waits, and error messages of a finished run and its inline branches. The run history keeps each step's exit, times, output size, checksum, tokens, cost, and error type. The run can no longer be replayed, resumed, or used for calibration. Reruns, resumed runs, and child runs keep what was copied into them, and each has its own delete. A child run answers 409 until the run that started it has finished. Repeat an interrupted delete to finish it.",
 	),
 )
 
@@ -4316,21 +4316,21 @@ const automationsCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers and openapi_toolsets when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file)",
+				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers and openapi_toolsets when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file). A list, for example [\"<vault_ids>\"]",
 			),
 			FlagOptional,
 		),
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+				'Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file). A list, for example [{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
 		machineCredentials: FlagString("machine-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run. (JSON, YAML, or @file)",
+				'Credentials from the automation\'s vaults for each run\'s machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run. (JSON, YAML, or @file). A list, for example [{"credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -4377,7 +4377,7 @@ const automationsCreateCommand = CommandMake(
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Platform events that start this automation. Send an empty list to clear them. (JSON, YAML, or @file)",
+				'Platform events that start this automation. Send an empty list to clear them. (JSON, YAML, or @file). A list, for example [{"event":"session.status_idled"}]',
 			),
 			FlagOptional,
 		),
@@ -5572,21 +5572,21 @@ const automationsUpdateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Vaults for later runs, replacing the whole list. (JSON, YAML, or @file)",
+				'Vaults for later runs, replacing the whole list. (JSON, YAML, or @file). A list, for example ["<vault_ids>"]',
 			),
 			FlagOptional,
 		),
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Explicit credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
+				'Explicit credentials for later runs, replacing the whole list. (JSON, YAML, or @file). A list, for example [{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
 		machineCredentials: FlagString("machine-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Machine credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
+				'Machine credentials for later runs, replacing the whole list. (JSON, YAML, or @file). A list, for example [{"credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -5637,7 +5637,7 @@ const automationsUpdateCommand = CommandMake(
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Platform events that start this automation. Send an empty list to clear them. (JSON, YAML, or @file)",
+				'Platform events that start this automation. Send an empty list to clear them. (JSON, YAML, or @file). A list, for example [{"event":"session.status_idled"}]',
 			),
 			FlagOptional,
 		),
@@ -6814,7 +6814,7 @@ const decisionsCreateCommand = CommandMake(
 		decisions: FlagString("decisions").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. The questions to answer, 1 to 20, each on its own input. (JSON, YAML, or @file)",
+				'Required. The questions to answer, 1 to 20, each on its own input. (JSON, YAML, or @file). A list, for example [{"input":"<input>","question":{"type":"yes_no","ask":"<ask>"}}]',
 			),
 			FlagOptional,
 		),
@@ -7607,7 +7607,7 @@ const evalSetsCreateCommand = CommandMake(
 		cases: FlagString("cases").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. The set's cases, 1 to 100, each id used once. (JSON, YAML, or @file)",
+				'Required. The set\'s cases, 1 to 100, each id used once. (JSON, YAML, or @file). A list, for example [{"id":"<id>","input":"<input>"}]',
 			),
 			FlagOptional,
 		),
@@ -7803,7 +7803,9 @@ const evalSetsUpdateCommand = CommandMake(
 		),
 		cases: FlagString("cases").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("The set's cases, 1 to 100, each id used once. (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				'The set\'s cases, 1 to 100, each id used once. (JSON, YAML, or @file). A list, for example [{"id":"<id>","input":"<input>"}]',
+			),
 			FlagOptional,
 		),
 		graders: FlagString("graders").pipe(
@@ -9099,7 +9101,7 @@ const inboundBindingsRegisterSubscriptionCommand = CommandMake(
 		events: FlagString("events").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Events to subscribe to: the one event the endpoint was created for. (JSON, YAML, or @file)",
+				'Required. Events to subscribe to: the one event the endpoint was created for. (JSON, YAML, or @file). A list, for example ["<events>"]',
 			),
 			FlagOptional,
 		),
@@ -9610,14 +9612,14 @@ const inboundChannelsCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Vaults whose credentials each conversation's session may use. (JSON, YAML, or @file)",
+				'Vaults whose credentials each conversation\'s session may use. (JSON, YAML, or @file). A list, for example ["<vault_ids>"]',
 			),
 			FlagOptional,
 		),
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Explicit credentials for named servers in each conversation's session. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+				'Explicit credentials for named servers in each conversation\'s session. An explicit binding wins over vault matching. (JSON, YAML, or @file). A list, for example [{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -9958,7 +9960,7 @@ const inboundChannelsSendMessageCommand = CommandMake(
 		files: FlagString("files").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours. (JSON, YAML, or @file)",
+				'Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours. (JSON, YAML, or @file). A list, for example [{"file_id":"<file_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -10248,7 +10250,7 @@ const inboundChannelsIdentitiesCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file). A list, for example [\"<vault_ids>\"]",
 			),
 			FlagOptional,
 		),
@@ -10442,7 +10444,7 @@ const inboundChannelsPairingCodesCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file). A list, for example [\"<vault_ids>\"]",
 			),
 			FlagOptional,
 		),
@@ -11674,7 +11676,7 @@ const oauthClientsCreateCommand = CommandMake(
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Scopes to request. Null requests the service's default scopes. (JSON, YAML, or @file)",
+				'Scopes to request. Null requests the service\'s default scopes. (JSON, YAML, or @file). A list, for example ["<scopes>"]',
 			),
 			FlagOptional,
 		),
@@ -11902,7 +11904,7 @@ const oauthClientsUpdateCommand = CommandMake(
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Scopes to request. Null requests the service's default scopes. (JSON, YAML, or @file)",
+				'Scopes to request. Null requests the service\'s default scopes. (JSON, YAML, or @file). A list, for example ["<scopes>"]',
 			),
 			FlagOptional,
 		),
@@ -12568,7 +12570,7 @@ const runsBatchCommand = CommandMake(
 		items: FlagString("items").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. The items, each a JSON value. Together they take up to 64 KiB as JSON. (JSON, YAML, or @file)",
+				'Required. The items, each a JSON value. Together they take up to 64 KiB as JSON. (JSON, YAML, or @file). A list, for example ["<items>"]',
 			),
 			FlagOptional,
 		),
@@ -12904,7 +12906,7 @@ const runsListCommand = CommandMake(
 			"failed",
 		]).pipe(
 			FlagWithDescription(
-				"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it, or the session was archived before it started. A fork stops its copy of a run that had not ended. failed: an error ended it.",
+				"Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it.",
 			),
 			FlagOptional,
 		),
@@ -13192,7 +13194,7 @@ const sessionsCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one. (JSON, YAML, or @file)",
+				'Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one. (JSON, YAML, or @file). A list, for example ["<vault_ids>"]',
 			),
 			FlagOptional,
 		),
@@ -13206,14 +13208,14 @@ const sessionsCreateCommand = CommandMake(
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+				'Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file). A list, for example [{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
 		machineCredentials: FlagString("machine-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. Every active environment_variable credential in vault_ids is added with its name as env, unless a credential here sets that variable. A mounted repository given its own token keeps that token; a request to a mounted repository without one is sent with the credential whose scope covers it. (JSON, YAML, or @file)",
+				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. Every active environment_variable credential in vault_ids is added with its name as env, unless a credential here sets that variable. A mounted repository given its own token keeps that token; a request to a mounted repository without one is sent with the credential whose scope covers it. (JSON, YAML, or @file). A list, for example [{\"credential_id\":\"<credential_id>\"}]",
 			),
 			FlagOptional,
 		),
@@ -13302,7 +13304,7 @@ const sessionsCreateTokenCommand = CommandMake(
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes. (JSON, YAML, or @file)",
+				'Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes. (JSON, YAML, or @file). A list, for example ["events:read"]',
 			),
 			FlagOptional,
 		),
@@ -13518,7 +13520,7 @@ const sessionsImportHistoryCommand = CommandMake(
 		messages: FlagString("messages").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. The conversation, oldest first, up to 1000 messages a call. (JSON, YAML, or @file)",
+				'Required. The conversation, oldest first, up to 1000 messages a call. (JSON, YAML, or @file). A list, for example [{"role":"user","content":[{"type":"text","text":"<text>"}]}]',
 			),
 			FlagOptional,
 		),
@@ -14126,7 +14128,7 @@ const sessionsUpdateCommand = CommandMake(
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session's vaults. (JSON, YAML, or @file)",
+				'Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session\'s vaults. (JSON, YAML, or @file). A list, for example [{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -16964,7 +16966,7 @@ const vaultsConnectSessionsCreateCommand = CommandMake(
 		services: FlagString("services").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Catalog entry IDs the end user may connect. Each needs a checkable API credential or a registered OAuth client that can sign in to it. Defaults to every such curated entry. (JSON, YAML, or @file)",
+				'Catalog entry IDs the end user may connect. Each needs a checkable API credential or a registered OAuth client that can sign in to it. Defaults to every such curated entry. (JSON, YAML, or @file). A list, for example ["<services>"]',
 			),
 			FlagOptional,
 		),
@@ -17518,7 +17520,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
@@ -17892,7 +17894,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
@@ -18823,7 +18825,7 @@ const workspacesMembersSyncCommand = CommandMake(
 		members: FlagString("members").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Complete active membership, replacing the previous list. (JSON, YAML, or @file)",
+				'Required. Complete active membership, replacing the previous list. (JSON, YAML, or @file). A list, for example [{"identifier":"<identifier>","display_name":"<display_name>","role":"owner"}]',
 			),
 			FlagOptional,
 		),

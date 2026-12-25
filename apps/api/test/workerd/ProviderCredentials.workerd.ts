@@ -56,7 +56,6 @@ const mcpAddress = async (logs: ReadonlyArray<string>) => {
 const openAIEndpoint = "https://api.openai.com/v1/responses"
 const anthropicEndpoint = "https://api.anthropic.com/v1/messages"
 const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
-const deepSeekEndpoint = "https://api.deepseek.com/anthropic/v1/messages"
 const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
 const catalogEndpoint = "https://api.x.ai/v1/responses"
@@ -85,7 +84,6 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 		[openAIEndpoint, `${openAIUrl}/responses`],
 		[openRouterResponsesEndpoint, `${openAIUrl}/responses`],
 		[anthropicEndpoint, `${messagesUrl}/v1/messages`],
-		[deepSeekEndpoint, `${messagesUrl}/v1/messages`],
 		[`${anthropicEndpoint}?beta=true`, `${messagesUrl}/v1/messages`],
 		[openRouterMessagesEndpoint, `${messagesUrl}/api/v1/messages`],
 		[`${openRouterMessagesEndpoint}?beta=true`, `${messagesUrl}/api/v1/messages`],

@@ -2017,6 +2017,39 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 
+	it("says how to write a flag that takes a list when it gets one entry", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const create = (flag: string, value: string) =>
+						cli.run(["sessions", "create", "--agent", "agnt_1", flag, value])
+					for (const [value, list] of [
+						["vlt_1", '["vlt_1"]'],
+						["vlt_1, vlt_2", '["vlt_1","vlt_2"]'],
+					] as const) {
+						const bare = yield* create("--vault-ids", value)
+						expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(bare.stderr).toContain(
+							`--vault-ids takes a list. Write it as --vault-ids '${list}'.`,
+						)
+						expect((yield* create("--vault-ids", list)).stderr).not.toContain("takes a list")
+					}
+					const object = yield* create(
+						"--mcp-server-credentials",
+						'{"mcp_server_name":"docs","credential_id":"cred_1"}',
+					)
+					expect(object.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(object.stderr).toContain(
+						"--mcp-server-credentials takes a list. Put the value in square brackets: [ ... ].",
+					)
+					const other = yield* create("--metadata", "docs")
+					expect(other.stderr).toContain("Expected object\n  at metadata")
+				}),
+			),
+		)
+	})
+
 	it("reads a --file @path up to the artifact input bound and keeps other commands at 2 MiB", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

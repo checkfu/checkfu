@@ -18,6 +18,8 @@ import type { JsonValue } from "./JsonParse.ts"
 import { durationMillis, formatMillis } from "./TimeoutInput.ts"
 import type { DurationInput } from "./TimeoutInput.ts"
 import {
+	afterUncertainAttempt,
+	attemptMayBeDone,
 	computeRetryDelayMs,
 	connectionFailureMessage,
 	idempotencyKeyRefusal,
@@ -28,6 +30,7 @@ import {
 	mergeHeaderMaps,
 	parseRetryAfterMs,
 	shouldRetryError,
+	timeoutMessage,
 	toHeaderMap,
 } from "./TransportCore.ts"
 import type {
@@ -641,7 +644,7 @@ export const sendRequest = async <A>(
 					})
 				}
 				throw new APIConnectionTimeoutError({
-					message: `Request timed out after ${formatMillis(timeoutMs ?? 0)}.`,
+					message: timeoutMessage(formatMillis(timeoutMs ?? 0), request.method),
 				})
 			}
 			if (controller.signal.aborted) {
@@ -655,6 +658,7 @@ export const sendRequest = async <A>(
 	}
 
 	const cancelled = linkSignals([signal, lifecycle])
+	let mayBeDone = false
 	try {
 		for (let attemptNumber = 0; ;) {
 			if (cancelled.controller.signal.aborted) {
@@ -669,8 +673,9 @@ export const sendRequest = async <A>(
 					cancelled.controller.signal.aborted ||
 					!shouldRetryError(failure, request.safety)
 				) {
-					throw failure
+					throw mayBeDone ? afterUncertainAttempt(failure) : failure
 				}
+				mayBeDone ||= attemptMayBeDone(failure, request.method)
 				const retryAfterMs =
 					isAPIStatusError(failure) && failure.headers !== undefined
 						? parseRetryAfterMs(Object.fromEntries(failure.headers), Date.now())

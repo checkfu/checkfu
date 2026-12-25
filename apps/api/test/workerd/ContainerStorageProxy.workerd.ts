@@ -20,11 +20,11 @@ import { createTarPacker } from "modern-tar"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { makeWorkspaceAgentClient } from "../../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../../src/Workspace/WorkspaceAgentBridge.ts"
+import { sessionDepCacheArchiveKey } from "../../src/Session/SessionDepCache.ts"
 import {
 	MAX_BLOBS_CHECK_BODY_BYTES,
 	MAX_BLOBS_CHECK_COUNT,
 	MAX_COMMIT_BODY_BYTES,
-	sessionDepCacheKey,
 } from "../../src/Workspace/WorkspaceStorageProxy.ts"
 import { machineToken } from "./ContainerStorageProxyToken.ts"
 import { parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
@@ -517,7 +517,7 @@ describe("container outbound storage proxy under workerd", () => {
 			const saved = await agent.client.saveDepCache()
 			expect(saved.saved).toBe(true)
 
-			const ownKey = sessionDepCacheKey("ten_dep", "sess_dep_a")
+			const ownKey = sessionDepCacheArchiveKey("ten_dep", "sess_dep_a")
 			const ownStored = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(ownKey)}`)
 			expect(ownStored.status).toBe(200)
 
@@ -661,7 +661,7 @@ describe("container outbound storage proxy under workerd", () => {
 			})
 			expect(res.status, `${item.method} ${item.path}`).toBe(503)
 		}
-		const defaultTenantKey = sessionDepCacheKey("default", "sess_unconfigured")
+		const defaultTenantKey = sessionDepCacheArchiveKey("default", "sess_unconfigured")
 		const defaultLeakCheck = await fetch(
 			`${baseUrl}/admin/r2/${encodeURIComponent(defaultTenantKey)}`,
 		)
