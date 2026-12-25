@@ -81,6 +81,7 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
+import { callerMay } from "./ApiKeyAuth.ts"
 import { LIST_MODELS, makeModelCheck } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
 import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
@@ -89,6 +90,7 @@ import {
 	handled,
 	sha256Json,
 	idempotentId,
+	orCommitted,
 	randomId,
 	recordedAt,
 	reject,
@@ -1251,11 +1253,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(404, "Active agent not found.")
 					}
 					const next = yield* randomId(random, "confirm")
+					// The change is committed here, so nothing below may answer with an error or with another caller's token.
 					const changedExperiment = (experimentId: string) =>
-						Effect.map(readExperiment(workspace, id, experimentId), (experiment) => ({
-							id: experimentId,
-							...(experiment === null ? {} : { experiment }),
-						}))
+						Effect.gen(function* () {
+							const experiment = (yield* callerMay("agents:read"))
+								? yield* readExperiment(workspace, id, experimentId).pipe(
+										orCommitted(Effect.succeed(null)),
+									)
+								: null
+							return experiment?.confirmation === next
+								? { id: experimentId, experiment }
+								: { id: experimentId }
+						})
 					if (payload.type === "plan") {
 						const key = yield* randomId(random, "exp")
 						if (decodeAgentDraft(head.draft_json)?.base_version !== head.version) {
