@@ -64,7 +64,7 @@ To rotate keys explicitly:
 
    Checkfu encrypts new writes with the first key and tries remaining keys (then `VaultEncryptionSecret`) when decrypting.
 
-2. Re-encrypt stored secrets under the newest key, with the root key:
+2. A few minutes after the deploy, re-encrypt stored secrets under the newest key, with the root key:
 
    ```sh
    checkfu custody rewrap --direction rotate
@@ -83,7 +83,8 @@ To rotate keys explicitly:
 
 <Warning>
 	Keep the old key until then. A secret still sealed with a key you removed cannot be opened until
-	you put that key back.
+	you put that key back, so keep a copy of it until a sweep after the last deploy reports `0`
+	locked.
 </Warning>
 
 <Warning>
