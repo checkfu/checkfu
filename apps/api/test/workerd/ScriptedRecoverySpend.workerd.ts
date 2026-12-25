@@ -48,14 +48,6 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		})
 	}
 
-	const listedAs = async (status: string, sessionId: string) => {
-		const page = await helpers().apiJson<{
-			readonly data: ReadonlyArray<{ readonly id: string }>
-		}>(`/v1/sessions?statuses=${status}`)
-		expect(page.status).toBe(200)
-		return page.body.data.some((session) => session.id === sessionId)
-	}
-
 	beforeAll(async () => {
 		collector = await startTurnTelemetryCollector()
 		fakeOpenAI = await startFakeOpenAIResponsesServer(scripted)
@@ -279,81 +271,60 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		expect(sentStrikePrompts).toEqual([...strikePrompts])
 	}, 360_000)
 
-	it("ends a crashed turn that no client reads again", async () => {
-		const { apiJson, createSession, listAllEvents } = helpers()
-		const prompt = "abandoned-turn [reply:never]"
+	// One wait serves both: neither Session is read during it, as when a schedule or webhook started them.
+	it("ends a crashed turn that no client reads again, and leaves a healthy turn alone when it outlasts the recovery interval unread", async () => {
+		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
+		const abandonedPrompt = "abandoned-turn [reply:never]"
+		const healthyPrompt = "slow-healthy-turn"
+		const release = Promise.withResolvers<string | null>()
 		let restarted = false
 
 		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> => {
-			if (request.lastUserText === prompt) {
+			if (request.lastUserText === abandonedPrompt) {
 				return restarted
 					? { kind: "reply", text: "unexpected replay after crash" }
 					: { kind: "hold" }
 			}
-			return scripted(request)
+			return request.lastUserText === healthyPrompt
+				? { kind: "hold", release: release.promise }
+				: scripted(request)
 		})
+		const start = async (sessionId: string, prompt: string) => {
+			const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
+				method: "POST",
+				body: { events: [userMessage(prompt)] },
+			})
+			expect(sent.status).toBe(200)
+			return fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+		}
 
-		const session = await createSession()
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage(prompt)] },
-		})
-		expect(sent.status).toBe(200)
-		const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
-		// A new Session is listed as idle until its turn reaches the list.
-		await expect.poll(() => listedAs("running", session.id), { timeout: 15_000 }).toBe(true)
-
+		const abandoned = await createSession()
+		const held = await start(abandoned.id, abandonedPrompt)
 		await worker.crash()
 		await expect.poll(held.aborted, { timeout: 15_000 }).toBe(true)
 		restarted = true
 		await restartWorker()
 
-		// Nothing reads the Session, as when a schedule or webhook started it. The filter matters: a list
-		// reads each Session that it returns, so an unfiltered one would be the client that this test
-		// does without. This one leaves the Session out until the workspace's list has it as idle.
-		await expect
-			.poll(() => listedAs("idle", session.id), { timeout: UNWATCHED_MS, interval: 500 })
-			.toBe(true)
+		const healthy = await createSession()
+		collector.reset()
+		await start(healthy.id, healthyPrompt)
+		await sleep(UNWATCHED_MS)
 
 		// A read returns the state from before it starts any recovery of its own.
-		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
-		expect(first.status).toBe(200)
-		expect(first.body).toMatchObject({ status: "idle", turn: 1 })
-		const events = await listAllEvents(session.id)
+		const ended = await apiJson<SessionResource>(`/v1/sessions/${abandoned.id}`)
+		expect(ended.status).toBe(200)
+		expect(ended.body).toMatchObject({ status: "idle", turn: 1 })
+		const abandonedEvents = await listAllEvents(abandoned.id)
 		expect(
-			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+			abandonedEvents.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
 		).toMatchObject({ turn: 1, stop_reason: { type: "interrupted" } })
-		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
-	}, 240_000)
 
-	it("leaves a healthy turn alone when it outlasts the recovery interval unread", async () => {
-		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
-		const prompt = "slow-healthy-turn"
-		const release = Promise.withResolvers<string | null>()
-
-		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
-			request.lastUserText === prompt
-				? { kind: "hold", release: release.promise }
-				: scripted(request),
-		)
-
-		const session = await createSession()
-		collector.reset()
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage(prompt)] },
-		})
-		expect(sent.status).toBe(200)
-		await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
-
-		await sleep(UNWATCHED_MS)
 		release.resolve("slow-and-healthy")
-		await waitForSession(session.id, (current) => current.status === "idle", 5000)
-
-		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+		await waitForSession(healthy.id, (current) => current.status === "idle", 5000)
+		const first = await apiJson<SessionResource>(`/v1/sessions/${healthy.id}`)
 		expect(first.status).toBe(200)
 		expect(first.body).toMatchObject({ status: "idle", turn: 1 })
-		const events = await listAllEvents(session.id)
+		const events = await listAllEvents(healthy.id)
 		expect(
 			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
 		).toMatchObject({ turn: 1, stop_reason: { type: "end_turn" } })
@@ -361,10 +332,12 @@ describe("scripted recovery and spend invariants under workerd", () => {
 			"slow-and-healthy",
 		)
 		expect(events.filter((event) => event.type === "session.error")).toHaveLength(0)
-		// The turn ran once: no recovery attached to it a second time.
+		// The healthy turn ran once, with no recovery attached to it, and the crashed one never ran again.
 		expect(collector.snapshot().rpcByEdge["SessionDO->SessionHostWorker.runTurn"]).toBe(1)
-		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
-	}, 180_000)
+		for (const prompt of [abandonedPrompt, healthyPrompt]) {
+			expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
+		}
+	}, 240_000)
 
 	it("ends a model stream that sends nothing for the agent's stream idle timeout", async () => {
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
