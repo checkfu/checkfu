@@ -297,7 +297,9 @@ export const sessionHostRoutes = (
 					"prepare",
 					Effect.gen(function* () {
 						const runner =
-							config?.type === "self_hosted" ? yield* environmentWork(environmentId).runner() : null
+							config?.type === "self_hosted"
+								? yield* environmentWork(environmentId).runner(sessionId)
+								: null
 						return yield* workspace(sessionId).prepare(
 							token,
 							repositories,

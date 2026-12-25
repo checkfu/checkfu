@@ -624,6 +624,7 @@ describe("session workspace", () => {
 		const call = (path: string) => ({ id: "f", name: "read", arguments: { path } })
 		expect(filePathRefusal(call("/mnt/host/docs/a.md"), folders)).toBeUndefined()
 		expect(inHostFolder(call("/mnt/host/docs/a.md"), folders)).toBe(true)
+		expect(inHostFolder(call("../mnt/host/docs/a.md"), folders)).toBe(true)
 		expect(inHostFolder(call("/workspace/a.md"), folders)).toBe(false)
 		for (const path of ["/mnt/host/docs/../other/a", "/mnt/host/docsx/a", "/mnt/host/a"]) {
 			expect(filePathRefusal(call(path), folders), path).toContain("/mnt/memory, /mnt/host/docs)")

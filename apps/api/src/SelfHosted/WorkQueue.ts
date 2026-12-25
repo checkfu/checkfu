@@ -30,7 +30,7 @@ export const Heartbeat = Schema.Struct({
 })
 export type Heartbeat = typeof Heartbeat.Type
 
-/** The runner heard from last, and the folders it gives sessions. */
+/** A runner and the folders it gives sessions. */
 export const ConnectedRunner = Schema.Struct({ mounts: RunnerMounts, seenAt: Schema.Finite })
 export type ConnectedRunner = typeof ConnectedRunner.Type
 
@@ -87,7 +87,8 @@ export interface WorkQueue {
 		wait: Duration.Input,
 		mounts?: RunnerMounts,
 	) => Effect.Effect<ReadonlyArray<WorkItem>>
-	readonly runner: Effect.Effect<ConnectedRunner | null>
+	/** The runner that has the session's machine, else the one heard from last. */
+	readonly runner: (session?: string) => Effect.Effect<ConnectedRunner | null>
 	readonly heartbeat: (runner: string, leased: ReadonlyArray<string>) => Effect.Effect<Heartbeat>
 	readonly leased: (item: string) => Effect.Effect<WorkItem | null>
 	readonly result: (
@@ -323,16 +324,21 @@ export const makeWorkQueue = (
 				return entry?.state === "leased" ? entry.item : null
 			})
 
-		const runner = Effect.map(now, (at): ConnectedRunner | null => {
-			sweep(at)
-			let last: ConnectedRunner | null = null
-			for (const [id, seenAt] of runners) {
-				if (last === null || seenAt >= last.seenAt) {
-					last = { mounts: mounts.get(id) ?? [], seenAt }
+		const runner = (session?: string) =>
+			Effect.map(now, (at): ConnectedRunner | null => {
+				sweep(at)
+				const bound = session === undefined ? undefined : bindings.get(session)
+				let last: ConnectedRunner | null = null
+				for (const [id, seenAt] of runners) {
+					if (id === bound) {
+						return { mounts: mounts.get(id) ?? [], seenAt }
+					}
+					if (last === null || seenAt >= last.seenAt) {
+						last = { mounts: mounts.get(id) ?? [], seenAt }
+					}
 				}
-			}
-			return last
-		})
+				return last
+			})
 
 		return { submit, lease, runner, heartbeat, leased, result } satisfies WorkQueue
 	})

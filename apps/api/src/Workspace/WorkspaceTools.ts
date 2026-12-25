@@ -463,7 +463,9 @@ const filePathOf = (call: WorkspaceToolCall): string | undefined => {
 		FILE_TOOLS.has(call.name) && Predicate.isObject(call.arguments)
 			? call.arguments["path"]
 			: undefined
-	return typeof given === "string" ? canonicalPath(given) : undefined
+	return typeof given === "string"
+		? canonicalPath(given.startsWith("/") ? given : `${WORKING_DIRECTORY}/${given}`)
+		: undefined
 }
 
 /**

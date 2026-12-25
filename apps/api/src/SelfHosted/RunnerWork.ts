@@ -78,7 +78,7 @@ export const makeLocalRunnerWork: Effect.Effect<LocalRunnerWork> = Effect.sync((
 				Effect.flatMap(queueOf(environmentId), (queue) =>
 					queue.lease(runner, capacity, waitMs, mounts),
 				),
-			runner: (environmentId) => Effect.flatMap(queueOf(environmentId), (queue) => queue.runner),
+			runner: (environmentId) => Effect.flatMap(queueOf(environmentId), (queue) => queue.runner()),
 			heartbeat: (environmentId, runner, leased) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.heartbeat(runner, leased)),
 			leased: (environmentId, item) =>
