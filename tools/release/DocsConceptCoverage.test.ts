@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises"
+import { readdir, readFile } from "node:fs/promises"
 import { MAX_PENDING_USER_MESSAGES, MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { BudgetMetric, MAX_HANDOFF_TOOLS } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
@@ -39,8 +39,9 @@ it("says a subagent Session's parent link is Checkfu's alone and that it is arch
 	expect(agents).toContain("Archiving or deleting the parent archives its subagent Sessions")
 })
 
-// A new name ships with kernel files, which cannot change the docs in the same pull request.
-it("lists only names GET /v1/capabilities can answer", async () => {
+// A new name ships with kernel files, which cannot change the docs in the same pull request. Until its row
+// follows, the release note that ships with it has to name it.
+it("lists only names GET /v1/capabilities can answer, and explains each of them", async () => {
 	const source = await readFile(
 		new URL("../../apps/api/src/Http/Capabilities.ts", import.meta.url),
 		"utf8",
@@ -53,4 +54,12 @@ it("lists only names GET /v1/capabilities can answer", async () => {
 	const listed = Array.from(section.matchAll(/^\| `([a-z_]+)`/gmu), (match) => match[1])
 	expect(listed).toContain("workspace_write")
 	expect(names).toEqual(expect.arrayContaining(listed))
+	const directory = new URL("../../release-notes/", import.meta.url)
+	const notes = await Promise.all(
+		(await readdir(directory)).map((file) => readFile(new URL(file, directory), "utf8")),
+	)
+	const unexplained = names.filter(
+		(name) => !listed.includes(name) && !notes.some((note) => note.includes(`\`${name}\``)),
+	)
+	expect(unexplained).toEqual([])
 })
