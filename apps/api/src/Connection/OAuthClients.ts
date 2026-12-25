@@ -331,6 +331,10 @@ export const makeConnectSignIns = (
 				sql.exec("DELETE FROM connect_sign_ins_v1 WHERE id = ?", id)
 				return attempt
 			}),
+		/** Runs inside the transaction that seals the vault. */
+		sealed: (): void => {
+			sql.exec("DELETE FROM connect_sign_ins_v1")
+		},
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult => {
 			expire()
 			return rewrapRows(sql, cipher, aad, direction, {

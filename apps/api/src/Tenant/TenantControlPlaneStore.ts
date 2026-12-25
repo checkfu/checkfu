@@ -109,6 +109,7 @@ export type TenantWorkspaceMutationError =
 	| "archived"
 	| "default_protected"
 	| "not_paused"
+	| "metadata_changed"
 
 /** Outcome of mutating a workspace record. */
 export type TenantWorkspaceMutationResult =
@@ -747,6 +748,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly name: string | null
 		readonly description: string | null
 		readonly metadata_json: string | null
+		/** Refuses the update when the metadata is no longer this, the text the new one was merged from. */
+		readonly expected_metadata_json?: string
 		readonly admission?: { readonly paused: boolean; readonly reason: string }
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
@@ -773,6 +776,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			if (existing.status === "archived") {
 				return { ok: false as const, error: "archived" as const }
+			}
+			if ((input.expected_metadata_json ?? existing.metadata_json) !== existing.metadata_json) {
+				return { ok: false as const, error: "metadata_changed" as const }
 			}
 			const nextName = input.name ?? existing.name
 			const nextDescription = input.description ?? existing.description
