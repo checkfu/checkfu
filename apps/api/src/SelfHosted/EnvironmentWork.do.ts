@@ -12,7 +12,8 @@ export class EnvironmentWork extends Cloudflare.DurableObject<EnvironmentWork>()
 			lease: (runner: string, capacity: number, waitMs: number, mounts?: RunnerMounts) =>
 				queue.lease(runner, capacity, waitMs, mounts),
 			runner: (session?: string) => queue.runner(session),
-			heartbeat: (runner: string, leased: ReadonlyArray<string>) => queue.heartbeat(runner, leased),
+			heartbeat: (runner: string, leased: ReadonlyArray<string>, stopping?: boolean) =>
+				queue.heartbeat(runner, leased, stopping),
 			leased: (item: string) => queue.leased(item),
 			result: (runner: string, item: string, result: WorkResult) =>
 				queue.result(runner, item, result),
