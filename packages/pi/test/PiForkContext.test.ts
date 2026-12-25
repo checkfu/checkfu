@@ -285,3 +285,38 @@ it("hands over only the newest turns that fit the size limit", async () => {
 		await world.close()
 	}
 })
+
+it("holds its source's history once when an earlier version had written a part of it", async () => {
+	const world = conversations()
+	try {
+		const source = await world.open()
+		await ask(source, 1, "The river is the Tay")
+		await ask(source, 2, "The hill is Schiehallion")
+		const messages = await Effect.runPromise(
+			exportPiContext(source, { turn: 2, unpublishedOperationIds: [] }),
+		)
+		const target = await world.open()
+		const conversation = await (await target.pi()).root(BACKGROUND_CONTEXT)
+		const begun = await conversation.submit(
+			{
+				type: "write",
+				requestId: "checkfu:published-history:0",
+				entry: { kind: "checkfu.published-history", model: messages?.slice(0, 2) ?? [] },
+			},
+			BACKGROUND_CONTEXT,
+		)
+		await begun.wait(BACKGROUND_CONTEXT)
+		await Effect.runPromise(importPiContext(target, 2, messages ?? []))
+
+		await ask(target, 3, "Which river?")
+		expect(world.contexts.at(-1)).toEqual([
+			"user: The river is the Tay",
+			"assistant: Reply to The river is the Tay",
+			"user: The hill is Schiehallion",
+			"assistant: Reply to The hill is Schiehallion",
+			"user: Which river?",
+		])
+	} finally {
+		await world.close()
+	}
+})

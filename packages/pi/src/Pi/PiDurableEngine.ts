@@ -794,14 +794,18 @@ const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArra
 }
 
 /**
- * Writes `messages` as entries of their own in one commit, once. With `replaces` they become the whole context, unless
- * that entry no longer starts it. No reader finds a part of them, or finds them beside what they replace.
+ * Writes `messages` as entries of their own in one commit, once. With `replaces` they become the whole context, in
+ * place of everything before them or only while the named entry still starts it. No reader finds a part of them, or
+ * finds them beside what they replace.
  */
 const writeHistory = async (
 	pi: Harness,
 	requestId: string,
 	messages: ReadonlyArray<Message>,
-	options: { readonly replaces?: EntryId; readonly data?: { readonly turn: number } } = {},
+	options: {
+		readonly replaces?: EntryId | "everything"
+		readonly data?: { readonly turn: number }
+	} = {},
 ): Promise<void> => {
 	const { replaces, data } = options
 	for (;;) {
@@ -814,7 +818,9 @@ const writeHistory = async (
 				return live.run.taskId
 			}
 			const outdated =
-				replaces !== undefined && (await tx.latestHeadMarker(ROOT_CONVERSATION_ID))?.id !== replaces
+				replaces !== undefined &&
+				replaces !== "everything" &&
+				(await tx.latestHeadMarker(ROOT_CONVERSATION_ID))?.id !== replaces
 			let first: EntryId | undefined
 			for (const model of outdated ? [] : entriesOf(messages)) {
 				const { id } = await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: HISTORY_KIND, model })
@@ -1142,7 +1148,10 @@ export const importPiContext = (
 			if ((await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) === undefined) {
 				await backend.ensureRoot({})
 			}
-			await writeHistory(pi, SEEDED_HISTORY_REQUEST, messages, { data: { turn } })
+			await writeHistory(pi, SEEDED_HISTORY_REQUEST, messages, {
+				replaces: "everything",
+				data: { turn },
+			})
 		}),
 	)
 

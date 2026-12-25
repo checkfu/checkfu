@@ -6,4 +6,6 @@ The earlier history now comes back in parts that can be summarized, so the Sessi
 
 A Session that is already in this state recovers with the next message after a failed turn. Until then, resetting its context or switching it to a model with a larger context window also helps. After such a failure the next request is not answered from the provider's prompt cache.
 
+A fork whose copy of the history was interrupted by an update of the server holds that history once.
+
 Config changes: none
