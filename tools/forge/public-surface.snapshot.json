@@ -34937,6 +34937,12 @@
 					"type": "SIZE"
 				},
 				{
+					"name": "mount",
+					"aliases": [],
+					"required": false,
+					"type": "PATH:NAME[:rw]"
+				},
+				{
 					"name": "network",
 					"aliases": [],
 					"required": false,
