@@ -1924,9 +1924,30 @@ describe("CLI sessions:events and sessions connect", () => {
 					const idleCli = yield* makeTestServer()
 					const idleSessionId = yield* createReadySession(idleCli)
 
-					const pipedInterrupt = yield* idleCli.run(
+					const idleInterrupt = yield* idleCli.run(
 						["sessions", "connect", "--session-id", idleSessionId],
 						{ stdin: "/interrupt\n" },
+					)
+					expect(idleInterrupt.exitCode).toBe(0)
+					expect(idleInterrupt.stderr).toContain("Interrupt requested.")
+
+					const refuseEvents = async (
+						next: (request: Request) => Promise<Response>,
+						request: Request,
+					) =>
+						request.method === "POST" && request.url.endsWith("/events")
+							? Response.json(
+									{
+										type: "error",
+										error: { type: "conflict_error", message: "Refused" },
+										request_id: "req_test",
+									},
+									{ status: 409 },
+								)
+							: next(request)
+					const pipedInterrupt = yield* idleCli.run(
+						["sessions", "connect", "--session-id", idleSessionId],
+						{ stdin: "/interrupt\n", interceptFetch: refuseEvents },
 					)
 					expect(pipedInterrupt.exitCode).toBe(CONFLICT_EXIT_CODE)
 					expect(pipedInterrupt.stderr).toContain("409 conflict_error")
@@ -1934,6 +1955,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					const ttyInterrupt = yield* idleCli.run(
 						["sessions", "connect", "--session-id", idleSessionId],
 						{
+							interceptFetch: refuseEvents,
 							stdinIsTerminal: true,
 							terminalReads: [Effect.succeed("/interrupt"), Effect.succeed("/exit")],
 						},
