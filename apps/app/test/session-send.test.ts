@@ -962,9 +962,10 @@ describe("sending a message from a session's page", () => {
 					.getAllByRole("button", sendNow)
 					.map((shown) => shown.getAttribute("aria-label")),
 			).toEqual(["Send now: Use the blue one."])
-			within(await waiting())
-				.getByRole("button", sendNow)
-				.click()
+			const send = within(await waiting()).getByRole("button", sendNow)
+			send.focus()
+			send.click()
+			await waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"))
 			await within(page.container).findByText("The turn is another person's.")
 			within(await waiting())
 				.getByRole("button", sendNow)

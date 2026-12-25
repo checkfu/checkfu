@@ -173,7 +173,7 @@ it("makes one budget when a create is sent again after its answer was lost", asy
 
 	await fill()
 	await send()
-	await page.findByText(/The answer was lost/u)
+	await page.findByText(/connection was lost before Checkfu answered/u)
 	expect(made.size).toBe(1)
 	await send()
 	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
@@ -182,7 +182,7 @@ it("makes one budget when a create is sent again after its answer was lost", asy
 	// Another budget, and a changed one, are requests of their own.
 	await fill()
 	await send()
-	await page.findByText(/The answer was lost/u)
+	await page.findByText(/connection was lost before Checkfu answered/u)
 	await type(page.getByLabelText<HTMLInputElement>("Limit in US dollars"), "20")
 	await send()
 	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
