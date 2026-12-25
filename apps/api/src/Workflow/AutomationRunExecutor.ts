@@ -643,11 +643,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						)
 						return
 					}
-					const details = yield* automations
+					const last = yield* automations
 						.forRun(params.runId)
 						.getDetails()
-						.pipe(Effect.catchDefect(() => Effect.undefined))
-					const last = details && parseRunProgress(details.progress_json).steps.at(-1)
+						.pipe(
+							Effect.map(({ progress_json }) => parseRunProgress(progress_json).steps.at(-1)),
+							Effect.catchDefect(() => Effect.undefined),
+						)
 					yield* Effect.logError(
 						"AutomationRunExecutor defect",
 						params.runId,

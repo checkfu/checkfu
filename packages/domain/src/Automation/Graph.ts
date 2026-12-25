@@ -3638,7 +3638,7 @@ export const walkGraph = <R>(
 				kind: "failed",
 				steps,
 				error_type: GRAPH_UNUSABLE,
-				message: "The automation's nodes cannot be followed.",
+				message: `The workflow leads to step ${at}, which does not exist. Correct the workflow, then run it again.`,
 				unrecoverable: true,
 			} satisfies GraphOutcome
 		}

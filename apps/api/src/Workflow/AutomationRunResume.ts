@@ -139,16 +139,20 @@ export const makeRunResume = ({
 	readonly requestCancel: AutomationRunExecutorService["requestCancel"]
 	readonly eraseRun: AutomationRunExecutorService["eraseRun"]
 }) => {
+	const failedStepOfChild = (childRunId: string, outcome: ChildRunOutcome) =>
+		automations
+			.forRun(childRunId)
+			.getDetails()
+			.pipe(
+				Effect.map(({ progress_json }) => failedStepOf(stepsOf(progress_json, outcome))),
+				// The name only adds to the text: an unreachable or unreadable child must not hold its parent.
+				Effect.catchDefect(() => Effect.undefined),
+			)
+
 	const childResult = (childRunId: string, outcome: ChildRunOutcome, timedOut = false) =>
 		Effect.map(
-			outcome.status === "failed" ? automations.forRun(childRunId).getDetails() : Effect.undefined,
-			(details) =>
-				childOutcomeToResult(
-					childRunId,
-					outcome,
-					timedOut,
-					details && failedStepOf(stepsOf(details.progress_json, outcome)),
-				),
+			outcome.status === "failed" ? failedStepOfChild(childRunId, outcome) : Effect.undefined,
+			(failedStep) => childOutcomeToResult(childRunId, outcome, timedOut, failedStep),
 		)
 
 	const readJoinedBranches = (

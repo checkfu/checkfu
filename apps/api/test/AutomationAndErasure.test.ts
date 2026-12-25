@@ -648,11 +648,14 @@ describe("AutomationDO and AutomationRunDO", () => {
 				? Option.getOrUndefined(Cause.findErrorOption(result.cause))
 				: undefined
 		for (const [status, says] of [
+			[400, "Check the model, prompt and output schema of the step."],
+			[401, "Check the credential."],
+			[402, "Check the credit or billing of the provider account."],
 			[403, "Check the credential."],
 			[404, "Check the model of the step."],
 			[422, "Check the model, prompt and output schema of the step."],
 			[429, "Try again later."],
-			[503, "Try again later."],
+			[503, "Try again later. If it keeps failing, check the credential of this step."],
 		] as const) {
 			const refused = refusal(await dispatch("sk-secret", undefined, undefined, status))
 			expect(refused?.error_type).toBe("workflow_model_unavailable")

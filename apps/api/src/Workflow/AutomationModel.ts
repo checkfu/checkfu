@@ -50,6 +50,9 @@ const refusedBy = (status: number): string => {
 	if (status === 401 || status === 403) {
 		return `The model provider refused the credential, or the credential of this step no longer exists (HTTP ${status}). Check the credential.`
 	}
+	if (status === 402) {
+		return "The model provider refused the request for payment reasons (HTTP 402). Check the credit or billing of the provider account."
+	}
 	if (status === 404) {
 		return "The model provider does not have this model (HTTP 404). Check the model of the step."
 	}
@@ -57,7 +60,7 @@ const refusedBy = (status: number): string => {
 		return "The model provider is limiting requests (HTTP 429). Try again later."
 	}
 	return status >= 500
-		? `The model provider failed (HTTP ${status}). Try again later.`
+		? `The model request failed (HTTP ${status}). Try again later. If it keeps failing, check the credential of this step.`
 		: `The model provider refused the request (HTTP ${status}). Check the model, prompt and output schema of the step.`
 }
 
