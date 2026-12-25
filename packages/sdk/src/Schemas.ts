@@ -174,6 +174,12 @@ export const isNotBlank = (label: string) =>
 		toJsonSchema: () => [{}, true],
 	})
 
+const NAME_CHARACTERS = new RegExp(String.raw`^[^\u0000-\u001f\u007f-\u009f]*$`, "u")
+/** The check of a new or changed name. Responses do without it, so a stored name always reads. */
+export const hasNoControlCharacters = Schema.isPattern(NAME_CHARACTERS, {
+	expected: "a name without line breaks or other control characters",
+})
+
 export const AgentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_AGENT_NAME_LENGTH),

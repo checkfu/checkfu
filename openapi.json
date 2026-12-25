@@ -7470,6 +7470,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable workspace name."
 									},
 									"description": {
@@ -9543,7 +9544,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 256
+												"maxLength": 256,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -12010,6 +12012,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "A name that says where the key is used."
 									},
 									"workspace_id": {
@@ -15054,6 +15057,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 120,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable name for the budget."
 									},
 									"scope_kind": {
@@ -16983,6 +16987,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 120,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Updated budget name."
 									},
 									"soft_limit": {
@@ -18736,7 +18741,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to."
+							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -18745,7 +18751,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from."
+							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -19572,7 +19579,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to."
+							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -19581,7 +19589,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from."
+							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -20791,7 +20800,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records from this RFC 3339 UTC time on."
+							"description": "Only records from this RFC 3339 UTC time on.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -20800,7 +20811,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records before this RFC 3339 UTC time."
+							"description": "Only records before this RFC 3339 UTC time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -21870,7 +21883,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records from this RFC 3339 UTC time on."
+							"description": "Only records from this RFC 3339 UTC time on.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -21879,7 +21894,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records before this RFC 3339 UTC time."
+							"description": "Only records before this RFC 3339 UTC time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					}
@@ -27718,6 +27735,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable agent name"
 									},
 									"replies_only": {
@@ -34519,6 +34537,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Updated agent name"
 									},
 									"replies_only": {
@@ -39644,6 +39663,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable agent name"
 									},
 									"replies_only": {
@@ -51563,6 +51583,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 255,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable credential name"
 									},
 									"key": {
@@ -51582,6 +51603,7 @@
 												"type": "string",
 												"minLength": 1,
 												"maxLength": 120,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 												"description": "Provider name"
 											},
 											"base_url": {
@@ -53134,6 +53156,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 255,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Updated credential name"
 									},
 									"key": {
@@ -54250,7 +54273,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -55826,7 +55850,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -75555,6 +75580,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable environment name"
 									},
 									"description": {
@@ -79957,6 +79983,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Updated environment name"
 									},
 									"description": {
@@ -110355,7 +110382,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Runs that finished at or after this RFC 3339 UTC time."
+							"description": "Runs that finished at or after this RFC 3339 UTC time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -110364,7 +110393,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Runs that finished before this RFC 3339 UTC time."
+							"description": "Runs that finished before this RFC 3339 UTC time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -112187,6 +112218,7 @@
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 200,
+															"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 															"description": "The set's name."
 														},
 														"cases": {
@@ -115155,6 +115187,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 200,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "The set's name."
 									},
 									"cases": {
@@ -117167,6 +117200,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 200,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "A new name; the version stays."
 									},
 									"cases": {
@@ -144936,7 +144970,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -144945,7 +144981,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -144954,7 +144992,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -144963,7 +145003,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -156190,6 +156232,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable automation name"
 									},
 									"description": {
@@ -160993,6 +161036,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "New automation name"
 									},
 									"description": {
@@ -181387,7 +181431,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created after this time."
+							"description": "Only runs created after this time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -181396,7 +181442,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created at or after this time."
+							"description": "Only runs created at or after this time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -181405,7 +181453,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created before this time."
+							"description": "Only runs created before this time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -181414,7 +181464,9 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created at or before this time."
+							"description": "Only runs created at or before this time.",
+							"format": "date-time",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
 						},
 						"required": false
 					},
@@ -183604,6 +183656,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable artifact name"
 									},
 									"files": {
@@ -195788,6 +195841,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 255,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable vault name"
 									},
 									"metadata": {
@@ -197329,7 +197383,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -199706,7 +199761,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -200861,7 +200917,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -203105,7 +203162,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -212415,6 +212473,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Name shown to the agent"
 									},
 									"description": {
@@ -214146,6 +214205,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "New name"
 									},
 									"description": {
