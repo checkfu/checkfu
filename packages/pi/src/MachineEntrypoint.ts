@@ -9,6 +9,12 @@ export const WORKSPACE_AGENT_DIRECTORY = "/run/checkfu-workspace-agent"
 export const MACHINE_TOKEN_PATH = `${WORKSPACE_AGENT_DIRECTORY}/storage-token`
 
 /**
+ * Where a command keeps its output when the disk is full, in memory: the first of these with room.
+ * The entrypoint makes the second one, since the runtime's own memory disk may not be there.
+ */
+export const MEMORY_DIRECTORIES = ["/dev/shm", "/run/checkfu-spare"] as const
+
+/**
  * Set by a self-hosted runner to an id of its own for each container. An image made from a used
  * container holds that machine's name; the id keeps the new machine from reading it as its own.
  */
@@ -48,5 +54,6 @@ export const MACHINE_ENTRYPOINT_SCRIPT = [
 	"		done",
 	"	) &",
 	"fi",
+	`mkdir -p -m 1777 ${MEMORY_DIRECTORIES[1]} 2>/dev/null || true`,
 	"exec sleep infinity",
 ].join("\n")

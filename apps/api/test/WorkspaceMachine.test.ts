@@ -1746,6 +1746,24 @@ describe("workspace machine", () => {
 			content: [{ type: "text", text: "[Stopped after 5 seconds.]" }],
 			isError: true,
 		})
+		expect(await run({ exitCode: 137, stdout: "half\n", stderr: "5 0 0" })).toEqual({
+			content: [
+				{
+					type: "text",
+					text: "half\n[Exit code 137: killed, usually because the machine ran out of memory.]",
+				},
+			],
+			isError: true,
+		})
+		expect(await run({ exitCode: 1, stdout: "cp: no space\n", stderr: "13 0 0 full" })).toEqual({
+			content: [
+				{
+					type: "text",
+					text: "Note: the machine's disk has no room left, so the workspace cannot be saved. Delete files that are not needed, such as build output, caches or downloads. The workspace is saved again once there is room.\ncp: no space\n[Exit code 1.]",
+				},
+			],
+			isError: true,
+		})
 		expect(await run({ exitCode: 143, stdout: "", stderr: "0 1" })).toEqual({
 			content: [{ type: "text", text: "[Exit code 143.]" }],
 			isError: true,

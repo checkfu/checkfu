@@ -1,3 +1,4 @@
+import { joinBytes } from "@checkfu/sdk/JoinBytes"
 /** The length a request declares for its body, or null when it declares none it can be held to. */
 export const parseContentLength = (headers: Headers): number | null => {
 	const raw = headers.get("content-length")
@@ -60,11 +61,6 @@ export const readRequestBodyBounded = async (
 	} finally {
 		reader.releaseLock()
 	}
-	const merged = new Uint8Array(new ArrayBuffer(total))
-	let offset = 0
-	for (const chunk of chunks) {
-		merged.set(chunk, offset)
-		offset += chunk.byteLength
-	}
+	const merged = joinBytes(chunks)
 	return { ok: true, bytes: merged }
 }

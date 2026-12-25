@@ -21,21 +21,10 @@ import type { PartUpload, PartUploadPlan, StoredBytes } from "./FileStore.ts"
 
 const offline = () => new FileStoreError({ cause: new Error("store offline") })
 
-const collect = (body: Stream.Stream<Uint8Array, FileStoreError>) =>
-	Effect.map(Stream.runCollect(body), (chunks) => {
-		const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0))
-		let offset = 0
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset)
-			offset += chunk.byteLength
-		}
-		return bytes
-	})
-
 const hashed = (body: Stream.Stream<Uint8Array, FileStoreError>) =>
 	Effect.gen(function* () {
 		const digest = yield* Digest.Digest
-		const bytes = yield* collect(body)
+		const bytes = yield* Stream.mkUint8Array(body)
 		return { bytes, sha256: yield* digest.digestHex(Digest.sha256, bytes) }
 	}).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -140,7 +129,7 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 				if (held === undefined) {
 					return null
 				}
-				const bytes = yield* collect(body)
+				const bytes = yield* Stream.mkUint8Array(body)
 				const expected = partBytes(held.plan, part)
 				if (bytes.byteLength !== expected) {
 					return yield* new FileSizeMismatch({ declared: expected, received: bytes.byteLength })
