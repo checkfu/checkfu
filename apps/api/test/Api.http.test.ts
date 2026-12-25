@@ -44,6 +44,7 @@ import {
 	readSseUntil,
 	sendRequest,
 	TEST_API_KEY,
+	runSessionTurn,
 } from "./helpers/ApiHarness.ts"
 import type { RecordedModelCall } from "./helpers/ApiHarness.ts"
 
@@ -692,7 +693,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					const okAgent = (yield* Effect.promise(() => okAgentRes.json())) as { id: string }
 
 					const emptyTurnErr = yield* Effect.flip(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sess_missing_events"),
