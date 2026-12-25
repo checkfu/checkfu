@@ -5,6 +5,7 @@ import { MachineFailed } from "./Machines.ts"
 import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
@@ -277,7 +278,7 @@ export const dockerMachines = (options: {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES
 		const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES
-		const docker = (args: ReadonlyArray<string>, stdin?: Uint8Array) =>
+		const docker = (args: ReadonlyArray<string | Redacted.Redacted<string>>, stdin?: Uint8Array) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const handle = yield* spawner.spawn(
@@ -365,6 +366,7 @@ export const dockerMachines = (options: {
 				const labels = new Set(Object.entries(Labels).map(([key, value]) => `${key}=${value}`))
 				const url = Env.find((entry) => entry.startsWith("HTTP_PROXY="))
 				if (url === undefined || !own.every((label) => labels.has(label))) {
+					settled.add(session)
 					return
 				}
 				// The machine may have been removed, and its token revoked, while Docker answered.
@@ -372,10 +374,8 @@ export const dockerMachines = (options: {
 					return
 				}
 				proxy.onSessionFound(session, url.slice("HTTP_PROXY=".length))
-				if (network?.type === "per_session") {
-					yield* network.rejoin(session)
-				}
-				settled.add(session)
+				const joined = network?.type === "per_session" ? network.rejoin(session) : Effect.void
+				yield* Effect.uninterruptible(Effect.map(joined, () => settled.add(session)))
 			}).pipe(Effect.ignore)
 
 		const writeAs = (container: string): Effect.Effect<Ran, MachineFailed> =>
@@ -452,13 +452,13 @@ export const dockerMachines = (options: {
 								options.proxy.addHost ?? "host.docker.internal:host-gateway",
 								...(sessionNetwork === undefined ? [] : ["--network", sessionNetwork]),
 								"-e",
-								`HTTP_PROXY=${proxyUrl}`,
+								Redacted.make(`HTTP_PROXY=${proxyUrl}`),
 								"-e",
-								`HTTPS_PROXY=${proxyUrl}`,
+								Redacted.make(`HTTPS_PROXY=${proxyUrl}`),
 								"-e",
-								`http_proxy=${proxyUrl}`,
+								Redacted.make(`http_proxy=${proxyUrl}`),
 								"-e",
-								`https_proxy=${proxyUrl}`,
+								Redacted.make(`https_proxy=${proxyUrl}`),
 								"-e",
 								"NODE_USE_ENV_PROXY=1",
 								// git reaches GitHub through Checkfu, which adds a mounted repository's token.
