@@ -2900,7 +2900,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect((await diffOfTurn(2)).file_count).toBe(0)
 	}, 120_000)
 
-	it("restores an idle session's workspace right after its run settles, not refusing for the turn's own save", async () => {
+	it("restores an idle session's workspace right after its run settles, not refusing for the turn's own save, and the next run works on the restored files", async () => {
 		fakeOpenAI.setHandler((req) =>
 			req.toolOutputs.length > 0
 				? { kind: "reply", text: "Done." }
@@ -2928,6 +2928,14 @@ describe("PiSession real Durable Object under workerd", () => {
 			{ method: "POST", body: { commit_id: first } },
 		)
 		expect(restored.status).toBe(200)
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length > 0
+				? { kind: "reply", text: "Done." }
+				: { kind: "tool_call", name: "bash", arguments: { command: "cat /workspace/a.txt" } },
+		)
+		expect((await run("Show the file.")).body.status).toBe("completed")
+		const shown = (await listAllEvents(session.id)).findLast((e) => e.type === "agent.tool_result")
+		expect(shown?.content?.map((block) => block.text).join("")).toContain("one")
 	}, 180_000)
 
 	it("stops the run of a turn the person interrupted during a tool call, rather than completing it", async () => {
