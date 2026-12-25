@@ -18,6 +18,7 @@ import {
 	AuthenticationLive,
 	NamedApiKeysEnabled,
 } from "../src/Http/ApiKeyAuth.ts"
+import { FailedKeyLimiter } from "../src/Http/FailedAuthentication.ts"
 import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -170,6 +171,20 @@ describe("Named API keys", () => {
 			Effect.gen(function* () {
 				const open = (key: string) => dashboard({ type: "open", key })
 				expect(yield* open("wrong")).toBeNull()
+				const attempts: Array<string> = []
+				const fromBusy = dashboard({
+					type: "open",
+					key: TEST_API_KEY,
+					address: "203.0.113.7",
+				}).pipe(
+					Effect.provideService(FailedKeyLimiter, {
+						failed: () => Effect.succeed(true),
+						lookUp: (caller) => Effect.sync(() => attempts.push(caller) <= 1),
+					}),
+				)
+				expect(yield* fromBusy).toMatchObject({ type: "opened" })
+				expect(yield* fromBusy).toEqual({ type: "limited", retry_after_seconds: 10 })
+				expect(attempts).toEqual(["sign-in 203.0.113.7", "sign-in 203.0.113.7"])
 				const owner = yield* open(TEST_API_KEY)
 				if (owner?.type !== "opened") {
 					throw new Error("sign-in failed")
