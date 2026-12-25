@@ -385,6 +385,8 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly change: ContextChange
+		/** Given, a repeat gets the first one's result instead of a second change. */
+		readonly idempotency?: { readonly key_hash: string; readonly fingerprint: string }
 	}) => Effect.Effect<
 		| { readonly status: "changed" }
 		| { readonly status: "unchanged" }
@@ -393,6 +395,7 @@ export interface SessionRunnerService {
 		| { readonly status: "running" }
 		| { readonly status: "no_context" }
 		| { readonly status: "unavailable" }
+		| { readonly status: "conflict" }
 		| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 	>
 	readonly sendUserInterrupt: (input: {
@@ -550,6 +553,10 @@ const decodeCachedUserMessageReceipt = Schema.decodeUnknownOption(
 			started: Schema.Boolean,
 		}),
 	),
+)
+
+const decodeContextChangeReceipt = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ status: Schema.Literals(["changed", "unchanged"]) })),
 )
 
 const decodeCachedEventReceipt = Schema.decodeUnknownOption(
@@ -2752,11 +2759,44 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return stopped.status === "ok" ? yield* submitUserMessage(input) : first
 		})
 
-	const changeContext: SessionRunnerService["changeContext"] = (input) =>
-		withSessionLock(
-			input.session_id,
-			executeChangeContext({ sessions, tenants, turns: turnExecutor }, input),
+	const changeContext: SessionRunnerService["changeContext"] = (input) => {
+		const { idempotency } = input
+		const change = executeChangeContext({ sessions, tenants, turns: turnExecutor }, input)
+		if (idempotency === undefined) {
+			return withSessionLock(input.session_id, change)
+		}
+		// A lock of its own: a repeat waits for the first, and messages do not wait for a summary.
+		return withSessionLock(
+			`context:${input.session_id}`,
+			Effect.gen(function* () {
+				const stub = sessions.forSession(input.session_id)
+				const snapshot = yield* stub.getSnapshot()
+				if (
+					snapshot === null ||
+					snapshot.meta.tenantId !== input.workspace_id ||
+					snapshot.details.deleted
+				) {
+					return { status: "not_found" as const }
+				}
+				const claim = yield* stub.claimIdempotency({ ...idempotency, result_json: "{}" })
+				if (claim.status === "conflict") {
+					return { status: "conflict" as const }
+				}
+				const kept =
+					claim.status === "reused"
+						? Option.getOrUndefined(decodeContextChangeReceipt(claim.result_json))
+						: undefined
+				if (kept !== undefined) {
+					return kept
+				}
+				const result = yield* change
+				if (result.status === "changed" || result.status === "unchanged") {
+					yield* stub.claimIdempotency({ ...idempotency, result_json: JSON.stringify(result) })
+				}
+				return result
+			}),
 		)
+	}
 
 	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
 		Effect.gen(function* () {
@@ -3823,7 +3863,11 @@ export const makeSessionRunnerRemote = (
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
 		forkSession: (input) =>
 			executeForkSession({ sessions, tenants, repos, turns, openSession }, input),
-		changeContext: (input) => executeChangeContext({ sessions, tenants, turns }, input),
+		// With a key it runs in the session, which finishes it and keeps the result if the caller is gone.
+		changeContext: (input) =>
+			input.idempotency === undefined
+				? executeChangeContext({ sessions, tenants, turns }, input)
+				: sessions.forSession(input.session_id).runnerChangeContext(input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
 			return Effect.map(

@@ -3744,7 +3744,7 @@ export const SessionContextChanged = Schema.Struct({
 	change: Schema.Literals(["compact", "reset"]),
 	changed: Schema.Boolean.annotate({
 		description:
-			"False when a compaction found nothing old enough to summarize, so the context is as it was.",
+			"False when a compaction changed nothing: nothing was old enough to summarize, or the context was reset while the summary was being written.",
 	}),
 })
 /** Decoded response type confirming a change to a session's context. */
@@ -10538,6 +10538,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("compact", "/v1/sessions/:session_id/compact", {
 			params: sessionParams,
+			headers: IdempotencyHeaders,
 			payload: CompactSessionBody,
 			success: SessionContextChanged,
 			error: BodyErrors,
@@ -10546,7 +10547,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
+				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
