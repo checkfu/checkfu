@@ -37,7 +37,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
@@ -4940,6 +4940,13 @@ const approvalFixture =
 						stopReason: "toolUse",
 					}
 				}
+				if (text.startsWith("Fail")) {
+					return {
+						...makeAssistantReply(model, null, "", 0, 0),
+						stopReason: "error",
+						errorMessage: "fixture failure",
+					}
+				}
 				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
 			},
 			{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
@@ -5240,6 +5247,45 @@ it(
 			yield* until(() => replies.some(({ space }) => space === "654323"))
 			expect(replies.map(({ space }) => space).toSorted()).toEqual(["654322", "654323"])
 		}),
+	),
+)
+
+it(
+	"says it stopped when a turn ends without an answer, and answers the next message",
+	{ timeout: 90_000 },
+	approvalFixture(({ replies, send, until }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Fail this")
+			yield* until(() => replies.length === 1)
+			expect(replies).toEqual([
+				{
+					space: "654321",
+					text: "I stopped before I could finish that request. You can ask again.",
+				},
+			])
+			yield* send(654_321, "Hello")
+			yield* until(() => replies.length === 2)
+			expect(replies[1]).toEqual({ space: "654321", text: "Reply to Hello" })
+		}),
+	),
+)
+
+it(
+	"takes a press and sends the reply hours after the message",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Report this")
+			yield* until(() => prompts.length === 1)
+			const now = Date.now.bind(Date)
+			const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 3 * 60 * 60 * 1000)
+			yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()))
+			yield* until(() => true)
+			yield* press(654_321, 654_321, "cbq-hours", prompts[0]?.actions[0]?.id ?? "")
+			yield* until(() => replies.length === 1)
+			expect(updates).toEqual([{ space: "654321", message: "77", text: "Approved." }])
+			expect(replies).toEqual([{ space: "654321", text: "Reply to Report this" }])
+		}).pipe(Effect.scoped),
 	),
 )
 

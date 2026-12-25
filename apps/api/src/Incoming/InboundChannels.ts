@@ -101,7 +101,6 @@ import {
 	tokenChannel,
 } from "./CatalogChannels.ts"
 import {
-	DISCORD_REPLY_MS,
 	discordActionRequest,
 	discordActionUpdateRequest,
 	discordApplicationRequest,
@@ -518,7 +517,13 @@ interface ThreadQueue {
 const queueKey = (thread: string) => `queue:${thread}`
 const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
-const REPLY_MS = 10 * 60 * 1000
+/** How long a message waits for its session to take it. */
+const ADMIT_MS = 10 * 60 * 1000
+/** How long a turn may take, waits for approval included, before its reply is dropped. */
+const REPLY_MS = 24 * 60 * 60 * 1000
+// A turn past its first minutes is looked at less often, so its channel and session can sleep.
+const QUICK_REPLY_MS = 10 * 60 * 1000
+const SLOW_POLL = "30 seconds"
 /** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
 type DeliveryFailure =
 	| "reply_refused"
@@ -537,6 +542,7 @@ const REPLY_FAILURES = {
 } as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
+const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
 const MAX_ASKED = 64
 const MAX_PROMPTS = 5
 const PRESS_MS = 10 * 60 * 1000
@@ -956,13 +962,20 @@ const channelObject = Effect.gen(function* () {
 			const stub = sessionClient.forSession(sessionId)
 			let afterSeq = 0
 			let pendingReply: string | undefined
-			let waiting = false
+			let settled: "requires_action" | "stopped" | "silent" | undefined
 			for (;;) {
-				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				const page = yield* stub.listEvents({
+					afterSeq,
+					turn: targetTurn,
+					types: [
+						"agent.message",
+						"session.status_running",
+						"session.status_idle",
+						"session.status_terminated",
+					],
+					limit: 200,
+				})
 				for (const event of page.data) {
-					if (event.turn !== targetTurn) {
-						continue
-					}
 					if (event.type === "agent.message") {
 						const decoded = decodeAgentMessagePayload(event.payloadJson)
 						if (Option.isSome(decoded)) {
@@ -972,22 +985,33 @@ const channelObject = Effect.gen(function* () {
 							)
 						}
 					} else if (event.type === "session.status_running") {
-						waiting = false
+						settled = undefined
+					} else if (event.type === "session.status_terminated") {
+						settled = "stopped"
 					} else if (event.type === "session.status_idle") {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
 						if (stopType === "refusal") {
 							return { type: "reply", text: REFUSAL_REPLY } as const
 						}
-						waiting = stopType === "requires_action"
-						if (!waiting && pendingReply !== undefined) {
+						if (stopType !== "requires_action" && pendingReply !== undefined) {
 							return { type: "reply", text: pendingReply } as const
 						}
+						settled =
+							stopType === "requires_action"
+								? "requires_action"
+								: stopType === "end_turn"
+									? "silent"
+									: "stopped"
 						pendingReply = undefined
 					}
 				}
 				if (!page.hasMore || page.nextAfterSeq === null) {
-					return waiting ? ({ type: "requires_action" } as const) : undefined
+					return settled === undefined
+						? undefined
+						: settled === "stopped"
+							? ({ type: "reply", text: STOPPED_REPLY } as const)
+							: ({ type: settled } as const)
 				}
 				afterSeq = page.nextAfterSeq
 			}
@@ -1749,7 +1773,6 @@ const channelObject = Effect.gen(function* () {
 				pending: ApprovalAsk,
 				limits: ChannelActionLimits,
 				key: string,
-				window: number,
 			) {
 				const token = yield* randomId(random, PROMPT_TOKEN)
 				const actions = [
@@ -1771,7 +1794,7 @@ const channelObject = Effect.gen(function* () {
 						...(job.address === undefined ? {} : { address: job.address }),
 					} satisfies ApprovalPrompt)
 					yield* forget.schedule(promptKey(token), {
-						after: Duration.millis(window),
+						after: Duration.millis(REPLY_MS),
 						payload: promptKey(token),
 					})
 					const outcome = yield* sendButtons(
@@ -1806,10 +1829,14 @@ const channelObject = Effect.gen(function* () {
 				const owned = yield* binding
 				const now = yield* Clock.currentTimeMillis
 				const resource = owned?.resource
-				const window = owned?.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS
+				if (owned !== undefined && now - job.receivedAt >= REPLY_MS) {
+					yield* reportFailure(owned, job.thread, key, "message_expired")
+					yield* storage.delete(key)
+					return
+				}
+				const later = now - job.receivedAt < QUICK_REPLY_MS ? undefined : SLOW_POLL
 				if (
 					owned === undefined ||
-					now - job.receivedAt >= window ||
 					(resource !== undefined &&
 						(resource.phase !== "registered" ||
 							resource.receipt === undefined ||
@@ -1830,7 +1857,7 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				if (access === "unavailable") {
-					yield* reschedule(reply, key, key)
+					yield* reschedule(reply, key, key, later)
 					return
 				}
 				const turn = yield* readPublishedTurnReply(job.session, job.turn)
@@ -1851,7 +1878,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					if (first !== undefined && limits !== null) {
 						for (const pending of told) {
-							yield* askInChat(owned, route, job, pending, limits, key, window)
+							yield* askInChat(owned, route, job, pending, limits, key)
 						}
 					} else if (first !== undefined) {
 						yield* sendPart(
@@ -1864,7 +1891,11 @@ const channelObject = Effect.gen(function* () {
 							true,
 						)
 					}
-					yield* reschedule(reply, key, key)
+					yield* reschedule(reply, key, key, later)
+					return
+				}
+				if (turn?.type === "silent") {
+					yield* storage.delete(key)
 					return
 				}
 				const text = turn?.text
@@ -1880,7 +1911,7 @@ const channelObject = Effect.gen(function* () {
 							`${key}:typing:${polls}`,
 						).pipe(Effect.catchDefect(() => Effect.void))
 					}
-					yield* reschedule(reply, key, key)
+					yield* reschedule(reply, key, key, later)
 					return
 				}
 				// A text message or a threaded resource reply stays one message, cut at its limit.
@@ -1911,7 +1942,7 @@ const channelObject = Effect.gen(function* () {
 						const wait = replyWaitMs(attempts, outcome.retryAfterMs)
 						if (
 							attempts < MAX_REPLY_ATTEMPTS &&
-							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + window
+							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + REPLY_MS
 						) {
 							yield* storage.put(key, {
 								...job,
@@ -2050,6 +2081,8 @@ const channelObject = Effect.gen(function* () {
 								...prompt,
 								answered: true,
 							} satisfies ApprovalPrompt)
+							const waiting = replyKey(prompt.session, prompt.turn)
+							yield* reschedule(reply, waiting, waiting)
 						}
 					}
 					yield* storage.put(key, { ...job, decision } satisfies PressJob)
@@ -2126,7 +2159,7 @@ const channelObject = Effect.gen(function* () {
 				if (owned === undefined) {
 					return null
 				}
-				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
 					return "message_expired"
 				}
 				const access = yield* vault.active(owned)
@@ -2309,7 +2342,7 @@ const channelObject = Effect.gen(function* () {
 							if ((yield* storage.get<ReplyJob>(replyId)) === undefined) {
 								yield* storage.put(replyId, replyJob)
 								yield* reply.schedule(replyId, { after: "1 second", payload: replyId })
-								yield* forget.schedule(replyId, { after: "1 day", payload: replyId })
+								yield* forget.schedule(replyId, { after: "2 days", payload: replyId })
 							}
 						}
 						const head = yield* storage.get<ThreadQueue>(key)
