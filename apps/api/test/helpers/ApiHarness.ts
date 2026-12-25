@@ -23,6 +23,7 @@ import {
 	replayGateExtension,
 	replayLog,
 	runPiDurableTurn,
+	steerPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
@@ -136,6 +137,7 @@ import type {
 	WorkspacePreparation,
 } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
@@ -478,8 +480,11 @@ export const makePiDurableTestLayer = (
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly wrapAutomationClient?: (client: AutomationClientService) => AutomationClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
-		/** Answers for the harness when a message asks to steer the running turn; it refuses when omitted. */
-		readonly steer?: (text: string) => "steered" | "idle"
+		/**
+		 * Answers for the harness when a message asks to steer the running turn; it refuses when omitted. "pi" asks
+		 * the engine, which leaves a message that comes after the turn's last model call to the next turn.
+		 */
+		readonly steer?: ((text: string) => "steered" | "idle") | "pi"
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
@@ -841,43 +846,55 @@ export const makePiDurableTestLayer = (
 	})
 	const artifactFiles = (sessionId: string, root = "/mnt/artifacts") =>
 		filesIn(makeArtifactMount(root, sessionArtifacts(sessionId), 100_000), root)
+	const callSaveArtifact = (sessionId: string, turn: number, args: unknown) => {
+		const files = workspaceFiles(sessionId)
+		const binaryFiles = workspaceBinaryFiles(sessionId)
+		const bytesOf = (path: string) => binaryFiles.get(path) ?? toBytes(files.get(path) ?? "")
+		return saveArtifact(args, {
+			capture: (root) => ({
+				list: async () => {
+					const inside = [...files.keys(), ...binaryFiles.keys()].filter((path) =>
+						path.startsWith(`${root}/`),
+					)
+					if (inside.length === 0) {
+						throw Object.assign(new Error("Directory is missing."), { code: "ENOENT" })
+					}
+					return inside.map((path) => ({
+						path: path.slice(root.length + 1),
+						type: "file",
+						size: bytesOf(path).byteLength,
+					}))
+				},
+				read: async (path, limit) => bytesOf(`${root}/${path}`).subarray(0, limit),
+			}),
+			checkSource: (mount, paths) =>
+				built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
+			saveFile: (capturePath, bytes) =>
+				built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
+			saveArtifact: (artifactName, entries, source) =>
+				built().run(
+					built().saves.sessionArtifactSave(sessionId, turn, artifactName, entries, source),
+				),
+			checkUpdate: (saveTo, entries, remove) =>
+				built().run(
+					built().saves.sessionArtifactUpdateCheck(sessionId, turn, saveTo, entries, remove),
+				),
+			updateArtifact: (saveTo, entries, remove) =>
+				built().run(built().saves.sessionArtifactUpdate(sessionId, turn, saveTo, entries, remove)),
+		})
+	}
 	const saveSessionArtifact = (
 		sessionId: string,
 		turn: number,
 		name: string,
 		directory: string,
 		madeFrom?: string,
-	) => {
-		const files = workspaceFiles(sessionId)
-		return saveArtifact(
+	) =>
+		callSaveArtifact(
+			sessionId,
+			turn,
 			madeFrom === undefined ? { name, directory } : { name, directory, made_from: madeFrom },
-			{
-				capture: (root) => ({
-					list: async () => {
-						const inside = [...files.keys()].filter((path) => path.startsWith(`${root}/`))
-						if (inside.length === 0) {
-							throw Object.assign(new Error("Directory is missing."), { code: "ENOENT" })
-						}
-						return inside.map((path) => ({
-							path: path.slice(root.length + 1),
-							type: "file",
-							size: toBytes(files.get(path) ?? "").byteLength,
-						}))
-					},
-					read: async (path, limit) =>
-						toBytes(files.get(`${root}/${path}`) ?? "").subarray(0, limit),
-				}),
-				checkSource: (mount, paths) =>
-					built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
-				saveFile: (capturePath, bytes) =>
-					built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
-				saveArtifact: (artifactName, entries, source) =>
-					built().run(
-						built().saves.sessionArtifactSave(sessionId, turn, artifactName, entries, source),
-					),
-			},
 		)
-	}
 	const uploadedFiles = (sessionId: string) =>
 		filesIn(makeFilesMount(FILE_MOUNT_ROOT, sessionArtifacts(sessionId), 100_000), FILE_MOUNT_ROOT)
 	const sessionMemoryCalls = (sessionId: string): SessionMemoryCalls => ({
@@ -1005,8 +1022,12 @@ export const makePiDurableTestLayer = (
 				objects.has(conversation)
 					? onObject(conversation, (backend) => changePiContext(backend, change))
 					: Effect.succeed("no_context" as const),
-			steerTurn: (_conversation, _operationId, _steerOperationId, text) =>
-				Effect.sync(() => steer?.(text) ?? "idle"),
+			steerTurn: (conversation, operationId, steerOperationId, text) =>
+				steer === "pi"
+					? onObject(conversation, (backend) =>
+							steerPiDurableTurn(backend, operationId, steerOperationId, text),
+						)
+					: Effect.sync(() => steer?.(text) ?? "idle"),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
@@ -1135,10 +1156,11 @@ export const makePiDurableTestLayer = (
 						saves: async () => true,
 						turnWorkEnded: async () => {},
 						busy: () => busyWorkspaces.has(sessionId),
-						sleep: async () => {
+						sleep: async (then) => {
 							workspaceCalls.push(`sleep ${sessionId}`)
-							return true
+							await then()
 						},
+						uncommitted: () => undefined,
 						restore: () =>
 							repoClient.storeFor(meta.lineageId).restoreCommit({
 								refName: meta.refName,
@@ -1545,6 +1567,7 @@ export const makePiDurableTestLayer = (
 		sessionMemoryCalls,
 		artifactFiles,
 		uploadedFiles,
+		callSaveArtifact,
 		saveSessionArtifact,
 		sessionArtifactSaves: () => built().saves,
 		runInWorld: <A>(effect: Effect.Effect<A>) => built().run(effect),
@@ -1555,8 +1578,44 @@ const openApiJsonPath = runsFromSource(import.meta.url)
 	? "../../public/openapi.json"
 	: "../../../public/openapi.json"
 
-export const openApiDocument = <Document>(): Document =>
-	JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as Document
+const isJsonList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
+
+/** The published document, whose paths have every reference written out except to a `kept` schema or into itself. */
+export const openApiDocument = <Document>(kept: ReadonlyArray<string> = []): Document => {
+	const document = JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as {
+		readonly paths: Schema.JsonObject
+		readonly components: Readonly<Record<string, Schema.JsonObject>>
+	}
+	const expand = (value: Schema.Json, within: ReadonlyArray<string>): Schema.Json => {
+		if (isJsonList(value)) {
+			return value.map((entry) => expand(entry, within))
+		}
+		if (typeof value !== "object" || value === null) {
+			return value
+		}
+		const reference = value["$ref"]
+		if (typeof reference !== "string") {
+			return Object.fromEntries(
+				Object.entries(value).map(([key, entry]) => [key, expand(entry, within)]),
+			)
+		}
+		const [kind = "", name = ""] = reference.split("/").slice(-2)
+		const found = document.components[kind]?.[name]
+		return found === undefined || kept.includes(name) || within.includes(name)
+			? value
+			: expand(found, [...within, name])
+	}
+	const paths = Object.defineProperties(
+		{},
+		Object.fromEntries(
+			Object.entries(document.paths).map(([path, item]) => [
+				path,
+				{ enumerable: true, get: () => expand(item, []) },
+			]),
+		),
+	)
+	return { ...document, paths } as Document
+}
 
 export const sendRequest = (
 	fetchEffect: Effect.Effect<

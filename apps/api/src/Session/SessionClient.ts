@@ -65,9 +65,13 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
 			cancelPendingInput: (inputId) =>
 				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
+			steerPendingInput: (inputId, turn) =>
+				call("steerPendingInput", (s) => s.steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
 			scheduleUserMessage: (input) =>
 				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
+			wakeForProcess: (input) => call("wakeForProcess", (s) => s.wakeForProcess(input)),
+			resultTakenBy: (turn) => call("resultTakenBy", (s) => s.resultTakenBy(turn)),
 			countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
 			recordSubagentSession: (sessionId, turn) =>
 				call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
@@ -117,6 +121,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getDetails: () => call("getDetails", (s) => s.getDetails()),
 			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 			selectRuntime: (next) => call("selectRuntime", (s) => s.selectRuntime(next)),
+			changeMount: (change) => call("changeMount", (s) => s.changeMount(change)),
 			putToolConfirmation: (input) =>
 				call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
 			getToolConfirmation: (id) => call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
@@ -157,6 +162,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("runnerSendInitialMessages", (s) => s.runnerSendInitialMessages(input)),
 			runnerSendUserMessage: (input) =>
 				call("runnerSendUserMessage", (s) => s.runnerSendUserMessage(input)),
+			runnerSteerQueuedMessage: (input) =>
+				call("runnerSteerQueuedMessage", (s) => s.runnerSteerQueuedMessage(input)),
 			runnerSendSystemMessage: (input) =>
 				call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
 			runnerSendUserInterrupt: (input) =>
@@ -212,6 +219,7 @@ export const makeSessionClientFromStores = (
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
+			steerPendingInput: (inputId, turn) => Effect.sync(() => s().steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => Effect.sync(() => s().listScheduledInputs()),
 			// Without the object's alarm a scheduled message here is held and listed, never sent.
 			scheduleUserMessage: (input) =>
@@ -230,6 +238,8 @@ export const makeSessionClientFromStores = (
 						atMs: nowMs,
 					}),
 				),
+			wakeForProcess: ({ turn }) => Effect.sync(() => s().nextProcessWake(turn) === null),
+			resultTakenBy: (turn) => Effect.sync(() => s().resultTakenBy(turn)),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
 			recordSubagentSession: (sessionId, turn) =>
 				Effect.sync(() => s().recordSubagentSession(sessionId, turn)),
@@ -271,6 +281,7 @@ export const makeSessionClientFromStores = (
 			getDetails: () => Effect.sync(() => s().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
 			selectRuntime: (next) => Effect.sync(() => s().selectRuntime(next)),
+			changeMount: (change) => Effect.sync(() => s().changeMount(change)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
 			callToolUrl: () =>
@@ -289,7 +300,7 @@ export const makeSessionClientFromStores = (
 			resolveToolConfirmation: (input) => Effect.sync(() => s().resolveToolConfirmation(input)),
 			listPendingToolConfirmations: (turn) =>
 				Effect.sync(() => s().listPendingToolConfirmations(turn)),
-			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input)),
+			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input).record),
 			getSessionOutputs: (turn) => Effect.sync(() => s().getSessionOutputs(turn)),
 			listSessionOutputs: (options) => Effect.sync(() => s().listSessionOutputs(options)),
 			admitModelRequest: (input) => Effect.sync(() => s().admitModelRequest(input)),
@@ -348,6 +359,12 @@ export const makeSessionClientFromStores = (
 					),
 				),
 			runnerSendUserMessage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSteerQueuedMessage: () =>
 				Effect.die(
 					new Error(
 						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",

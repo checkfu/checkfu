@@ -619,12 +619,16 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		object: {
 			limits: { plan: { object: { when_full: { default: "reject" } } } },
 			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
 		},
 	},
 	"workspaces.create": {
 		object: {
 			limits: { plan: { object: { when_full: { default: "reject" } } } },
 			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
 		},
 	},
 	"workspaces.list": {
@@ -635,6 +639,8 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 						object: {
 							limits: { plan: { object: { when_full: { default: "reject" } } } },
 							event_archive_after_turns: { default: null },
+							default_model: { default: null },
+							default_fast_model: { default: null },
 						},
 					},
 				},
@@ -645,18 +651,24 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		object: {
 			limits: { plan: { object: { when_full: { default: "reject" } } } },
 			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
 		},
 	},
 	"workspaces.retrieve": {
 		object: {
 			limits: { plan: { object: { when_full: { default: "reject" } } } },
 			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
 		},
 	},
 	"workspaces.update": {
 		object: {
 			limits: { plan: { object: { when_full: { default: "reject" } } } },
 			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
 		},
 	},
 }

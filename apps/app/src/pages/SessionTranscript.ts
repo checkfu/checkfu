@@ -81,7 +81,7 @@ const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
 		reason === "limit_reached"
 			? `${named} reached its hard limit.`
 			: `${named} stopped it: a request of unknown price settled under it this window.`
-	} Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.`
+	} Raise its limit or pause it on the Budgets page, then send a message to continue.`
 }
 
 const textOf = (
@@ -296,6 +296,12 @@ function entry<M>(
 				description === null ? null : ` · ${description}`,
 			)
 		}
+		case "session.status_queued":
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					`Waiting for a running session of this workspace to finish. Place in line: ${event.position}.`,
+				)
 		case "session.status_terminated":
 			return h.p.attrs(sx(ui.controlHint)).children("Session terminated.")
 		case "agent.tool_use":

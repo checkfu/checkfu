@@ -17,7 +17,7 @@ import {
 import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
-import type { MachineScript } from "./ProcessTools.ts"
+import type { MachineScript, WakeHold } from "./ProcessTools.ts"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -93,6 +93,7 @@ import type { OutputBytes, OutputFiles, OutputRead, OutputsListing } from "./Ses
 import { makeTurnFence } from "./WorkspaceFence.ts"
 import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import type { CommitRecord, RefMerge } from "../Repo/RepoStore.ts"
 import { makeRepoWorkspaceDisk } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { hasSetup, machineSetupOf, runSetup } from "./MachineSetup.ts"
@@ -119,6 +120,7 @@ import { storeInParts } from "./PartUpload.ts"
 import { AGENT_COMMIT, isMachineStartFailed, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
 import { restoreWorkspace } from "./WorkspaceRestore.ts"
+import type { SubagentWorkspace } from "./SubagentFiles.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
@@ -165,12 +167,14 @@ import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
 	WorkspaceStorageScope,
+	PreparedSession,
 	WorkspaceStorageTarget,
 } from "./WorkspaceStorageProxy.ts"
 import {
 	ARTIFACT_TOOL,
 	CHANNEL_MESSAGE_TOOL,
 	CONNECTION_REQUEST_TOOL,
+	BASH_BACKGROUND_SECONDS,
 	BASH_SECONDS,
 	BASH_TOOL,
 	COPY_FILE_TOOL,
@@ -229,6 +233,8 @@ const UNUSED_PREWARM_MS = 30_000
 const RECHECK_MS = 60_000
 /** How many sleeps in a row wait for a failing save of the memory folders before one goes on without it. */
 const MEMORY_SAVE_ATTEMPTS = 3
+/** How many sleeps in a row could not save the memory folders. */
+const FAILED_MEMORY_SAVES = "memory-save-failures"
 const FINISH_SAVE = "finish-save"
 const CHECK_WAKES = "check-wakes"
 const REPORT_MACHINE_USES = "report-machine-uses"
@@ -475,6 +481,7 @@ export interface SessionWorkspaceShape {
 		environmentId: string,
 		gitIdentity?: AgentGitIdentity,
 		hostFolders?: RunnerMounts,
+		session?: PreparedSession,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -647,6 +654,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					storage.kv.put(MACHINE_CREDENTIALS, bound)
 					return bound
+				}
+				const withoutMachineCredentials = (): ReadonlyArray<MachineCredentialBinding> => {
+					if (machineCredentials().length > 0) {
+						storage.kv.put(MACHINE_CREDENTIALS, [])
+					}
+					return []
 				}
 				const vaultConnection = placedStub(connections, where)
 				let cachedLocalWrites: boolean | undefined
@@ -1126,11 +1139,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 				})
 				// With saving through the workspace agent turned off, the workspace saves archives.
-				const bindStorage = (): Promise<boolean> =>
+				const bindStorage = (known?: typeof WorkspaceStorageTarget.Type): Promise<boolean> =>
 					agentSaves
 						? bindWorkspaceStorage({
 								kv: storage.kv,
-								target: () => call(api.workspaceStorage(sessionId)),
+								target: () =>
+									known === undefined
+										? call(api.workspaceStorage(sessionId))
+										: Promise.resolve(known),
 								initLineage: (tenantId, lineageId) =>
 									runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
 							})
@@ -1199,15 +1215,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					repositories: ReadonlyArray<RepositoryMount>,
 					config: EnvironmentConfig | null,
 					signal: AbortSignal,
+					session: PreparedSession | undefined,
 				): Promise<WorkspacePreparation> => {
-					const binding = await refreshMachineCredentials(signal)
+					const binding =
+						session?.machine_credentials === false
+							? withoutMachineCredentials()
+							: await refreshMachineCredentials(signal)
 					if (binding === null) {
 						return signal.aborted ? INTERRUPTED : { ok: false, credentials_unavailable: true }
 					}
 					if (signal.aborted) {
 						return INTERRUPTED
 					}
-					await bindStorage().catch((error: unknown) => {
+					await bindStorage(session?.storage).catch((error: unknown) => {
 						fork(
 							Effect.logWarning("Workspace storage could not be bound").pipe(
 								Effect.annotateLogs({ error: String(error) }),
@@ -1328,19 +1348,42 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const runBash = async (
 					input: unknown,
 					signal: AbortSignal,
+					turn: number,
 				): Promise<WorkspaceToolResult> => {
 					const decoded = decodeBashToolArguments(input)
 					if (Option.isNone(decoded)) {
 						return failed(
-							"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
+							"bash takes `command`, and optionally `cwd`, a path, and `wait_seconds` and `timeout`, whole seconds up to 600.",
 						)
 					}
-					const { command, cwd = WORKING_DIRECTORY, timeout = BASH_SECONDS } = decoded.value
+					const { command, cwd = WORKING_DIRECTORY, timeout, wait_seconds } = decoded.value
+					const inMachine = (argv: ReadonlyArray<string>, seconds: number) =>
+						machine.command(argv, { cwd, seconds }, signal)
+					const run = async () => {
+						if (wait_seconds === undefined || (timeout !== undefined && timeout <= wait_seconds)) {
+							return inMachine(["bash", "-c", command], timeout ?? BASH_SECONDS)
+						}
+						const { waitForCommand } = await import("./ProcessTools.ts")
+						const id = newProcessId()
+						return waitForCommand(
+							{
+								id,
+								text: command,
+								waitSeconds: wait_seconds,
+								maxSeconds: timeout ?? BASH_BACKGROUND_SECONDS,
+							},
+							inMachine,
+							() => {
+								processStarted()
+								return holdWake({ id, command, turn }, signal)
+							},
+						)
+					}
 					return machineMounts
 						.use(signal, async (unsaved) =>
 							withNotSavedMemory(
 								await commandThenMemory(
-									() => machine.command(["bash", "-c", command], { cwd, seconds: timeout }, signal),
+									run,
 									async (result) =>
 										withNotSavedMemory(result, await machineMounts.saveAndTell(signal)),
 									signal,
@@ -1373,14 +1416,27 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 
 				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
-				const holdWake = (process: WakingProcess): boolean => {
+				const holdWake = async (process: WakingProcess, signal: AbortSignal): Promise<WakeHold> => {
+					// The session decides again when the process ends, so an unanswered question holds the wake.
+					const taker = await call(api.resultTakenBy(sessionId, process.turn)).catch(() => null)
+					if (taker !== null) {
+						return taker
+					}
 					const held = waking()
 					if (held.length >= MAX_WAKING_PROCESSES) {
-						return false
+						return "full"
 					}
-					storage.kv.put(WAKING, [...held, { ...process, command: process.command.slice(0, 200) }])
-					fork(checkWakesAfter(WAKE_CHECK_MS))
-					return true
+					const stopped = signal.aborted
+					storage.kv.put(WAKING, [
+						...held,
+						{
+							...process,
+							command: process.command.slice(0, 200),
+							...(stopped ? { stop: true as const } : {}),
+						},
+					])
+					fork(checkWakesAfter(stopped ? 0 : WAKE_CHECK_MS))
+					return "held"
 				}
 				const dropWake = (id: string): void => {
 					const held = waking()
@@ -1389,6 +1445,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							WAKING,
 							held.filter((process) => process.id !== id),
 						)
+					}
+				}
+				/** Stops the processes a stopped turn left waiting to wake the session. */
+				const stopWaking = (turn: number): void => {
+					const held = waking()
+					if (
+						storage.kv.get(DISCARDED) !== true &&
+						held.some((process) => process.turn === turn && process.stop !== true)
+					) {
+						storage.kv.put(
+							WAKING,
+							held.map((process) =>
+								process.turn === turn ? { ...process, stop: true as const } : process,
+							),
+						)
+						fork(checkWakesAfter(0))
 					}
 				}
 
@@ -1481,8 +1553,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						? null
 						: runObject(repoStubs(scope.lineageId).listCommitHistory(scope.refName, limit))
 				}
-				const restoreTo = (
-					commitId: string,
+				/** Moves the session's ref to the commit `replace` makes, which its next machine starts from. */
+				const replaceFiles = (
+					turn: number,
+					replace: (scope: WorkspaceStorageScope) => Promise<CommitRecord | null>,
 					record: () => Promise<void>,
 					turnWorkEnded: () => Promise<void>,
 				): Promise<WorkspaceRestore> =>
@@ -1490,18 +1564,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
 						turnWorkEnded,
 						busy: machine.busy,
-						sleep: () => sleepNow(false),
+						sleep: async (then) => {
+							// Files written without a machine since the last save are saved by nothing else.
+							await saveLocalFiles(turn)
+							await sleepNow(false, then)
+						},
+						uncommitted: () =>
+							storage.kv.get<string>(AGENT_COMMIT) !== undefined || disk().headCommitId() === null
+								? undefined
+								: machine.savesCommits()
+									? "not_committed"
+									: "no_commits",
 						restore: async () => {
-							const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
-							return scope === null
-								? null
-								: runObject(
-										repoStubs(scope.lineageId).restoreCommit({
-											refName: scope.refName,
-											targetCommitId: commitId,
-											author: "restore",
-										}),
-									)
+							const scope = agentScope()
+							return scope === null ? null : replace(scope)
 						},
 						adopt: (restored) => {
 							storage.kv.put(AGENT_COMMIT, restored)
@@ -1509,6 +1585,85 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						},
 						record,
 					})
+				const restoreTo = (
+					turn: number,
+					commitId: string,
+					record: () => Promise<void>,
+					turnWorkEnded: () => Promise<void>,
+				): Promise<WorkspaceRestore> =>
+					replaceFiles(
+						turn,
+						(scope) =>
+							runObject(
+								repoStubs(scope.lineageId).restoreCommit({
+									refName: scope.refName,
+									targetCommitId: commitId,
+									author: "restore",
+								}),
+							),
+						record,
+						turnWorkEnded,
+					)
+				const subagentFiles = async (
+					tool: string,
+					subagent: SubagentWorkspace,
+					turn: number,
+				): Promise<WorkspaceToolResult> => {
+					const { diffSubagent, mergeSubagent } = await import("./SubagentFiles.ts")
+					const scope = (await bindStorage()) ? agentScope() : null
+					if (scope === null) {
+						return failed("This workspace saves no commits, so it takes none from a subagent.")
+					}
+					const repo = repoStubs(scope.lineageId)
+					const bounds = () => runObject(repo.mergeBounds(scope.refName, subagent.refName))
+					if (tool === "subagent_diff") {
+						const { diffOfCommits } = await import("../Repo/CommitDiff.ts")
+						const { isMergedPath } = await import("../Repo/RefMerge.ts")
+						return diffSubagent(subagent, {
+							bounds,
+							diff: (from, to, maxPatchBytes) =>
+								runObject(
+									diffOfCommits(
+										{
+											getBlob: (sha256) => repo.getBlob(sha256),
+											diffCommits: (before, after) =>
+												Effect.map(repo.diffCommits(before, after), (entries) =>
+													entries.filter(({ path }) => isMergedPath(path)),
+												),
+										},
+										from,
+										to,
+										maxPatchBytes,
+									),
+								),
+							limits: workspaceOutputLimits(tool),
+						})
+					}
+					return mergeSubagent(subagent, {
+						bounds,
+						merge: async () => {
+							let merged: RefMerge | undefined
+							const { status } = await replaceFiles(
+								turn,
+								async ({ lineageId, refName }) => {
+									merged = await runObject(
+										repoStubs(lineageId).mergeRef({
+											refName,
+											sourceRef: subagent.refName,
+											label: subagent.id,
+											author: "merge",
+											message: `merge subagent ${subagent.id}`,
+										}),
+									)
+									return merged.commit
+								},
+								() => Promise.resolve(),
+								() => Promise.resolve(),
+							)
+							return status === "restored" || status === "unknown_commit" ? merged : status
+						},
+					})
+				}
 
 				const answer = async (
 					call: WorkspaceToolCall,
@@ -1533,7 +1688,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return machine.command(argv, { cwd: WORKING_DIRECTORY, seconds: 30 }, signal)
 					}
 					if (call.name === BASH_TOOL.name) {
-						return runBash(call.arguments, signal)
+						return runBash(call.arguments, signal, turn)
 					}
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
@@ -1546,7 +1701,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									workingDirectory: WORKING_DIRECTORY,
 									newId: newProcessId,
 									sleep: pause,
-									wake: (id, command) => holdWake({ id, command, turn }),
+									wake: (id, command) => holdWake({ id, command, turn }, signal),
 									sawEnd: dropWake,
 								},
 								signal,
@@ -1610,6 +1765,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						const { workspaceRestore } = await import("./WorkspaceHistoryTools.ts")
 						return workspaceRestore(call.arguments, (commitId) =>
 							restoreTo(
+								turn,
 								commitId,
 								() => Promise.resolve(),
 								() => Promise.resolve(),
@@ -1646,8 +1802,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (call.name.startsWith("subagent_")) {
 						const { runSubagentTool } = await import("./SubagentTools.ts")
-						return runSubagentTool(call.name, call.arguments, (body) =>
-							askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
+						return runSubagentTool(
+							call.name,
+							call.arguments,
+							(body) => askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
+							(subagent) => subagentFiles(call.name, subagent, turn),
 						).catch((error: unknown) => failed(messageOf(error)))
 					}
 					if (call.name === CONNECTION_REQUEST_TOOL.name) {
@@ -1671,6 +1830,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
 									saveArtifact: (name, entries, madeFrom) =>
 										askApi(api.sessionArtifactSave(sessionId, turn, name, entries, madeFrom), {
+											signal,
+										}),
+									checkUpdate: (saveTo, files, remove) =>
+										askApi(api.sessionArtifactUpdateCheck(sessionId, turn, saveTo, files, remove), {
+											signal,
+										}),
+									updateArtifact: (saveTo, entries, remove) =>
+										askApi(api.sessionArtifactUpdate(sessionId, turn, saveTo, entries, remove), {
 											signal,
 										}),
 								},
@@ -1722,12 +1889,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						yield* sleepAfter(Duration.millis(machineSize().idleMs))
 					}
 				}).pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
-				let failedMemorySaves = 0
+				const failedMemorySaves = () => storage.kv.get<number>(FAILED_MEMORY_SAVES) ?? 0
 				const retrySleep = Effect.suspend(() => {
 					const { idleMs } = machineSize()
 					return sleepAfter(
 						Duration.millis(
-							failedMemorySaves > 0 ? Math.min(idleMs, RECHECK_MS) : machine.sleepRetryMs(idleMs),
+							failedMemorySaves() > 0 ? Math.min(idleMs, RECHECK_MS) : machine.sleepRetryMs(idleMs),
 						),
 					)
 				})
@@ -1735,7 +1902,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				 * Stops the machine. With `holdForMemory` a save of its memory folders that fails keeps it up,
 				 * for one try less than MEMORY_SAVE_ATTEMPTS.
 				 */
-				const sleepNow = async (holdForMemory: boolean): Promise<boolean> => {
+				const sleepNow = async (
+					holdForMemory: boolean,
+					then?: () => Promise<void>,
+				): Promise<boolean> => {
 					const { notSaved, unanswered } = await machineMounts.save().catch((error: unknown) => {
 						void runPromise(
 							Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
@@ -1743,24 +1913,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return { notSaved: [MEMORY_UNREAD], unanswered: true }
 					})
 					if (unanswered && holdForMemory) {
-						failedMemorySaves += 1
-						if (failedMemorySaves < MEMORY_SAVE_ATTEMPTS) {
+						const failures = failedMemorySaves() + 1
+						if (failures < MEMORY_SAVE_ATTEMPTS) {
+							storage.kv.put(FAILED_MEMORY_SAVES, failures)
 							throw new Error("The memory folders could not be saved before sleep.")
 						}
 					}
-					failedMemorySaves = 0
-					const slept = await machine.sleep()
-					if (slept) {
-						if (unanswered) {
-							void runPromise(Effect.logError("Machine stopped with memory not saved", sessionId))
+					storage.kv.delete(FAILED_MEMORY_SAVES)
+					return machine.sleep(async (slept) => {
+						if (slept) {
+							if (unanswered) {
+								void runPromise(Effect.logError("Machine stopped with memory not saved", sessionId))
+							}
+							machineMounts.forget(notSaved)
+							storage.kv.delete(AWAKE_MACHINE)
+							if (waking().length > 0) {
+								await runPromise(checkWakesAfter(0))
+							}
 						}
-						machineMounts.forget(notSaved)
-						storage.kv.delete(AWAKE_MACHINE)
-						if (waking().length > 0) {
-							await runPromise(checkWakesAfter(0))
-						}
-					}
-					return slept
+						await then?.()
+					})
 				}
 				const saves: WorkspaceSaveStore = {
 					get: () => storage.kv.get<WorkspaceSave>(WORKSPACE_SAVE),
@@ -1975,6 +2147,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				)
 
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+					if (process.stop === true) {
+						if (machine.awake()) {
+							const { stopProcess } = await import("./ProcessTools.ts")
+							await stopProcess(passiveScript, process.id, new AbortController().signal)
+						}
+						return "done"
+					}
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end =
 						process.end ??
@@ -2112,6 +2291,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					interrupt: (token: TurnToken): Effect.Effect<void> =>
 						Effect.sync(() => {
 							fence.interrupt(token)
+							stopWaking(token.turn)
 						}),
 					verify: (token: TurnToken, step: RunVerifyStep): Effect.Effect<RunVerification> =>
 						Effect.promise(async () => {
@@ -2219,7 +2399,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) =>
-							restoreTo(commitId, () => recordCommit(turn, signal), fence.drain),
+							restoreTo(turn, commitId, () => recordCommit(turn, signal), fence.drain),
 						),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {
@@ -2375,6 +2555,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						environmentId: string,
 						gitIdentity?: AgentGitIdentity,
 						folders: RunnerMounts = [],
+						session?: PreparedSession,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
@@ -2404,7 +2585,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
 									}
 									return metered("prepare", token.turn, signal, () =>
-										prepare(token.turn, repositories, pinned.config, signal),
+										prepare(token.turn, repositories, pinned.config, signal, session),
 									)
 								}),
 							)

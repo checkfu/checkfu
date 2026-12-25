@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect"
 import {
 	decodePersistedMountState,
 	encodePersistedMountState,
@@ -14,9 +15,11 @@ import type {
 import type { InSandbox } from "./SandboxMount.ts"
 
 const MOUNT_STATE = "mount-state"
-/** Why changes were not saved from a machine that then slept, until a command's result says so. */
+/** Why changes were not saved that the machine no longer has, until a command's result says so. */
 const LOST_CHANGES = "memory-not-saved"
 export const MEMORY_UNREAD = "What changed in /mnt/memory since the last command could not be read."
+const REPLACED =
+	"The machine was replaced. Any change made in /mnt/memory after the last save went with it."
 const KEPT =
 	"The mounted folders were left as they are for this command. The next one saves the changes again, then refreshes the folders."
 
@@ -42,9 +45,13 @@ export const makeMachineMounts = (options: {
 }) => {
 	const { kv } = options
 	const state = () => decodePersistedMountState(kv.get<unknown>(MOUNT_STATE))
-	const write = (materialized: boolean, snapshot?: SandboxMountSnapshot): void => {
+	const write = (
+		materialized: boolean,
+		snapshot?: SandboxMountSnapshot,
+		machine?: string,
+	): void => {
 		if (materialized || (snapshot?.memoryStores.length ?? 0) > 0) {
-			kv.put(MOUNT_STATE, encodePersistedMountState(materialized, snapshot))
+			kv.put(MOUNT_STATE, encodePersistedMountState(materialized, snapshot, machine))
 		} else {
 			kv.delete(MOUNT_STATE)
 		}
@@ -55,6 +62,13 @@ export const makeMachineMounts = (options: {
 	const notTold = (reasons: ReadonlyArray<string>) =>
 		reasons.filter((reason) => !told.includes(reason))
 	const lostChanges = () => kv.get<ReadonlyArray<string>>(LOST_CHANGES) ?? []
+	const setLostChanges = (reasons: ReadonlyArray<string>): void => {
+		if (reasons.length > 0) {
+			kv.put(LOST_CHANGES, [...new Set(reasons)])
+		} else {
+			kv.delete(LOST_CHANGES)
+		}
+	}
 	/** Whether the last refresh was left out because the folders held changes that may still be saved. */
 	let keptOnce = false
 	let last: Promise<unknown> = Promise.resolve()
@@ -65,7 +79,7 @@ export const makeMachineMounts = (options: {
 	}
 
 	const saveMemory = async (signal: AbortSignal | undefined): Promise<MemorySaved> => {
-		const { snapshot } = state()
+		const { snapshot, machine } = state()
 		if (
 			snapshot?.memoryStores.some((store) => store.access === "read_write") !== true ||
 			!options.engaged()
@@ -73,15 +87,36 @@ export const makeMachineMounts = (options: {
 			return { notSaved: [], unanswered: false }
 		}
 		const report = await options.inMachine(
-			(sandbox) => syncMemoryMountsBack(sandbox, snapshot, options.memory),
+			(sandbox) =>
+				machine === undefined || machine === sandbox.incarnation
+					? syncMemoryMountsBack(sandbox, snapshot, options.memory)
+					: Effect.succeed(null),
 			signal,
 			{ internal: true, passive: true },
 		)
-		write(state().materialized, report.nextSnapshot)
+		if (report === null) {
+			// The machine that had these files is gone. What the new one lacks was not removed.
+			kv.delete(MOUNT_STATE)
+			setLostChanges([...lostChanges(), REPLACED])
+			return { notSaved: [], unanswered: false }
+		}
+		write(state().materialized, report.nextSnapshot, machine)
 		if (!report.unanswered) {
 			keptOnce = false
 		}
 		return report
+	}
+
+	const sameMachine = async (signal: AbortSignal): Promise<boolean> => {
+		const { machine } = state()
+		return (
+			machine === undefined ||
+			machine ===
+				(await options.inMachine(({ incarnation }) => Effect.succeed(incarnation), signal, {
+					internal: true,
+					passive: true,
+				}))
+		)
 	}
 
 	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
@@ -94,7 +129,7 @@ export const makeMachineMounts = (options: {
 		const unsaved = notTold(notSaved)
 		// Once only: a folder that can never be read, as when the agent took its own access away, is
 		// put right by a refresh.
-		if (unanswered && !keptOnce) {
+		if (unanswered && !keptOnce && (await sameMachine(signal))) {
 			keptOnce = true
 			return [...unsaved, KEPT]
 		}
@@ -106,19 +141,23 @@ export const makeMachineMounts = (options: {
 		}
 		await options.setUp(signal)
 		signal.throwIfAborted()
+		setLostChanges([...lostChanges(), ...unsaved])
 		// Until every file is written again, a missing one is not a memory someone removed.
 		write(true)
-		const snapshot = await options.inMachine(
+		const placed = await options.inMachine(
 			(sandbox) =>
-				materializeSandboxMounts(sandbox, {
-					...plan,
-					...(materialized ? { cleanMissing: true } : {}),
-				}),
+				Effect.map(
+					materializeSandboxMounts(sandbox, {
+						...plan,
+						...(materialized ? { cleanMissing: true } : {}),
+					}),
+					(snapshot) => ({ snapshot, machine: sandbox.incarnation }),
+				),
 			signal,
 			{ internal: true },
 		)
-		write(hasAny, snapshot)
-		return unsaved
+		write(hasAny, placed.snapshot, placed.machine)
+		return []
 	}
 
 	/** Saves what changed in the machine's memory folders. */
@@ -131,7 +170,10 @@ export const makeMachineMounts = (options: {
 			told = (await save(signal)).notSaved
 			return told
 		},
-		/** Runs `work` with the mounts in place; it is told which earlier memory changes were not saved. */
+		/**
+		 * Runs `work` with the mounts in place; it is told which earlier memory changes were not
+		 * saved, and the next is told again when `work` fails.
+		 */
 		use: async <A>(
 			signal: AbortSignal,
 			work: (unsaved: ReadonlyArray<string>) => Promise<A>,
@@ -139,12 +181,12 @@ export const makeMachineMounts = (options: {
 			const unsaved = await inTurn(async () => {
 				const reasons = users === 0 ? await place(signal) : []
 				users += 1
-				const lost = lostChanges()
-				kv.delete(LOST_CHANGES)
-				return [...lost, ...reasons]
+				return [...new Set([...lostChanges(), ...reasons])]
 			})
 			try {
-				return await work(unsaved)
+				const answer = await work(unsaved)
+				setLostChanges(lostChanges().filter((reason) => !unsaved.includes(reason)))
+				return answer
 			} finally {
 				users -= 1
 			}
@@ -152,10 +194,7 @@ export const makeMachineMounts = (options: {
 		/** The machine is gone, and its files with it; the next command is told what was not saved. */
 		forget: (notSaved: ReadonlyArray<string> = []) => {
 			kv.delete(MOUNT_STATE)
-			const lost = notTold(notSaved)
-			if (lost.length > 0) {
-				kv.put(LOST_CHANGES, [...lostChanges(), ...lost])
-			}
+			setLostChanges([...lostChanges(), ...notTold(notSaved)])
 			told = []
 		},
 	}

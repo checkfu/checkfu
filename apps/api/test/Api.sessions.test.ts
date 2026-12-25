@@ -1747,6 +1747,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(events.at(-1)?.stop_reason).toEqual({ type: "end_turn" })
 					expect(aborted).toBe(1)
 					expect(workspaceCalls).toContain(`interrupt ${interrupted.id} 1`)
+					expect(
+						(yield* post(interrupted.id, "/events", { events: [{ type: "user.interrupt" }] }))
+							.status,
+					).toBe(200)
+					expect(yield* statusOf(interrupted.id)).toBe("idle")
 
 					const archived = yield* createIdleSession(apiFetch)
 					yield* post(archived.id, "/events", message)
@@ -4198,6 +4203,40 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					processed_at: "2026-01-01T00:00:00.000Z",
 					reason: "background_process",
 					machine: { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1200 },
+				},
+			},
+			{
+				event: {
+					_tag: "session.status_queued",
+					turn: 2,
+					reason: "running_session_limit",
+					position: 3,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_27`,
+					seq: 27,
+					type: "session.status_queued",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					turn: 2,
+					reason: "running_session_limit",
+					position: 3,
+				},
+			},
+			{
+				event: {
+					_tag: "user.message_steered",
+					steered_event_id: `sevt_${sessionId}_input_y`,
+					turn: 3,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_28`,
+					seq: 28,
+					type: "user.message_steered",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					steered_event_id: `sevt_${sessionId}_input_y`,
+					turn: 3,
 				},
 			},
 		]

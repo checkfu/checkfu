@@ -17,7 +17,11 @@ import {
 } from "../src/Pi/PiModelRetry.ts"
 import type { BackupModels } from "../src/Pi/PiModelRetry.ts"
 import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
-import { providerFailureOf, withProviderStatus } from "../src/Providers/ProviderFailures.ts"
+import {
+	providerFailureOf,
+	retryAfterMs,
+	withProviderStatus,
+} from "../src/Providers/ProviderFailures.ts"
 import { observedProviderFetch } from "../src/Providers/RequestObserver.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
 
@@ -31,7 +35,7 @@ type Step =
 	  }
 	| { readonly kind: "reply"; readonly text: string }
 	/** The request is refused before any send, as a blocked endpoint is. */
-	| { readonly kind: "unsent"; readonly message: string }
+	| { readonly kind: "unsent"; readonly message: string; readonly before?: () => void }
 	| { readonly kind: "partial"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
 	| {
@@ -67,7 +71,8 @@ const run = async (
 		/** Answer one call first, so the session has had a successful model call. */
 		readonly warm?: boolean
 		/** The session's answer to a request, "lost" when it cannot be reached. Admits every request by default. */
-		readonly begin?: () => "admitted" | "refused" | "lost"
+		readonly begin?: () => "admitted" | "refused" | "lost" | "ended"
+		readonly turn?: () => number
 		readonly backups?: BackupModels
 	} = {},
 ) => {
@@ -81,6 +86,7 @@ const run = async (
 		requests.push(Date.now())
 		void (async () => {
 			if (step.kind === "unsent") {
+				step.before?.()
 				output.push({ type: "error", reason: "error", error: failed(from, step.message) })
 				return
 			}
@@ -148,7 +154,7 @@ const run = async (
 				streamSimple: (from, _context, streamOptions) => respond(from, streamOptions),
 			},
 			"sess_retry",
-			() => 1,
+			options.turn ?? (() => 1),
 			() => ({ type: "catalog", source: "test", explicitlyFree: false }),
 			makeModelUsageRecorder({
 				begin: async () => {
@@ -156,7 +162,9 @@ const run = async (
 					if (answer === "lost") {
 						throw new Error("The Durable Object was reset.")
 					}
-					return { ok: answer === "admitted" }
+					return answer === "ended"
+						? { ok: false as const, turn_ended: true as const }
+						: { ok: answer === "admitted" }
 				},
 				settle: (input) => {
 					settled.push(input)
@@ -356,6 +364,56 @@ describe("retryTransientModelFailures", () => {
 		expect(result.requests).toEqual([])
 		expect(result.message.stopReason).toBe("error")
 	})
+
+	it("stops, and does not ask again, when the session says that the turn is over", async () => {
+		let asked = 0
+		const result = await run([], {
+			begin: () => {
+				asked++
+				return "ended"
+			},
+		})
+		expect(asked).toBe(1)
+		expect(result.requests).toEqual([])
+		expect(result.message).toMatchObject({
+			stopReason: "aborted",
+			errorMessage: "The model request's turn has ended.",
+		})
+	})
+
+	it.each(["while the session is asked", "before the request is sent"])(
+		"stops at no cost when the next turn starts %s",
+		async (when) => {
+			let turn = 1
+			const early = when === "while the session is asked"
+			const result = await run(
+				[
+					{
+						kind: "unsent",
+						message: "Connection error.",
+						before: () => {
+							turn = 2
+						},
+					},
+				],
+				{
+					turn: () => turn,
+					begin: () => {
+						turn = early ? 2 : 1
+						return "admitted"
+					},
+				},
+			)
+			expect(result.requests).toHaveLength(early ? 0 : 1)
+			expect(result.message).toMatchObject({
+				stopReason: "aborted",
+				errorMessage: "The model request's turn has ended.",
+			})
+			expect(result.settled).toMatchObject([
+				{ usage_known: true, cost: { type: "cancelled_before_dispatch", micro_usd: 0 } },
+			])
+		},
+	)
 
 	it("stops during the backoff when the turn is interrupted", async () => {
 		const controller = new AbortController()
@@ -749,5 +807,72 @@ describe("modelRetryDelayMs", () => {
 		expect(
 			modelRetryDelayMs(withStatus(429, "Rate limit reached", 300_001), 1, policy),
 		).toBeUndefined()
+	})
+})
+
+describe("a failed provider answer", () => {
+	const QUOTA = "You exceeded your current quota, please check your plan and billing details."
+	interface ProviderError {
+		readonly type?: string
+		readonly code?: string | number
+		readonly status?: string
+		readonly message: string
+		readonly param?: string | undefined
+	}
+	const body = (status: number, error: ProviderError) => `${status} ${JSON.stringify({ error })}`
+	const answered = (status: number, errorMessage: string, errorType?: string) => {
+		const message = failed(model, errorMessage)
+		withProviderStatus(message, status, undefined, errorType)
+		return providerFailureOf(message)
+	}
+
+	it("is named by the provider's own error type before the words of its message", () => {
+		expect(answered(429, `429 ${QUOTA}`, "insufficient_quota")).toMatchObject({
+			error_type: "billing_error",
+			retryable: false,
+		})
+		expect(
+			answered(
+				429,
+				body(429, { type: "rate_limit_error", code: "insufficient_quota", message: "Limited." }),
+			),
+		).toMatchObject({ error_type: "billing_error", retryable: false })
+		for (const error of [
+			{ code: 429, message: QUOTA, status: "RESOURCE_EXHAUSTED" },
+			{ type: "tokens", code: "rate_limit_exceeded", message: `Limit reached. ${QUOTA}` },
+		]) {
+			expect(answered(429, body(429, error))).toMatchObject({
+				error_type: "model_rate_limited_error",
+				retryable: true,
+			})
+		}
+	})
+
+	it("takes billing words from the provider's message only, and not from a name it quotes", () => {
+		const invalid = (message: string, param?: string) =>
+			answered(400, body(400, { type: "invalid_request_error", message, param })).error_type
+		expect(invalid("tools.0.input_schema: not a valid schema", "tools.0.billing")).toBe(
+			"model_request_failed_error",
+		)
+		expect(invalid("Invalid schema for function 'billing_lookup'.")).toBe(
+			"model_request_failed_error",
+		)
+		expect(invalid("Your credit balance is too low. Go to Plans & Billing to add credits.")).toBe(
+			"billing_error",
+		)
+	})
+
+	const WAITS: ReadonlyArray<readonly [Record<string, string>, number | undefined]> = [
+		[{ "retry-after": "2" }, 2000],
+		[{ "retry-after": "1.5" }, 1500],
+		[{ "retry-after-ms": "250", "retry-after": "9" }, 250],
+		[{ "retry-after": "Wed, 21 Oct 2015 07:28:10 GMT" }, 10_000],
+		[{ "retry-after": "-1" }, undefined],
+		[{ "retry-after": "soon" }, undefined],
+		[{}, undefined],
+	]
+	it.each(WAITS)("asks to wait as its headers %j say", (headers, wait) => {
+		const now = Date.parse("Wed, 21 Oct 2015 07:28:00 GMT")
+		expect(retryAfterMs(new Headers(headers), now)).toBe(wait)
 	})
 })

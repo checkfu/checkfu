@@ -5,6 +5,7 @@ description: "Base URLs, authentication, pagination, idempotency, and convention
 
 import ApiAccess from "/snippets/generated/api-access.mdx"
 import IdempotencyKeys from "/snippets/generated/idempotency-keys.mdx"
+import PutAndPatchRoutes from "/snippets/generated/put-and-patch-routes.mdx"
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
@@ -50,7 +51,7 @@ Send your credential via `Authorization: Bearer <key>` or `x-api-key: <key>`. Mi
 
 Pass `X-Checkfu-Workspace: <workspace_id>` with a root key to target a non-default [Workspace](/concepts/workspaces) (defaults to `ws_default`).
 
-Provider deliveries to `POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}` authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
+Provider deliveries to `POST /v1/incoming/{binding_id}`, where a Channel also receives under its own ID, authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
 
 ### Who may call each operation
 
@@ -62,19 +63,13 @@ Every operation declares the callers it accepts, and the OpenAPI document carrie
 
 ## Request conventions
 
-- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files`, `POST /v1/incoming/{binding_id}`, and `POST /v1/incoming/channels/{channel_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
+- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files` and `POST /v1/incoming/{binding_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
 - Field names are `snake_case`, timestamps are ISO 8601 UTC, and IDs are opaque strings.
-- Most updates use `POST` to the resource URL. `PUT` is used on seven routes, and `PATCH` on one:
-  - `PUT /v1/agents/by-key/{key}`
-  - `PUT /v1/inbound_bindings/{binding_id}/signing_secret`
-  - `PUT /v1/environments/{environment_id}/work/{item_id}/output`
-  - `PUT /v1/automations/{automation_id}/sample`
-  - `PUT /v1/automations/{automation_id}/draft`
-  - `PUT /v1/files/{file_id}/parts/{part_number}`
-  - `PUT /v1/history_stores/{history_store_id}`
-  - `PATCH /v1/workspaces/{workspace_id}/members/{member_id}`
+- Most updates use `POST` to the resource URL. The few routes that use `PUT` or `PATCH` are in the table below.
 - Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); stale writes return `409`.
 - Size caps are listed in [Limits](/reference/limits#request-bodies).
+
+<PutAndPatchRoutes />
 
 ## Pagination
 
@@ -149,6 +144,7 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 | `mcp_elicitation`       | Questions an MCP server asks a person during a call.            |
 | `mcp_events`            | Events from MCP servers. Set by the deployment's configuration. |
 | `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.         |
+| `runner_mounts`         | A runner's folders on its Environment and in the prompt.        |
 | `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.            |
 | `session_connect`       | `connect` when creating a Session.                              |
 | `session_effort`        | `effort` on a Session update.                                   |

@@ -16,6 +16,8 @@ import { decodeMemoryRow } from "./TenantResourceStore.ts"
  * Delete this file once v0.0.9 is no longer a version to go back to.
  */
 export const previousReleaseCalls = (database: () => DoSql) => ({
+	/** This release's alarm deletes expired files, so none is left for the caller to delete. */
+	listExpiredFiles: () => Effect.succeed([]),
 	listMemoriesV2: (options: {
 		readonly memory_store_id: string
 		readonly after_path?: string

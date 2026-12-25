@@ -34,6 +34,7 @@ import {
 	inboundChannelsList,
 	inboundChannelsListConversations,
 	inboundChannelsListEvents,
+	inboundChannelsPairingCodesCreate,
 	inboundChannelsRetrieve,
 	inboundChannelsRevoke,
 	inboundChannelsSendMessage,
@@ -265,6 +266,14 @@ const channelIdentity = {
 const identities = { data: [channelIdentity], next_page: null }
 const identitiesPath = `${channelCollection}/${channelId}/identities`
 const identityDeleted = { id: identityId, type: "channel_identity_deleted" }
+const pairingInput = { vault_ids: ["vlt_fixture"], expires_in_seconds: 600 }
+const pairingCode = {
+	type: "channel_pairing_code",
+	channel_id: channelId,
+	code: "ABCD-EFGH",
+	expires_at: at,
+}
+const decodedPairingCode = { ...pairingCode, expires_at: DateTime.makeUnsafe(at) }
 const decodedIdentity = { ...channelIdentity, created_at: DateTime.makeUnsafe(at) }
 const bindingRequests = [
 	[`GET ${collection}?page=${token}`, undefined, 200, wirePage],
@@ -297,6 +306,7 @@ const channelRequests = [
 	[`GET ${identitiesPath}`, undefined, 200, identities],
 	[`GET ${identitiesPath}/${identityId}`, undefined, 200, channelIdentity],
 	[`DELETE ${identitiesPath}/${identityId}`, undefined, 200, identityDeleted],
+	[`POST ${channelCollection}/${channelId}/pairing_codes`, pairingInput, 201, pairingCode],
 ]
 
 assert.match(provenance.openapi.sha256, /^[a-f0-9]{64}$/u)
@@ -343,6 +353,7 @@ for (const [url, method] of [
 	[`${channelCollection}/{channel_id}/conversations/{conversation_id}/messages`, "post"],
 	[`${channelCollection}/{channel_id}/identities`, "post"],
 	[`${channelCollection}/{channel_id}/identities/{identity_id}`, "delete"],
+	[`${channelCollection}/{channel_id}/pairing_codes`, "post"],
 ]) {
 	assert.equal(openapi.paths[url][method]["x-checkfu-mcp"], false)
 }
@@ -446,6 +457,7 @@ if (group === "sdk") {
 		)
 		assert.deepEqual(await channels.identities.retrieve(channelId, identityId), channelIdentity)
 		assert.deepEqual(await channels.identities.delete(channelId, identityId), identityDeleted)
+		assert.deepEqual(await channels.pairingCodes.create(channelId, pairingInput), pairingCode)
 	} finally {
 		await client.close()
 	}
@@ -508,6 +520,10 @@ if (group === "sdk") {
 			})
 			assert.deepEqual(yield* channels.identities.retrieve(channelId, identityId), decodedIdentity)
 			assert.deepEqual(yield* channels.identities.delete(channelId, identityId), identityDeleted)
+			assert.deepEqual(
+				yield* channels.pairingCodes.create(channelId, pairingInput),
+				decodedPairingCode,
+			)
 		}).pipe(
 			Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
 		),
@@ -613,6 +629,13 @@ if (group === "sdk") {
 	assert.deepEqual(
 		await request(inboundChannelsIdentitiesDelete, { path: identityPath }),
 		identityDeleted,
+	)
+	assert.deepEqual(
+		await request(inboundChannelsPairingCodesCreate, {
+			path: { channel_id: channelId },
+			body: pairingInput,
+		}),
+		pairingCode,
 	)
 	assert.equal(calls, expected.length * 3)
 
@@ -835,6 +858,16 @@ if (group === "sdk") {
 			assert.deepEqual(
 				JSON.parse(await run(["delete", ...identityFlags], undefined, identityGroup)),
 				identityDeleted,
+			)
+			assert.deepEqual(
+				JSON.parse(
+					await run(
+						["create", "--channel-id", channelId],
+						pairingInput,
+						"inbound-channels:pairing-codes",
+					),
+				),
+				pairingCode,
 			)
 		}
 		assert.equal(calls, expected.length)

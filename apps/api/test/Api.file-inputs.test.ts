@@ -1,6 +1,7 @@
 import { MAX_SESSION_FILES } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -54,7 +55,11 @@ const withSessions = async (
 			readonly systems: Array<string>
 			readonly onTurn: (look: () => Promise<void>) => void
 			readonly createSession: (resources: ReadonlyArray<unknown>) => Effect.Effect<Response>
-			readonly upload: (filename: string, content: string) => Effect.Effect<{ id: string }>
+			readonly upload: (
+				filename: string,
+				content: string,
+				lifetimeSeconds?: number,
+			) => Effect.Effect<{ id: string }>
 		},
 	) => Effect.Effect<void, never, Effect.Services<typeof SessionArtifactAccess>>,
 	agentOptions: { readonly system?: string; readonly replies_only?: boolean } = {},
@@ -92,7 +97,9 @@ const withSessions = async (
 							environment_id: environment.id,
 							resources,
 						}),
-					upload: (filename, content) => {
+					upload: (filename, content, lifetimeSeconds) => {
+						const lifetime =
+							lifetimeSeconds === undefined ? "" : `&expires_in_seconds=${lifetimeSeconds}`
 						const bytes = new TextEncoder().encode(content)
 						return Effect.flatMap(
 							Effect.map(
@@ -101,7 +108,7 @@ const withSessions = async (
 										HttpServerRequest.HttpServerRequest,
 										HttpServerRequest.fromWeb(
 											new Request(
-												`http://localhost/v1/files?filename=${encodeURIComponent(filename)}`,
+												`http://localhost/v1/files?filename=${encodeURIComponent(filename)}${lifetime}`,
 												{
 													method: "POST",
 													headers: {
@@ -430,6 +437,45 @@ describe("Files in a session", () => {
 			}),
 		))
 
+	it("omits an upload from listings and reads once its lifetime has ended", () =>
+		withSessions((_apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const expiring = yield* upload("expiring.txt", "one", 3600)
+				const kept = yield* upload("kept.txt", "two")
+				const session = yield* json<SessionBody>(
+					yield* createSession([
+						{ type: "file", file_id: expiring.id },
+						{ type: "file", file_id: kept.id },
+					]),
+				)
+				const access = yield* SessionArtifactAccess
+				const seen = Effect.all([
+					access.artifactFiles(session.id, UPLOADS, null),
+					access.artifactRead(session.id, UPLOADS, "expiring.txt", 0, 3),
+				]).pipe(Effect.orDie)
+				expect(yield* seen).toEqual([
+					[
+						{ path: "expiring.txt", size: 3 },
+						{ path: "kept.txt", size: 3 },
+					],
+					new TextEncoder().encode("one"),
+				])
+				const later = (yield* Clock.currentTimeMillis) + 3_600_000
+				const afterExpiry = Effect.clockWith((clock) =>
+					Effect.provideService(seen, Clock.Clock, {
+						currentTimeMillisUnsafe: () => later,
+						currentTimeMillis: Effect.succeed(later),
+						currentTimeNanosUnsafe: () => BigInt(later) * 1_000_000n,
+						currentTimeNanos: Effect.succeed(BigInt(later) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				)
+				expect(yield* afterExpiry).toEqual([[{ path: "kept.txt", size: 3 }], null])
+			}),
+		))
+
 	it("omits deleted uploads from listings and reads without failing the session's turns", () =>
 		withSessions((apiFetch, { uploadedFiles, systems, onTurn, createSession, upload }) =>
 			Effect.gen(function* () {
@@ -529,6 +575,43 @@ describe("Files in a session", () => {
 				)
 				expect(saved.resources).toEqual([])
 				expect((yield* request(apiFetch, "GET", `/v1/files/${file.id}`)).status).toBe(200)
+			}),
+		))
+
+	it("keeps every file when several are added and removed at once", () =>
+		withSessions((apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const names = Array.from({ length: 8 }, (_, index) => `added-${index}.txt`)
+				const kept = yield* upload("kept.txt", "kept")
+				const gone = yield* upload("gone.txt", "gone")
+				const session = yield* json<SessionBody>(
+					yield* createSession([
+						{ type: "file", file_id: kept.id, mount_path: "kept.txt" },
+						{ type: "file", file_id: gone.id, mount_path: "gone.txt" },
+					]),
+				)
+				const resources = `/v1/sessions/${session.id}/resources`
+				const statuses = yield* Effect.all(
+					[
+						request(apiFetch, "DELETE", `${resources}/${session.resources[1]?.id}`),
+						...names.map((name) =>
+							request(apiFetch, "POST", resources, {
+								type: "file",
+								file_id: kept.id,
+								mount_path: name,
+							}),
+						),
+					],
+					{ concurrency: "unbounded" },
+				)
+				expect(statuses.map(({ status }) => status)).toEqual([200, ...names.map(() => 201)])
+				const listed = yield* json<{ data: ReadonlyArray<{ mount_path: string }> }>(
+					yield* request(apiFetch, "GET", resources),
+				)
+				expect(listed.data).toHaveLength(names.length + 1)
+				expect(new Set(listed.data.map(({ mount_path }) => mount_path))).toEqual(
+					new Set([...names, "kept.txt"].map((name) => `${UPLOADS}/${name}`)),
+				)
 			}),
 		))
 

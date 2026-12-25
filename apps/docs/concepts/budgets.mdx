@@ -3,7 +3,7 @@ title: "Budgets and usage"
 description: "Cap or alert on model spend, tokens, machine time and agent time per Workspace, Agent, or Session, and query usage rollups."
 ---
 
-Every model request made by a Session or Automation run is metered in its Workspace's usage. So is the time a Session's machine spends running tool calls, and the time its turns spend running. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
+Every model request made by a Session or Automation run is metered in its Workspace's usage. So is every question to the decision model, including an eval's `rubric` grader, a workflow preview, decision calibration and `POST /v1/decisions`. The time a Session's machine spends running tool calls and the time its turns spend running are metered too. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
 
 ## Create a budget
 
@@ -53,6 +53,8 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 
 Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
 
+In the Dashboard, open **Budgets** to create a budget, see how much of its limit is used, and change, pause or archive it. Before it saves a change that stops new model requests at once, it says so and asks again.
+
 ## How blocking budgets work
 
 Checkfu enforces actual settled spend with three hard guards:
@@ -67,15 +69,35 @@ Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 mi
 
 ### Budgets vs. Session spend cap
 
-| Mechanism                                 | Scope                                                         | Best for                                                                                    |
-| :---------------------------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------ |
-| **Budget** (`/v1/budgets`)                | Workspace, Agent, or Session (`daily`, `monthly`, `lifetime`) | Team/tenant caps, Automations, alerting webhooks, token or USD limits.                      |
-| **Session `model_spend_limit_micro_usd`** | Single Session (lifetime USD)                                 | Per-conversation guard set directly on `POST /v1/sessions` or updated live (`null` clears). |
-| **Run `model_spend_limit_micro_usd`**     | One run (`POST /v1/sessions/{id}/runs` or `POST /v1/runs`)    | A strict cap: requests in flight count at their most, and an unpriced request is not sent.  |
+| Mechanism                                 | Scope                                                                                                      | Best for                                                                                    |
+| :---------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
+| **Budget** (`/v1/budgets`)                | Workspace, Agent, or Session (`daily`, `monthly`, `lifetime`)                                              | Team/tenant caps, Automations, alerting webhooks, token or USD limits.                      |
+| **Session `model_spend_limit_micro_usd`** | Single Session (lifetime USD)                                                                              | Per-conversation guard set directly on `POST /v1/sessions` or updated live (`null` clears). |
+| **Run `model_spend_limit_micro_usd`**     | One run (`POST /v1/sessions/{id}/runs` or `POST /v1/runs`)                                                 | A strict cap: requests in flight count at their most, and an unpriced request is not sent.  |
+| **Automation `run_budget_micro_usd`**     | One run of an [Automation](/concepts/automations#model-spend-limits), with the Sessions and runs it starts | A cap on each run of a workflow, whichever steps it takes.                                  |
 
 A run's cap is checked before each model request: what the run has spent, its requests in flight at the most they may cost, and the new request at its most (its input plus its largest output at the saved price) must fit under the cap, or the request is not sent and the run ends with stop reason `budget_reached`. A request with no price is not sent under a run cap (`budget_unavailable`). The next run on the Session starts without the cap. A Session's own cap keeps its rule above: confirmed spend is checked, and a request already in flight may pass it.
 
-Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and leave `soft_limit` out, a `soft_limit` at 80% of the old limit moves to 80% of the new one, even if you set it yourself. Any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`.
+About an Automation's `run_budget_micro_usd`:
+
+- Once the run has ended, later turns of its Sessions count toward the workspace's budgets, not toward the run's. A subagent that such a Session starts later is still held by the run's budget.
+- If the run's total cannot be read, the model request is refused with `budget_unavailable`.
+- If the report of a Session's last request is lost, the total is short by that request, so one request too many can be sent.
+- A run that you resume or rerun is a new run. It starts from zero, and outside the budget of a run that had started the first one.
+
+Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and leave `soft_limit` out, a `soft_limit` at 80% of the old limit moves to 80% of the new one, even if you set it yourself. Any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`. Pass `reason` to keep why the budget changed in the audit log.
+
+To see what a change would do, send it with `dry_run: true` (`--dry-run` in the CLI). Nothing is saved. The answer is the budget as it would be, with `effect`:
+
+| Field                                                   | Meaning                                                                              | Scope the key needs |
+| :------------------------------------------------------ | :----------------------------------------------------------------------------------- | :------------------ |
+| `blocks_now`                                            | Whether the budget would refuse model requests as soon as the change is saved.       | none                |
+| `running_session_count`, `running_automation_run_count` | How many running Sessions and Automation runs it would stop, counted up to 100.      | none                |
+| `running_sessions`                                      | The IDs of those Sessions.                                                           | `sessions:read`     |
+| `running_automation_runs`                               | The IDs of those Automation runs.                                                    | `automations:read`  |
+| `daily_average_units`, `reaches_limit_at`               | Use per day over the last seven days, and when `hard_limit` is reached at that rate. | `usage:read`        |
+
+A field the key may not read is left out.
 
 ## Read usage
 
@@ -86,10 +108,8 @@ Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and l
 <CodeGroup>
 
 ```ts TypeScript
-const usage = await client.get("/v1/usage", {
-	query: { group_by: "model", from: "2026-12-01T00:00:00Z" },
-})
-console.log(usage)
+const usage = await client.usage.list({ group_by: "model", from: "2026-12-01T00:00:00Z" })
+console.log(usage.totals, usage.groups)
 ```
 
 ```sh curl

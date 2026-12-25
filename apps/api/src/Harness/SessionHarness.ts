@@ -66,6 +66,7 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_MEMORIES_PER_STORE,
 	MAX_MEMORY_CONTENT_BYTES,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
@@ -160,6 +161,11 @@ import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Session/ImageInputs.ts"
 import { hostFolderPath, WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
+import {
+	agentInSession,
+	unsetWorkspaceModelMessage,
+	workspaceModelOfSession,
+} from "../Workspaces/WorkspaceModels.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
@@ -464,7 +470,7 @@ const describeMounts = (
 						"Files mounted in your workspace, read-only:",
 						...artifacts.map(
 							(artifact) =>
-								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})`,
+								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})${!repliesOnly && artifact.access === "read_write" ? ". To change it, put new and changed files in a directory and call save_artifact with save_to set to this path" : ""}`,
 						),
 					].join("\n"),
 				]),
@@ -559,6 +565,12 @@ export const SessionHarnessLive = boundedHarness(
 					...buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details),
 					connect_vault: decodeSessionExtendedContext(snapshot.details.system_context_json)
 						.connect_vault,
+					storage: {
+						tenantId: snapshot.meta.tenantId,
+						lineageId: snapshot.meta.lineageId,
+						refName: snapshot.meta.refName,
+						headCommitId: snapshot.state.headCommitId,
+					},
 				}
 			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
@@ -1269,7 +1281,17 @@ export const SessionHarnessLive = boundedHarness(
 					if (Result.isFailure(pinned)) {
 						return yield* Effect.fail(pinned.failure)
 					}
-					const { version, harness } = pinned.success
+					const { harness } = pinned.success
+					const version = agentInSession(
+						pinned.success.version,
+						sessionView === null
+							? undefined
+							: yield* workspaceModelOfSession(
+									tenants,
+									sessionView,
+									pinned.success.version.model.id,
+								),
+					)
 					const gitIdentity = version.git_identity
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
@@ -1279,6 +1301,14 @@ export const SessionHarnessLive = boundedHarness(
 						customProviders,
 						sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					)
+					if (isWorkspaceModelAlias(modelId)) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "unknown_model_error",
+							message: `${unsetWorkspaceModelMessage(modelId)} Then start a new session, or give this one a model with POST /v1/sessions/{session_id}/runtime.`,
+							terminal: false,
+						})
+					}
 					const replacement = yield* replacementForRetired(modelId)
 					if (replacement !== undefined) {
 						return yield* Effect.fail<TurnFailed>({
@@ -1366,6 +1396,12 @@ export const SessionHarnessLive = boundedHarness(
 										environmentConfig,
 										args.environment_id,
 										gitIdentity,
+										sessionView === null
+											? undefined
+											: {
+													storage: sessionView.storage,
+													machine_credentials: sessionView.machine_credentials.length > 0,
+												},
 									)
 									.pipe(Effect.filterOrFail(machineStarted, machineUnavailable)),
 							).pipe(

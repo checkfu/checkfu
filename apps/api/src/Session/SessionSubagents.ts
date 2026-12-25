@@ -1,14 +1,19 @@
 import { SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { toolUseId } from "@checkfu/pi/session-protocol"
+import * as Digest from "effect/crypto/Digest"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { decodeAgentSubagents } from "@checkfu/domain/Agent"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
 import { SessionRunner } from "./SessionRunner.ts"
+import { toolTraceparent } from "./TurnTrace.ts"
+import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
@@ -16,6 +21,7 @@ import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
 	MAX_SUBAGENT_SESSIONS,
+	OneSubagent,
 	SubagentToolArguments,
 } from "../Workspace/SubagentTools.ts"
 
@@ -36,7 +42,9 @@ export const SubagentRequest = Schema.Union([
 	withOp("read", SubagentToolArguments.subagent_read),
 	withOp("message", SubagentToolArguments.subagent_message),
 	withOp("wait", SubagentToolArguments.subagent_wait),
-	withOp("stop", SubagentToolArguments.subagent_stop),
+	withOp("diff", OneSubagent),
+	withOp("merge", OneSubagent),
+	withOp("stop", OneSubagent),
 	withOp("list", SubagentToolArguments.subagent_list),
 ])
 /** Decoded request of one subagent tool. */
@@ -47,6 +55,10 @@ export const SubagentReply = Schema.Struct({
 	text: Schema.String,
 	is_error: Schema.Boolean,
 	subagent_session_id: Schema.optionalKey(Schema.String),
+	/** The subagent whose saved files the caller's workspace reads itself. */
+	workspace: Schema.optionalKey(
+		Schema.Struct({ subagent_id: Schema.String, ref_name: Schema.String }),
+	),
 })
 /** Decoded reply of one subagent tool. */
 export type SubagentReply = typeof SubagentReply.Type
@@ -133,6 +145,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
 		const children = yield* parent.listSubagentSessions()
 		const childOf = (id: string) => children.find((child) => child.sessionId === id)
+		const traceparent = Digest.Digest.use((digest) =>
+			toolTraceparent(digest, parent, sessionId, turn, toolUseId(turn, taskId)),
+		).pipe(Effect.provide(Digest.layerWebCrypto))
 
 		const lastAnswer = (childId: string) =>
 			Effect.map(
@@ -259,7 +274,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					const refName = `refs/heads/subagent/${childId}`
 					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 					// What the parent last saved, read as a fork of its whole log reads it.
-					const { commitIdAtSeq: saved } = yield* parent.exportForkSnapshot(undefined, { limit: 1 })
+					const { commitIdAtSeq: saved, endedTurnAtSeq } = yield* parent.exportForkSnapshot(
+						undefined,
+						{ limit: 1 },
+					)
 					if (saved === null) {
 						startedWith = NOTHING_SAVED
 					} else if (repos === undefined) {
@@ -280,13 +298,22 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
 						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
-						resources: decodeSessionResourcesJson(details.resources_json),
+						// The child's turns start at 1 again, so the turn its parent saved in says nothing about them.
+						resources: mountsForCopy(
+							decodeSessionResourcesJson(details.resources_json),
+							endedTurnAtSeq,
+						).map((mount) =>
+							mount.type === "artifact" ? Struct.omit(mount, ["saved_in_turn"]) : mount,
+						),
 						// The parent's settings and server choices are for its own agent. A listed agent keeps its
 						// own settings, and its servers bind from the same vaults.
 						...(request.agent === undefined
 							? {
 									overrides_json: details.overrides_json,
 									mcp_server_credentials: ext.mcp_server_credentials,
+									...(ext.workspace_model === undefined
+										? {}
+										: { workspace_model: ext.workspace_model }),
 								}
 							: { mcp_server_credentials: [] }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
@@ -303,6 +330,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						workspace_id: workspaceId,
 						text: request.task,
 						event_id: `subagent_task_${taskId}`,
+						traceparent: yield* traceparent,
 					})
 					if (sent.status !== "ok") {
 						return failed(`Subagent ${childId} was created but could not start: ${sent.status}.`)
@@ -353,6 +381,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					workspace_id: workspaceId,
 					text: request.text,
 					event_id: `subagent_message_${turn}_${taskId}`,
+					traceparent: yield* traceparent,
 				})
 				return sent.status === "ok"
 					? answered(
@@ -361,6 +390,24 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 								: `Sent; subagent ${request.subagent_id} reads it after its current model call.`,
 						)
 					: failed(`The message was not delivered: ${sent.status}.`)
+			}
+			case "diff":
+			case "merge": {
+				if (childOf(request.subagent_id) === undefined) {
+					return unknownChild(request.subagent_id)
+				}
+				const child = yield* sessions.forSession(request.subagent_id).getSnapshot()
+				if (child === null || child.details.deleted || child.meta.lineageId !== meta.lineageId) {
+					return failed(`The workspace of subagent ${request.subagent_id} is gone.`)
+				}
+				return {
+					...answered(
+						child.state.status === "running"
+							? `Subagent ${request.subagent_id} is still running, so this covers only what it had saved by its last ended turn.`
+							: "",
+					),
+					workspace: { subagent_id: request.subagent_id, ref_name: child.meta.refName },
+				}
 			}
 			case "stop": {
 				if (childOf(request.subagent_id) === undefined) {
@@ -371,7 +418,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					workspace_id: workspaceId,
 					event_id: `subagent_stop_${turn}_${taskId}`,
 				})
-				return stopped.status === "ok" || stopped.status === "not_running"
+				return stopped.status === "ok"
 					? answered(`Subagent ${request.subagent_id} is stopped.`)
 					: failed(`Subagent ${request.subagent_id} could not be stopped: ${stopped.status}.`)
 			}

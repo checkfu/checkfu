@@ -26,6 +26,7 @@ import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import type { UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
+import { callerMay } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
@@ -65,7 +66,9 @@ const EFFECT_DAYS = 7
 const EFFECT_LIST_LIMIT = 100
 
 const blocks = (budget: BudgetResource): boolean =>
-	budget.status === "active" && budget.action === "block" && budget.hard_threshold_reached
+	budget.status === "active" &&
+	budget.action === "block" &&
+	(budget.hard_threshold_reached || budget.blocked_by_unpriced_request)
 
 const reachesLimitAt = (budget: BudgetResource, daily: number, nowMs: number) => {
 	const left = budget.hard_limit - budget.spent_units
@@ -172,15 +175,24 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 
 		const effectOf = (budget: BudgetResource, workspaceId: WorkspaceId, nowMs: number) =>
 			Effect.gen(function* () {
-				const daily = yield* dailyAverage(budget, workspaceId, nowMs)
-				const running = blocks(budget)
+				const daily = (yield* callerMay("usage:read"))
+					? yield* dailyAverage(budget, workspaceId, nowMs)
+					: undefined
+				const { running_sessions, running_automation_runs } = blocks(budget)
 					? yield* runningUnder(budget, workspaceId)
 					: { running_sessions: [], running_automation_runs: [] }
 				return {
-					daily_average_units: daily,
-					reaches_limit_at: daily === null ? null : reachesLimitAt(budget, daily, nowMs),
+					...(daily === undefined
+						? {}
+						: {
+								daily_average_units: daily,
+								reaches_limit_at: daily === null ? null : reachesLimitAt(budget, daily, nowMs),
+							}),
 					blocks_now: blocks(budget),
-					...running,
+					running_session_count: running_sessions.length,
+					running_automation_run_count: running_automation_runs.length,
+					...((yield* callerMay("sessions:read")) ? { running_sessions } : {}),
+					...((yield* callerMay("automations:read")) ? { running_automation_runs } : {}),
 				} satisfies BudgetEffect
 			})
 

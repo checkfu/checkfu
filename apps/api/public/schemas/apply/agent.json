@@ -6,6 +6,7 @@
 			"type": "string",
 			"minLength": 1,
 			"maxLength": 256,
+			"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 			"description": "Human-readable agent name"
 		},
 		"replies_only": {
@@ -23,7 +24,8 @@
 					"properties": {
 						"id": {
 							"type": "string",
-							"minLength": 1
+							"minLength": 1,
+							"description": "Model ID. \"workspace-default\" and \"workspace-fast\" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks."
 						},
 						"fallbacks": {
 							"type": "array",

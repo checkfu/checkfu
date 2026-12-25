@@ -11,11 +11,22 @@ import {
 import { observeProviderRequests } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence, ProviderRequestObserver } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
-import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai"
+import type {
+	Api,
+	AssistantMessage,
+	AssistantMessageEvent,
+	Context,
+	Model,
+} from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
-import { isModelSpendRefused, isModelUsageUnreachable } from "./ModelUsageCalls.ts"
+import {
+	ModelTurnEnded,
+	isModelSpendRefused,
+	isModelTurnEnded,
+	isModelUsageUnreachable,
+} from "./ModelUsageCalls.ts"
 import { possibleRequestCost, requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
@@ -26,6 +37,7 @@ const MODEL_SPEND_REFUSAL_MESSAGE =
 	"Checkfu blocked this model request under the Session spend limit."
 const SESSION_UNREACHABLE_MESSAGE =
 	"The session could not be reached, so the model request was not sent."
+const TURN_ENDED_MESSAGE = new ModelTurnEnded().message
 
 const countsOf = (message: AssistantMessage | null) => {
 	if (message === null) {
@@ -81,6 +93,16 @@ const failed = (
 	timestamp: Date.now(),
 })
 
+const stopped = (message: AssistantMessage): AssistantMessageEvent => ({
+	type: "error",
+	reason: "aborted",
+	error: { ...message, stopReason: "aborted", errorMessage: TURN_ENDED_MESSAGE },
+})
+
+/** Tests whether a request was not made because its turn was over. */
+export const isTurnOverMessage = (message: AssistantMessage): boolean =>
+	message.stopReason === "aborted" && message.errorMessage === TURN_ENDED_MESSAGE
+
 const possibleCost = (
 	pricing: ModelPricingSnapshot,
 	context: Context,
@@ -134,9 +156,10 @@ export const recordModelRequests = (
 			pricing_json: JSON.stringify(pricing),
 			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
 		}
+		const turnOver = () => signal?.aborted === true || turn() !== input.turn
 		const ensureActive = () => {
-			if (signal?.aborted === true || turn() !== input.turn) {
-				throw new Error("The model request's turn has ended.")
+			if (turnOver()) {
+				throw new ModelTurnEnded()
 			}
 		}
 		void (async () => {
@@ -171,7 +194,7 @@ export const recordModelRequests = (
 					dispatched = true
 					const response = await send()
 					status = response.status
-					retryAfter = retryAfterMs(response.headers.get("retry-after"), Date.now())
+					retryAfter = retryAfterMs(response.headers, Date.now())
 					if (response.status >= 400) {
 						rejection = readFailedResponse(response.clone()).then((failure) => {
 							logWarning("pi model response failed", {
@@ -218,7 +241,7 @@ export const recordModelRequests = (
 							if (resendRefused && failure !== undefined && failure.message.length > 0) {
 								event.error.errorMessage = `${status} ${failure.message}`
 							}
-							withProviderStatus(event.error, status, retryAfter)
+							withProviderStatus(event.error, status, retryAfter, failure?.errorType)
 						}
 						const counts = countsOf(message)
 						settling = true
@@ -239,7 +262,9 @@ export const recordModelRequests = (
 						})
 						terminal = true
 					}
-					output.push(event)
+					output.push(
+						event.type === "error" && !dispatched && turnOver() ? stopped(event.error) : event,
+					)
 				}
 				if (!terminal) {
 					throw new Error("The model stream ended without a receipt.")
@@ -260,6 +285,11 @@ export const recordModelRequests = (
 					}
 				}
 				const spendRefused = !admitted && isModelSpendRefused(error)
+				if (!spendRefused && !dispatched && (isModelTurnEnded(error) || turnOver())) {
+					output.push(stopped(failed(model)))
+					output.end()
+					return
+				}
 				const unreachable = !admitted && isModelUsageUnreachable(error)
 				const message = failed(
 					model,

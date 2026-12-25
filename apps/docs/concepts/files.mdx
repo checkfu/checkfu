@@ -44,7 +44,7 @@ FILE_ID=$(curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/files?filename=report.p
 
 </CodeGroup>
 
-- **Upload limits**: Raw octet stream up to 100 MiB, or single-part multipart (`file`) up to 16 MiB. A raw upload takes its media type from `content_type` in the query, or else from the filename's extension; its `Content-Type` header is not read. Pass `Idempotency-Key` with the same filename, media type, `expires_in_seconds`, and bytes to retry safely.
+- **Upload limits**: Raw octet stream up to 100 MiB, or single-part multipart (`file`) up to 16 MiB. A raw upload takes its media type from `content_type` in the query, then from its `Content-Type` header, then from the filename's extension. A header of `application/octet-stream` or `application/x-www-form-urlencoded` says nothing about the file, so the extension decides. Pass `Idempotency-Key` with the same filename, media type, `expires_in_seconds`, and bytes to retry safely.
 - **SDK inputs**: `body` accepts `File`, `Blob`, `Response`, `ReadableStream`, Node streams, async byte iterables, `Uint8Array`, or `ArrayBuffer` (use `toFile(value, name?, { type })` from `@checkfu/sdk` to attach a filename/type).
 - **Downloads**: Support `ETag`/`If-None-Match` (`304`), `Range`, and `If-Range`. `client.files.download(id)` returns a streaming `Response`; `client.files.bytes(id)` returns a `Uint8Array`.
 

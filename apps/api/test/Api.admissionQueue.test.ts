@@ -29,7 +29,13 @@ const Events = Schema.Struct({
 	data: Schema.Array(
 		Schema.Struct({
 			type: Schema.String,
-			error: Schema.optionalKey(Schema.Struct({ type: Schema.String, message: Schema.String })),
+			error: Schema.optionalKey(
+				Schema.Struct({
+					type: Schema.String,
+					message: Schema.String,
+					retry_status: Schema.Struct({ type: Schema.String }),
+				}),
+			),
 		}),
 	),
 })
@@ -197,6 +203,13 @@ it(
 						events: [message(`task-${n}`, "queue")],
 					})
 					expect(sent.status).toBe(200)
+					expect(sent.body).toMatchObject({
+						data: [
+							n < 5
+								? { queued: false, queue_reason: null, queue_position: null }
+								: { queued: true, queue_reason: "running_session_limit", queue_position: n - 4 },
+						],
+					})
 				}
 				for (const id of ids.slice(0, 5)) {
 					yield* waitFor(call, id, "running", 1)
@@ -205,8 +218,34 @@ it(
 					const session = yield* call("GET", `/v1/sessions/${id}`)
 					expect(isState("idle", 0)(session.body)).toBe(true)
 					const inputs = yield* call("GET", `/v1/sessions/${id}/inputs`)
-					expect(inputs.body).toMatchObject({ data: [{ turn: 1 }] })
+					expect(inputs.body).toMatchObject({
+						data: [
+							{
+								turn: 1,
+								queue_reason: "running_session_limit",
+								queue_position: ids.indexOf(id) - 4,
+							},
+						],
+					})
+					expect((yield* call("GET", `/v1/sessions/${id}/events`)).body).toMatchObject({
+						data: [
+							{ type: "user.message" },
+							{ type: "session.status_queued", turn: 1, position: ids.indexOf(id) - 4 },
+						],
+					})
 				}
+				const behind = yield* call("POST", `/v1/sessions/${ids[0]}/events`, {
+					events: [message("again")],
+				})
+				expect(behind.body).toMatchObject({
+					data: [{ queued: true, queue_reason: "running_turn", queue_position: null }],
+				})
+				const inputs = yield* call("GET", `/v1/sessions/${ids[0]}/inputs`)
+				expect(inputs.body).toMatchObject({ data: [{ queue_reason: "running_turn" }] })
+				const again = (yield* Schema.decodeUnknownEffect(
+					Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+				)(behind.body).pipe(Effect.orDie)).data[0]?.id
+				yield* call("DELETE", `/v1/sessions/${ids[0]}/inputs/${again}`)
 				// Each turn that ends lets exactly the next waiting session in, whichever asks first.
 				for (let n = 0; n < 5; n++) {
 					model.release(`task-${n}`)
@@ -288,6 +327,13 @@ it(
 				expect(
 					events.data.flatMap((event) => (event.error === undefined ? [] : [event.error.type])),
 				).toEqual(["admission_timeout"])
+				// The session stays open, so the error must not say that it ended.
+				expect(events.data.flatMap(({ error }) => error?.retry_status.type ?? [])).toEqual([
+					"exhausted",
+				])
+				expect((yield* call("GET", `/v1/sessions/${second}`)).body).toMatchObject({
+					status: "idle",
+				})
 				expect((yield* call("GET", `/v1/sessions/${second}/inputs`)).body).toMatchObject({
 					data: [],
 				})

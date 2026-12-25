@@ -8,6 +8,7 @@ import {
 	classify,
 	culprit,
 	failedJobs,
+	failedTests,
 	JOURNEY_STEP_TIMEOUT,
 	legs,
 	MAX_CANDIDATES,
@@ -89,6 +90,8 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	const fixed = named("static")?.command ?? ""
 	expect(fixed).toContain("export GOMEMLIMIT='6GiB'\nbun run lint")
 	expect(fixed).not.toContain("CheckPrPolicy")
+	expect(fixed).not.toContain("bench:metrics:check")
+	expect(named("test (rest)")?.command).toContain("bun run bench:metrics:check")
 	for (const leg of known) {
 		expect(leg.command, leg.name).not.toContain("${{")
 		expect(leg.command, leg.name).not.toContain("test:docs")
@@ -258,6 +261,46 @@ it("sends flakes to the flake issue and reverts only a commit shown to break a l
 		"- `typecheck`: fails again, and now fails at the last green commit too",
 		"- `static`: broken since the last green commit; no single commit found",
 	])
+})
+
+it("names the tests a job's log shows as failed, once each", () => {
+	const line = (text: string) => `test (app)\tUNKNOWN STEP\t2026-12-24T12:53:50.4804013Z ${text}`
+	const failed = (test: string) => line(`^[[41m^[[1m FAIL ^[[22m^[[49m ${test}`)
+	const log = [
+		line("^[[32m✓^[[39m passes"),
+		failed("test/bundle-budget.test.ts^[[2m > ^[[22mbuilds the dashboard"),
+		failed("test/runs.test.ts > lists runs").replaceAll("^[", String.fromCharCode(27)),
+		failed("test/runs.test.ts > lists runs"),
+		line("##[error]Process completed with exit code 1."),
+	]
+	expect(failedTests(log.join("\n"))).toEqual([
+		"test/bundle-budget.test.ts > builds the dashboard",
+		"test/runs.test.ts > lists runs",
+	])
+})
+
+it("lists the failed tests under their job, up to five", () => {
+	const tests = ["one", "two `quoted`", "three", "four", "five", "six", "seven"]
+	const found = report(
+		state({ notRerun: ["cli-platforms / pack"] }),
+		results([rerun("c3", "workerd (workerd-rest)", "success")]),
+		new Map([
+			["workerd (workerd-rest)", tests],
+			["cli-platforms / pack", ["packs"]],
+		]),
+	)
+	expect(found.flakes).toEqual([
+		[
+			"- `workerd (workerd-rest)` failed at c3 and passed when rerun",
+			"  - `one`",
+			"  - `two 'quoted'`",
+			"  - `three`",
+			"  - `four`",
+			"  - `five`",
+			"  - and 2 more",
+		].join("\n"),
+	])
+	expect(found.red).toEqual(["- `cli-platforms / pack`: not rerun\n  - `packs`"])
 })
 
 it("leaves the red issue alone when every failure was a flake", () => {

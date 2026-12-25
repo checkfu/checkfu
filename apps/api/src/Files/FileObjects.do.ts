@@ -1,10 +1,12 @@
 import { FileObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
@@ -148,7 +150,18 @@ export interface FileObjectsShape {
 		RuntimeContext
 	>
 	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError, RuntimeContext>
+	/** Publishes that the file's lifetime ended. The Tenant Worker calls it: the publishers run here. */
+	readonly announceExpired: (
+		fileId: string,
+		workspaceId: WorkspaceId,
+		deletedAt: number,
+	) => Effect.Effect<void>
 }
+
+export class FileExpiredDriver extends Context.Service<
+	FileExpiredDriver,
+	FileObjectsShape["announceExpired"]
+>()("@checkfu/api/FileExpiredDriver") {}
 
 const overWire = <A, R>(effect: Effect.Effect<A, FileStoreError, R>) =>
 	Effect.mapError(effect, (error) => storeError(String(error.cause)))
@@ -159,9 +172,10 @@ export const FileObjectsLive = FileObjects.make(
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const state = yield* Cloudflare.DurableObjectState
 			const scope = yield* Effect.orDie(storageScope)
-			return { bucket, state, scope }
+			const announceExpired = yield* FileExpiredDriver
+			return { bucket, state, scope, announceExpired }
 		}),
-		({ state, bucket, scope }) => {
+		({ state, bucket, scope, announceExpired }) => {
 			const ownerOf = (fileId: string) =>
 				makeByteOwner({
 					marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
@@ -259,6 +273,7 @@ export const FileObjectsLive = FileObjects.make(
 				const owning = (fileId: string) => (owner ??= ownerOf(fileId))
 
 				return {
+					announceExpired,
 					put: (fileId, reservation, body, size) => {
 						const key = fileContentKey(scope, fileId)
 						const written: Effect.Effect<

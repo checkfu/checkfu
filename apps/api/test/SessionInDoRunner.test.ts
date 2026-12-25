@@ -121,8 +121,11 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
+				steerPendingInput: w2("steerPendingInput", c.steerPendingInput),
 				listScheduledInputs: w0("listScheduledInputs", c.listScheduledInputs),
 				scheduleUserMessage: w1("scheduleUserMessage", c.scheduleUserMessage),
+				wakeForProcess: w1("wakeForProcess", c.wakeForProcess),
+				resultTakenBy: w1("resultTakenBy", c.resultTakenBy),
 				countPendingInputs: w0("countPendingInputs", c.countPendingInputs),
 				recordSubagentSession: w2("recordSubagentSession", c.recordSubagentSession),
 				listSubagentSessions: w0("listSubagentSessions", c.listSubagentSessions),
@@ -173,6 +176,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getDetails: w0("getDetails", c.getDetails),
 				patchDetails: w1("patchDetails", c.patchDetails),
 				selectRuntime: w1("selectRuntime", c.selectRuntime),
+				changeMount: w1("changeMount", c.changeMount),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
 				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
 				callToolUrl: w1("callToolUrl", c.callToolUrl),
@@ -209,6 +213,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				runnerOpenSession: w1("runnerOpenSession", c.runnerOpenSession),
 				runnerSendInitialMessages: w1("runnerSendInitialMessages", c.runnerSendInitialMessages),
 				runnerSendUserMessage: w1("runnerSendUserMessage", c.runnerSendUserMessage),
+				runnerSteerQueuedMessage: w1("runnerSteerQueuedMessage", c.runnerSteerQueuedMessage),
 				runnerSendSystemMessage: w1("runnerSendSystemMessage", c.runnerSendSystemMessage),
 				runnerSendUserInterrupt: w1("runnerSendUserInterrupt", c.runnerSendUserInterrupt),
 				runnerAnswerToolConfirmation: w1(
@@ -423,6 +428,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"cancelPendingInput",
 							"listScheduledInputs",
 							"scheduleUserMessage",
+							"wakeForProcess",
 							"countPendingInputs",
 							"recordSubagentSession",
 							"listSubagentSessions",
@@ -481,6 +487,72 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						yield* Scope.close(callerScope, Exit.void)
 					}
 				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("stops the run of a session made for one request and deletes it when the request never did", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_550_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const turnStarted = Latch.makeUnsafe(false)
+		const interrupted: Array<number> = []
+		const controller = makeSessionObjectController({
+			sql: makeNodeDoSql(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.andThen(turnStarted.open, Effect.never)),
+				interrupt: ({ turn }) => Effect.sync(() => void interrupted.push(turn)),
+			},
+		})
+		const rpc = makeSimulatedDoRpcClient(() => controller)
+		const sessionId = SessionId.make("sesn_in_do_ends")
+		const archiveAt = clockMs + 90_000
+		const deleteAt = clockMs + 24 * 60 * 60 * 1000
+		const fireAt = (atMs: number) =>
+			Effect.promise(() => {
+				clockMs = atMs
+				return controller.fireAlarm(atMs)
+			})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					yield* runner.openSession({
+						...makeOpenSessionInput(sessionId),
+						ends: { archive_at: archiveAt, delete_at: deleteAt },
+					})
+					const sent = yield* runner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "answer me",
+						event_id: "sevt_ends",
+					})
+					expect(sent.status).toBe("ok")
+					yield* turnStarted.await.pipe(Effect.timeout("2 seconds"))
+
+					yield* fireAt(archiveAt - 1)
+					expect(yield* controller.slot()).toBe("live")
+					expect((yield* controller.getState()).status).toBe("running")
+
+					yield* fireAt(archiveAt)
+					expect(yield* controller.slot()).toBe("archived")
+					expect((yield* controller.getState()).status).toBe("terminated")
+					expect(interrupted).toContain(1)
+
+					yield* fireAt(deleteAt - 1)
+					expect(yield* controller.slot()).toBe("archived")
+					yield* fireAt(deleteAt)
+					expect(yield* controller.slot()).toBe("deleted")
+				}).pipe(Effect.scoped),
 			)
 		} finally {
 			db.close()
@@ -2265,6 +2337,7 @@ describe("Model usage a harness reports to the session's own object", () => {
 
 			expect(await begin({ session_id: "sesn_someone_else" })).toEqual({ ok: false })
 			expect(await begin({ pricing_json: '{"type":"priced"}' })).toEqual({ ok: false })
+			expect(await begin({ turn: 2 })).toEqual({ ok: false, turn_ended: true })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
 			expect(await begin({})).toEqual({ ok: true })
 
@@ -2689,6 +2762,129 @@ describe("Messages scheduled for later", () => {
 						yield* Scope.close(scope, Exit.void)
 					}
 				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("lets word of an ended process wait for a paused turn, and refuses its model calls over the spend limit", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_960_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_process_ended")
+		const at = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+		const heard: Array<string> = []
+		const answers: Array<unknown> = []
+		let ask = (_turn: number): Effect.Effect<unknown> => Effect.void
+		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
+			sql: makeNodeDoSql(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: (args) =>
+					Effect.gen(function* () {
+						heard.push(args.input.join(" | "))
+						answers.push(yield* ask(args.turn))
+						if (args.turn !== 2) {
+							return makeReply("done")
+						}
+						yield* controller.putToolConfirmation({
+							id: toolConfirmationId(sessionId, "call_1"),
+							turn: args.turn,
+							tool_use_id: "call_1",
+							tool_name: "deploy",
+							input_json: "{}",
+							kind: "confirmation",
+							expires_at: clockMs + 3_600_000,
+						})
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { input_tokens: 0, output_tokens: 0 },
+						})
+					}),
+			},
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Effect.scope
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					const request = { ...at, provider: "openai", model: "gpt-4o-mini" }
+					ask = (turn) =>
+						Effect.gen(function* () {
+							const request_id = `req_${turn}`
+							const begun = yield* runner.beginModelUsage({ ...request, request_id, turn })
+							if (turn === 3) {
+								yield* runner.settleModelUsage({
+									...at,
+									agent_id: "agnt_in_do",
+									request_id,
+									model: "gpt-4o-mini",
+									status: "settled",
+									input_tokens: 1,
+									output_tokens: 1,
+									total_tokens: 2,
+									cost_micro_usd: 100,
+									priced: true,
+								})
+							}
+							return begun
+						})
+					const settled = (turn: number) =>
+						runner.waitForTurnSettlement(sessionId, turn, "2 seconds")
+					const ended = (input_id: string, turn: number) =>
+						Effect.gen(function* () {
+							const text = `${input_id} ended.`
+							expect(yield* controller.wakeForProcess({ input_id, turn, text })).toBe(true)
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							clockMs += 5000
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						})
+					yield* runner.openSession({
+						...makeOpenSessionInput(sessionId),
+						model_spend_limit_micro_usd: 100,
+					})
+					yield* runner.sendUserMessage({ ...at, text: "build" })
+					yield* settled(1)
+					yield* ended("first", 1)
+					yield* settled(2)
+					expect((yield* controller.getState()).status).toBe("paused")
+					yield* ended("second", 1)
+					expect((yield* controller.getState()).status).toBe("paused")
+					expect(yield* controller.countPendingInputs()).toBe(1)
+					yield* runner.sendUserInterrupt(at)
+					expect(yield* controller.countPendingInputs()).toBe(0)
+					yield* ended("third", 1)
+					expect((yield* controller.getState()).turn).toBe(2)
+
+					yield* runner.sendUserMessage({ ...at, text: "build again" })
+					yield* settled(3)
+					yield* ended("fourth", 3)
+					yield* settled(4)
+
+					// Between turns an interrupt takes back what waits and silences what still runs.
+					yield* controller.wakeForProcess({ input_id: "fifth", turn: 4, text: "fifth ended." })
+					expect(yield* controller.listScheduledInputs()).toHaveLength(1)
+					expect((yield* runner.sendUserInterrupt(at)).status).toBe("ok")
+					expect(yield* controller.listScheduledInputs()).toEqual([])
+					yield* ended("sixth", 4)
+					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
+					expect(heard).toEqual(["build", "first ended.", "build again", "fourth ended."])
+					expect(answers).toEqual([
+						{ allowed: true },
+						{ allowed: true },
+						{ allowed: true },
+						{ allowed: false, reason: "budget_reached" },
+					])
+				}).pipe(Effect.scoped),
 			)
 		} finally {
 			db.close()

@@ -1368,6 +1368,56 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
+	it("says that a message waits for a running session of the workspace, and its place in line", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer({
+						generate: () =>
+							Effect.fail({
+								_tag: "TurnFailed" as const,
+								error_type: "authentication_error",
+								message: "Invalid provider key",
+								terminal: true,
+							}),
+					})
+					const sessionId = yield* createReadySession(cli)
+					const ended = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
+						stdin: "hello\n",
+					})
+					expect(ended.stderr).toContain("[session terminated]")
+					const replayed = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
+						interceptFetch: async (next, request) => {
+							const response = await next(request)
+							if (!request.url.includes("/events/stream") || response.body === null) {
+								return response
+							}
+							const decoder = new TextDecoder()
+							const encoder = new TextEncoder()
+							const queued = new TransformStream<Uint8Array, Uint8Array>({
+								transform(chunk, controller) {
+									const text = decoder
+										.decode(chunk, { stream: true })
+										.replaceAll("event: session.status_running", "event: session.status_queued")
+										.replaceAll(
+											'"type":"session.status_running"',
+											'"type":"session.status_queued","reason":"running_session_limit","position":2',
+										)
+									controller.enqueue(encoder.encode(text))
+								},
+							})
+							return new Response(response.body.pipeThrough(queued), {
+								status: response.status,
+								headers: response.headers,
+							})
+						},
+					})
+					expect(replayed.stderr).toContain("[status: queued (running_session_limit), position 2]")
+				}),
+			),
+		)
+	})
+
 	it("stops a piped connection at a pause with its own exit code, showing each call before the command that allows it", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

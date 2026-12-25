@@ -23,6 +23,7 @@ import {
 	SessionBrowserLiveView,
 	ToolEvent,
 } from "@checkfu/pi/session-protocol"
+import { ExporterConfig } from "@checkfu/sdk/Traces"
 import * as Schema from "effect/Schema"
 import { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -42,6 +43,7 @@ import {
 	ProcessAnswer,
 	ProcessCall,
 } from "../Workspace/WorkspaceShapes.ts"
+import { PreparedSession } from "../Workspace/WorkspaceStorageProxy.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import {
 	ConnectedRunner,
@@ -149,7 +151,14 @@ export const SessionHostCalls = {
 		result: Schema.NullOr(Schema.String),
 	},
 	sendTrace: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String, Schema.String]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			ExporterConfig.fields.protocol,
+		]),
 		result: Schema.NullOr(Schema.Int),
 	},
 	machineStatus: {
@@ -167,7 +176,8 @@ export const SessionHostCalls = {
 			Schema.Array(RepositoryMount),
 			Schema.NullOr(EnvironmentConfig),
 			Schema.String,
-			Schema.optionalKey(AgentGitIdentity),
+			Schema.optional(AgentGitIdentity),
+			Schema.optional(PreparedSession),
 		]),
 		result: WorkspacePreparation,
 	},

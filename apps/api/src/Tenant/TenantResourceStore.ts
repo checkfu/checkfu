@@ -18,6 +18,9 @@ export type ByteKind = "file" | "artifact"
 
 const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`
 
+/** Alarm job that deletes a file at the end of its lifetime; its id is the kind, a colon and the file's. */
+export const FILE_EXPIRY_JOB_KIND = "file_expiry"
+
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
 
@@ -774,6 +777,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? null : decodeFileRow(row)
 	}
 
+	const getFiles = (ids: ReadonlyArray<string>): ReadonlyArray<TenantFileRecord> =>
+		sqlAll(
+			sql,
+			"SELECT * FROM files_v2 WHERE id IN (SELECT value FROM json_each(?))",
+			JSON.stringify(ids),
+		).map(decodeFileRow)
+
 	const reserveFile = (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -883,6 +893,14 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.internal ? 1 : 0,
 				input.id,
 			)
+			if (expiresAt !== null) {
+				saveAlarmJob(sql, {
+					jobId: `${FILE_EXPIRY_JOB_KIND}:${input.id}`,
+					kind: FILE_EXPIRY_JOB_KIND,
+					dueAt: expiresAt,
+					policy: "retry",
+				})
+			}
 			const file = getFile(input.id)
 			if (file === null) {
 				throw new Error(`Failed to read created file ${input.id}`)
@@ -943,11 +961,16 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly order?: "asc" | "desc"
 		readonly cursor?: string
 		readonly limit?: number
+		readonly now_ms?: number
 	}): TenantFilePage => {
 		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
 		const order = options.order ?? "asc"
-		const conditions = ["workspace_id = ?", "status = 'ready'"]
-		const params: Array<string | number | null> = [options.workspace_id]
+		const conditions = [
+			"workspace_id = ?",
+			"status = 'ready'",
+			"(expires_at IS NULL OR expires_at > ?)",
+		]
+		const params: Array<string | number | null> = [options.workspace_id, options.now_ms ?? now()]
 		if (options.include_internal !== true) {
 			conditions.push("internal = 0")
 		}
@@ -995,13 +1018,26 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 	}
 
-	const listExpiredFiles = (nowMs?: number, limit = 100): ReadonlyArray<TenantFileRecord> =>
-		sqlAll(
-			sql,
-			"SELECT * FROM files_v2 WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY expires_at ASC LIMIT ?",
-			nowMs ?? now(),
-			limit,
-		).map(decodeFileRow)
+	/** The file that a due expiry job deletes, or deleted on an earlier try; null when it was deleted before that. */
+	const expireFile = (jobId: string, nowMs: number): TenantFileRecord | null => {
+		const file = getFile(jobId.slice(`${FILE_EXPIRY_JOB_KIND}:`.length))
+		if (file === null || file.expires_at === null) {
+			return null
+		}
+		return file.status === "deleted" && file.updated_at < file.expires_at
+			? null
+			: deleteFile(file.id, nowMs)
+	}
+
+	/** Gives a job to each overdue file that has none, as v0.0.9 leaves one stored after a rollback to it. */
+	const queueOverdueFiles = (nowMs: number): void => {
+		sql.exec(
+			`INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error)
+			SELECT random(), '${FILE_EXPIRY_JOB_KIND}:' || id, '${FILE_EXPIRY_JOB_KIND}', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2
+			WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ON CONFLICT(job_id) DO NOTHING`,
+			nowMs,
+		)
+	}
 
 	// ─── Environments ────────────────────────────────────────────────────────
 
@@ -1599,6 +1635,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	const listAgentsV2 = (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
+		readonly model_id?: string
 		readonly name_contains?: string
 		readonly created_from?: number
 		readonly created_through?: number
@@ -1612,6 +1649,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		const params: Array<string | number | null> = [options.workspace_id]
 		if (options.include_archived !== true) {
 			conditions.push("status = 'active'")
+		}
+		if (options.model_id !== undefined) {
+			conditions.push("model_id = ?")
+			params.push(options.model_id)
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
 			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
@@ -2703,6 +2744,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			deleteDirectory("automation_directory", "automation_id", automationId),
 		// Files
 		getFile,
+		getFiles,
 		reserveFile,
 		expireFileReservation,
 		createFile,
@@ -2712,7 +2754,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		beginRecordErasure,
 		eraseWorkspaceBytePage,
 		listFiles,
-		listExpiredFiles,
+		expireFile,
+		queueOverdueFiles,
 		// Environments
 		getEnvironmentV2,
 		createEnvironmentV2,

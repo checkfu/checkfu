@@ -1,4 +1,9 @@
-import { FileObjects, ArtifactObjects, bindBytePurge } from "../Files/ByteObjects.ts"
+import {
+	FileObjects,
+	ArtifactObjects,
+	bindBytePurge,
+	bindFileExpired,
+} from "../Files/ByteObjects.ts"
 import { MetricWriterLive } from "../MetricWriter.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
@@ -13,7 +18,7 @@ import {
 import { hostOf } from "../WorkerHost.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { turnTelemetryWorkerEnv } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
+import { TenantDOLive, TenantBytePurge, TenantFileExpired } from "./Tenant.do.ts"
 import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 
 export { TenantWorker }
@@ -41,6 +46,16 @@ const BytePurgeLive = Layer.effect(
 	}),
 )
 
+const FileExpiredLive = Layer.effect(
+	TenantFileExpired,
+	Effect.gen(function* () {
+		const worker = Cloudflare.Worker.ref(API_WORKER_ID)
+		return yield* bindFileExpired(
+			yield* FileObjects.from(hostOf<FileObjects, typeof worker>(worker)),
+		)
+	}),
+)
+
 /** Worker runtime implementation binding `TenantDO` and exposing a health check response. @public */
 export const tenantWorkerImplementation = Effect.gen(function* () {
 	yield* TenantDO
@@ -49,7 +64,9 @@ export const tenantWorkerImplementation = Effect.gen(function* () {
 	}
 }).pipe(
 	Effect.provide(
-		TenantDOLive.pipe(Layer.provide([PlacedObjectHost, MetricWriterLive, BytePurgeLive])),
+		TenantDOLive.pipe(
+			Layer.provide([PlacedObjectHost, MetricWriterLive, BytePurgeLive, FileExpiredLive]),
+		),
 	),
 )
 

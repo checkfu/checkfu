@@ -6,6 +6,7 @@
 			"type": "string",
 			"minLength": 1,
 			"maxLength": 256,
+			"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 			"description": "Human-readable automation name"
 		},
 		"description": {
@@ -307,13 +308,18 @@
 								"type": "string",
 								"minLength": 1,
 								"maxLength": 256,
-								"description": "Artifact whose files to mount, read-only"
+								"description": "Artifact whose files to mount"
 							},
 							"version": {
 								"type": "integer",
 								"minimum": 1,
 								"maximum": 9007199254740991,
 								"description": "Version to mount (default: the current version)"
+							},
+							"access": {
+								"type": "string",
+								"enum": ["read_only", "read_write"],
+								"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 							},
 							"mount_path": {
 								"type": "string",
@@ -1993,6 +1999,10 @@
 					"maximum": 999999999999999,
 					"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
 				},
+				"output_schema": {
+					"type": "object",
+					"description": "A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters."
+				},
 				"then": {
 					"type": "object",
 					"properties": {
@@ -2626,13 +2636,18 @@
 												"type": "string",
 												"minLength": 1,
 												"maxLength": 256,
-												"description": "Artifact whose files to mount, read-only"
+												"description": "Artifact whose files to mount"
 											},
 											"version": {
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 9007199254740991,
 												"description": "Version to mount (default: the current version)"
+											},
+											"access": {
+												"type": "string",
+												"enum": ["read_only", "read_write"],
+												"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 											},
 											"mount_path": {
 												"type": "string",

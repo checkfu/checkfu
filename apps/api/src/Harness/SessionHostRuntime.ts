@@ -280,16 +280,24 @@ export const sessionHostRoutes = (
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			...traceCustody(cipher, (endpoint, headers, body) =>
+			...traceCustody(cipher, (endpoint, headers, body, protocol) =>
 				Effect.gen(function* () {
 					const { sendTrace } = yield* Effect.promise(() => import("../Webhooks/TraceDelivery.ts"))
-					return yield* sendTrace(endpoint, headers, body)
+					return yield* sendTrace(endpoint, headers, body, protocol)
 				}),
 			),
 			machineStatus: (id) => workspace(id).machineStatus(id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
-			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>
+			prepareWorkspace: (
+				sessionId,
+				token,
+				repositories,
+				config,
+				environmentId,
+				gitIdentity,
+				session,
+			) =>
 				traceRpcEffect(
 					telemetry,
 					"SessionHostWorker",
@@ -307,6 +315,7 @@ export const sessionHostRoutes = (
 							environmentId,
 							gitIdentity,
 							runner?.mounts,
+							session,
 						)
 					}).pipe(Effect.orDie),
 				),

@@ -107,6 +107,7 @@ it.skipIf(!required && !chrome)(
 							environment_id: environment.id,
 							start: "done",
 							nodes: { done: { type: "end", result: "Original" } },
+							run_budget_micro_usd: 5_000_000,
 						})
 						const saves: Array<unknown> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
@@ -157,11 +158,13 @@ it.skipIf(!required && !chrome)(
 								await text("Published version 2.")
 							}),
 						)
-						expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+						const published = await owner.automations.retrieve(automation.id)
+						expect(published).toMatchObject({
 							revision: 2,
 							agent: { id: agent.id, profile: "stable", version: 1 },
 							nodes: { done: { result: "Reviewed" } },
 						})
+						expect(published).not.toHaveProperty("run_budget_micro_usd")
 					} finally {
 						await owner.close()
 					}
