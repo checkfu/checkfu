@@ -17,6 +17,7 @@ import { toolStyles } from "../agent-tool-styles.ts"
 import {
 	Agent,
 	AgentCredentials,
+	WorkspaceModelAlias,
 	WorkspaceModels,
 	AgentKey,
 	GetAgent,
@@ -339,8 +340,6 @@ const RetirementNote = Html.component({
 	})
 	.pipe(Component.provide(ModelRetirement.layer))
 
-// The SDK's own check brings its whole schema module into this page's code.
-const WorkspaceModelAlias = Schema.Literals(["workspace-default", "workspace-fast"])
 const isWorkspaceModelAlias = Schema.is(WorkspaceModelAlias)
 
 const WorkspaceModel = Html.component({
@@ -361,8 +360,8 @@ const WorkspaceModel = Html.component({
 					errorOf(h.queries.models) === undefined ? "…" : "Could not read the workspace.",
 				)
 			}
-			const now = models[h.props.alias]
-			return now === null
+			const now = models[h.props.alias].id
+			return now === ""
 				? h.span.children("Not set.")
 				: h.div.children(
 						h.span.attrs(sx(ui.code)).children(now),
