@@ -2065,6 +2065,32 @@ export const makeSessionObjectController = (
 					return result
 				}),
 			),
+		archive: () =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const before = currentStore.getSnapshot()
+					const archiving = currentStore.archive(nowMs)
+					if (before === null || archiving === null) {
+						return null
+					}
+					const state = currentStore.getState()
+					const expedite = expediteTurnEnd && before.state.status === "running"
+					if (expedite) {
+						expediteTurnEnd = false
+					}
+					// Nothing may be awaited between the commit and these alarms: together they are one write.
+					await Promise.all([
+						scheduleArchiveTeardown(before, nowMs),
+						scheduleOutboxFlush(nowMs, expedite ? "immediate" : "enqueue"),
+						syncRecoveryAlarm(nowMs, state),
+					])
+					for (const row of archiving.events) {
+						await publishEventIfBus(before.meta.sessionId, row)
+					}
+					return archiving
+				}),
+			),
 		applyAction: (action) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -2837,6 +2863,7 @@ export const SessionDOLive = SessionDO.make(
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
 					endTurnSegment: controller.endTurnSegment,
+					archive: controller.archive,
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
