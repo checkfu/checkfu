@@ -8,6 +8,7 @@ import {
 	WORKING_DIRECTORY,
 	hostFolderPath,
 } from "./WorkspacePolicy.ts"
+import * as Clock from "effect/Clock"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
 	AgentGitIdentity,
@@ -21,7 +22,6 @@ import type { MachineScript, WakeHold } from "./ProcessTools.ts"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -225,7 +225,7 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
 const LAST_COMMAND_TURN = "last-command-turn"
-/** The outputs a machine held when it went to sleep, so listing them again does not start it. */
+/** The outputs a machine held when it was put to sleep, kept until one starts. */
 const SLEEPING_OUTPUTS = "sleeping-outputs"
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
@@ -634,6 +634,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const sandboxes: Sandboxes["Service"] = {
 					open: (key) =>
 						Effect.gen(function* () {
+							storage.kv.delete(SLEEPING_OUTPUTS)
 							const chosen = yield* machines
 							const pinned = preparedEnvironment()
 							const plan = machineSetupOf(pinned?.config)
@@ -646,6 +647,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return yield* chosen.open(key, machineSize(), boot)
 						}),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
+					gone: (key, incarnation) =>
+						Effect.flatMap(
+							machines,
+							(chosen) => chosen.gone?.(key, incarnation) ?? Effect.succeed(false),
+						),
 				}
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
@@ -1909,11 +1915,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							.schedule(SLEEP, { after, payload: null })
 							.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 					)
-				/** Keeps the check that is already ahead, so that work in the machine never puts it off. */
+				/** Keeps a check planned within the idle time, so that work in the machine never puts it off. */
 				const checkLater = Effect.gen(function* () {
-					const planned = yield* idle.getStatus(SLEEP)
-					if (planned === undefined || planned.scheduledAt <= (yield* Clock.currentTimeMillis)) {
-						yield* sleepAfter(Duration.millis(machineSize().idleMs))
+					const { idleMs } = machineSize()
+					const planned = (yield* idle.getStatus(SLEEP))?.scheduledAt ?? 0
+					const ahead = planned - (yield* Clock.currentTimeMillis)
+					if (ahead <= 0 || ahead > idleMs) {
+						yield* sleepAfter(Duration.millis(idleMs))
 					}
 				}).pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 				const failedMemorySaves = () => storage.kv.get<number>(FAILED_MEMORY_SAVES) ?? 0
@@ -1933,12 +1941,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					holdForMemory: boolean,
 					then?: () => Promise<void>,
 				): Promise<boolean> => {
-					const { notSaved, unanswered } = await machineMounts.save().catch((error: unknown) => {
-						void runPromise(
-							Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
-						)
-						return { notSaved: [MEMORY_UNREAD], unanswered: true }
-					})
+					const { notSaved, unanswered } = (await machine.gone())
+						? machineMounts.lost()
+						: await machineMounts.save().catch((error: unknown) => {
+								void runPromise(
+									Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
+								)
+								return { notSaved: [MEMORY_UNREAD], unanswered: true }
+							})
 					if (unanswered && holdForMemory) {
 						const failures = failedMemorySaves() + 1
 						if (failures < MEMORY_SAVE_ATTEMPTS) {
