@@ -182,6 +182,73 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 	}
 })
 
+it("starts a history of its own for a memory created again at the path of a deleted one", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "Again",
+				})
+				const base = `/v1/memory_stores/${store.body.id}/memories`
+				const { id } = (yield* call<Memory>("POST", base, { path: "/a.md", content: "one" })).body
+				const memory = `${base}/${id}`
+				const versionIds = (query = "") =>
+					Effect.map(call<VersionPage>("GET", `${memory}/versions${query}`), ({ body }) =>
+						body.data.map((version) => version.id),
+					)
+				yield* call("POST", memory, { content: "two" })
+				const [second = "", first = ""] = yield* versionIds()
+
+				// A deletion that stopped before the memory was gone leaves the memory its versions.
+				const record = yield* (yield* TenantClient).getMemoryStoreById(store.body.id)
+				const repo = (yield* RepoClient).forLineage(record?.lineage_id ?? "")
+				yield* makeVersionedMemoryStoreFromStub(repo).deleteMemory({ path: "/a.md", author: "api" })
+				expect(yield* versionIds()).toEqual(expect.arrayContaining([second, first]))
+
+				expect((yield* call("DELETE", memory)).status).toBe(200)
+				yield* call("POST", base, { path: "/b.md", content: "beside" })
+				const again = yield* call<Memory>("POST", base, { path: "/a.md", content: "three" })
+				expect(again.status).toBe(201)
+				const [third = "", ...older] = yield* versionIds()
+				expect(older).toEqual([])
+				expect((yield* call<Version>("GET", `${memory}/versions/${third}`)).body.content).toBe(
+					"three",
+				)
+				for (const version_id of [second, first]) {
+					expect((yield* call("GET", `${memory}/versions/${version_id}`)).status).toBe(404)
+					expect(
+						(yield* call("POST", `${memory}/redact`, { reason: "old", version_id })).status,
+					).toBe(404)
+				}
+				expect(yield* versionIds(`?page=${second}`)).toEqual([])
+
+				yield* call("POST", memory, { content: "four" })
+				const [fourth = ""] = yield* versionIds("?limit=1")
+				expect(yield* versionIds(`?limit=1&page=${fourth}`)).toEqual([third])
+				expect(yield* versionIds(`?page=${third}`)).toEqual([])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it("keeps every redaction made beside other redactions and writes", async () => {
 	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 	try {
