@@ -26,6 +26,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { MAX_PROCESS_WAKES } from "./ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
@@ -1928,6 +1929,22 @@ export const makeSessionStore = (
 		}
 	}
 
+	/** An interrupt takes back the word of ended processes that still waits for a turn. */
+	const dropWaitingWakes = (): void => {
+		sql.exec(
+			"DELETE FROM scheduled_inputs WHERE json_extract(event_json, '$.process_wakes') IS NOT NULL",
+		)
+		const queued = sqlAll(
+			sql,
+			"SELECT p.input_id FROM pending_inputs p JOIN events e ON e.event_id = p.input_id WHERE json_extract(e.payload_json, '$.process_wakes') IS NOT NULL",
+		)
+		for (const row of queued) {
+			const inputId = rowString(row, "input_id")
+			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
+		}
+	}
+
 	const insertEvent = (
 		input: EventInput,
 		preparedJson: string,
@@ -1959,6 +1976,9 @@ export const makeSessionStore = (
 			input.automationId ?? null,
 		)
 		if (inserted !== undefined) {
+			if (input.type === "user.interrupt") {
+				dropWaitingWakes()
+			}
 			if (
 				input.type === "session.status_idle" ||
 				(input.type === "session.status_terminated" && turnOpenBefore(rowNumber(inserted, "seq")))
@@ -2371,6 +2391,35 @@ FROM session_meta WHERE id=1`,
 	// The actor of the turn's first message, without reading the rest of the turn.
 	const TURN_ACTOR_SQL =
 		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
+	const isAutomationTurn = (turn: number): boolean =>
+		sqlOne(
+			sql,
+			"SELECT 1 AS owned FROM events WHERE turn = ? AND type = 'user.message' AND automation_id IS NOT NULL LIMIT 1",
+			turn,
+		) !== undefined
+
+	/**
+	 * Which turn in a row, since the last message of anyone, the end of a process would start. Null when it may start
+	 * none: enough started already, someone interrupted the turn that started the process or a later one, or a run of
+	 * an automation took that turn's result, so nobody would read what another turn says.
+	 */
+	const nextProcessWake = (turn: number): number | null => {
+		const interrupted = sqlOne(
+			sql,
+			"SELECT 1 AS stopped FROM events WHERE turn >= ? AND type = 'user.interrupt' LIMIT 1",
+			turn,
+		)
+		if (interrupted !== undefined || isAutomationTurn(turn)) {
+			return null
+		}
+		const row = sqlOne(
+			sql,
+			"SELECT MAX(wakes) AS wakes FROM (SELECT json_extract(payload_json, '$.process_wakes') AS wakes FROM (SELECT payload_json FROM events WHERE type = 'user.message' ORDER BY seq DESC LIMIT 1) UNION ALL SELECT json_extract(event_json, '$.process_wakes') FROM scheduled_inputs)",
+		)
+		const wakes = ((row === undefined ? null : rowNullableNumber(row, "wakes")) ?? 0) + 1
+		return wakes > MAX_PROCESS_WAKES ? null : wakes
+	}
+
 	const getTurnActor = (turn: number): string | null => {
 		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
@@ -4181,6 +4230,8 @@ FROM session_meta WHERE id=1`,
 		getRun,
 		getRunForEvent,
 		getTurnActor,
+		isAutomationTurn,
+		nextProcessWake,
 		getFirstTurn,
 		readTurnEvents,
 		getRunCommits,

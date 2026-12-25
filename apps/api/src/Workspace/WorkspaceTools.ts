@@ -44,9 +44,10 @@ import {
 
 const MEBIBYTE = 1024 * 1024
 
-/** How long a bash call waits for its command when the call names neither a wait nor a timeout. */
-export const BASH_WAIT_SECONDS = 30
+export const BASH_SECONDS = 120
 export const MAX_BASH_SECONDS = 600
+/** How long a command may run in all when the call waits only so long for it and sets no timeout. */
+export const BASH_BACKGROUND_SECONDS = 3600
 
 const BashToolArguments = Schema.Struct({
 	command: Schema.String.check(Schema.isMinLength(1)),
@@ -79,7 +80,7 @@ export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArgume
 
 export const BASH_TOOL: WorkspaceTool = {
 	name: "bash",
-	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long output to a file. Combined stdout and stderr may be truncated. \`wait_seconds\` is how long the call waits for the command: ${BASH_WAIT_SECONDS} when left out, at most ${MAX_BASH_SECONDS}. A command still running then goes on as a background process, its ID is returned, and a message tells you when it ends. Set a longer wait only when the command should end within it and you need its result to go on. \`timeout\` (max ${MAX_BASH_SECONDS}) stops the command after that many seconds; with no \`wait_seconds\` the call waits until then. Use shell find above 100,000 entries.`,
+	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long or background output to a file. Combined stdout and stderr may be truncated. Timeout kills commands after ${BASH_SECONDS}s by default (max ${MAX_BASH_SECONDS}s). For a command that may take longer, set \`wait_seconds\` (max ${MAX_BASH_SECONDS}): if it still runs then, it goes on as a background process for up to ${BASH_BACKGROUND_SECONDS / 60} minutes, or \`timeout\` seconds, and the call returns its ID. Use shell find above 100,000 entries.`,
 	parameters: toolParameters(BashToolArguments),
 }
 

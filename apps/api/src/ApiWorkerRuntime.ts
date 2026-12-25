@@ -27,7 +27,6 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
-import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import { PRICE_REFRESH_CRON, priceRefreshSource, refreshPrices } from "./Pi/PriceRefresh.ts"
@@ -40,7 +39,6 @@ import { customDomains } from "./CustomDomain.ts"
 import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Incoming/Inbound.ts"
 import { MetricsLive } from "./Metrics.ts"
 import { optionalSecret } from "./Secrets.ts"
-import { MAX_PROCESS_WAKES, nextProcessWake } from "./Session/ProcessWakeLimit.ts"
 import { turnTelemetryWorkerEnv } from "./Sqlite/TurnTelemetry.ts"
 import { lifecycleKillWorkerEnv } from "./LifecycleBoundary.ts"
 import {
@@ -604,31 +602,14 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			),
 		wakeSession: (sessionId, { process_id, turn, text }) =>
 			ofSession(sessionId, (session) =>
-				Effect.gen(function* () {
-					const wakes = nextProcessWake(yield* session.readTurnEvents(turn, ["user.message"]))
-					if (wakes > MAX_PROCESS_WAKES) {
-						yield* Effect.logWarning("Process end started no turn: too many in a row").pipe(
-							Effect.annotateLogs({ session_id: sessionId, process_id }),
-						)
-						return true
-					}
-					const said =
-						wakes === MAX_PROCESS_WAKES
-							? `${text}\nThis is turn ${wakes} in a row that a process started. The next process to end starts none until someone sends a message.`
-							: text
-					const actor = yield* session.getTurnActor(turn)
-					const { status } = yield* session.scheduleUserMessage({
-						input_id: submittedSessionEventId(sessionId, process_id),
-						text: said,
-						blocks: [{ type: "text", text: said }],
-						images: [],
-						process_wakes: wakes,
-						scheduled_for_ms: yield* Clock.currentTimeMillis,
-						...(actor === null ? {} : { actor }),
-					})
-					return status !== "full"
+				session.wakeForProcess({
+					input_id: submittedSessionEventId(sessionId, process_id),
+					turn,
+					text,
 				}),
 			),
+		automationTurn: (sessionId, turn) =>
+			ofSession(sessionId, (session) => session.isAutomationTurn(turn)),
 		reportMachineTime: (sessionId, { id, turn, reason, machine }) =>
 			ofSession(sessionId, (session) =>
 				Effect.asVoid(

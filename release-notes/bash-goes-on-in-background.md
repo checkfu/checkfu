@@ -1,11 +1,12 @@
-# Let a long bash command go on in the background instead of stopping it
+# Let a bash call hand a long command over to the background
 
-A `bash` call now waits 30 seconds for its command. A command still running then is no longer stopped after 120 seconds. It goes on as a background process, the call returns its ID and its output so far, and a message starts a turn when it ends. The `process_read`, `process_watch`, `process_stop` and `process_list` tools work with it.
+A `bash` call can now set `wait_seconds`, from 0 to 600. A command that still runs when the wait is over is not stopped. It goes on as a background process, the call returns its ID and its output so far, and a message starts a turn when it ends. It may run for one hour in all, or for `timeout` seconds when the call sets one. The `process_read`, `process_watch`, `process_stop` and `process_list` tools work with it. A call without `wait_seconds` behaves as before.
 
-`wait_seconds`, from 0 to 600, sets how long the call waits. `timeout` still stops the command, and a call with only `timeout` waits until then, as before.
+These rules now hold for such a command and for `process_start` with `wake_on_exit`:
 
-Interrupting a turn stops the commands it left running this way, and `process_start` with `wake_on_exit` too. Ended commands start at most 100 turns in a row; after that the session waits for a message.
-
-Breaking: an agent can now end its turn while a command it started with `bash` still runs, since a call without `wait_seconds` or `timeout` waits 30 seconds and no longer up to 120. If your app needs a command's result in the same turn, tell the agent to set `wait_seconds`. The wait is short so that a long build or test run no longer holds the turn, or gets stopped half-way.
+- After an interrupt, no process that an earlier turn left running starts a turn. Those of the interrupted turn are stopped.
+- Ended processes start at most 20 turns in a row in a session. After that the session waits for a message.
+- In a turn that an automation started, no process can start a later turn, because the automation takes the result when the turn ends. The agent is told to wait for the process instead.
+- A process that ends while a turn waits for an approval or a tool result no longer ends that turn. Its message waits for the next turn.
 
 Config changes: none.

@@ -266,8 +266,13 @@ interface ScheduleUserMessageInput {
 	readonly scheduled_for_ms: number
 	readonly actor?: string
 	readonly traceparent?: string
-	/** For word that a process ended: which turn in a row started that way this one is. */
-	readonly process_wakes?: number
+}
+
+/** Word that a process the agent left running ended, and the turn that started the process. */
+interface ProcessWakeInput {
+	readonly input_id: string
+	readonly turn: number
+	readonly text: string
 }
 
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
@@ -300,6 +305,10 @@ export type SessionObjectShape = {
 	readonly scheduleUserMessage: (
 		input: ScheduleUserMessageInput,
 	) => Effect.Effect<ScheduleUserMessageResult>
+	/** Starts a turn with word that a process ended, unless none may start; false while it cannot be taken. */
+	readonly wakeForProcess: (input: ProcessWakeInput) => Effect.Effect<boolean>
+	/** Whether an automation's run started the turn, and so takes its result when it ends. */
+	readonly isAutomationTurn: (turn: number) => Effect.Effect<boolean>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	/** Records a session a subagent tool of this session started. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>

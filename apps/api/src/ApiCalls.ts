@@ -106,6 +106,8 @@ export const ApiCalls = {
 		]),
 		result: Schema.Boolean,
 	},
+	/** Whether an automation's run started the turn, asked before a process of it is to wake the session. */
+	automationTurn: { args: Schema.Tuple([Schema.String, Schema.Finite]), result: Schema.Boolean },
 	/** Records time the session's machine worked outside a tool call, once an id. */
 	reportMachineTime: {
 		args: Schema.Tuple([Schema.String, MachineUse]),

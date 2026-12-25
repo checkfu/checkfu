@@ -138,24 +138,31 @@ const stillRunning = (id: string): string => `[${id} still runs]`
 // background process. Its .pid file is written only then: until then the call that waits for it counts its time,
 // and no other tool lists it. It reads no input, as a command of bash never did. The timer has its own group, so
 // ending it leaves no sleep behind, and it repeats its signal, which a wait that is about to begin would miss.
+// Files that cannot be made, or that the command removes, cost only the background: the command runs as bash runs
+// it, its output is read through descriptor 3, and its exit code comes from the shell that ran it.
 const WAIT_FOR_COMMAND = `id=$1; wait=$2; max=$3; cmd=$4; d=${dir}; f=$d/$id; p=; t=
-{ mkdir -p "$d" && : >"$f.log" && printf '%s' "$cmd" >"$f.cmd" && printf agent >"$f.by"; } || exit 1
+{ mkdir -p "$d" && : >"$f.log" && printf '%s' "$cmd" >"$f.cmd" && printf agent >"$f.by"; } 2>/dev/null || { rm -f -- "$f.log" "$f.cmd" "$f.by"; exec bash -c "$cmd"; }
+exec 3<"$f.log"
 ${IGNORE_STATE}
 exec 2>/dev/null
 quiet() { [ -z "$t" ] || kill -KILL -- "-$t" || kill -KILL "$t"; }
-drop() { quiet; rm -f -- "$f.log" "$f.cmd" "$f.by" "$f.exit"; }
-trap 'p=\${p:-$!}; kill -TERM -- "-$p" || kill -TERM "$p"; { sleep 5; kill -KILL -- "-$p"; } </dev/null >/dev/null & cat "$f.log"; drop; exit 143' TERM
+drop() { quiet; rm -f -- "$f.log" "$f.cmd" "$f.by" "$f.exit" "$f.pid"; }
+trap 'p=\${p:-$!}; kill -TERM -- "-$p" || kill -TERM "$p"; { sleep 5; kill -KILL -- "-$p"; } </dev/null >/dev/null 3<&- & cat <&3; drop; exit 143' TERM
 late=; trap 'late=1' USR1
 marked='{ bash -c "$1"; code=$?; } 2> >(exec sed -u "s/^/stderr: /"); marker=$!; for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$marker" 2>/dev/null || break; sleep 0.1; done; exit "$code"'
-setsid bash -c 'if [ "$4" -gt 0 ]; then ( trap "" TERM; sleep "$4"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & guard=$!; fi; bash -c "$5" _ "$1" >"$2" 2>&1; code=$?; [ -s "$3" ] || echo "$code" >"$3"; [ -z "$guard" ] || kill -KILL "$guard"' _ "$cmd" "$f.log" "$f.exit" "$max" "$marked" </dev/null >/dev/null &
+setsid bash -c 'if [ "$4" -gt 0 ]; then ( trap "" TERM; sleep "$4"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & guard=$!; fi; bash -c "$5" _ "$1" >"$2" 2>&1; code=$?; [ -s "$3" ] || echo "$code" >"$3"; [ -z "$guard" ] || kill -KILL "$guard"; exit "$code"' _ "$cmd" "$f.log" "$f.exit" "$max" "$marked" </dev/null >/dev/null 3<&- &
 p=$!
-setsid bash -c 'sleep "$1"; while kill -USR1 "$2"; do sleep 0.5; done' _ "$wait" "$$" </dev/null >/dev/null &
+setsid bash -c 'sleep "$1"; while kill -USR1 "$2"; do sleep 0.5; done' _ "$wait" "$$" </dev/null >/dev/null 3<&- &
 t=$!
-while [ -z "$late" ] && kill -0 "$p"; do wait "$p"; code=$?; done
-if [ -n "$late" ] && [ ! -s "$f.exit" ] && kill -0 "$p"; then
-	echo "$p" >"$f.pid"; cat "$f.log"; [ -z "$(tail -c 1 "$f.log")" ] || echo; echo "${stillRunning("$id")}"; quiet; exit 0
-fi
-ended=$(cat "$f.exit"); cat "$f.log"; drop; exit "\${ended:-\${code:-1}}"`
+while :; do
+	while wait "$p"; code=$?; [ -z "$late" ] && kill -0 "$p"; do :; done
+	{ [ -n "$late" ] && [ ! -s "$f.exit" ] && kill -0 "$p"; } || break
+	if echo "$p" >"$f.pid"; then
+		cat <&3; [ -z "$(tail -c 1 "$f.log")" ] || echo; echo "${stillRunning("$id")}"; quiet; exit 0
+	fi
+	quiet; t=; late=
+done
+ended=$(cat "$f.exit"); cat <&3; drop; exit "\${ended:-$code}"`
 
 // A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
 const STATE = `alive() { kill -0 "$1" 2>/dev/null && { [ ! -r "/proc/$1/cmdline" ] || grep -qa "$2" "/proc/$1/cmdline"; }; }
@@ -278,6 +285,22 @@ export const startProcess = async (
 // Room for the machine to end the script that waits, after the wait itself.
 const WAIT_MARGIN_SECONDS = 10
 
+/** Whether the end of a process wakes the session: not of too many, nor of one an automation's turn started. */
+export type WakeHold = "held" | "full" | "automation"
+
+const LEFT_RUNNING: Readonly<Record<WakeHold, string>> = {
+	held: "A message will tell you when it ends, so go on with other work or end your turn.",
+	full: "Too many processes already wait to wake this session, so look at it with process_read.",
+	automation:
+		"No message will tell you when it ends, because an automation takes the result of this turn when the turn ends. Wait for it with process_watch.",
+}
+
+const NOT_WOKEN: Readonly<Record<Exclude<WakeHold, "held">, string>> = {
+	full: `${MAX_WAKING_PROCESSES} processes already wait to wake this session. Start it without wake_on_exit, or stop one of them.`,
+	automation:
+		"An automation takes the result of this turn when the turn ends, so nothing wakes the session later. Start it without wake_on_exit and wait for it with process_watch.",
+}
+
 /**
  * Runs a command for at most `waitSeconds`, then leaves it running as the background process `id`.
  * `adopt` is told of a command left running, and says whether the session is woken when it ends.
@@ -287,11 +310,11 @@ export const waitForCommand = async (
 		readonly id: string
 		readonly text: string
 		readonly waitSeconds: number
-		/** Seconds after which it is stopped, 0 for no limit. */
+		/** Seconds after which it is stopped. */
 		readonly maxSeconds: number
 	},
 	run: (argv: ReadonlyArray<string>, seconds: number) => Promise<WorkspaceToolResult>,
-	adopt: () => boolean,
+	adopt: () => Promise<WakeHold>,
 ): Promise<WorkspaceToolResult> => {
 	const { id, waitSeconds, maxSeconds } = command
 	const startedAt = Date.now()
@@ -314,16 +337,13 @@ export const waitForCommand = async (
 		return result
 	}
 	const elapsed = Math.round((Date.now() - startedAt) / 1000)
-	const next = adopt()
-		? "A message will tell you when it ends, so go on with other work or end your turn."
-		: "Too many processes already wait to wake this session, so look at it with process_read."
-	const limit = maxSeconds === 0 ? "" : ` It is stopped after ${maxSeconds} seconds in all.`
+	const next = LEFT_RUNNING[await adopt()]
 	return {
 		...result,
 		content: [
 			{
 				type: "text",
-				text: `${block.text.slice(0, -mark.length)}[Still running after ${elapsed} seconds, now as background process ${id}. ${next}${limit} The process tools read, watch and stop it.]`,
+				text: `${block.text.slice(0, -mark.length)}[Still running after ${elapsed} seconds, now as background process ${id}. ${next} It is stopped after ${maxSeconds} seconds in all. The process tools read, watch and stop it.]`,
 			},
 		],
 	}
@@ -404,8 +424,8 @@ export const runProcessTool = async (
 		readonly workingDirectory: string
 		readonly newId: () => string
 		readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
-		/** Holds a turn for a process's end; false when as many as may wait already do. */
-		readonly wake: (id: string, command: string) => boolean
+		/** Holds a turn for a process's end. */
+		readonly wake: (id: string, command: string) => Promise<WakeHold>
 		/** The agent has seen that a process ended, so nothing need tell it. */
 		readonly sawEnd: (id: string) => void
 	},
@@ -419,10 +439,9 @@ export const runProcessTool = async (
 			}
 			const id = options.newId()
 			const wakes = decoded.wake_on_exit === true
-			if (wakes && !options.wake(id, decoded.command)) {
-				return failed(
-					`${MAX_WAKING_PROCESSES} processes already wait to wake this session. Start it without wake_on_exit, or stop one of them.`,
-				)
+			const hold = wakes ? await options.wake(id, decoded.command) : "held"
+			if (hold !== "held") {
+				return failed(NOT_WOKEN[hold])
 			}
 			const refused = await startProcess(
 				run,

@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs"
 import { makeDatabaseSampler } from "../src/Sqlite/DatabasePressure.ts"
 import { describe, expect, it } from "vitest"
+import { MAX_PROCESS_WAKES } from "../src/Session/ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
 import {
@@ -1441,6 +1442,73 @@ it("gives a scheduled message that comes due a turn of its own sender", async ()
 		])
 	} finally {
 		close()
+	}
+})
+
+it("starts turns for ended processes until too many in a row, an interrupt, or a run that took the result", async () => {
+	const { store, send, waiting, logged, close } = waitingStore()
+	const wake = (inputId: string, turn: number) => {
+		const wakes = store.nextProcessWake(turn)
+		if (wakes !== null) {
+			store.scheduleUserMessage({
+				inputId,
+				text: inputId,
+				images: [],
+				eventPayload: { type: "user.message", content: [], process_wakes: wakes },
+				scheduledFor: 1000,
+				maxScheduled: 5,
+				atMs: 1000,
+			})
+		}
+		return wakes
+	}
+	const interrupt = (turn: number) =>
+		store.appendEvent({ eventId: `stop_${turn}`, turn, type: "user.interrupt", payload: {} })
+	try {
+		await send("one", "alice")
+		// Each counts the one before it, whichever turn started its process, also while that one is still held.
+		expect(["p1", "p2", "p3"].map((id) => wake(id, 1))).toEqual([1, 2, 3])
+		store.releaseScheduledInput("p1", 1000)
+		store.releaseScheduledInput("p2", 1000)
+		expect(waiting()).toHaveLength(2)
+
+		await interrupt(1)
+		expect(waiting()).toEqual([])
+		expect(store.listScheduledInputs()).toEqual([])
+		expect(logged()).toContainEqual(["p1", 0])
+		expect(store.nextProcessWake(1)).toBeNull()
+
+		store.applyAction({ type: "complete_turn", stopReason: "interrupted" })
+		await send("two", "alice")
+		expect(store.nextProcessWake(1)).toBeNull()
+		for (let count = 1; count <= MAX_PROCESS_WAKES; count += 1) {
+			expect(wake(`again_${count}`, 2)).toBe(count)
+			store.releaseScheduledInput(`again_${count}`, 1000)
+		}
+		expect(wake("one_too_many", 2)).toBeNull()
+		await send("three", "alice", { steeredTurn: 2 })
+		expect(store.nextProcessWake(2)).toBe(1)
+	} finally {
+		close()
+	}
+
+	const step = waitingStore()
+	try {
+		await step.store.submitUserInput({
+			runId: "run_step",
+			inputId: "step",
+			automationId: "auto_1",
+			text: "step",
+			images: [],
+			maxPending: 2,
+			eventPayload: { type: "user.message", content: [] },
+		})
+		expect(step.store.nextProcessWake(1)).toBeNull()
+		step.store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		await step.send("a person goes on", "alice")
+		expect(step.store.nextProcessWake(2)).toBe(1)
+	} finally {
+		step.close()
 	}
 })
 
