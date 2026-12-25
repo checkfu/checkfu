@@ -35,6 +35,7 @@ import type { ToolUrlAnswer } from "../Connection/ToolUrlCall.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { OutputsSaverLive } from "../Files/OutputsSaverLive.ts"
 import { SessionHarnessLive } from "../Harness/SessionHarness.ts"
@@ -246,6 +247,7 @@ export interface SessionObjectControllerOptions {
 	readonly sessionClient?: SessionClientService
 	readonly fileStore?: FileStoreService
 	readonly webhookEvents?: WebhookEvents["Service"]
+	readonly resourceEvents?: ResourceEvents["Service"]
 	readonly automations?: AutomationClientService
 	readonly turnExecutor?: TurnExecutorService
 	readonly traces?: TraceTransport["Service"]
@@ -1238,6 +1240,9 @@ export const makeSessionObjectController = (
 		if (options.workspaces === undefined || options.fileStore === undefined) {
 			return Effect.undefined
 		}
+		if (options.resourceEvents === undefined) {
+			return Effect.die(new Error("SessionDO saves outputs only with ResourceEvents."))
+		}
 		const digestLayer =
 			options.digest === undefined
 				? Digest.layerWebCrypto
@@ -1248,6 +1253,7 @@ export const makeSessionObjectController = (
 				Layer.succeed(SessionClient, selfSessionClient),
 				Layer.succeed(TenantClient, tenants),
 				Layer.succeed(FileStore, options.fileStore),
+				Layer.succeed(ResourceEvents, options.resourceEvents),
 				digestLayer,
 			]),
 		)
@@ -1554,6 +1560,9 @@ export const makeSessionObjectController = (
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
+			if (run.corrected === true) {
+				return
+			}
 			if (run.parentSessionId !== undefined) {
 				await runEffect(tellParent(run.parentSessionId, run))
 			}
@@ -2239,6 +2248,7 @@ export const makeSessionObjectController = (
 			Effect.promise(async () => {
 				const error = store().dropLateInputs(nowMs)
 				if (error !== null) {
+					await scheduleOutboxFlush(nowMs, "immediate")
 					await publishEventIfBus(store().getMeta().sessionId, error)
 				}
 				return store().admissionExpiresAt() !== null
@@ -2780,6 +2790,7 @@ export const SessionDOLive = SessionDO.make(
 			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 			const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
 			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+			const resourceEvents = yield* ResourceEvents
 			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
 			const traces = Option.getOrUndefined(yield* Effect.serviceOption(TraceTransport))
@@ -2801,6 +2812,7 @@ export const SessionDOLive = SessionDO.make(
 				repos,
 				fileStore,
 				webhookEvents,
+				resourceEvents,
 				automations,
 				turnExecutor,
 				workspaces,
@@ -2824,6 +2836,7 @@ export const SessionDOLive = SessionDO.make(
 			repos,
 			fileStore,
 			webhookEvents,
+			resourceEvents,
 			automations,
 			turnExecutor,
 			workspaces,
@@ -2910,6 +2923,7 @@ export const SessionDOLive = SessionDO.make(
 					...(repos === undefined ? {} : { repos }),
 					...(fileStore === undefined ? {} : { fileStore }),
 					...(webhookEvents === undefined ? {} : { webhookEvents }),
+					resourceEvents,
 					...(automations === undefined ? {} : { automations }),
 					...(turnExecutor === undefined ? {} : { turnExecutor }),
 					...(workspaces === undefined ? {} : { workspaces }),

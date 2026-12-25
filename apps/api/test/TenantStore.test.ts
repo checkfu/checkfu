@@ -582,6 +582,12 @@ describe("TenantDO SQLite store", () => {
 					["sesn_a", 7],
 					["sesn_b", 5],
 				])
+				expect(named).not.toHaveProperty("groups_truncated")
+				const all = store.listUsageLedgerRows(
+					{ workspace_id: "ws_named", ...range },
+					{ group_by: "session" },
+				)
+				expect([all.groups?.length, all.groups_truncated]).toEqual([100, true])
 			}
 			// Without names the answer stops at its limit; named sessions are all answered.
 			const groups = (filter: { readonly session_ids?: ReadonlyArray<string> }) =>

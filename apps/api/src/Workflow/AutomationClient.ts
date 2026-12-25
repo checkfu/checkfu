@@ -36,7 +36,7 @@ import type {
 	RunBudgetStanding,
 } from "./AutomationStore.ts"
 
-export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform">
+export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform" | "dispatchProduced">
 export type AutomationRunStub = AutomationRunObjectShape
 
 /** How a run object still on v0.0.9 ends its run, whether or not the run had already ended. */
@@ -309,9 +309,14 @@ export const AutomationClientLive = Layer.effect(
 			forAutomation,
 			forRun,
 			dispatchPlatform: (page) =>
-				Effect.suspend(() =>
-					run(automationStubs("platform:" + page.event.workspaceId).dispatchPlatform(page)),
-				),
+				Effect.suspend(() => {
+					const dispatcher = automationStubs("platform:" + page.event.workspaceId)
+					// An object on older code ignores these fields and could loop. It lacks this method, so
+					// it refuses the event.
+					return page.event.originTurn === undefined && page.event.originRunId === undefined
+						? run(dispatcher.dispatchPlatform(page))
+						: run(dispatcher.dispatchProduced(page))
+				}),
 		} satisfies AutomationClientService
 	}),
 )

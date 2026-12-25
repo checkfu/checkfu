@@ -57,6 +57,8 @@ export interface PlatformEventInput {
 	readonly resourceType: string
 	readonly occurredAt: number
 	readonly originSessionId?: string
+	readonly originTurn?: number
+	readonly originRunId?: string
 	readonly automationId?: string
 }
 

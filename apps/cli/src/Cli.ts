@@ -67,7 +67,7 @@ export const CheckfuCli = RootCommand.pipe(
 	]),
 )
 
-/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, the list of eval runs, which is under the eval set, and `agents` for the source files of `agent`. */
+/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, the list of eval runs, which is under the eval set, `agents` for the source files of `agent`, and the workspace that has the files an agent wrote for `files`. */
 const nestedGroups = (path: ReadonlyArray<string> = []) =>
 	path.length === 2
 		? CheckfuCli.subcommands
@@ -76,7 +76,8 @@ const nestedGroups = (path: ReadonlyArray<string> = []) =>
 					({ name }) =>
 						name.startsWith(`${path[1]}:`) ||
 						(path[1] === "eval-runs" && name === "eval-sets:runs") ||
-						(path[1] === "agent" && name === "agents"),
+						(path[1] === "agent" && name === "agents") ||
+						(path[1] === "files" && name === "sessions:workspace"),
 				)
 		: []
 
@@ -193,6 +194,56 @@ const idFlagHint = (
 		: undefined
 }
 
+/** The global flags that take their value as the next argument. */
+const GLOBAL_VALUE_FLAGS = new Set([
+	"--base-url",
+	"--format",
+	"--transform",
+	"--log-level",
+	"--completions",
+])
+
+/** The command words up to the first that names no command when help is asked for, or undefined. The parser would answer with the help of the group before it, as if nothing were wrong. */
+const unknownCommandWithHelp = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+	if (!args.some((arg) => arg === "--help" || arg === "-h")) {
+		return undefined
+	}
+	const words = args.filter(
+		(arg, at) => !arg.startsWith("-") && !GLOBAL_VALUE_FLAGS.has(args[at - 1] ?? ""),
+	)
+	let group: Command.Command.Any = CheckfuCli
+	for (const [at, word] of words.entries()) {
+		const commands = group.subcommands.flatMap((entry) => entry.commands)
+		if (commands.length === 0) {
+			return undefined
+		}
+		const next = commands.find(({ name }) => name === word)
+		if (next === undefined) {
+			return words.slice(0, at + 1)
+		}
+		group = next
+	}
+	return undefined
+}
+
+/** Where to look for a group that does not exist under a resource that does, as `sessions:files`. */
+const groupHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined => {
+	if (only?._tag !== "UnknownSubcommand" || only.parent?.length !== 1) {
+		return undefined
+	}
+	const [resource] = only.subcommand.split(":")
+	return resource !== only.subcommand &&
+		CheckfuCli.subcommands.some(({ commands }) => commands.some(({ name }) => name === resource))
+		? `${COMMAND} ${resource} --help lists the commands and groups of ${resource}.`
+		: undefined
+}
+
+/** How to find the Environment that an automation needs. */
+const environmentHint = (message: string): string | undefined =>
+	message.includes("choose an Environment for this node")
+		? `${COMMAND} environments list shows the IDs of your Environments. Pass one as --environment-id.`
+		: undefined
+
 /** What to type instead of `webhooks deliveries` or `webhooks redeliver`. */
 const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
 	const [only] = errors
@@ -280,7 +331,9 @@ export const runCli = (
 				"--version prints the version of checkfu and takes no value. The command's --help lists the flag for a version, such as --current-version.",
 			)
 		}
-		return yield* Command.runWith(CheckfuCli, { version: CLI_VERSION })(given)
+		return yield* Command.runWith(CheckfuCli, { version: CLI_VERSION })(
+			unknownCommandWithHelp(given) ?? given,
+		)
 	}).pipe(
 		Effect.provide(StdioPresenterLive),
 		Effect.catch((error) =>
@@ -294,6 +347,7 @@ export const runCli = (
 						const hint =
 							initHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
+							groupHint(error.errors) ??
 							archiveHint(error.errors) ??
 							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
@@ -311,6 +365,10 @@ export const runCli = (
 					return yield* usageError(error.message)
 				}
 				yield* writeStderrLine(`Error: ${error.message}`)
+				const environment = environmentHint(error.message)
+				if (environment !== undefined) {
+					yield* writeStderrLine(environment)
+				}
 				const hint = Option.map(yield* Ref.get(yield* ServerInUse), (server) =>
 					serverHint(error, server),
 				)

@@ -1,5 +1,5 @@
 import * as Digest from "effect/crypto/Digest"
-import { takesCandidate } from "../src/Session/SessionInputs.ts"
+import { takesCandidate } from "../src/Session/UnpinnedVersion.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
@@ -116,6 +116,29 @@ it("assigns only unpinned sessions, compares their runs and guards experiment tr
 				).toBe(409)
 				const running = yield* read()
 				expect(running.state).toBe("running")
+				const automation = yield* call<{ readonly agent: { readonly version: number } }>(
+					"POST",
+					"/v1/automations",
+					{
+						name: "Daily note",
+						agent: agent.body.id,
+						environment_id: env.body.id,
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Write the note." }] },
+						],
+					},
+				)
+				expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+				expect(automation.body.agent.version).toBe(1)
+				const parent = yield* call<{
+					readonly subagents: { readonly agents: ReadonlyArray<unknown> }
+				}>("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 1, agents: [{ agent_id: agent.body.id }] },
+				})
+				expect(parent.status, JSON.stringify(parent.body)).toBe(201)
+				expect(parent.body.subagents.agents).toEqual([{ agent_id: agent.body.id, version: 1 }])
 				const goal = yield* call<{ id: string }>("POST", "/v1/goals", {
 					agent_id: agent.body.id,
 					name: "Asked",

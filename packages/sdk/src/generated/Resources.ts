@@ -3309,7 +3309,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
 		params: RequestBody<"agents", "update">,
@@ -5349,7 +5349,7 @@ export class EffectAutomationsResource {
 		})
 	}
 
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PathParam<"automations", "pause", "automation_id">,
 		options: WithResponseRequestOptions<never>,

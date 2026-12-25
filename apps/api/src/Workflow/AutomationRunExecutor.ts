@@ -3,6 +3,7 @@ import {
 	openWaitOf,
 	decodeResolveWaitPayload,
 	toDomainTrigger,
+	storedTriggerContext,
 	parseRunTrigger,
 	parseRunOutcome,
 	parseRunPosition,
@@ -23,7 +24,6 @@ import {
 	Judgment,
 	WorkflowOutputs,
 	decodeGraph,
-	triggerContext,
 	walkGraph,
 } from "@checkfu/domain/Automation"
 import type { AutomationGraph } from "@checkfu/domain/Automation"
@@ -521,12 +521,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				baseGraph.start
 			const graph: AutomationGraph = { ...baseGraph, start: effectiveStart }
 
-			const triggerCtx = () =>
-				triggerContext({
-					trigger: toDomainTrigger(params.trigger.trigger_type),
-					scheduled_at: params.trigger.scheduled_at,
-					...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
-				})
+			const triggerCtx = () => storedTriggerContext(params.trigger)
 
 			const judge = (
 				node: string,

@@ -16,7 +16,6 @@ import {
 	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
-	triggerContext,
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
@@ -35,7 +34,7 @@ import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
-import { toDomainTrigger, parseRunPosition } from "./AutomationRunRecords.ts"
+import { storedTriggerContext, parseRunPosition } from "./AutomationRunRecords.ts"
 import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
 
@@ -199,12 +198,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		if (erased !== undefined) {
 			return { opened: false as const, ...erased }
 		}
-		const context = () =>
-			triggerContext({
-				trigger: toDomainTrigger(params.trigger.trigger_type),
-				scheduled_at: params.trigger.scheduled_at,
-				...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
-			})
+		const context = () => storedTriggerContext(params.trigger)
 		const rendered =
 			params.itemPrompt === undefined
 				? renderStartingMessage(promptText, context, params.steps)
