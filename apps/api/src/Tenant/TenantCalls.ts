@@ -219,10 +219,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 			s().resumeWebhookEndpoint(id, wsId, nowMs ?? clockNow),
 		),
 	rotateWebhookSecret: (input) => Effect.sync(() => s().rotateWebhookSecret(input)),
-	expirePreviousWebhookSecret: (id, forRev) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().expirePreviousWebhookSecret(id, forRev, nowMs),
-		),
 	recordWebhookOutcome: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().recordWebhookOutcome({ ...input, now_ms: nowMs }),
@@ -244,8 +240,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.sync(() => s().registerMcpEventSubscriptionDirectory(subId, wsId)),
 	lookupMcpEventSubscriptionWorkspace: (subId) =>
 		Effect.sync(() => s().lookupMcpEventSubscriptionWorkspace(subId)),
-	deleteMcpEventSubscriptionDirectory: (subId) =>
-		Effect.sync(() => s().deleteMcpEventSubscriptionDirectory(subId)),
 	getVault: (id) => Effect.sync(() => s().getVault(id)),
 	createVault: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createVault({ ...input, now_ms: nowMs })),
@@ -290,7 +284,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 			s().confirmCredentialErased({ ...input, now_ms: nowMs }),
 		),
 	listCredentials: (options) => Effect.sync(() => s().listCredentials(options)),
-	listPendingCredentialErasures: () => Effect.sync(() => s().listPendingCredentialErasures()),
 	getMcpEventSubscription: (id) => Effect.sync(() => s().getMcpEventSubscription(id)),
 	configureMcpEventSubscription: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -329,26 +322,19 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().authorizeMcpEventDelivery({ ...input, now_ms: nowMs }),
 		),
-	eraseMcpEventSubscription: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().eraseMcpEventSubscription(id, nowMs)),
 	registerFileDirectory: (fileId, wsId) =>
 		Effect.sync(() => s().registerFileDirectory(fileId, wsId)),
 	lookupFileWorkspace: (fileId) => Effect.sync(() => s().lookupFileWorkspace(fileId)),
-	deleteFileDirectory: (fileId) => Effect.sync(() => s().deleteFileDirectory(fileId)),
 	registerEnvironmentDirectory: (envId, wsId) =>
 		Effect.sync(() => s().registerEnvironmentDirectory(envId, wsId)),
 	lookupEnvironmentWorkspace: (envId) => Effect.sync(() => s().lookupEnvironmentWorkspace(envId)),
-	deleteEnvironmentDirectory: (envId) => Effect.sync(() => s().deleteEnvironmentDirectory(envId)),
 	registerAgentDirectory: (agentId, wsId) =>
 		Effect.sync(() => s().registerAgentDirectory(agentId, wsId)),
 	lookupAgentWorkspace: (agentId) => Effect.sync(() => s().lookupAgentWorkspace(agentId)),
-	deleteAgentDirectory: (agentId) => Effect.sync(() => s().deleteAgentDirectory(agentId)),
 	registerArtifactDirectory: (artifactId, wsId) =>
 		Effect.sync(() => s().registerArtifactDirectory(artifactId, wsId)),
 	lookupArtifactWorkspace: (artifactId) =>
 		Effect.sync(() => s().lookupArtifactWorkspace(artifactId)),
-	deleteArtifactDirectory: (artifactId) =>
-		Effect.sync(() => s().deleteArtifactDirectory(artifactId)),
 	registerMemoryStoreDirectory: (storeId, wsId) =>
 		Effect.sync(() => s().registerMemoryStoreDirectory(storeId, wsId)),
 	lookupMemoryStoreWorkspace: (storeId) =>
@@ -436,12 +422,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().addArtifactVersionV2({ ...input, now_ms: nowMs }),
 		),
-	publishArtifactV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().publishArtifactV2({ ...input, now_ms: nowMs }),
-		),
-	unpublishArtifactV2: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().unpublishArtifactV2(id, nowMs)),
 	deleteArtifactV2: (id) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteArtifactV2(id, nowMs)),
 	listArtifactsV2: (options) => Effect.sync(() => s().listArtifactsV2(options)),
