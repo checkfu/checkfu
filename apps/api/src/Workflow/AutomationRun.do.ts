@@ -157,7 +157,7 @@ export class AutomationRunDriver extends Context.Service<
 >()("@checkfu/api/Workflow/AutomationRunDriver") {}
 
 /** A run with its details, as one read of its object has them. */
-export interface AutomationRunRecord {
+interface AutomationRunRecord {
 	readonly meta: AutomationRunMeta | null
 	readonly details: AutomationRunDetailsRecord
 }
