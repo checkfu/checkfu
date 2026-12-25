@@ -118,6 +118,7 @@ export const WorkspaceScopeLive = Layer.effect(
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const raw = request.headers[WORKSPACE_HEADER]
 				const trimmed = raw?.trim() ?? ""
+				const path = requestPath(request)
 				const keyWorkspace = yield* AuthenticatedApiKeyWorkspace
 				if (keyWorkspace !== null) {
 					if (trimmed.length > 0 && trimmed !== keyWorkspace) {
@@ -126,7 +127,6 @@ export const WorkspaceScopeLive = Layer.effect(
 							`This API key is scoped to workspace ${keyWorkspace} and cannot access ${trimmed}.`,
 						)
 					}
-					const path = requestPath(request)
 					if (
 						(path === "/v1/workspaces" || path === "/v1/workspaces/") &&
 						request.method === "POST"
@@ -143,44 +143,14 @@ export const WorkspaceScopeLive = Layer.effect(
 							`This API key is scoped to workspace ${keyWorkspace} and cannot access ${pathTarget}.`,
 						)
 					}
-					if (keyWorkspace === DEFAULT_WORKSPACE_ID) {
-						return yield* admitted(httpEffect, keyWorkspace, DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE)
-					}
-					const state = yield* directory.getWorkspace(keyWorkspace)
-					if (state === null || state.status === "erased") {
-						return yield* reject(404, `Workspace ${keyWorkspace} not found.`, {
-							resource_id: keyWorkspace,
-						})
-					}
-					if (state.status === "erasing") {
-						return yield* rejectWorkspaceErasing(keyWorkspace)
-					}
-					if (
-						state.status === "archived" &&
-						isMutatingMethod(request.method) &&
-						!isWorkspaceLifecyclePath(path, keyWorkspace)
-					) {
-						return yield* rejectArchived(
-							`Workspace ${keyWorkspace} is archived and cannot be mutated until restored.`,
-							keyWorkspace,
-						)
-					}
-					return yield* admitted(httpEffect, keyWorkspace, state.requests_per_minute)
-				}
-				if (trimmed.length === 0) {
-					return yield* admitted(
-						httpEffect,
-						DEFAULT_WORKSPACE_ID,
-						DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
-					)
-				}
-				if (!isWorkspaceId(trimmed)) {
+				} else if (trimmed.length > 0 && !isWorkspaceId(trimmed)) {
 					return yield* reject(
 						400,
 						`Invalid ${WORKSPACE_HEADER} header. ${SINGLE_PATH_SEGMENT_MESSAGE}`,
 					)
 				}
-				const workspaceId = WorkspaceId.make(trimmed)
+				const workspaceId =
+					keyWorkspace ?? (trimmed.length === 0 ? DEFAULT_WORKSPACE_ID : WorkspaceId.make(trimmed))
 				if (workspaceId === DEFAULT_WORKSPACE_ID) {
 					return yield* admitted(httpEffect, workspaceId, DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE)
 				}
@@ -193,7 +163,6 @@ export const WorkspaceScopeLive = Layer.effect(
 				if (state.status === "erasing") {
 					return yield* rejectWorkspaceErasing(workspaceId)
 				}
-				const path = requestPath(request)
 				if (
 					state.status === "archived" &&
 					isMutatingMethod(request.method) &&
