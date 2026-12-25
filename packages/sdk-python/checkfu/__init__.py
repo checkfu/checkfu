@@ -5,13 +5,16 @@ import base64
 import binascii
 import hashlib
 import hmac
+import inspect
 import json
 import os
 import random
 import re
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping, Sequence
+from contextlib import aclosing, closing
+from dataclasses import dataclass
 from functools import partial
 from importlib.resources import files
 from itertools import count
@@ -357,6 +360,123 @@ class _Follower:
         return wait
 
 
+@dataclass(frozen=True)
+class LocalToolRun:
+    """One call a function in `tools` answered. `output` is what the function returned, as text."""
+
+    call_id: str
+    name: str
+    is_error: bool
+    output: str
+
+
+@dataclass(frozen=True)
+class LocalToolsResult:
+    """How the turn of a prompt ended. `text` is the agent's last message in it.
+
+    With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
+    """
+
+    text: str
+    stop_reason: str
+    pending_ids: Sequence[str]
+    tool_runs: Sequence[LocalToolRun]
+
+
+# The API counts a result's length in UTF-16 units.
+_MAX_RESULT_UNITS = 16_384
+
+
+def _clip(text):
+    units = text.encode("utf-16-le", "replace")
+    if len(units) <= 2 * _MAX_RESULT_UNITS:
+        return units.decode("utf-16-le")
+    marker = f"\n[Cut: the tool returned {len(text)} characters]"
+    return units[: 2 * (_MAX_RESULT_UNITS - len(marker))].decode("utf-16-le", "ignore") + marker
+
+
+def _user_message(text):
+    return {"events": [{"type": "user.message", "content": [{"type": "text", "text": text}]}]}
+
+
+class _LocalTurn:
+    """Follows the turn that answers one sent message, and says which calls to answer."""
+
+    def __init__(self, tools, receipt):
+        message = next(item for item in receipt["data"] if item["type"] == "user.message")
+        self._message, self._turn = message["id"], message["turn"]
+        self._tools = tools
+        self._running = None
+        self._calls = {}
+        self._answered = set()
+        self._text = ""
+        self._runs = []
+        self._stopped = None
+
+    def read(self, event):
+        """The function and input of each call to answer now, by call ID."""
+        kind = event["type"]
+        if kind == "user.message_cancelled" and event["cancelled_event_id"] == self._message:
+            raise RuntimeError("The message was taken back before its turn started")
+        if kind == "user.message_steered" and event["steered_event_id"] == self._message:
+            self._turn = self._running = event["turn"]
+        if kind in ("session.status_running", "session.status_idle"):
+            self._running = event["turn"]
+            if self._running > self._turn:
+                raise RuntimeError("The session went on to a later turn than the message's")
+        if kind in ("session.status_terminated", "session.archived"):
+            self._stopped = kind.removeprefix("session.").removeprefix("status_"), ()
+        elif self._running != self._turn:
+            pass
+        elif kind == "agent.message":
+            text = "".join(block["text"] for block in event["content"] if block["type"] == "text")
+            self._text = text or self._text
+        elif kind == "agent.custom_tool_use":
+            # A call with a server's name asks a person for the input that server needs.
+            if event["name"] in self._tools and "mcp_server_name" not in event:
+                self._calls[event["tool_use_id"]] = event
+        elif kind == "user.custom_tool_result":
+            self._answered.add(event["custom_tool_use_id"])
+        elif kind == "session.status_idle":
+            return self._idle(event["stop_reason"])
+        return {}
+
+    def _idle(self, reason):
+        waiting = [call for call in reason.get("event_ids", ()) if call not in self._answered]
+        mine = {call: self._calls[call] for call in waiting if call in self._calls}
+        self._answered.update(mine)
+        others = tuple(call for call in waiting if call not in mine)
+        if reason["type"] != "requires_action" or others:
+            self._stopped = reason["type"], others
+        return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
+
+    def answer(self, call, outcome):
+        """The body that sends what a function returned, or the exception it raised."""
+        failed = isinstance(outcome, Exception)
+        if failed:
+            output = str(outcome) or type(outcome).__name__
+        elif isinstance(outcome, str):
+            output = outcome
+        else:
+            try:
+                output = json.dumps(outcome, ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                output = str(outcome)
+        self._runs.append(LocalToolRun(call, self._calls[call]["name"], failed, output))
+        return {"events": [{
+            "type": "user.custom_tool_result",
+            "custom_tool_use_id": call,
+            "is_error": failed,
+            "content": [{"type": "text", "text": _clip(output)}],
+        }]}
+
+    def result(self):
+        if self._stopped is None:
+            return None
+        reason, pending = self._stopped
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs))
+
+
 def _setting(name, value):
     variable = "CHECKFU_" + name.upper()
     if value is None:
@@ -448,6 +568,31 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
             page = method(*ids, params={**(params or {}), "page": page["next_page"]})
             yield from page["data"]
 
+    def run_with_local_tools(
+        self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
+    ) -> LocalToolsResult:
+        """Send a prompt and follow its turn to the end, answering its custom tool calls.
+
+        `tools` maps the name of a custom tool of the agent to a function that takes the call's input. An
+        exception it raises is sent to the agent as the call's error. A call without a function here, such as
+        one that waits for an approval, ends the wait with the stop reason `requires_action`.
+        """
+        events = self.sessions.events
+        newest = events.list(session_id, params={"limit": 1, "order": "desc"})["data"]
+        turn = _LocalTurn(tools, events.send(session_id, body=_user_message(prompt)))
+        after = {"after": newest[0]["seq"]} if newest else None
+        with closing(events.stream(session_id, params=after)) as stream:
+            for event in stream:
+                for call, (tool, value) in turn.read(event).items():
+                    try:
+                        outcome = tool(value)
+                    except Exception as error:
+                        outcome = error
+                    events.send(session_id, body=turn.answer(call, outcome))
+                if (result := turn.result()) is not None:
+                    return result
+        raise RuntimeError("The session's events ended before the turn did")
+
     def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
         data = _buffer(data)
@@ -521,6 +666,31 @@ class AsyncCheckfu(
             page = await method(*ids, params={**(params or {}), "page": page["next_page"]})
             for item in page["data"]:
                 yield item
+
+    async def run_with_local_tools(
+        self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
+    ) -> LocalToolsResult:
+        """Send a prompt and follow its turn to the end, answering its custom tool calls.
+
+        As on `Checkfu`. A function in `tools` may also be async.
+        """
+        events = self.sessions.events
+        newest = (await events.list(session_id, params={"limit": 1, "order": "desc"}))["data"]
+        turn = _LocalTurn(tools, await events.send(session_id, body=_user_message(prompt)))
+        after = {"after": newest[0]["seq"]} if newest else None
+        async with aclosing(events.stream(session_id, params=after)) as stream:
+            async for event in stream:
+                for call, (tool, value) in turn.read(event).items():
+                    try:
+                        outcome = tool(value)
+                        if inspect.isawaitable(outcome):
+                            outcome = await outcome
+                    except Exception as error:
+                        outcome = error
+                    await events.send(session_id, body=turn.answer(call, outcome))
+                if (result := turn.result()) is not None:
+                    return result
+        raise RuntimeError("The session's events ended before the turn did")
 
     async def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
