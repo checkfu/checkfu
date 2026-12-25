@@ -3,7 +3,9 @@ import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { fieldPath } from "./FieldPath.ts"
 
+/** Counts inserted, deleted, replaced and swapped neighbouring letters. */
 const editDistance = (a: string, b: string): number => {
+	let beforePrevious: ReadonlyArray<number> = []
 	let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
 	for (let i = 1; i <= a.length; i++) {
 		const current = [i]
@@ -12,8 +14,12 @@ const editDistance = (a: string, b: string): number => {
 				(previous[j] ?? 0) + 1,
 				(current[j - 1] ?? 0) + 1,
 				(previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+				a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]
+					? (beforePrevious[j - 2] ?? 0) + 1
+					: Number.POSITIVE_INFINITY,
 			)
 		}
+		beforePrevious = previous
 		previous = current
 	}
 	return previous[b.length] ?? 0

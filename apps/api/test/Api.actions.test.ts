@@ -1075,7 +1075,15 @@ describe("tool calls that wait on an answer", () => {
 					input_tokens: 6,
 					output_tokens: 4,
 				})
-				expect((yield* send(call, id, [confirm(use.tool_use_id, "deny")])).status).toBe(409)
+				const late = yield* send(call, id, [confirm(use.id, "deny")])
+				expect(late).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							message: `Call ${use.id} does not wait for an answer: it was answered, or its turn went on without one. A session's stop_reason.event_ids lists the calls that wait.`,
+						},
+					},
+				})
 			}),
 		)
 	}, 30_000)
