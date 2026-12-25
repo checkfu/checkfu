@@ -329,16 +329,19 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						parent_session_id: sessionId,
 						...(headCommitId === undefined ? {} : { head_commit_id: headCommitId }),
 					})
-					const sent = yield* runner.sendUserMessage({
-						session_id: childId,
-						workspace_id: workspaceId,
-						text: request.task,
-						event_id: `subagent_task_${taskId}`,
-						traceparent: yield* traceparent,
-					})
-					if (sent.status !== "ok") {
-						return failed(`Subagent ${childId} was created but could not start: ${sent.status}.`)
-					}
+				}
+				// Also when the session was there: an earlier try of this call may have ended before it sent the task.
+				const sent = yield* runner.sendUserMessage({
+					session_id: childId,
+					workspace_id: workspaceId,
+					text: request.task,
+					event_id: `subagent_task_${taskId}`,
+					traceparent: yield* traceparent,
+				})
+				if (sent.status !== "ok") {
+					return failed(
+						`Subagent ${childId} was created, but its first turn did not start: ${sent.status}. Send it the task later with subagent_message; another subagent_start makes a second subagent.`,
+					)
 				}
 				return {
 					...answered(
