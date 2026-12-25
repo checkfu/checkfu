@@ -104,6 +104,8 @@ export interface LocalToolEvent {
 	readonly input?: LocalToolJsonValue
 	readonly tool_use_id?: string
 	readonly custom_tool_use_id?: string
+	/** Set on an `agent.custom_tool_use` that asks a person for the input this MCP server needs. */
+	readonly mcp_server_name?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
 }
@@ -133,6 +135,7 @@ export interface StreamedSessionEvent {
 	readonly input?: unknown
 	readonly tool_use_id?: unknown
 	readonly custom_tool_use_id?: unknown
+	readonly mcp_server_name?: unknown
 	readonly content?: unknown
 	readonly stop_reason?: unknown
 }
@@ -294,6 +297,7 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const name = textOf(event.name)
 	const toolUseId = textOf(event.tool_use_id)
 	const customToolUseId = textOf(event.custom_tool_use_id)
+	const serverName = textOf(event.mcp_server_name)
 	const content = readContent(event.content)
 	return {
 		type,
@@ -310,6 +314,7 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
 		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
 		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
+		...(serverName === undefined ? {} : { mcp_server_name: serverName }),
 		...(content === undefined ? {} : { content }),
 		...(stopType === undefined
 			? {}
@@ -546,7 +551,11 @@ export const runWithLocalTools = async (
 				}
 			} else if (event.type === "agent.custom_tool_use") {
 				const callId = customToolCallId(event)
-				if (callId !== undefined && event.name !== undefined) {
+				if (
+					callId !== undefined &&
+					event.name !== undefined &&
+					event.mcp_server_name === undefined
+				) {
 					pendingCalls.push({
 						callId,
 						eventId: event.id,
