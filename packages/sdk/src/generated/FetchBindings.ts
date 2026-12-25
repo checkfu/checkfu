@@ -14693,6 +14693,7 @@ export interface PromiseOperationTypes {
 					| "reply_unconfirmed"
 					| "credential_unavailable"
 					| "message_expired"
+					| "message_too_long"
 					| "session_unavailable"
 				readonly conversation_id?: string
 				readonly sender?: string
