@@ -113,7 +113,7 @@ export const makeExperiments = (sql: DoSql) => ({
 		) !== undefined,
 	recordExperimentSession: (experimentId: string, session: string, version: number) => {
 		sql.exec(
-			"INSERT OR IGNORE INTO experiment_sessions(experiment_id,session_id,version) VALUES(?,?,?)",
+			"INSERT OR REPLACE INTO experiment_sessions(experiment_id,session_id,version) VALUES(?,?,?)",
 			experimentId,
 			session,
 			version,

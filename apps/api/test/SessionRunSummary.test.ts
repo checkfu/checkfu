@@ -3,6 +3,7 @@ import * as Digest from "effect/crypto/Digest"
 import { makeTenantClientFromStores } from "../src/Tenant/TenantClient.ts"
 import { deliverTrace, queueTraces } from "../src/Session/TraceOutbox.ts"
 import { AgentId } from "@checkfu/sdk/SchemaPrimitives"
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "@checkfu/pi/session-protocol"
 import { describe, expect, it } from "vitest"
 import {
 	decodeSessionRunSummaryOutboxPayload,
@@ -295,7 +296,7 @@ describe("run summaries", () => {
 					stopReason: "retries_exhausted",
 					errorType: "model_overloaded_error",
 					costMicroUsd: 50,
-					inputTokens: 0,
+					inputTokens: 10,
 					firstTokenMs: null,
 				}),
 			])
@@ -474,6 +475,349 @@ describe("run summaries", () => {
 			expect(await settledRuns(store, clock + 1)).toEqual([
 				expect.objectContaining({ costMicroUsd: 70, unpricedRequests: 2 }),
 			])
+		} finally {
+			close()
+		}
+	})
+
+	it("replaces an ended run's cost when its open model request settles, and repeats nothing else", async () => {
+		const child = makeTestDoSql()
+		const parentDb = makeTestDoSql()
+		const tenants = makeTenantClientMemory(() => 1000)
+		let clock = 1000
+		try {
+			const sessions = new Map<string, SessionObjectController>()
+			const sent: Array<string> = []
+			const open = (sessionId: string, sql: typeof child.sql) => {
+				const controller = makeSessionObjectController({
+					sql,
+					now: () => (clock += 10),
+					alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+					tenants: tenants.service,
+					traces: {
+						sealTraceHeaders: () => Effect.succeed(null),
+						rewrapTraceHeaders: () => Effect.succeed({ status: "skipped" }),
+						sendTrace: (_workspace, id) => {
+							sent.push(id)
+							return Effect.succeed(200)
+						},
+					},
+					sessionClient: {
+						forSession: (id) => {
+							const found = sessions.get(id)
+							if (found === undefined) {
+								throw new Error(`No session ${id}`)
+							}
+							return found
+						},
+					},
+				})
+				sessions.set(sessionId, controller)
+				controller.store.initSession({
+					sessionId,
+					tenantId: "ws_1",
+					agentId: "agnt_1",
+					agentVersion: 1,
+					environmentId: "env_1",
+					harness: "pi",
+					model: "fake/fake-1",
+				})
+				return controller
+			}
+			const parent = open("sess_parent", parentDb.sql)
+			parent.store.recordSubagentSession("sess_child", 1)
+			const { store, flushTenantOutbox, settleModelRequest } = open("sess_child", child.sql)
+			store.patchDetails({ metadata_json: JSON.stringify({ parent_session_id: "sess_parent" }) })
+			const tenant = tenants.service.forTenant("ws_1")
+			await Effect.runPromise(
+				tenant.createExporter(
+					"ws_1",
+					"collector",
+					{
+						name: "Collector",
+						protocol: "otlp_http_json",
+						endpoint: "https://collector.example.test",
+						enabled: true,
+						sample_rate: 1,
+					},
+					"ciphertext",
+					1,
+				),
+			)
+			const request = (request_id: string) => ({
+				request_id,
+				provider: "fake",
+				model: "fake/fake-1",
+			})
+			const settled = (request_id: string, cost_micro_usd: number) => ({
+				request_id,
+				status: "settled" as const,
+				input_tokens: 10,
+				output_tokens: 5,
+				total_tokens: 15,
+				cost_micro_usd,
+				priced: true,
+			})
+			store.applyAction({ type: "start_turn", runId: "run_1" })
+			await store.appendEvent({
+				eventId: "run_1",
+				turn: 1,
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			store.beginModelRequest({ ...request("req_1"), turn: 1 })
+			store.beginModelRequest({ ...request("req_late"), turn: 1 })
+			await Effect.runPromise(settleModelRequest(settled("req_1", 70)))
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			await store.appendEvent({
+				eventId: "idle_1",
+				turn: 1,
+				type: "session.status_idle",
+				payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+				runTiming: { first_token_ms: 7, first_tool_ms: 9 },
+			})
+			const runs = async () => {
+				for (let pass = 0; pass < 3; pass += 1) {
+					await Effect.runPromise(flushTenantOutbox())
+				}
+				return (await Effect.runPromise(tenant.listRunIndex({ workspace_id: "ws_1" }, null, 10)))
+					.data
+			}
+			const before = await runs()
+			expect(before).toEqual([expect.objectContaining({ cost_micro_usd: 70, first_token_ms: 7 })])
+
+			await Effect.runPromise(settleModelRequest(settled("req_late", 500)))
+			expect(await runs()).toEqual([
+				{ ...before[0], cost_micro_usd: 570, input_tokens: 20, output_tokens: 10 },
+			])
+			expect(sent).toEqual(["collector"])
+			expect(
+				(await Effect.runPromise(parent.listEvents())).data.filter(
+					({ type }) => type === "session.subagent_idle",
+				),
+			).toHaveLength(1)
+		} finally {
+			tenants.close()
+			child.close()
+			parentDb.close()
+		}
+	})
+
+	it.each([
+		{
+			ending: "archiving its session",
+			end: (store: ReturnType<typeof makeSessionStore>, at: number) => store.archive(at),
+		},
+		{
+			ending: "a failure that ends its session",
+			end: (store: ReturnType<typeof makeSessionStore>, at: number) =>
+				store.endTurnSegment(
+					{
+						turn: 1,
+						segment: 1,
+						openRequestId: null,
+						usage: { input_tokens: 10, output_tokens: 5 },
+						ending: {
+							type: "failed",
+							error: { type: "billing_error", message: "No credit." },
+							terminal: true,
+						},
+					},
+					at,
+				),
+		},
+	])("counts the tokens of a turn cut by $ending, without the cached ones", async ({ end }) => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_archived",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "fake/fake-1",
+			})
+			store.applyAction({ type: "start_turn", runId: "run_1" })
+			await store.appendEvent({
+				eventId: "run_1",
+				turn: 1,
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			store.beginModelRequest({
+				request_id: "req_1",
+				turn: 1,
+				provider: "fake",
+				model: "fake/fake-1",
+			})
+			store.settleModelRequest({
+				request_id: "req_1",
+				status: "settled",
+				input_tokens: 100,
+				output_tokens: 5,
+				total_tokens: 105,
+				cost_micro_usd: 70,
+				priced: true,
+				cached: { cache_read_tokens: 60, cache_write_5m_tokens: 20, cache_write_1h_tokens: 10 },
+			})
+			end(store, clock)
+			expect(store.getState().status).toBe("terminated")
+			expect(await settledRuns(store, clock + 1)).toEqual([
+				expect.objectContaining({ costMicroUsd: 70, inputTokens: 10, outputTokens: 5 }),
+			])
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the corrected cost and tokens when the run's first summary is delivered after it", async () => {
+		const { sql, close } = makeTestDoSql()
+		const tenants = makeTenantClientMemory(() => 1000)
+		let clock = 1000
+		try {
+			const held = Promise.withResolvers<void>()
+			const reading = Promise.withResolvers<void>()
+			let first = true
+			const { store, flushTenantOutbox, settleModelRequest } = makeSessionObjectController({
+				sql,
+				now: () => (clock += 10),
+				alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+				tenants: {
+					...tenants.service,
+					forTenant: (id) => {
+						const tenant = tenants.service.forTenant(id)
+						return {
+							...tenant,
+							listGoals: (...input) => {
+								const goals = tenant.listGoals(...input)
+								if (!first) {
+									return goals
+								}
+								first = false
+								reading.resolve()
+								return Effect.andThen(
+									Effect.promise(() => held.promise),
+									goals,
+								)
+							},
+						}
+					},
+				},
+			})
+			store.initSession({
+				sessionId: "sess_late",
+				tenantId: "ws_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "fake/fake-1",
+			})
+			store.applyAction({ type: "start_turn", runId: "run_1" })
+			await store.appendEvent({
+				eventId: "run_1",
+				turn: 1,
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			store.beginModelRequest({
+				request_id: "req_late",
+				turn: 1,
+				provider: "fake",
+				model: "fake/fake-1",
+			})
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			await store.appendEvent({
+				eventId: "idle_1",
+				turn: 1,
+				type: "session.status_idle",
+				payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+			})
+			const sending = Effect.runPromise(flushTenantOutbox())
+			await reading.promise
+			await Effect.runPromise(
+				settleModelRequest({
+					request_id: "req_late",
+					status: "settled",
+					input_tokens: 10,
+					output_tokens: 5,
+					total_tokens: 15,
+					cost_micro_usd: 500,
+					priced: true,
+				}),
+			)
+			const sums = async () =>
+				(
+					await Effect.runPromise(
+						tenants.service.forTenant("ws_1").listRunIndex({ workspace_id: "ws_1" }, null, 10),
+					)
+				).data.map((run) => [run.cost_micro_usd, run.input_tokens, run.output_tokens])
+			await Effect.runPromise(flushTenantOutbox())
+			expect(await sums()).toEqual([[500, 10, 5]])
+			held.resolve()
+			await sending
+			expect(await sums()).toEqual([[500, 10, 5]])
+		} finally {
+			tenants.close()
+			close()
+		}
+	})
+
+	it("sends no run when a fork is compacted, whose last turn ran in its parent", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_fork",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "fake/fake-1",
+			})
+			const copied = (seq: number, type: string, stop?: string) => ({
+				seq,
+				eventId: `parent_${seq}`,
+				turn: 1,
+				type,
+				payloadJson: JSON.stringify({
+					type,
+					turn: 1,
+					...(stop === undefined ? {} : { stop_reason: { type: stop } }),
+				}),
+				spilloverR2Key: null,
+				bytes: 0,
+				commitId: null,
+				createdAt: 500,
+			})
+			await store.importForkEvents(
+				[copied(1, "session.status_running"), copied(2, "session.status_idle", "end_turn")],
+				null,
+			)
+			const request_id = `${CONTEXT_CHANGE_REQUEST_PREFIX}1`
+			expect(
+				store.admitModelRequest({
+					request_id,
+					turn: 1,
+					provider: "fake",
+					model: "fake/fake-1",
+				}),
+			).toEqual({ allowed: true })
+			store.settleModelRequest({
+				request_id,
+				status: "settled",
+				input_tokens: 10,
+				output_tokens: 5,
+				total_tokens: 15,
+				cost_micro_usd: 500,
+				priced: true,
+			})
+			expect(await settledRuns(store, clock + 1)).toEqual([])
 		} finally {
 			close()
 		}

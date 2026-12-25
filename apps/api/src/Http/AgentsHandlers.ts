@@ -74,6 +74,7 @@ import type {
 	TenantAgentVersionRecord,
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
+import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import {
 	declaredMcpServers,
 	declaredTools,
@@ -494,7 +495,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
 				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
 			}
-			const version = entry.version ?? head.version
+			const version = entry.version ?? settledVersion(head)
 			if (version > head.version) {
 				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
 			}

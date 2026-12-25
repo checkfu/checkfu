@@ -134,14 +134,14 @@ export default SessionAdmissionTestWorker.make(
 							const stub = tenants.forTenant(tenantId)
 							return {
 								...stub,
-								getFile: (id) =>
+								keepFile: (id) =>
 									id === staleOwner && !retired
 										? Effect.gen(function* () {
 												retired = true
 												yield* stub.deleteFile(id)
-												return yield* stub.getFile(id)
+												return yield* stub.keepFile(id)
 											})
-										: stub.getFile(id),
+										: stub.keepFile(id),
 								getArtifactV2: (id) =>
 									id === staleOwner && !retired
 										? Effect.gen(function* () {

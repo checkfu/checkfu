@@ -36,6 +36,7 @@ const contextStyles = stylex.create({
 		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
 		padding: space.xl,
 		fontSize: font.control,
+		overflowWrap: "anywhere",
 		whiteSpace: "pre-wrap",
 	},
 })

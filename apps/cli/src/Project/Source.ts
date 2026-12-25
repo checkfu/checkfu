@@ -886,7 +886,7 @@ export const loadProject = (
 				const boundary = path.join(parent, projectLockfileName)
 				if ((yield* fileType(boundary)) !== undefined) {
 					return yield* usageError(
-						`${file}: this path belongs to a nested project. Run apply there or use --lock-file ${JSON.stringify(boundary)}.`,
+						`${file}: this path belongs to a nested project. Run apply there or use --lock-file ${JSON.stringify(path.join(parent, path.basename(lockFile)))}.`,
 					)
 				}
 				parent = path.dirname(parent)

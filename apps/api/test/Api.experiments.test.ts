@@ -1,5 +1,5 @@
 import * as Digest from "effect/crypto/Digest"
-import { takesCandidate } from "../src/Session/SessionInputs.ts"
+import { takesCandidate } from "../src/Session/UnpinnedVersion.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
@@ -116,6 +116,29 @@ it("assigns only unpinned sessions, compares their runs and guards experiment tr
 				).toBe(409)
 				const running = yield* read()
 				expect(running.state).toBe("running")
+				const automation = yield* call<{ readonly agent: { readonly version: number } }>(
+					"POST",
+					"/v1/automations",
+					{
+						name: "Daily note",
+						agent: agent.body.id,
+						environment_id: env.body.id,
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Write the note." }] },
+						],
+					},
+				)
+				expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+				expect(automation.body.agent.version).toBe(1)
+				const parent = yield* call<{
+					readonly subagents: { readonly agents: ReadonlyArray<unknown> }
+				}>("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 1, agents: [{ agent_id: agent.body.id }] },
+				})
+				expect(parent.status, JSON.stringify(parent.body)).toBe(201)
+				expect(parent.body.subagents.agents).toEqual([{ agent_id: agent.body.id, version: 1 }])
 				const goal = yield* call<{ id: string }>("POST", "/v1/goals", {
 					agent_id: agent.body.id,
 					name: "Asked",
@@ -357,6 +380,102 @@ it("answers a saved change with its id alone when it cannot show the experiment 
 					status: 200,
 					body: { id: second.id, experiment: { state: "running" } },
 				})
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("counts a session whose create was cut short and repeated with its key", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const real = yield* TenantClient
+				let cut = true
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...real,
+						forTenant: (workspace) => {
+							const tenant = real.forTenant(workspace)
+							return {
+								...tenant,
+								recordExperimentSession: (...input) =>
+									Effect.suspend(() => {
+										if (cut) {
+											cut = false
+											return Effect.die(new Error("the workspace went away"))
+										}
+										return tenant.recordExperimentSession(...input)
+									}),
+							}
+						},
+					}),
+				)
+				const call = <A>(
+					method: string,
+					path: string,
+					body?: unknown,
+					headers: Readonly<Record<string, string>> = {},
+				) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: { ...AUTH_HEADERS, ...headers },
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				interface Experiment {
+					readonly state: string
+					readonly confirmation: string
+					readonly baseline: { readonly runs: number }
+					readonly candidate: { readonly runs: number }
+				}
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+				})
+				const path = `/v1/agents/${agent.body.id}`
+				const url = `${path}/experiment`
+				const read = Effect.map(call<Experiment>("GET", url), ({ body }) => body)
+				yield* call("POST", path, { target: "draft", name: "Candidate" })
+				yield* call("POST", url, { type: "plan", share: 10 })
+				const { confirmation } = yield* read
+				yield* call("POST", url, { type: "apply", confirmation })
+				const environment = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
+					name: "Env",
+				})
+
+				const create = call<{ readonly id: string }>(
+					"POST",
+					"/v1/sessions",
+					{
+						agent: agent.body.id,
+						environment_id: environment.body.id,
+						initial_events: [{ type: "user.message", content: [{ type: "text", text: "hello" }] }],
+					},
+					{ "idempotency-key": "cut-create" },
+				)
+				expect((yield* create).status).toBe(500)
+				const repeated = yield* create
+				expect(repeated.status).toBe(201)
+				yield* waitForSession(
+					fetch,
+					repeated.body.id,
+					(session) => session.status === "idle" && session.turn === 1,
+				)
+				yield* (yield* SessionClient).forSession(repeated.body.id).flushTenantOutbox()
+				const { baseline, candidate } = yield* read
+				expect(baseline.runs + candidate.runs).toBe(1)
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {
