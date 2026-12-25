@@ -154,6 +154,10 @@ const MISSING =
 
 const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran.stderr))
 
+/** What the docker command says when it cannot reach Docker. */
+const UNREACHABLE =
+	/^(?:Cannot connect to the Docker daemon|failed to connect to the docker API|error during connect).*/mu
+
 /**
  * Runs the command under a shell that leads the process group Docker starts it in, and keeps the
  * group's id in a file, so the command can be stopped: ending `docker exec` leaves it running.
@@ -572,15 +576,21 @@ export const dockerMachines = (options: {
 				Effect.flatMap((ran) =>
 					Effect.gen(function* () {
 						// The command's own stderr can say the same, so Docker is asked.
-						if (!missing(ran)) {
+						const unanswered = ran.exitCode !== 0 && UNREACHABLE.test(text.decode(ran.stderr))
+						if (!missing(ran) && !unanswered) {
 							return ran
 						}
 						const state = yield* docker(["inspect", "-f", "{{.State.Running}}", name(session)])
-						return text.decode(state.stdout).trim() === "true"
-							? ran
-							: yield* new MachineFailed({
-									message: "The session's machine is not running on this runner.",
-								})
+						if (text.decode(state.stdout).trim() === "true") {
+							return ran
+						}
+						const reason = UNREACHABLE.exec(text.decode(state.stderr))?.[0]
+						return yield* new MachineFailed({
+							message:
+								reason === undefined
+									? "The session's machine is not running on this runner."
+									: `Docker does not answer on the runner's machine: ${reason}`,
+						})
 					}),
 				),
 			)

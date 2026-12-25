@@ -258,7 +258,9 @@ export const runnerCommand = Command.make(
 									}),
 									onFailure: (error) =>
 										configError(
-											`${error.message}. Without it a session's processes could reach the network around the egress proxy, so the runner did not start. Pass --network to name a Docker network you isolate yourself.`,
+											error._tag === "RunnerNameTaken"
+												? error.message
+												: `${error.message}. Without it a session's processes could reach the network around the egress proxy, so the runner did not start. Pass --network to name a Docker network you isolate yourself.`,
 										),
 								}),
 							)

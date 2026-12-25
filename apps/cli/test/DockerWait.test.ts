@@ -16,11 +16,13 @@ import { serve } from "../src/SelfHosted/Serve.ts"
 /**
  * A docker whose containers are files. `docker run` of a name with a `stuck-` file makes the
  * container and never returns, also not on SIGTERM; `docker rm` of it fails. With a `conflict`
- * file, Docker holds a name that `docker inspect` does not show yet.
+ * file, Docker holds a name that `docker inspect` does not show yet. With a `down` file, every
+ * command fails with the text in it, as when Docker does not run.
  */
 const FAKE_DOCKER = `#!/bin/sh
 cd "$(dirname "$0")" || exit 1
 echo "$*" >> calls
+[ -e down ] && echo "$(cat down)" >&2 && exit 1
 for last; do :; done
 case "$1" in
 inspect)
@@ -242,6 +244,21 @@ describe("a Docker command that does not return", () => {
 			}).pipe(Effect.scoped, Effect.flip)
 			expect(logged.join("\n")).toContain("Docker is pulling the image sandbox:test")
 			expect(failure.message).toContain("pull access denied for sandbox")
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live.each([
+		"Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+		"failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct",
+		"error during connect: Get http://docker/v1.51/containers/x/json: EOF",
+	])("is not the session command's own answer when Docker does not run: %s", (said) =>
+		Effect.gen(function* () {
+			writeFileSync(file("down"), said)
+			const machines = yield* makeMachines
+			const failure = yield* Effect.flip(
+				machines.exec("ses_a", { argv: ["true"], cwd: null, env: {}, stdin: undefined }),
+			)
+			expect(failure.message).toBe(`Docker does not answer on the runner's machine: ${said}`)
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 

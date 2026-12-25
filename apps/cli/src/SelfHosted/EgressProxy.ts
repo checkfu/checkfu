@@ -618,6 +618,9 @@ interface SessionTokenEntry {
 	readonly digest: Buffer
 }
 
+/** What the proxy asks a caller without a session's token for; it also tells a runner's proxy from another server. */
+export const PROXY_CHALLENGE = 'Basic realm="checkfu-runner"'
+
 type ProxyAuthVerdict =
 	| { readonly ok: true; readonly sessionId: string | null }
 	| { readonly ok: false; readonly status: 403 | 407; readonly reason: string }
@@ -786,7 +789,7 @@ export const startRunnerEgressProxy = async (
 				response
 					.writeHead(407, {
 						"content-type": "text/plain",
-						"proxy-authenticate": 'Basic realm="checkfu-runner"',
+						"proxy-authenticate": PROXY_CHALLENGE,
 					})
 					.end(authResult.reason)
 			} else {
@@ -900,7 +903,7 @@ export const startRunnerEgressProxy = async (
 		if (!authResult.ok) {
 			if (authResult.status === 407) {
 				clientSocket.end(
-					'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="checkfu-runner"\r\nConnection: close\r\n\r\n',
+					`HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: ${PROXY_CHALLENGE}\r\nConnection: close\r\n\r\n`,
 				)
 			} else {
 				clientSocket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
