@@ -1252,9 +1252,15 @@ export const syncMemoryMountsBack = (
 						keepStored(relativePath, memory.reason)
 						return
 					}
-					yield* writer.write(store.name, relativePath, memory.text, baselineHash)
-					nextHashes.set(relativePath, nextHash)
-					written.push(`${store.name}/${relativePath}`)
+					yield* writer.write(store.name, relativePath, memory.text, baselineHash).pipe(
+						Effect.match({
+							onSuccess: () => {
+								nextHashes.set(relativePath, nextHash)
+								written.push(`${store.name}/${relativePath}`)
+							},
+							onFailure: ({ message }) => keepStored(relativePath, message),
+						}),
+					)
 				})
 
 			for (const record of records) {
@@ -1367,8 +1373,14 @@ export const syncMemoryMountsBack = (
 
 			for (const [previousPath, previousHash] of store.hashes.entries()) {
 				if (!currentPaths.has(previousPath)) {
-					yield* writer.remove(store.name, previousPath, previousHash)
-					deleted.push(`${store.name}/${previousPath}`)
+					yield* writer.remove(store.name, previousPath, previousHash).pipe(
+						Effect.match({
+							onSuccess: () => {
+								deleted.push(`${store.name}/${previousPath}`)
+							},
+							onFailure: ({ message }) => keepStored(previousPath, message),
+						}),
+					)
 				}
 			}
 			nextBaselines.push({ name: store.name, access: store.access, hashes: nextHashes })

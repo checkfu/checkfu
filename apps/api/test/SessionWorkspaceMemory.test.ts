@@ -23,6 +23,7 @@ const sessionWithMemory = async (sessionId: string) => {
 		["/b.md", "b"],
 	])
 	const folder = new Map<string, string>()
+	const mounts = [{ name: "notes", access: "read_write" }]
 	const machine = {
 		/** Whether the machine fails the next write of mounted files. */
 		failsWrite: false,
@@ -96,7 +97,7 @@ const sessionWithMemory = async (sessionId: string) => {
 			artifactMounts: async () => [],
 			newWorkPaused: async () => false,
 			reportMachineTime: async () => undefined,
-			memoryMounts: async () => [{ name: "notes", access: "read_write" }],
+			memoryMounts: async () => [...mounts],
 			memoryList: async () =>
 				[...store].map(([path, text]) => ({ path, size: text.length, updated_at: 0 })),
 			memoryRead: async (_: string, __: string, path: string) => {
@@ -130,6 +131,7 @@ const sessionWithMemory = async (sessionId: string) => {
 	return {
 		store,
 		folder,
+		mounts,
 		machine,
 		bash: (command: string, taskId = 1) =>
 			Effect.runPromise(
@@ -181,5 +183,15 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		})
 		expect(JSON.stringify(next.content)).toContain("notes/a.md")
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
+	})
+
+	it("keep the memories of a store that is no longer mounted", async () => {
+		using session = await sessionWithMemory("sess_memory_unmounted")
+		await session.bash("true")
+		session.mounts.length = 0
+		await session.bash("true")
+		expect(session.folder.size).toBe(0)
+		await session.endTurn()
+		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
 })
