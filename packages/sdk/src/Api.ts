@@ -6093,6 +6093,10 @@ const CatalogEntry = Schema.Struct({
 			typing: Schema.Boolean.annotate({
 				description: "Whether the channel can show that the agent is typing",
 			}),
+			pairing_codes: Schema.Boolean.annotate({
+				description:
+					"Whether a person can link their account by sending the bot a code from POST /v1/inbound_channels/{channel_id}/pairing_codes",
+			}),
 			steps: Schema.Array(Schema.String).annotate({
 				description: "The vendor's setup steps, with {events_url} for the channel's receiver URL",
 			}),

@@ -58409,6 +58409,10 @@
 								"type": "boolean",
 								"description": "Whether the channel can show that the agent is typing"
 							},
+							"pairing_codes": {
+								"type": "boolean",
+								"description": "Whether a person can link their account by sending the bot a code from POST /v1/inbound_channels/{channel_id}/pairing_codes"
+							},
 							"steps": {
 								"type": "array",
 								"items": {
@@ -58425,6 +58429,7 @@
 							"create_without_credential",
 							"actions",
 							"typing",
+							"pairing_codes",
 							"steps"
 						],
 						"additionalProperties": false
