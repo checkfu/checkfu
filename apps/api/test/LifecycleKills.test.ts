@@ -85,6 +85,7 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 		conversations: new Set<string>(),
 		turns: new Set<string>(),
 		workspaces: new Set<string>(),
+		interruptHangs: false,
 	}
 	const spillover: SessionSpilloverR2Port = {
 		put: async (key, bytes) => {
@@ -106,8 +107,12 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 	}
 	const teardown: SessionTeardownService = {
 		interrupt: ({ session_id, turn }) =>
-			Effect.sync(() => {
+			Effect.suspend(() => {
+				if (remote.interruptHangs) {
+					return Effect.never
+				}
 				remote.turns.delete(`${session_id}:${turn}`)
+				return Effect.void
 			}),
 		eraseSession: ({ session_id, generation }) =>
 			Effect.sync(() => {
@@ -601,6 +606,26 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 		const events = await run(second.sessions.forSession(child).listEvents({ limit: 10 }))
 		expect(events.data.map(({ type }) => type)).toContain("user.message")
 		expect(listingStatus(world, child)).toBe(LISTED)
+	})
+
+	it("lists a session as archived while the call that stops its turn hangs", async () => {
+		const world = makeWorld()
+		const first = await world.boot()
+		const sessionId = SessionId.make("sesn_kill_hanging_interrupt")
+		await seedRunningSession(world, first, sessionId)
+		killSwitch.reset()
+		const held = killSwitch.hold([
+			{ boundary: "archive.tenant_index", session_id: sessionId, occurrence: 1 },
+		])
+		void run(first.runner.archiveSession(sessionId, WORKSPACE_ID)).catch(() => {})
+		await held
+		killSwitch.reset()
+
+		world.remote.interruptHangs = true
+		const second = await world.boot()
+		world.advance(HOUR_MS)
+		void (second.sessions.forSession(sessionId) as SessionObjectController).fireAlarm(world.now())
+		await expect.poll(() => listingStatus(world, sessionId)).toBe(ARCHIVED)
 	})
 
 	for (const operation of operations.filter(
