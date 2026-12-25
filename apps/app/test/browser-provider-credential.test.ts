@@ -524,7 +524,7 @@ it.skipIf(!required && !chrome)(
 						expect(afterRejected.body.data).toHaveLength(2)
 						const usageAfterRejected = await apiJson(usagePath)
 
-						await go("/vaults")
+						await go("/models")
 						await click("button", `Revoke ${duplicateLabel}`)
 						await contains(`Revoke ${name} for OpenAI? Credential ID ${duplicate}`)
 						await click("button", "Cancel")
@@ -537,7 +537,7 @@ it.skipIf(!required && !chrome)(
 								evaluate<boolean>(
 									`[...document.querySelectorAll("button")].every(button => button.getAttribute("aria-label") !== ${JSON.stringify(`Revoke ${agentKeyName} · OpenAI`)})`,
 								),
-							"the editor credential removed from Vaults",
+							"the editor credential removed from the Models page",
 						)
 						const revoked = await apiJson<{
 							readonly data: ReadonlyArray<{ readonly id: string }>

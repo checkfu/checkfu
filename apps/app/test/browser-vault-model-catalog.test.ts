@@ -13,7 +13,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"refreshes Session model suggestions after adding and revoking a provider key in Vaults",
+	"refreshes Session model suggestions after adding and revoking a provider key on the Models page",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -61,7 +61,7 @@ it.skipIf(!required && !chrome)(
 											document,
 										])
 									}
-									await click("Vaults", "a")
+									await click("Models", "a")
 									await click("Discard and leave")
 									await choose("provider-credential-provider", "openrouter")
 									await fill("#provider-credential-name", credential)
@@ -72,7 +72,7 @@ it.skipIf(!required && !chrome)(
 									await returnToCatalog()
 									await until(catalogHasModel, "the new provider's model in the open catalog", 8000)
 
-									await click("Vaults", "a")
+									await click("Models", "a")
 									await click("Discard and leave")
 									await click(`Revoke ${credential} · OpenRouter`)
 									await click("Revoke credential")
