@@ -290,6 +290,19 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			return { kind: "committed", config: next, details } as const
 		})
 
+	/** Pauses the Automation for a reason, or makes it active for `null`. Archived is final. */
+	const setPauseReason = (pause_reason: string | null) =>
+		sql.transaction(() => {
+			const config = getConfig()
+			if (config === null || config.status === "archived") {
+				return null
+			}
+			return {
+				config: upsertConfig({ ...config, status: pause_reason === null ? "active" : "paused" }),
+				details: runtimeStore.patchDetailsInTransaction({ pause_reason }),
+			}
+		})
+
 	const archive = (input: {
 		readonly workspaceId: string
 		readonly parentSessionId?: string
@@ -530,8 +543,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		)
 		const config = getConfig()
 		if (first !== undefined && config?.status === "active") {
-			runtimeStore.patchDetails({ pause_reason: reason })
-			upsertConfig({ ...config, status: "paused" })
+			setPauseReason(reason)
 			return true
 		}
 		return config?.status === "paused" && runtimeStore.getDetails().pause_reason === reason
@@ -573,6 +585,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		archive,
 		migrationReport,
 		upsertConfig,
+		setPauseReason,
 		getConfig,
 		getRecord: (cursorKeys: ReadonlyArray<string>) => ({
 			config: getConfig(),

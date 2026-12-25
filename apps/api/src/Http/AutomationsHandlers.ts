@@ -2002,93 +2002,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* reject(409, "The automation changed. Reload it before trying again.")
 		})
 
-		const pause = Effect.fnUntraced(function* (id: AutomationId) {
+		const setPaused = Effect.fnUntraced(function* (id: AutomationId, paused: boolean) {
 			const workspaceId = yield* CurrentWorkspace
-			const current = yield* loadAutomation(id, workspaceId)
-			if (current.config.status === "archived") {
+			const { stats } = yield* loadAutomation(id, workspaceId)
+			const changed = yield* automations
+				.forAutomation(id)
+				.setPauseReason(paused ? PAUSED_MANUALLY : null)
+			if (changed === null) {
 				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
-			const stub = automations.forAutomation(id)
-			const updatedConfig = yield* stub.upsertConfig({
-				automationId: id,
-				tenantId: workspaceId,
-				name: current.config.name,
-				status: "paused",
-				graphJson: current.config.graphJson,
-				maxConcurrency: current.config.maxConcurrency,
-				reuseKey: current.config.reuseKey,
-				scheduleCron: current.config.scheduleCron,
-			})
-			const updatedDetails = yield* stub.patchDetails({ pause_reason: PAUSED_MANUALLY })
-			yield* tenants
-				.forTenant(workspaceId)
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id: workspaceId,
-							created_at: updatedConfig.createdAt,
-							name: updatedConfig.name,
-							revision: updatedDetails.revision,
-							agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
-							status: LISTED,
-							parent_session_id: updatedDetails.parent_session_id,
-						}),
-					],
-					[],
-				)
-				.pipe(Effect.ignore)
-			yield* publishAutomationEvent("automation.paused", id, workspaceId)
-			return yield* present({
-				config: updatedConfig,
-				details: updatedDetails,
-				stats: current.stats,
-			})
-		})
-
-		const unpause = Effect.fnUntraced(function* (id: AutomationId) {
-			const workspaceId = yield* CurrentWorkspace
-			const current = yield* loadAutomation(id, workspaceId)
-			if (current.config.status === "archived") {
-				return yield* rejectArchived(`Automation ${id} is archived.`, id)
-			}
-			const stub = automations.forAutomation(id)
-			const updatedConfig = yield* stub.upsertConfig({
-				automationId: id,
-				tenantId: workspaceId,
-				name: current.config.name,
-				status: "active",
-				graphJson: current.config.graphJson,
-				maxConcurrency: current.config.maxConcurrency,
-				reuseKey: current.config.reuseKey,
-				scheduleCron: current.config.scheduleCron,
-			})
-			const updatedDetails = yield* stub.patchDetails({ pause_reason: null })
-			yield* tenants
-				.forTenant(workspaceId)
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id: workspaceId,
-							created_at: updatedConfig.createdAt,
-							name: updatedConfig.name,
-							revision: updatedDetails.revision,
-							agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
-							status: LISTED,
-							parent_session_id: updatedDetails.parent_session_id,
-						}),
-					],
-					[],
-				)
-				.pipe(Effect.ignore)
-			yield* armAlarmsIfActive(id, "active", updatedDetails.schedule_json)
-			yield* publishAutomationEvent("automation.unpaused", id, workspaceId)
-			return yield* present({
-				config: updatedConfig,
-				details: updatedDetails,
-				stats: current.stats,
-			})
+			const { config, details } = changed
+			yield* armAlarmsIfActive(id, config.status, details.schedule_json)
+			yield* publishAutomationEvent(
+				paused ? "automation.paused" : "automation.unpaused",
+				id,
+				workspaceId,
+			)
+			return yield* present({ config, details, stats })
 		})
 
 		const archive = (
@@ -2676,8 +2606,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return automationVersionResource(params.automation_id, version)
 				}).pipe(handled),
 			)
-			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
-			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))
+			.handle("pause", ({ params }) => setPaused(params.automation_id, true).pipe(handled))
+			.handle("unpause", ({ params }) => setPaused(params.automation_id, false).pipe(handled))
 			.handle("archive", ({ params, query, request }) =>
 				archive(params.automation_id, request, query.revision),
 			)

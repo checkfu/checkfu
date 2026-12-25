@@ -126,6 +126,9 @@ export type AutomationObjectShape = {
 	readonly archive: (
 		input: Parameters<AutomationStore["archive"]>[0],
 	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
+	readonly setPauseReason: (
+		reason: string | null,
+	) => Effect.Effect<ReturnType<AutomationStore["setPauseReason"]>>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
 	readonly getRecord: (
 		cursorKeys: ReadonlyArray<string>,
@@ -217,8 +220,7 @@ const exhaustSchedule = (current: AutomationStore) => {
 	) {
 		return
 	}
-	current.upsertConfig({ ...config, status: "paused" })
-	current.patchDetails({ pause_reason: SCHEDULE_EXHAUSTED })
+	current.setPauseReason(SCHEDULE_EXHAUSTED)
 }
 
 export const AutomationDOLive = AutomationDO.make(
@@ -434,6 +436,7 @@ export const AutomationDOLive = AutomationDO.make(
 					}),
 				),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
+			setPauseReason: (reason) => Effect.sync(() => store().setPauseReason(reason)),
 			getConfig: () => Effect.sync(() => store().getConfig()),
 			getRecord: (cursorKeys) => Effect.sync(() => store().getRecord(cursorKeys)),
 			armNextSchedule: (nextDueAtMs) =>
