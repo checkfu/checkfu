@@ -104,7 +104,7 @@ Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels 
 
 | Channel  | Done by Checkfu                                                                                     | Left at the vendor                                                                                              |
 | :------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Add the bot to a group if needed; turn privacy mode off (`/setprivacy`) to receive all group messages.          |
+| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Nothing. People message the bot directly; a message in a group is ignored.                                      |
 | Discord  | Reads application ID and public key from bot token and sets Interactions Endpoint URL.              | Register a slash command (e.g. `/ask`) with contexts `[0, 1]`, install to servers, enable User Install for DMs. |
 | LINE     | Reads bot ID and sets webhook URL.                                                                  | Enable **Use webhook** in the Messaging API tab (LINE's API cannot toggle it).                                  |
 | Slack    | Generates app manifest pointing at `receiver_url` and reads `team_id` from bot token on completion. | Create the app from the manifest, install it, and submit the bot token and signing secret.                      |

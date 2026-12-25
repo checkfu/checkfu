@@ -261,6 +261,8 @@ const { decisions } = await client.decisions.create({
 
 Each answer holds the values a `decide` node exposes: `answer` is the exit it would take, including `unsure` below the question's `sure_at`, and `probability` is `{{nodes.<id>.probability}}`. Each question counts as one model request in workspace usage, by the tokens it reads, and is held to the workspace's blocking budgets. A spent budget returns `429`. A model or credential that cannot answer returns `400` with `decision_model_unavailable`, the same check a `decide` node gets when you save it. The CLI command is `checkfu decisions create`. From a code-mode script, find it with `search` and call it with `execute_write`.
 
+## Model, tool and HTTP steps
+
 An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
@@ -305,7 +307,7 @@ nodes:
 
 A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. When a tool or script tool uses a named connection, the credential picker checks the resolved address. For an MCP tool, **List tools** uses that address and the saved step keeps the connection reference. Changing a used connection in the Dashboard shows each affected tool and its retry policy before you confirm the new server. Check that the selected Vault credentials cover the new address and the retry settings still apply. Send `connections: {}` to clear the map once its references have been removed.
 
-### Run one tool call without a model
+### Map sample fields in the editor
 
 In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps**. Search for an app by name or by an action it offers. Select an app and an action, such as creating a GitHub issue or sending a Slack message. For an app with a linked OpenAPI document, choose **Use linked OpenAPI document** to list its available operations. You can also import your own OpenAPI document. Choose a matching Vault credential and map trigger fields or enter references to earlier step outputs. The editor saves the operation as a `tool` node in the workflow document.
 
@@ -328,6 +330,8 @@ To keep a sample for your next editing session, choose **Load input from a run**
 After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step, including earlier steps in its inline branch and outputs available before the fork. For a pinned run with a recorded revision, the picker uses that revision to locate outputs after a branch is renamed. Those values are available to **Preview selected step** and to field pickers for MCP tools, OpenAPI operations, HTTP requests, and resource steps. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
 
 In an **Agent** or **Model** step, use **Add a sample field to the prompt** to append a reference to the task or prompt. In a **Decision** step, use **Add a sample field to question input** to append a reference to the text sent for judgment. In an **End** step, use **Add a sample field to the run result** to include a value from the workflow in its result. These pickers use fields from the delivery and loaded earlier step outputs. A run fills in the references with its own values. In an **If** step, select a **Sample field** beside **Compare** to branch on a delivery value or an earlier output.
+
+### Run one tool call without a model
 
 To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
 
@@ -362,6 +366,8 @@ Each call to `run_with_input` starts one run. Leave out the `approve` node to ca
 
 If a preview reaches a tool step, it shows the resolved arguments for the sample delivery without calling the tool. The API, SDK, CLI, and MCP preview response includes them in `action.arguments`. The value is `null` when the arguments exceed the tool input limit.
 
+## Wait for time, a signal or an approval
+
 A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To cancel a run, use `POST /v1/automation_runs/{automation_run_id}/cancel`. Pass `node=review`, replacing `review` with the current node, to limit the request to that wait. The workflow has 24 hours plus its longest wait, approval, or child run timeout, up to 31 days total. A default approval adds 24 hours, so an unanswered approval can take its `timed_out` exit. All steps and waits share this deadline. Multiple waits can use it up.
 
 Cancelling a run or reaching its overall deadline stops its remaining steps. If it is waiting on a child run or an agent turn, Checkfu requests cancellation of the child or interruption of the specific turn. A completed run's terminal agent session can continue independently.
@@ -369,6 +375,8 @@ Cancelling a run or reaching its overall deadline stops its remaining steps. If 
 Open **Approvals** from the Automations page to see and answer pending requests across your workflows. To fetch the same requests through the API, use `GET /v1/automation_runs?wait_kind=approval`.
 
 To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with its exits under `then: { out: ..., timed_out: ... }`. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
+
+## Check and preview a workflow
 
 ### Check MCP tools before saving
 
@@ -438,17 +446,7 @@ Deleting a finished run's delivery also erases its stored outputs. The trace kee
 
 Resource steps read and write resources in the Automation's workspace. Use an ID or a template that resolves to an ID. When applying a YAML project, `memory_store_id` on a Memory step and `agent_id` on a Sessions step also accept relative resource file paths.
 
-| Step                              | Inputs                                                                                | Output and exits                                                                                                                                                                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read Memory                       | `memory_store_id`, absolute `path`                                                    | `{ content, sha256 }` on `out`, or `missing` when the path does not exist.                                                                                                                                                                     |
-| Write Memory                      | `memory_store_id`, absolute `path`, `content`, and `precondition`                     | `{ path, sha256 }` on `out`, or `conflict` when the path already exists or its checksum has changed. Use `{ type: absent }` to create a new entry or `{ type: content_sha256, content_sha256: "{{nodes.read.output.sha256}}" }` to update one. |
-| Delete Memory                     | `memory_store_id`, absolute `path`, and `expected_content_sha256`                     | `out` when deleted, or `conflict` when the path is missing or its checksum has changed.                                                                                                                                                        |
-| Read File                         | `file_id`                                                                             | `{ name, content, sha256 }` on `out`. The file must contain UTF-8 text.                                                                                                                                                                        |
-| Write File                        | `name`, `mime_type`, and `content`                                                    | `{ file_id }` on `out`. Use a text media type such as `text/plain`, `application/json`, or `application/yaml`.                                                                                                                                 |
-| Read Artifact or Skill            | `artifact_id`, relative `path`, and optional `version`                                | `{ content, version }` on `out`, or `missing` when the version or path does not exist. The file must contain UTF-8 text.                                                                                                                       |
-| Save an Artifact or Skill version | `artifact_id`, `expected_version`, and `files` containing `{ path, content }` entries | `{ version }` on `out`, or `conflict` when the current version has changed. Supply the full set of files for the new version. To save a Skill, include `SKILL.md` at the root.                                                                 |
-| Read Sessions                     | `agent_id`, `limit` up to 50, and optional `status`                                   | `{ sessions, count }` on `out`, or `none` when no new Session matches. Each Session includes its ID, title, creation time, and recent transcript.                                                                                              |
-| Message a Session                 | `session_id` and `text`                                                               | `{ session_id }` on `out`. Sending a message can start another model turn in the target Session.                                                                                                                                               |
+The steps are Read, Write and Delete Memory, Read and Write File, Read and Save an Artifact or Skill, Read Sessions and Message a Session. [Workspace resource steps](/reference/automation-workflows#workspace-resource-steps) lists each one's `type`, inputs, output and exits.
 
 Every resource step also has an `error` exit. A Sessions step reads in creation order and remembers its position for that node, Agent, and status filter. Successful, skipped, and started runs commit the position. Failed and cancelled runs leave it available to read again. If a Session has yet to reach the requested status, the step can revisit it on a later run. Preview pauses before resource steps.
 
@@ -497,6 +495,8 @@ check establishes the cursor without starting a run for pre-existing
 records. Later runs receive items with `id`, `occurredAt`, and `payload`.
 [Catalog polling recipes](https://github.com/checkfu/integrations#poll-for-changes)
 
+### Start a run and read its result
+
 For a manual run with `trigger.body`, use `checkfu automations run-with-input --automation-id "$AUTOMATION_ID" --input '{"title":"Review this issue"}'` or call `client.automations.runWithInput(automationId, { input })`. Retry with the same key and input to recover the original run.
 
 Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Automation ID with the key.
@@ -538,6 +538,18 @@ A workflow is `queued` after admission and `running` while it evaluates steps. R
 
 If a Worker loses the response to an HTTP write or a tool call, the workflow takes the action's error exit and reports an unconfirmed outcome. Check the destination before starting a fresh run.
 
+```sh
+checkfu automations list
+checkfu automations retrieve --automation-id "$AUTOMATION_ID"
+checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type manual
+checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
+checkfu sessions retrieve --session-id "$SESSION_ID"
+```
+
+`SESSION_ID` is the run's `session_id`, or the Session ID an `agent` step records in the run's `steps`.
+
+### Rerun and resume
+
 To run a saved delivery again, select **Rerun**. The new run uses the current published workflow and records the original run ID in `rerun_of`. For a skipped delivery with a default Agent step, select **Run anyway** to start directly at that step.
 
 When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start <node>` with a node ID from your workflow to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
@@ -548,21 +560,15 @@ If that step failed inside an inline branch, recovery is available when it was t
 
 When a recovery is queued or running, wait for it to settle before erasing its source delivery.
 
+### Delete a run's stored data
+
 Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. The run result and step history stay available, and replay of that delivery ends. Session transcripts and runs created by earlier replays retain their own data.
 
 If the run retained step outputs without a delivery, use **Delete stored outputs** in the same panel. The action also removes stored outputs from inline branches.
 
+### Calibrate a decision
+
 For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If they change, it sends the original decision inputs to the current provider. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
-
-```sh
-checkfu automations list
-checkfu automations retrieve --automation-id "$AUTOMATION_ID"
-checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type manual
-checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
-checkfu sessions retrieve --session-id "$SESSION_ID"
-```
-
-`SESSION_ID` is the run's `session_id`, or the Session ID an `agent` step records in the run's `steps`.
 
 ## Pause and archive
 
