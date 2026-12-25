@@ -1391,7 +1391,10 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 			...(input.yes ? ["--yes"] : []),
 		])
 		if (exitCode !== 0) {
-			return yield* deploymentFailure(exitCode, "Destroy did not finish.")
+			return yield* deploymentFailure(
+				exitCode,
+				`Destroy did not finish, so part of the "${stage}" deployment may remain. Run \`${COMMAND} destroy --stage ${stage}\` again to remove the rest.`,
+			)
 		}
 		if (dataRoot !== undefined) {
 			const { destroy } = yield* destroyJournal(() => readRevisions(dataRoot, stage))
