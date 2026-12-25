@@ -2714,6 +2714,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	}
 
 	return {
+		isErasing,
 		// Directories
 		registerFileDirectory: (fileId: string, workspaceId: string) =>
 			registerDirectory("file_directory", "file_id", fileId, workspaceId),
