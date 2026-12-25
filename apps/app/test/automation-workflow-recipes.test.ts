@@ -69,6 +69,9 @@ it("says which platform events start a recipe's runs", () => {
 	expect(platformEventsSentence(["session.status_idled"])).toBe(
 		"Runs when any Session in this workspace goes idle.",
 	)
+	expect(platformEventsSentence(["session.outputs_recorded"])).toBe(
+		"Runs when a turn of any Session in this workspace saves files.",
+	)
 	expect(platformEventsSentence(["session.status_idled", "artifact.created"])).toBe(
 		"Runs when any Session in this workspace goes idle or the artifact.created event happens.",
 	)

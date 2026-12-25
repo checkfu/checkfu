@@ -14,6 +14,7 @@ const PLATFORM_EVENT_TEXT = new Map([
 	["session.status_idled", idle],
 	["session.status_idle", idle],
 	["session.status_terminated", "any Session in this workspace ends"],
+	["session.outputs_recorded", "a turn of any Session in this workspace saves files"],
 ])
 
 /** What starts a run of an Automation that platform events trigger, as a sentence. */
