@@ -505,7 +505,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automationRuns_retrieve",
 		title: "Retrieve an automation run by ID",
 		description:
-			"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+			"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 		method: "GET",
 		path: "/v1/automation_runs/{automation_run_id}",
 		readOnly: true,
@@ -2036,7 +2036,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_listRuns",
 		title: "List session runs",
 		description:
-			"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+			"List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/runs",
 		readOnly: true,
