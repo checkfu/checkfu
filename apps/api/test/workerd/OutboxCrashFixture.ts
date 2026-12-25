@@ -84,6 +84,21 @@ const FileExpiredRecorded = Layer.effect(
 				.pipe(Effect.orDie, Effect.asVoid, Effect.provideService(RuntimeContext, runtime))
 	}),
 )
+const uploadOnePart = (files: FileStore["Service"], id: string) =>
+	Effect.gen(function* () {
+		const bytes = new TextEncoder().encode("joined")
+		yield* files.beginParts(id, 1, {
+			workspace_id: WORKSPACE_ID,
+			filename: "parts.txt",
+			content_type: "text/plain",
+			size: bytes.byteLength,
+			part_size: 8 * 1024 * 1024,
+			expires_in_seconds: 0,
+			started_at: yield* Clock.currentTimeMillis,
+		})
+		yield* files.putPart(id, 1, Stream.succeed(bytes))
+	}).pipe(Effect.orDie)
+
 const SLOW_JOIN_ID = "file_slow_join"
 
 /** The bucket, except that joining one file's parts takes a second and ending its upload does not stop that. */
@@ -592,20 +607,6 @@ export default OutboxCrashWorker.make(
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
 		const files = yield* FileStore
-		const uploadOnePart = (id: string) =>
-			Effect.gen(function* () {
-				const bytes = new TextEncoder().encode("joined")
-				yield* files.beginParts(id, 1, {
-					workspace_id: WORKSPACE_ID,
-					filename: "parts.txt",
-					content_type: "text/plain",
-					size: bytes.byteLength,
-					part_size: 8 * 1024 * 1024,
-					expires_in_seconds: 0,
-					started_at: yield* Clock.currentTimeMillis,
-				})
-				yield* files.putPart(id, 1, Stream.succeed(bytes))
-			}).pipe(Effect.orDie)
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -627,7 +628,7 @@ export default OutboxCrashWorker.make(
 				}
 
 				if (url.pathname === "/parts/purge") {
-					yield* uploadOnePart(SLOW_JOIN_ID)
+					yield* uploadOnePart(files, SLOW_JOIN_ID)
 					yield* Effect.all(
 						[
 							Effect.exit(files.joinParts(SLOW_JOIN_ID)),
@@ -641,7 +642,7 @@ export default OutboxCrashWorker.make(
 				}
 
 				if (url.pathname === "/parts/join") {
-					yield* uploadOnePart("file_parts")
+					yield* uploadOnePart(files, "file_parts")
 					const join = files.joinParts("file_parts").pipe(
 						Effect.map((joined) => (joined._tag === "Joined" ? joined.bytes : joined._tag)),
 						Effect.catch((error) => Effect.succeed(String(error.cause))),
