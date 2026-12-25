@@ -125,6 +125,27 @@ it("enables Session follow-ups with the reserved MCP connector and default appro
 	}
 })
 
+it("shows a server's problem at the field that has it", async () => {
+	const form = await open()
+	const errorOf = (label: string) => {
+		const field = within(form.container).getAllByLabelText<HTMLInputElement>(label).at(-1)
+		return form.container.querySelector(`[id="${field?.id}-error"]`)?.textContent
+	}
+	try {
+		await click(button(form.container, "Add server"))
+		await waitFor(() => expect(names(form.container)).toHaveLength(2))
+		await waitFor(() => expect(errorOf("Name")).toContain("letters, digits"))
+		await type(
+			within(form.container).getAllByLabelText<HTMLInputElement>("Name").at(-1) ?? null,
+			"tracker",
+		)
+		await waitFor(() => expect(errorOf("URL")).toBe("Give the server's URL."))
+		expect(errorOf("Name")).toBeUndefined()
+	} finally {
+		await form.unmount()
+	}
+})
+
 const validInputSchemaText = `{
   "type": "object",
   "properties": {

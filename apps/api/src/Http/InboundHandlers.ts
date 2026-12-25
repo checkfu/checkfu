@@ -827,6 +827,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							workspaceId: workspace,
 							prompt: payload.text,
 							eventId: submittedSessionEventId(session, yield* randomId(random, "run")),
+							admission: "reject",
 							waitMs: payload.timeout_ms ?? 30_000,
 						})
 					}),
@@ -922,6 +923,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 										params.conversation_id,
 										text,
 										null,
+										null,
 									)
 								: ({ status: "not_found" } as const)
 						switch (sent.status) {
@@ -944,6 +946,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								)
 							case "unavailable":
 								return yield* reject(503, "The channel's credential is unavailable.")
+							case "uncertain":
+								return yield* reject(
+									409,
+									"The channel did not answer, so the message may have been posted. Look at the conversation before sending it again.",
+								)
 							case "refused":
 								return yield* reject(
 									409,
@@ -1000,7 +1007,7 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 						Effect.option,
 					)
 					if (Option.isNone(body)) {
-						return yield* reject(413, "Body is too large.")
+						return yield* reject(413, `Request body exceeds ${MAX_INBOUND_BYTES} bytes.`)
 					}
 					const channels = yield* channelService
 					return channelResponse(

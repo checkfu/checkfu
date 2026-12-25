@@ -92,14 +92,12 @@ export const HISTORY_TOOL: WorkspaceTool = {
 	name: HISTORY_TOOL_NAME,
 	description: `List the saved commits of /workspace and ${SESSION_OUTPUTS_PATH}, newest first, each with its ID, time and message. The files are saved as a commit when a turn ends and when the machine sleeps, so work since then is not listed. \`limit\` is ${DEFAULT_HISTORY_LIMIT} when left out and at most ${MAX_HISTORY_LIMIT}.`,
 	parameters: toolParameters(HistoryArguments),
-	parallel: true,
 }
 
 export const DIFF_TOOL: WorkspaceTool = {
 	name: DIFF_TOOL_NAME,
 	description: `Show the files changed between two saved commits and a unified patch of the text files. \`to\` is the newest commit when left out, and \`from\` is the commit before \`to\`. A long patch is cut short. Get commit IDs from ${HISTORY_TOOL_NAME}.`,
 	parameters: toolParameters(DiffArguments),
-	parallel: true,
 }
 
 export const RESTORE_TOOL: WorkspaceTool = {
@@ -111,7 +109,7 @@ export const RESTORE_TOOL: WorkspaceTool = {
 export const CHANNEL_MESSAGE_TOOL: WorkspaceTool = {
 	name: "send_channel_message",
 	description:
-		"Send a chat update. Omit conversation_id for the original conversation or pass chc_... for one that has messaged this agent’s channel. files takes absolute paths under /workspace or /mnt/session/outputs and adds a 24-hour download link for each. Requires approval unless allowed. Limit 5 messages per conversation per minute.",
+		"Send a chat update. Omit conversation_id for the original conversation or pass chc_... for one that has messaged this agent’s channel. files takes absolute paths under /workspace or /mnt/session/outputs and adds a 24-hour download link for each. take_replies: true, where the agent allows it, starts a new Slack thread whose replies come to this session. Requires approval unless allowed. Limit 5 messages per conversation per minute.",
 	parameters: toolParameters(ChannelMessageArguments),
 }
 
@@ -458,24 +456,43 @@ const canonicalPath = (path: string): string | undefined => {
 const within = (path: string, root: string) =>
 	root === "/" || path === root || path.startsWith(`${root}/`)
 
+const filePathOf = (call: WorkspaceToolCall): string | undefined => {
+	const given =
+		FILE_TOOLS.has(call.name) && Predicate.isObject(call.arguments)
+			? call.arguments["path"]
+			: undefined
+	return typeof given === "string"
+		? canonicalPath(given.startsWith("/") ? given : `${WORKING_DIRECTORY}/${given}`)
+		: undefined
+}
+
 /**
  * Why a file tool's path is refused, or undefined when it may run: the file tools work only where
  * the machine sees the same files. A listing may also start above those directories, such as /mnt.
  */
-export const filePathRefusal = (call: WorkspaceToolCall): string | undefined => {
-	if (!FILE_TOOLS.has(call.name) || !Predicate.isObject(call.arguments)) {
-		return undefined
-	}
-	const given = call.arguments["path"]
-	const path = typeof given === "string" ? canonicalPath(given) : undefined
+export const filePathRefusal = (
+	call: WorkspaceToolCall,
+	hostFolders: ReadonlyArray<string> = [],
+): string | undefined => {
+	const path = filePathOf(call)
+	const roots = [...SHARED_FILE_ROOTS, ...hostFolders]
 	if (
 		path === undefined ||
-		SHARED_FILE_ROOTS.some((root) => within(path, root)) ||
+		roots.some((root) => within(path, root)) ||
 		(LISTING_TOOLS.has(call.name) && SHARED_FILE_ROOTS.some((root) => within(root, path)))
 	) {
 		return undefined
 	}
-	return `${String(given)} is outside the directories the file tools share with the machine (${SHARED_FILE_ROOTS.join(", ")}). Use bash for other paths on the machine.`
+	return `${String(Predicate.isObject(call.arguments) ? call.arguments["path"] : path)} is outside the directories the file tools share with the machine (${roots.join(", ")}). Use bash for other paths on the machine.`
+}
+
+/** Whether a file tool's path is in a folder only the machine has. */
+export const inHostFolder = (
+	call: WorkspaceToolCall,
+	hostFolders: ReadonlyArray<string>,
+): boolean => {
+	const path = filePathOf(call)
+	return path !== undefined && hostFolders.some((root) => within(path, root))
 }
 
 /** A grep matches its query as written unless the call asks for a regular expression. */
@@ -493,16 +510,11 @@ const GREP_REGEX = {
 	description: "Read query as a JavaScript regular expression. False by default.",
 }
 
-const READ_ONLY_PARALLEL_TOOLS = new Set(["read", "ls", "find", "grep"])
-
 const asDeclared = (tool: WorkspaceTool): WorkspaceTool => {
-	const base: WorkspaceTool = READ_ONLY_PARALLEL_TOOLS.has(tool.name)
-		? { ...tool, parallel: true }
-		: tool
-	if (base.name !== "grep") {
-		return base
+	if (tool.name !== "grep") {
+		return tool
 	}
-	const properties = Object.entries(base.parameters.properties ?? {}).map(
+	const properties = Object.entries(tool.parameters.properties ?? {}).map(
 		([name, schema]): [string, unknown] => [
 			name,
 			name === "query"
@@ -513,9 +525,9 @@ const asDeclared = (tool: WorkspaceTool): WorkspaceTool => {
 		],
 	)
 	return {
-		...base,
+		...tool,
 		description: GREP_DESCRIPTION,
-		parameters: { ...base.parameters, properties: Object.fromEntries(properties) },
+		parameters: { ...tool.parameters, properties: Object.fromEntries(properties) },
 	}
 }
 

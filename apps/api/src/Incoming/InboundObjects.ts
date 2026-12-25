@@ -94,6 +94,7 @@ const revokedKey = (id: string) => `revoked:${id}`
 const REGISTRATION_WINDOW_MS = 70_000
 const MAX_RENEWAL_LEAD_MS = 24 * 60 * 60 * 1000
 const NOTIFICATION_RETRY_MS = 30_000
+const RENEWAL_RETRY_MS = 30_000
 const NOTIFICATION_PAGE_INTERVAL_MS = 1000
 const cleanupKey = (id: string) => `subscription-cleanup:${id}`
 const retiredActivationKey = (id: string) => `subscription-activation-revoked:${id}`
@@ -218,6 +219,7 @@ type SubscriptionRenewalJob = {
 type NotificationJob = { readonly id: string; readonly attempt: string }
 type NotificationState = {
 	readonly attempt: string
+	/** The alarm's progress: one more for each notification and each page that moved the cursor. */
 	readonly wake: number
 	readonly cursor: string | null
 	readonly notBefore: number
@@ -656,9 +658,18 @@ const inboundObject = Effect.gen(function* () {
 								const current = yield* readRenewal(job)
 								if (
 									current === null ||
-									current.registration.renewal !== undefined ||
 									!(Date.parse(expiresAt) > (yield* Clock.currentTimeMillis))
 								) {
+									return null
+								}
+								if (current.registration.renewal !== undefined) {
+									if (current.registration.renewal === "started") {
+										// An earlier run stopped after its claim, so its request may have been sent.
+										yield* storage.put(bindingKey(id), {
+											...current.binding,
+											registration: { ...current.registration, renewal: "uncertain" as const },
+										})
+									}
 									return null
 								}
 								if (subscription === null) {
@@ -707,6 +718,20 @@ const inboundObject = Effect.gen(function* () {
 									return
 								}
 								const { renewal: _claim, ...previous } = current.registration
+								if (result.status === "unavailable") {
+									// Nothing was sent: the alarm backs off the next tries, and the expiry ends them.
+									yield* storage.put(bindingKey(id), {
+										...current.binding,
+										registration: previous,
+									})
+									yield* renewal
+										.schedule(id, {
+											at: (yield* Clock.currentTimeMillis) + RENEWAL_RETRY_MS,
+											payload: job,
+										})
+										.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+									return
+								}
 								if (result.status !== "renewed") {
 									yield* storage.put(bindingKey(id), {
 										...current.binding,
@@ -881,8 +906,10 @@ const inboundObject = Effect.gen(function* () {
 								const saved = yield* storage.get<NotificationState>(notificationKey(job.id))
 								if (saved !== undefined) {
 									const now = yield* Clock.currentTimeMillis
+									// Without progress the alarm waits twice as long before each further page.
 									const next = {
 										...saved,
+										wake: saved.wake + Number(page.cursor !== saved.cursor),
 										cursor: page.cursor,
 										notBefore: now + NOTIFICATION_PAGE_INTERVAL_MS,
 									}

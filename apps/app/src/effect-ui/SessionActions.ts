@@ -1,6 +1,5 @@
 import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { allowEvent, answerQuestionEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
 import { ReadSession, SessionKey } from "./SessionData.ts"
 import { SessionImageDraft } from "./SessionImages.ts"
 import { SessionsChanged } from "./SessionCache.ts"
@@ -15,24 +14,14 @@ export function submission(previous: Submission | null, body: string, key: strin
 export const AnswerKind = Schema.Literals(["allow", "deny", "result", "answer"])
 export type AnswerKind = typeof AnswerKind.Type
 
-export const answerEvent = (
-	id: string,
-	kind: AnswerKind,
-	value: string,
-	failed: boolean,
-	selection: ReadonlyArray<string>,
-) => {
-	switch (kind) {
-		case "allow":
-			return allowEvent(id)
-		case "deny":
-			return denyEvent(id, value)
-		case "result":
-			return customResultEvent(id, value, failed)
-		case "answer":
-			return answerQuestionEvent(id, selection, value)
-	}
-}
+/** The parts of a drafted answer that one edit changes. `fields` holds only the fields it changes. */
+export const AnswerEdit = Schema.Struct({
+	fields: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	draft: Schema.optionalKey(Schema.String),
+	failed: Schema.optionalKey(Schema.Boolean),
+	selection: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type AnswerEdit = typeof AnswerEdit.Type
 
 export const SessionWrite = UiSchema.TaggedEnum({
 	Send: { text: Schema.String, images: Schema.Array(SessionImageDraft), key: Schema.String },

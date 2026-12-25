@@ -1633,6 +1633,39 @@ describe("Memory stores in a session", () => {
 			}),
 		))
 
+	it("finds an agent's default store outside the default workspace that a cut left without its directory row", () =>
+		withApi((apiFetch) =>
+			Effect.gen(function* () {
+				const tenants = yield* TenantClient
+				const workspace = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/workspaces", { name: "Other" }),
+				)
+				const post = <A>(path: string, body: unknown) =>
+					Effect.flatMap(
+						request(apiFetch, "POST", path, body, { "x-checkfu-workspace": workspace.id }),
+						json<A>,
+					)
+				const environment = yield* post<{ id: string }>("/v1/environments", { name: "Env" })
+				const agent = yield* post<{ id: string }>("/v1/agents", {
+					name: "Helper",
+					model: "gpt-4o-mini",
+					memory_stores: [{ type: "default" }],
+				})
+				const openSession = Effect.map(
+					post<{ readonly resources: ReadonlyArray<{ readonly memory_store_id: string }> }>(
+						"/v1/sessions",
+						{ agent: agent.id, environment_id: environment.id },
+					),
+					({ resources }) => resources.map(({ memory_store_id }) => memory_store_id),
+				)
+				const [id = ""] = yield* openSession
+				yield* tenants.directory.deleteMemoryStoreDirectory(id)
+				expect(yield* tenants.getMemoryStoreById(id)).toBeNull()
+				expect(yield* openSession).toEqual([id])
+				expect((yield* tenants.getMemoryStoreById(id))?.workspace_id).toBe(workspace.id)
+			}),
+		))
+
 	it("gives every session of an agent the agent's stores with no mount of its own, and makes the agent's default store once", () =>
 		withSessions((apiFetch, { memoryFiles, systems, onTurn }) =>
 			Effect.gen(function* () {

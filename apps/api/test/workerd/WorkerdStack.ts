@@ -452,7 +452,6 @@ export const waitForDocker = async (
 interface WorkerdDevOptions {
 	readonly compatibleGatewayBaseUrl?: string
 	readonly anthropicBaseUrl?: string
-	readonly deepSeekBaseUrl?: string
 	readonly openRouterBaseUrl?: string
 	readonly cloudflareDecisionGateway?: { readonly account: string; readonly gateway: string }
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
@@ -533,12 +532,6 @@ const startAlchemyDevOnce = async (
 				`CHECKFU_API_KEY=${TEST_API_KEY}`,
 				...(options?.canonicalOpenAI === true ? [] : [`OPENAI_API_KEY=${TEST_OPENAI_KEY}`]),
 				`ANTHROPIC_API_KEY=${TEST_ANTHROPIC_KEY}`,
-				...(options?.deepSeekBaseUrl === undefined
-					? []
-					: [
-							"DEEPSEEK_API_KEY=deepseek-test-key",
-							`CHECKFU_DEEPSEEK_BASE_URL=${options.deepSeekBaseUrl}`,
-						]),
 				`OPENROUTER_API_KEY=${TEST_OPENROUTER_KEY}`,
 				...(options?.openRouterBaseUrl === undefined
 					? []
@@ -595,8 +588,6 @@ const startAlchemyDevOnce = async (
 	delete childEnv.CHECKFU_API_KEY
 	delete childEnv.OPENAI_API_KEY
 	delete childEnv.ANTHROPIC_API_KEY
-	delete childEnv.DEEPSEEK_API_KEY
-	delete childEnv.CHECKFU_DEEPSEEK_BASE_URL
 	delete childEnv.OPENROUTER_API_KEY
 	delete childEnv.CLOUDFLARE_AI_API_KEY
 	delete childEnv.CLOUDFLARE_API_KEY

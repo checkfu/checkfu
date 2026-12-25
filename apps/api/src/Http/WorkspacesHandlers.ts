@@ -58,6 +58,7 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 	limits: {
 		requests_per_minute: ws.requests_per_minute,
 		max_running_sessions: ws.max_running_sessions,
+		when_full: ws.queue_when_full === true ? "queue" : "reject",
 	},
 	event_archive_after_turns: ws.event_archive_after_turns,
 	...resourceMetadataFields(ws.metadata_json),
@@ -360,7 +361,8 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							}
 							if (
 								updated.workspace.requests_per_minute !== state.requests_per_minute ||
-								updated.workspace.max_running_sessions !== state.max_running_sessions
+								updated.workspace.max_running_sessions !== state.max_running_sessions ||
+								updated.workspace.queue_when_full !== state.queue_when_full
 							) {
 								yield* appendWorkspaceAudit({
 									workspace_id: params.workspace_id,
@@ -369,6 +371,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 									detail: {
 										requests_per_minute: updated.workspace.requests_per_minute,
 										max_running_sessions: updated.workspace.max_running_sessions,
+										when_full: updated.workspace.queue_when_full ? "queue" : "reject",
 									},
 								})
 							}

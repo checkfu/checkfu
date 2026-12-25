@@ -16,7 +16,7 @@ from contextlib import closing
 from checkfu import Checkfu
 
 with Checkfu() as client:
-    agent = client.agents.create(body={"name": "Reviewer", "model": "gpt-4o-mini"})
+    agent = client.agents.create(body={"name": "Reviewer", "model": "openai/gpt-6-luna"})
     session = client.sessions.create(body={"agent": agent["id"]})
     client.sessions.events.send(session["id"], body={"events": [{
         "type": "user.message",

@@ -55,6 +55,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getMeta: () => call("getMeta", (s) => s.getMeta()),
 			getState: () => call("getState", (s) => s.getState()),
 			getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
+			getSettledSpend: () => call("getSettledSpend", (s) => s.getSettledSpend()),
 			slot: () => call("slot", (s) => s.slot()),
 			failInterruptedTurn: (fence) =>
 				call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
@@ -115,6 +116,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
 			getDetails: () => call("getDetails", (s) => s.getDetails()),
 			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+			selectRuntime: (next) => call("selectRuntime", (s) => s.selectRuntime(next)),
 			putToolConfirmation: (input) =>
 				call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
 			getToolConfirmation: (id) => call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
@@ -201,6 +203,7 @@ export const makeSessionClientFromStores = (
 			getMeta: () => Effect.sync(() => s().getMeta()),
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
+			getSettledSpend: () => Effect.sync(() => s().getSettledSpend()),
 			slot: () => Effect.sync(() => s().slot()),
 			endTurnSegment: (input) => Effect.sync(() => s().endTurnSegment(input)),
 			failInterruptedTurn: (fence) =>
@@ -267,6 +270,7 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => s().applyAction({ type: "tenant_budget_stop" })),
 			getDetails: () => Effect.sync(() => s().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
+			selectRuntime: (next) => Effect.sync(() => s().selectRuntime(next)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
 			callToolUrl: () =>

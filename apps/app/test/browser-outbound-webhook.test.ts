@@ -262,7 +262,6 @@ it.skipIf(!required && !chrome)(
 									await fill("#webhook-destination", "http://hooks.example.com/checkfu")
 									await see("Enter a public HTTPS URL.")
 									await fill("#webhook-description", "Reading list receiver")
-									await click("summary", "Events (choose at least one)")
 									await click("label", "session.status_idled")
 									expect(
 										await evaluate<boolean>(

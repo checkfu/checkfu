@@ -35,6 +35,8 @@ export const ApiAnswer = Schema.Union([
 		message: Schema.String,
 		too_large: Schema.optionalKey(Schema.Literal(true)),
 		reconnect: Schema.optionalKey(Schema.Literal(true)),
+		/** The request did not take effect: it was refused before it was sent, or the API refused its credential. */
+		no_effect: Schema.optionalKey(Schema.Literal(true)),
 	}),
 ])
 export type ApiAnswer = typeof ApiAnswer.Type

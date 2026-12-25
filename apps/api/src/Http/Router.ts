@@ -7,6 +7,7 @@ import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
 import { isObjectUpdating } from "../Placement.ts"
 import { isRuntimeUnreachable } from "../RuntimeCall.ts"
+import { Metrics } from "../Metrics.ts"
 import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -33,6 +34,7 @@ import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
 import { AuthenticationLive } from "./ApiKeyAuth.ts"
+import { ActivityLive } from "./ActivityHandlers.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
@@ -68,6 +70,7 @@ import {
 	RetryHint,
 	errorResponse,
 	randomId,
+	rejectionOf,
 	requestPath,
 } from "./HttpHelpers.ts"
 import type { RetryHintState } from "./HttpHelpers.ts"
@@ -79,11 +82,8 @@ import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { OAuthClientsLive } from "./OAuthClientsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
-import {
-	sessionTokenMethods,
-	sessionTokenPreflight,
-	withSessionTokenCors,
-} from "./SessionTokenCors.ts"
+import { routeMethods, sessionTokenMethods } from "./RouteMethods.ts"
+import { sessionTokenPreflight, withSessionTokenCors } from "./SessionTokenCors.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
 import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
@@ -216,6 +216,7 @@ const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 		BudgetsLive,
 		UsageLive,
 		AuditLive,
+		ActivityLive,
 	]),
 	Layer.provide([
 		WorkspaceScopeLive,
@@ -227,6 +228,7 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 	routes: Layer.Layer<A, E, R>,
 ) {
 	const random = yield* SecureRandom.SecureRandom
+	const metrics = yield* Metrics
 	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION")).pipe(
 		Effect.orDie,
 	)
@@ -297,8 +299,10 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 				const error = Cause.squash(cause)
 				const reason = HttpServerError.isHttpServerError(error) ? error.reason : undefined
 				if (reason?._tag === "RouteNotFound") {
+					const methods = routeMethods(path)
+					const hint = methods.length === 0 ? "" : ` This path takes ${methods.join(", ")}.`
 					return errorResponse(
-						apiError(404, `Route ${request.method} ${path} not found.`, requestId, {
+						apiError(404, `Route ${request.method} ${path} not found.${hint}`, requestId, {
 							code: ERROR_CODES.routeNotFound,
 						}),
 					)
@@ -306,7 +310,14 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 				if (reason?._tag === "RequestParseError") {
 					return errorResponse(
 						reason.reason === "BodyTooLarge"
-							? apiError(413, "Request body is too large.", requestId)
+							? apiError(
+									413,
+									// The cause names the limit of the route that was called.
+									reason.cause instanceof Error
+										? `${reason.cause.message}.`
+										: "Request body is too large.",
+									requestId,
+								)
 							: apiError(400, "Request body must be valid JSON.", requestId),
 					)
 				}
@@ -381,6 +392,12 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 			}),
 			Effect.map((response) =>
 				tokenMethods.includes(request.method) ? withSessionTokenCors(response) : response,
+			),
+			Effect.tap((response) =>
+				Option.match(rejectionOf(response), {
+					onNone: () => Effect.void,
+					onSome: metrics.commandRejected,
+				}),
 			),
 			Effect.annotateLogs(requestLogAnnotations),
 		)
