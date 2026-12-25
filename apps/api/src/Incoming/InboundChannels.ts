@@ -1380,6 +1380,31 @@ const channelObject = Effect.gen(function* () {
 						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
 					)
 			})
+			/** Tells the workspace's webhooks that a sender got an identity; `occasion` tells one link of a sender from the next. */
+			const reportIdentity = Effect.fnUntraced(function* (
+				workspaceId: WorkspaceId,
+				channelId: string,
+				identityId: string,
+				occasion: string | number,
+			) {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const id = yield* sha256Json(digest, [channelId, identityId, occasion])
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
+						event_type: "inbound_channel.identity_created",
+						resource_type: "inbound_channel",
+						resource_id: channelId,
+						workspace_id: workspaceId,
+						occurred_at: yield* Clock.currentTimeMillis,
+						data: { identity_id: identityId },
+					})
+					.pipe(
+						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
+					)
+			})
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
@@ -1474,6 +1499,36 @@ const channelObject = Effect.gen(function* () {
 				return null
 			})
 
+			/** Sends a message; `reads` names the statuses whose answer says whether it was taken. */
+			const sendRequest = Effect.fnUntraced(function* (
+				request: Request,
+				reads: (status: number) => boolean,
+				read: (response: Response) => Promise<boolean>,
+			): Effect.fn.Return<ChannelSendOutcome> {
+				const response = yield* Effect.promise(() =>
+					fetchWithoutRedirect(
+						network,
+						new Request(request, { signal: AbortSignal.timeout(30_000) }),
+					),
+				)
+				if (response === null) {
+					return { status: "uncertain" }
+				}
+				if (reads(response.status)) {
+					return (yield* Effect.promise(() => read(response)))
+						? { status: "sent" }
+						: { status: "refused" }
+				}
+				yield* Effect.promise(
+					() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+				)
+				return channelSendFailure(
+					response.status,
+					response.headers.get("retry-after"),
+					yield* Clock.currentTimeMillis,
+				)
+			})
+
 			const sendWithBearer = Effect.fnUntraced(function* (
 				owned: Binding,
 				source: string,
@@ -1496,31 +1551,15 @@ const channelObject = Effect.gen(function* () {
 				})) {
 					headers.set(name, value)
 				}
-				const response = yield* Effect.promise(() =>
-					fetchWithoutRedirect(
-						network,
-						new Request(request, { headers, signal: AbortSignal.timeout(30_000) }),
-					),
+				const outcome = yield* sendRequest(
+					new Request(request, { headers }),
+					(status) => status !== 401 && status !== 429 && status < 500,
+					read,
 				)
-				if (response === null) {
-					return { status: "uncertain" }
-				}
-				if (response.status === 401) {
+				if (outcome.status === "credential") {
 					bearer = undefined
 				}
-				if (response.status === 401 || response.status === 429 || response.status >= 500) {
-					yield* Effect.promise(
-						() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-					)
-					return channelSendFailure(
-						response.status,
-						response.headers.get("retry-after"),
-						yield* Clock.currentTimeMillis,
-					)
-				}
-				return (yield* Effect.promise(() => read(response)))
-					? { status: "sent" }
-					: { status: "refused" }
+				return outcome
 			})
 			// An identity naming a vault that is no longer active links nobody.
 			const identityFor = Effect.fnUntraced(function* (
@@ -1635,6 +1674,7 @@ const channelObject = Effect.gen(function* () {
 							}),
 						)
 					}
+					yield* reportIdentity(workspaceId, channel.id, stored.id, stored.createdAt)
 					yield* storage.transaction(
 						Effect.gen(function* () {
 							const current = yield* storage.get<ChannelIdentity>(key)
@@ -1978,33 +2018,9 @@ const channelObject = Effect.gen(function* () {
 							...scope,
 						])
 
-			const sendUnsigned = Effect.fnUntraced(function* (
-				request: Request,
-				read: (response: Response) => Promise<boolean>,
-			): Effect.fn.Return<ChannelSendOutcome> {
-				const response = yield* Effect.promise(() =>
-					fetchWithoutRedirect(
-						network,
-						new Request(request, { signal: AbortSignal.timeout(30_000) }),
-					),
-				)
-				if (response === null) {
-					return { status: "uncertain" }
-				}
-				if (response.status === 200) {
-					return (yield* Effect.promise(() => read(response)))
-						? { status: "sent" }
-						: { status: "refused" }
-				}
-				yield* Effect.promise(
-					() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-				)
-				return channelSendFailure(
-					response.status,
-					response.headers.get("retry-after"),
-					yield* Clock.currentTimeMillis,
-				)
-			})
+			// Discord's interaction requests are allowed by the token in their URL.
+			const sendUnsigned = (request: Request, read: (response: Response) => Promise<boolean>) =>
+				sendRequest(request, (status) => status === 200, read)
 
 			const buttonLimits = (owned: Binding, route: NonNullable<ReturnType<typeof replyRoute>>) =>
 				route.form !== null || owned.resource !== undefined
@@ -2363,6 +2379,12 @@ const channelObject = Effect.gen(function* () {
 												paired: true,
 											},
 										}),
+									)
+									yield* reportIdentity(
+										linked.workspaceId,
+										linked.channelId,
+										linked.identityId,
+										key,
 									)
 									yield* storage.put(key, answer)
 								}
@@ -4769,7 +4791,7 @@ const channelObject = Effect.gen(function* () {
 					vaultIds: [...new Set(vaultIds)],
 					createdAt: yield* Clock.currentTimeMillis,
 				}
-				return yield* storage.transaction(
+				const outcome = yield* storage.transaction(
 					Effect.gen(function* () {
 						const key = identityKey(identity.id)
 						if ((yield* binding) === undefined) {
@@ -4782,6 +4804,10 @@ const channelObject = Effect.gen(function* () {
 						return identity
 					}),
 				)
+				if (outcome === identity) {
+					yield* reportIdentity(workspace, owned.channel.id, identity.id, identity.createdAt)
+				}
+				return outcome
 			})
 
 			const createPairingCode = Effect.fnUntraced(function* (

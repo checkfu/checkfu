@@ -16,6 +16,7 @@ import {
 	calibrateDecision,
 	criteriaArtifactRead,
 	decodeAutomationPolling,
+	decodeGraph,
 	encodeAutomationPolling,
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
@@ -70,6 +71,9 @@ import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
+	RUN_IDEM_KEY,
+	RUN_WITH_INPUT_SCOPE,
+	runInputFingerprint,
 	encodeAutomationScheduleJson,
 	parseAutomationScheduleJson,
 	parseRunOutcome,
@@ -84,9 +88,11 @@ import {
 	readAutomationUserState,
 	resetAutomationUserState,
 	toDomainTrigger,
+	withoutRunContents,
+	withoutStepContents,
 	nodeVisitKey,
 } from "../Workflow/AutomationRunRecords.ts"
-import { deterministicScheduleSlotId } from "../Workflow/AutomationStore.ts"
+import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -176,7 +182,6 @@ const MAX_DECISION_LABELS = 500
 const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
-const RUN_IDEM_KEY = "$internal:run_idem"
 
 const AUTOMATION_LIMIT_MESSAGE =
 	"The limit of automations is reached. Archive one to create another."
@@ -294,8 +299,6 @@ const receipt = (id: AutomationId, graphJson: string, run: number) =>
 const decodeRunIdempotencyRecordJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(RunIdempotencyRecordSchema),
 )
-
-const RUN_WITH_INPUT_SCOPE = "run-automation-with-input"
 
 /** Each keyed run's record is its own row, so however many runs follow, a retry finds it. */
 const runIdempotencyKey = (commandId: string): string => `${RUN_IDEM_KEY}:${commandId}`
@@ -639,19 +642,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					continue
 				}
 				seen.add(branchId)
-				const stub = automations.forRun(branchId)
-				const meta = yield* stub.getRun()
+				const { meta, details } = yield* automations.forRun(branchId).getRecord()
 				if (
 					meta === null ||
 					meta.tenantId !== ws ||
 					meta.status === "completed" ||
 					meta.status === "failed" ||
-					meta.status === "cancelled"
+					meta.status === "cancelled" ||
+					details.cancel_requested
 				) {
-					continue
-				}
-				const details = yield* stub.getDetails()
-				if (details.cancel_requested) {
 					continue
 				}
 				const pos = parseRunPosition(details.position_json)
@@ -679,13 +678,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const stub = automations.forRun(raw)
-			const meta = yield* stub.getRun()
+			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const details = yield* stub.getDetails()
-			return { position, meta, details }
+			if (!details.delivery_sealed) {
+				return { position, meta, details }
+			}
+			// sealed first and marked erased last, and v0.0.9 marked a run without removing anything
+			const kept = withoutRunContents(meta, details)
+			return {
+				position,
+				meta: { ...meta, ...kept.meta },
+				details: { ...details, ...kept.details, delivery_erased: true },
+			}
 		})
 
 		type RunRecord = Effect.Success<ReturnType<typeof loadRunRecord>>
@@ -734,7 +740,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { ...run, steps }
 		})
 
-		const readBranchSteps = Effect.fnUntraced(function* (
+		const readBranchSteps = (
+			runId: string,
+			rootDetails: RunRecord["details"],
+			branchId: string,
+			workspaceId: WorkspaceId,
+		) =>
+			findBranchSteps(runId, rootDetails, branchId, workspaceId).pipe(
+				Effect.map((steps) =>
+					rootDetails.delivery_erased ? steps.map(withoutStepContents) : steps,
+				),
+			)
+
+		const findBranchSteps = Effect.fnUntraced(function* (
 			runId: string,
 			rootDetails: RunRecord["details"],
 			branchId: string,
@@ -890,7 +908,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { meta, details } = record
 			const base = yield* expandRun(record)
 			const withRec = yield* withRecoveryCandidate(base, meta, details)
-			const run = yield* withOutputPreviews(withRec)
+			const limited = Option.exists(
+				decodeGraph(meta.graphJson || undefined),
+				(graph) => graph.run_budget_micro_usd !== undefined,
+			)
+			const budget = limited ? yield* automations.forRun(meta.runId).getBudgetUse() : null
+			const run = yield* withOutputPreviews(budget === null ? withRec : { ...withRec, budget })
 			if (branch_id === undefined) {
 				const outcome = parseRunOutcome(meta.outputsJson)
 				const hasStored =
@@ -947,6 +970,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 		})
 
+		const eraseContents = (runId: string): Effect.Effect<void> =>
+			Effect.flatMap(automations.forRun(runId).eraseContents(), (branches) =>
+				Effect.forEach(branches, eraseContents, { discard: true }),
+			)
+
 		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
 			const record = yield* loadRunRecord(raw)
 			const { position, meta, details } = record
@@ -959,7 +987,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (
 				trigger?.delivery === undefined &&
 				!details.delivery_erased &&
-				!run.steps.some((step) => step.stored_output !== undefined) &&
+				run.result === undefined &&
+				!run.steps.some((step) => (step.output ?? step.stored_output) !== undefined) &&
 				!hasStoredBranchOutput &&
 				// what an unjoined branch stored is in the branch's own steps
 				(parseRunPosition(details.position_json).branch_ids ?? []).length === 0
@@ -982,6 +1011,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* recoveryInProgress()
 				}
 			}
+			if (trigger?.parent_run_id !== undefined) {
+				const parentMeta = yield* automations.forRun(trigger.parent_run_id).getRun()
+				// a parent cut after it started this run comes back for its result, and holds a copy until it ends
+				if (parentMeta?.status === "running" || parentMeta?.status === "waiting") {
+					return yield* reject(
+						409,
+						"Wait for the run that started this one to finish before deleting its delivery.",
+					)
+				}
+			}
 			if (outputs !== undefined) {
 				yield* outputs
 					.eraseRun({
@@ -995,11 +1034,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						),
 					)
 			}
-			yield* automations.forRun(raw).patchDetails({
-				delivery_body: null,
-				delivery_sealed: true,
-				delivery_erased: true,
-			})
+			yield* eraseContents(raw)
+			yield* automations.forAutomation(position.id).forgetRunInput(raw)
+			yield* automations.forRun(raw).patchDetails({ delivery_erased: true })
 			yield* patchAutomationStats(automations.forAutomation(position.id), (cur) => ({
 				...cur,
 				delivery_erasure_revision: cur.delivery_erasure_revision + 1,
@@ -1981,6 +2018,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			readonly idempotencyKey: string | undefined
 			readonly scopePrefix: string
 			readonly fingerprint: string
+			/** what v0.0.9 stored for the same request */
+			readonly previousFingerprint?: string
 			readonly graphJson: string
 			/** Starts the run; a keyed start passes its command as the run's slot, so it starts once. */
 			readonly start: (slot: string | null) => ReturnType<typeof executor.startRun>
@@ -1996,7 +2035,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (commandId !== undefined) {
 				const prev = yield* readRunIdempotency(stub, commandId)
 				if (prev !== undefined) {
-					if (prev.fingerprint !== params.fingerprint) {
+					if (
+						prev.fingerprint !== params.fingerprint &&
+						prev.fingerprint !== params.previousFingerprint
+					) {
 						return yield* reusedKey
 					}
 					return receipt(params.id, params.graphJson, prev.run)
@@ -2090,7 +2132,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: RUN_WITH_INPUT_SCOPE,
-				fingerprint: body,
+				fingerprint: yield* Effect.promise(() => runInputFingerprint(body)),
+				previousFingerprint: body,
 				graphJson: config.graphJson,
 				start: (slot) =>
 					executor.startRun({
@@ -2319,12 +2362,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "A recovery was already queued for this run.")
 			}
 			const runRecord = yield* findRunById(source, workspaceId)
-			const point =
-				runRecord.status === "failed"
-					? yield* executor.findRecoverableStep({ run_id: source })
-					: undefined
+			if (runRecord.status !== "failed") {
+				return yield* reject(409, "This run did not fail, so it has no step to recover.")
+			}
+			const point = yield* executor.findRecoverableStep({ run_id: source })
 			if (point === undefined) {
-				return yield* reject(409, "This run has no recoverable failed step.")
+				return yield* reject(
+					409,
+					"This run has no recoverable failed step. Rerun it to run the current workflow again with the same delivery.",
+				)
 			}
 			return yield* queueRunWithIdempotency({
 				id: position.id,
@@ -2713,7 +2759,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("listBatchItems", ({ params, query }) =>
 				Effect.gen(function* () {
-					yield* loadRunRecord(params.automation_run_id)
+					const { details } = yield* loadRunRecord(params.automation_run_id)
 					const stub = automations.forRun(params.automation_run_id)
 					const after = query.page === undefined ? undefined : Number(query.page)
 					if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0)) {
@@ -2728,7 +2774,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						...(after === undefined ? {} : { afterIndex: after }),
 						limit: limit + 1,
 					})
-					const page = items.slice(0, limit)
+					const kept = items.slice(0, limit)
+					const page = details.delivery_sealed ? kept.map(withoutItemContents) : kept
 					const last = page.at(-1)
 					return {
 						data: page.map(({ index, state }) =>

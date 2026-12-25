@@ -243,6 +243,9 @@ export type RefBlob =
 	| { readonly size: number; readonly bytes: Uint8Array }
 	| { readonly size: number; readonly bytes: null; readonly key: string }
 
+/** Where a commit stands against the save that opened a memory: after it, in its history, or before that history began. */
+export type MemoryHistoryPlace = "newer" | "within" | "ended"
+
 /** Immutable commit record linking a tree snapshot to its optional parent commit. */
 export interface CommitRecord {
 	readonly commitId: string
@@ -1402,6 +1405,39 @@ export const makeRepoStore = (
 		return history
 	}
 
+	/**
+	 * Where a commit stands in the history of the memory at `path` created at `since`: `newer` than the
+	 * last save made by then, `within` the history up to that save, or `ended`, when a deletion lies
+	 * between the two.
+	 */
+	const placeInMemoryHistory = (
+		path: string,
+		since: number,
+		commitId: string,
+	): MemoryHistoryPlace => {
+		const touches =
+			"(trim(json_extract(metadata_json, '$.memory_path'), '/') = trim(?, '/') OR message = 'delete /' || trim(?, '/'))"
+		const deletes = "substr(message, 1, 7) = 'delete '"
+		const row = sqlOne(
+			sql,
+			`WITH asked AS (SELECT rowid AS place FROM commits WHERE commit_id = ?),
+			opening AS (SELECT max(rowid) AS place FROM commits WHERE created_at <= ? AND NOT ${deletes} AND ${touches})
+			SELECT asked.place <= opening.place AS reached, EXISTS (
+				SELECT 1 FROM commits WHERE rowid >= asked.place AND rowid < opening.place AND ${deletes} AND ${touches}
+			) AS ended FROM asked, opening`,
+			commitId,
+			since,
+			path,
+			path,
+			path,
+			path,
+		)
+		if (row === undefined || row["reached"] !== 1) {
+			return "newer"
+		}
+		return row["ended"] === 1 ? "ended" : "within"
+	}
+
 	// --- Direct 0-VM File Tools ---
 	const entriesOfRef = (refName: string): ReadonlyArray<TreeEntry> => {
 		const ref = getRef(refName)
@@ -2000,6 +2036,7 @@ export const makeRepoStore = (
 		applyFileChanges,
 		diffCommits,
 		restoreCommit,
+		placeInMemoryHistory,
 		mergeBounds,
 		mergeRef,
 		grepRef,

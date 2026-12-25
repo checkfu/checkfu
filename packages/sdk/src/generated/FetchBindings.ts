@@ -877,7 +877,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries. */
+	/** Remove the trigger body, step outputs of any size, result, batch items, answers to waits, and error messages of a finished run and its inline branches. The run history keeps each step's exit, times, output size, checksum, tokens, cost, and error type. The run can no longer be replayed, resumed, or used for calibration. Reruns, resumed runs, and child runs keep what was copied into them, and each has its own delete. A child run answers 409 until the run that started it has finished. Repeat an interrupted delete to finish it. */
 	deleteDelivery(
 		automationRunId: PromiseOperationTypes["automationRuns.deleteDelivery"]["path"]["automation_run_id"],
 		options?: PromiseRequestOptions<never>,
@@ -9001,7 +9001,7 @@ export type JsonCodingTaskInputInput = {
 	readonly task: string
 	readonly mode: "patch" | "pr"
 	readonly budget_micro_usd: number
-	readonly credential?: string | undefined
+	readonly credential?: JsonSecretInput | undefined
 }
 export type JsonFileOrigin =
 	| { readonly type: "upload" }
@@ -9720,7 +9720,7 @@ export type JsonInputBlockInput = JsonTextBlockInput | JsonImageInputBlockInput
 export type JsonGitHubRepositoryParamsInput = {
 	readonly type: "github_repository"
 	readonly url: string
-	readonly authorization_token?: string | undefined
+	readonly authorization_token?: JsonSecretInput | undefined
 	readonly access?: "read_write" | "read_only" | undefined
 	readonly checkout?:
 		| { readonly type: "branch"; readonly name: string }
@@ -9997,7 +9997,7 @@ export type JsonSessionResourceDeleted = {
 	readonly id: string
 	readonly type: "session_resource_deleted"
 }
-export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token: string }
+export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token: JsonSecretInput }
 export type JsonCreateSessionRunBodyInput = {
 	readonly prompt: string
 	readonly actor?: string | undefined
@@ -10248,6 +10248,7 @@ export type JsonWebhookEventSubscriptionInput =
 	| "file.created"
 	| "file.deleted"
 	| "inbound_channel.delivery_failed"
+	| "inbound_channel.identity_created"
 	| "budget.threshold_reached"
 	| "budget.exceeded"
 	| "webhook.test"
@@ -10856,6 +10857,7 @@ export type JsonWebhookEventType =
 	| "file.created"
 	| "file.deleted"
 	| "inbound_channel.delivery_failed"
+	| "inbound_channel.identity_created"
 	| "budget.threshold_reached"
 	| "budget.exceeded"
 	| "webhook.test"
@@ -11915,6 +11917,11 @@ export interface PromiseOperationTypes {
 				}
 				readonly agent: { readonly id: string; readonly version: number } | null
 				readonly session_id: string | null
+				readonly budget?: {
+					readonly limit_micro_usd: number
+					readonly spent_micro_usd: number
+					readonly unpriced_requests: number
+				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
 				readonly result?: string
@@ -12057,6 +12064,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly agent: { readonly id: string; readonly version: number } | null
 			readonly session_id: string | null
+			readonly budget?: {
+				readonly limit_micro_usd: number
+				readonly spent_micro_usd: number
+				readonly unpriced_requests: number
+			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
 			readonly result?: string
@@ -12967,6 +12979,11 @@ export interface PromiseOperationTypes {
 				}
 				readonly agent: { readonly id: string; readonly version: number } | null
 				readonly session_id: string | null
+				readonly budget?: {
+					readonly limit_micro_usd: number
+					readonly spent_micro_usd: number
+					readonly unpriced_requests: number
+				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
 				readonly result?: string
@@ -13075,6 +13092,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly agent: { readonly id: string; readonly version: number } | null
 			readonly session_id: string | null
+			readonly budget?: {
+				readonly limit_micro_usd: number
+				readonly spent_micro_usd: number
+				readonly unpriced_requests: number
+			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
 			readonly result?: string

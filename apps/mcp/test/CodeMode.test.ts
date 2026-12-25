@@ -308,6 +308,28 @@ describe("Code Mode MCP", () => {
 		})
 	})
 
+	it.each([
+		["vaults_createCredential", {}, "vaults_createConnectSession"],
+		["automation_runs_list", {}, "automationRuns_list"],
+		["agents_createAgent", { method: "GET" }, "agents_getAgent"],
+	])(
+		"says there is no endpoint named %s with %o and lists the nearest",
+		async (query, filters, near) => {
+			const { result } = await callServedTool("search", { query, ...filters, limit: 5 })
+			expect(result.structuredContent).toMatchObject({
+				note: `This search has no endpoint named ${query}. The nearest are listed. Some endpoints exist only in the dashboard, CLI or HTTP API.`,
+				endpoints: expect.arrayContaining([expect.objectContaining({ name: near })]),
+			})
+		},
+	)
+
+	it("adds no note when a search names no endpoint or finds the one it names", async () => {
+		for (const query of ["agents_createAgent", "agents_create", "inbound_bindings", "zzznoentry"]) {
+			const { result } = await callServedTool("search", { query, limit: 1 })
+			expect(result.structuredContent, query).not.toHaveProperty("note")
+		}
+	})
+
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {
 		const names = async (query: string, path_prefix = "") => {
 			const { result } = await callServedTool("search", { query, path_prefix, limit: 10 })

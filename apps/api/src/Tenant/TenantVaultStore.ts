@@ -7,32 +7,10 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { addAfterRow, clampPageLimit, nextRowCursor } from "./TenantPages.ts"
 
 const RECEIPT_TIMEOUT_MS = 30_000
 const MAX_MCP_EVENT_RECONCILIATIONS = 3
-
-const clampLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
-	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
-
-const encodeRowCursor = (createdAt: number, rowid: number): string => `${createdAt}:${rowid}`
-
-const decodeRowCursor = (
-	cursor: string | undefined,
-): { readonly createdAt: number; readonly rowid: number } | null => {
-	if (cursor === undefined || cursor.length === 0) {
-		return null
-	}
-	const sep = cursor.indexOf(":")
-	if (sep <= 0) {
-		return null
-	}
-	const createdAt = Number(cursor.slice(0, sep))
-	const rowid = Number(cursor.slice(sep + 1))
-	if (!Number.isSafeInteger(createdAt) || !Number.isSafeInteger(rowid)) {
-		return null
-	}
-	return { createdAt, rowid }
-}
 
 // --- Vault & Credential Types ---
 
@@ -611,9 +589,8 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		readonly limit?: number
 		readonly page?: string
 	}): TenantVaultPage => {
-		const limit = clampLimit(options.limit)
+		const limit = clampPageLimit(options.limit)
 		const order = options.order ?? "desc"
-		const cur = decodeRowCursor(options.page)
 		const clauses: Array<string> = ["workspace_id = ?"]
 		const bindings: Array<SqlBinding> = [options.workspace_id]
 		if (options.include_archived === true) {
@@ -621,14 +598,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		} else {
 			clauses.push("status = 'active'")
 		}
-		if (cur !== null) {
-			if (order === "asc") {
-				clauses.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			} else {
-				clauses.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			}
-			bindings.push(cur.createdAt, cur.createdAt, cur.rowid)
-		}
+		addAfterRow(clauses, bindings, order, options.page)
 		const dir = order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit + 1)
 		const rows = sqlAll(
@@ -636,16 +606,9 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			`SELECT rowid, id, workspace_id, status, display_name, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE ${clauses.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
 			...bindings,
 		)
-		const hasMore = rows.length > limit
-		const slice = rows.slice(0, limit)
-		const items = slice.map(decodeVaultRow)
-		const lastRow = slice.at(-1)
 		return {
-			data: items,
-			next_page:
-				hasMore && lastRow !== undefined
-					? encodeRowCursor(rowNumber(lastRow, "created_at"), rowNumber(lastRow, "rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeVaultRow),
+			next_page: nextRowCursor(rows, limit, "rowid"),
 		}
 	}
 
@@ -960,9 +923,8 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		readonly limit?: number
 		readonly page?: string
 	}): TenantCredentialPage => {
-		const limit = clampLimit(options.limit)
+		const limit = clampPageLimit(options.limit)
 		const order = options.order ?? "desc"
-		const cur = decodeRowCursor(options.page)
 		const clauses: Array<string> = ["workspace_id = ?", "vault_id = ?"]
 		const bindings: Array<SqlBinding> = [options.workspace_id, options.vault_id]
 		if (options.include_archived === true) {
@@ -970,14 +932,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		} else {
 			clauses.push("status = 'active'")
 		}
-		if (cur !== null) {
-			if (order === "asc") {
-				clauses.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			} else {
-				clauses.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			}
-			bindings.push(cur.createdAt, cur.createdAt, cur.rowid)
-		}
+		addAfterRow(clauses, bindings, order, options.page)
 		const dir = order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit + 1)
 		const rows = sqlAll(
@@ -985,16 +940,9 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			`SELECT rowid, id, workspace_id, vault_id, status, custody, url_claim, auth_json, display_name, metadata_json, created_at, updated_at, archived_at FROM vault_credentials WHERE ${clauses.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
 			...bindings,
 		)
-		const hasMore = rows.length > limit
-		const slice = rows.slice(0, limit)
-		const items = slice.map(decodeCredentialRow)
-		const lastRow = slice.at(-1)
 		return {
-			data: items,
-			next_page:
-				hasMore && lastRow !== undefined
-					? encodeRowCursor(rowNumber(lastRow, "created_at"), rowNumber(lastRow, "rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeCredentialRow),
+			next_page: nextRowCursor(rows, limit, "rowid"),
 		}
 	}
 

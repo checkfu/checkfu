@@ -38,7 +38,8 @@ import {
 	firstWorkspaceStopStep,
 	stopWorkspaceInline,
 } from "../Workspaces/WorkspaceStop.ts"
-import { parsePositionCursor, sameWorkspaceModel } from "../Tenant/TenantControlPlaneStore.ts"
+import { sameWorkspaceModel } from "../Tenant/TenantControlPlaneStore.ts"
+import { parsePositionCursor } from "../Tenant/TenantPages.ts"
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { ApiCaller, CheckfuApi } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"

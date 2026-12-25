@@ -155,9 +155,9 @@ The binding delivers each request straight to the API Worker; `baseURL` still se
 
 ## Secrets
 
-Secret request fields such as a vault credential's `auth.token` take a plain string. The SDK keeps
-the value out of logs and error messages. `secret()` (or `Checkfu.secret()`) is optional: it wraps a
-value you want to pass around without printing it:
+Secret request fields, such as a vault credential's `auth.token` or a repository's
+`authorization_token`, take a plain string. The SDK keeps the value out of logs and error messages.
+`secret()` (or `Checkfu.secret()`) is optional: it wraps a value you want to pass around without printing it:
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -174,8 +174,8 @@ await client.vaults.credentials.create(vault.id, {
 ```
 
 The Promise client refuses an Effect `Redacted` value, and the Effect client one made by another copy of `effect`, with `Expected a string or secret(value) from
-@checkfu/sdk`. On the wire the value is sent as a normal JSON string. A repository's `authorization_token` (in `sessions.create` resources and
-`sessions.resources.update`) is a plain string.
+@checkfu/sdk`. On the wire the value is sent as a normal JSON string. In the Effect client a repository's
+`authorization_token` is a plain string.
 
 ## Files
 

@@ -16,6 +16,7 @@ import type {
 	ApplyFileChangesInput,
 	CommitOutcome,
 	CommitRecord,
+	MemoryHistoryPlace,
 	DiffEntry,
 	DirectoryPage,
 	GcReport,
@@ -111,6 +112,12 @@ export type RepoLineageShape = {
 		limit?: number,
 		beforeCommitId?: string,
 	) => Effect.Effect<ReadonlyArray<CommitRecord>>
+	/** Where a commit stands in the history of the memory at `path` created at `since`. */
+	readonly placeInMemoryHistory: (
+		path: string,
+		since: number,
+		commitId: string,
+	) => Effect.Effect<MemoryHistoryPlace>
 	/** The entry at `path` in the ref's head, or in commit `at` of the ref's history. */
 	readonly entryAtRef: (
 		refName: string,
@@ -337,6 +344,8 @@ export const makeRepoLineageController = (options: {
 			}),
 		listCommitHistory: (refName, limit, beforeCommitId) =>
 			Effect.sync(() => store().listCommitHistory(refName, limit, beforeCommitId)),
+		placeInMemoryHistory: (path, since, commitId) =>
+			Effect.sync(() => store().placeInMemoryHistory(path, since, commitId)),
 		entryAtRef: (refName, path, at) => Effect.sync(() => store().entryAtRef(refName, path, at)),
 		listDirectoryAtRef: (input) => Effect.sync(() => store().listDirectoryAtRef(input)),
 		entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),

@@ -17,6 +17,7 @@ import type {
 	SessionArtifactContent,
 } from "./SessionArtifactTool.ts"
 import type { OutputFiles } from "./SessionOutputs.ts"
+import { answered, failed } from "./ToolText.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
 const MEBIBYTE = 1024 * 1024
@@ -63,13 +64,6 @@ export interface ArtifactToolPorts {
 	) => Promise<SavedSessionArtifact>
 }
 
-const told = (text: string, isError: boolean): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
-	isError,
-})
-
-const refused = (text: string) => told(text, true)
-
 /** A repository's git data is never part of what it publishes, so a save leaves it out. */
 const isGitData = (path: string) => path.split("/").includes(".git")
 
@@ -89,7 +83,7 @@ export const saveArtifact = async (
 ): Promise<WorkspaceToolResult> => {
 	const decoded = decodeArguments(args)
 	if (decoded._tag === "None") {
-		return refused("save_artifact needs a directory, and a name or save_to.")
+		return failed("save_artifact needs a directory, and a name or save_to.")
 	}
 	const { directory: requested } = decoded.value
 	const name = decoded.value.name ?? ""
@@ -97,36 +91,36 @@ export const saveArtifact = async (
 	const target = decoded.value.save_to ?? ""
 	const remove = [...new Set(decoded.value.remove ?? [])]
 	if (target === "" ? name === "" : name !== "" || source !== "") {
-		return refused(
+		return failed(
 			"Give name to save an artifact of this session, or save_to alone to save a mounted artifact's next version.",
 		)
 	}
 	if (target === "" && remove.length > 0) {
-		return refused("remove takes files out of a mounted artifact, so it needs save_to.")
+		return failed("remove takes files out of a mounted artifact, so it needs save_to.")
 	}
 	if (target !== "" && !target.startsWith("/")) {
-		return refused(
+		return failed(
 			"save_to must be the mount path of an attached artifact, for example /mnt/artifacts/notes.",
 		)
 	}
 	if (remove.length > MAX_TOOL_ARTIFACT_FILES || !remove.every(isArtifactPath)) {
-		return refused(
+		return failed(
 			`remove takes up to ${MAX_TOOL_ARTIFACT_FILES} paths inside the artifact, for example notes/old.md.`,
 		)
 	}
 	const saveTo = target === "" ? "" : normalizedPath(target)
 	if (source !== "" && !source.startsWith("/")) {
-		return refused(
+		return failed(
 			"made_from must be the mount path of an attached artifact, for example /mnt/artifacts/document.",
 		)
 	}
 	const madeFrom = source === "" ? "" : normalizedPath(source)
 	if (!requested.startsWith("/")) {
-		return refused("directory must be an absolute path, for example /workspace/site.")
+		return failed("directory must be an absolute path, for example /workspace/site.")
 	}
 	const directory = normalizedPath(requested)
 	if (!isArtifactCaptureDirectory(directory)) {
-		return refused("Choose a directory under /workspace or /mnt/session/outputs.")
+		return failed("Choose a directory under /workspace or /mnt/session/outputs.")
 	}
 	signal?.throwIfAborted()
 	const capture = ports.capture(directory)
@@ -138,15 +132,15 @@ export const saveArtifact = async (
 	})
 	signal?.throwIfAborted()
 	if (found === null) {
-		return refused(`${directory} is not a directory.`)
+		return failed(`${directory} is not a directory.`)
 	}
 	if (found.length > MAX_TOOL_ARTIFACT_ENTRIES) {
-		return refused(`${directory} holds more than ${MAX_TOOL_ARTIFACT_ENTRIES} files and folders.`)
+		return failed(`${directory} holds more than ${MAX_TOOL_ARTIFACT_ENTRIES} files and folders.`)
 	}
 	const paths: Array<string> = []
 	const tooLarge = (path: string) =>
-		refused(`${path} is larger than ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB.`)
-	const tooMuch = refused(
+		failed(`${path} is larger than ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB.`)
+	const tooMuch = failed(
 		`The files total more than ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB.`,
 	)
 	let expected = 0
@@ -157,16 +151,16 @@ export const saveArtifact = async (
 			continue
 		}
 		if (!isArtifactPath(path)) {
-			return refused(`${JSON.stringify(path)} is not a path an artifact can hold. Rename it.`)
+			return failed(`${JSON.stringify(path)} is not a path an artifact can hold. Rename it.`)
 		}
 		if (type === "dir") {
 			continue
 		}
 		if (type !== "file") {
-			return refused(`${path} is not a regular file. Remove it or save a different directory.`)
+			return failed(`${path} is not a regular file. Remove it or save a different directory.`)
 		}
 		if (!isFileName(path.slice(path.lastIndexOf("/") + 1))) {
-			return refused(`${JSON.stringify(path)} is not a path an artifact can hold. Rename it.`)
+			return failed(`${JSON.stringify(path)} is not a path an artifact can hold. Rename it.`)
 		}
 		if (size > MAX_TOOL_ARTIFACT_FILE_BYTES) {
 			return tooLarge(path)
@@ -178,12 +172,12 @@ export const saveArtifact = async (
 		paths.push(path)
 	}
 	if (paths.length === 0 && madeFrom === "" && saveTo === "") {
-		return refused(
+		return failed(
 			`${directory} holds no files${leftOutGit ? " besides .git, which is left out" : ""}.`,
 		)
 	}
 	if (paths.length > MAX_TOOL_ARTIFACT_FILES) {
-		return refused(
+		return failed(
 			`${paths.length} files; an artifact saved here holds at most ${MAX_TOOL_ARTIFACT_FILES}.`,
 		)
 	}
@@ -201,17 +195,17 @@ export const saveArtifact = async (
 	const orderedPaths = paths.toSorted()
 	const both = remove.find((path) => paths.includes(path))
 	if (both !== undefined) {
-		return refused(`${both} is in both ${directory} and remove. Choose one.`)
+		return failed(`${both} is in both ${directory} and remove. Choose one.`)
 	}
 	if (madeFrom !== "" && orderedPaths.length > 0) {
 		signal?.throwIfAborted()
 		const source = await ports.checkSource(madeFrom, orderedPaths).catch(() => null)
 		signal?.throwIfAborted()
 		if (source === null) {
-			return refused("Checking the source artifact failed; try again.")
+			return failed("Checking the source artifact failed; try again.")
 		}
 		if (!source.ok) {
-			return refused(source.message)
+			return failed(source.message)
 		}
 	}
 	let toSave: ReadonlyArray<string> = orderedPaths
@@ -221,7 +215,7 @@ export const saveArtifact = async (
 		for (const path of orderedPaths) {
 			const bytes = await read(path, MAX_TOOL_ARTIFACT_FILE_BYTES)
 			if (bytes === null) {
-				return refused(`${path} could not be read.`)
+				return failed(`${path} could not be read.`)
 			}
 			if (bytes.byteLength > MAX_TOOL_ARTIFACT_FILE_BYTES) {
 				return tooLarge(path)
@@ -236,10 +230,10 @@ export const saveArtifact = async (
 		const checked = await ports.checkUpdate(saveTo, files, remove).catch(() => null)
 		signal?.throwIfAborted()
 		if (checked === null) {
-			return refused("Checking the mounted artifact failed; try again.")
+			return failed("Checking the mounted artifact failed; try again.")
 		}
 		if (!checked.ok) {
-			return refused(checked.message)
+			return failed(checked.message)
 		}
 		toSave = checked.changed
 		outdated = checked.outdated
@@ -250,7 +244,7 @@ export const saveArtifact = async (
 		signal?.throwIfAborted()
 		const bytes = await read(path, MAX_TOOL_ARTIFACT_FILE_BYTES)
 		if (bytes === null) {
-			return refused(`${path} could not be read.`)
+			return failed(`${path} could not be read.`)
 		}
 		if (bytes.byteLength > MAX_TOOL_ARTIFACT_FILE_BYTES) {
 			return tooLarge(path)
@@ -262,10 +256,10 @@ export const saveArtifact = async (
 		const saved = await ports.saveFile({ directory, path }, bytes).catch(() => null)
 		signal?.throwIfAborted()
 		if (saved === null) {
-			return refused(`Saving ${path} failed; try again.`)
+			return failed(`Saving ${path} failed; try again.`)
 		}
 		if (!saved.ok) {
-			return refused(saved.message)
+			return failed(saved.message)
 		}
 		entries.push({ path, file_id: saved.file_id })
 	}
@@ -277,14 +271,14 @@ export const saveArtifact = async (
 	).catch(() => null)
 	if (artifact === null) {
 		signal?.throwIfAborted()
-		return refused("Saving the artifact failed; try again.")
+		return failed("Saving the artifact failed; try again.")
 	}
 	if (!artifact.ok) {
-		return refused(artifact.message)
+		return failed(artifact.message)
 	}
 	const files = `${artifact.file_count} ${artifact.file_count === 1 ? "file" : "files"}${leftOutGit ? "; .git was left out" : ""}`
 	const saved = saveTo === "" ? JSON.stringify(name) : saveTo
-	return told(
+	return answered(
 		`${
 			artifact.changed
 				? `Saved ${saved} as artifact ${artifact.artifact_id}, version ${artifact.version}, with ${files}.`
@@ -294,6 +288,5 @@ export const saveArtifact = async (
 				? ""
 				: ` Another session replaced or removed these files after your copy was made, and its change was kept: ${outdated.join(", ")}. Read them at ${saveTo} before you change them.`
 		}`,
-		false,
 	)
 }
