@@ -143,3 +143,37 @@ it("creates a key limited to the scopes typed, and shows each key's scopes (KIR-
 		{ name: "Watcher", scopes: ["sessions:read", "agents:read"] },
 	])
 })
+
+it("says that a key may exist when the answer to its creation was lost, but not when it was refused", async () => {
+	let lost = true
+	const keys = [key("key_0001", "Deploy bot")]
+	stubApi(({ method }) => {
+		if (method === "GET") {
+			return { body: { data: keys.toReversed(), next_page: null } }
+		}
+		if (lost) {
+			keys.push(key("key_0002", "CI runner"))
+			throw new TypeError("Failed to fetch")
+		}
+		return {
+			status: 400,
+			body: { error: { type: "invalid_request_error", message: "Unknown scope." } },
+		}
+	})
+	const page = await mountView("/api-keys", (container) =>
+		BrowserHost.mountEffect(ApiKeys, Effect.succeed({}), container),
+	)
+	await page.findByText("Deploy bot")
+	await click(page.getByRole("button", { name: "Create API key" }))
+	const name = page.getByLabelText<HTMLInputElement>("Name")
+	await type(name, "CI runner")
+	await submit(name.closest("form"))
+	await page.findByText(/The key may exist without having shown its secret/u)
+	await page.findByRole("button", { name: "Archive CI runner" })
+	expect(name.value).toBe("CI runner")
+
+	lost = false
+	await submit(name.closest("form"))
+	await page.findByText("Unknown scope.")
+	expect(page.queryByText(/The key may exist/u)).toBeNull()
+})
