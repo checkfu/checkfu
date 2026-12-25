@@ -2694,7 +2694,8 @@ FROM session_meta WHERE id=1`,
 
 	const enqueueRunSummary = (
 		run: SessionRunRecord,
-		settling: { readonly timing: HarnessTurnTiming | undefined } | "corrected",
+		timing: HarnessTurnTiming | undefined,
+		corrected = false,
 	): void => {
 		const meta = sqlOne(
 			sql,
@@ -2713,18 +2714,6 @@ FROM session_meta WHERE id=1`,
 			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			run.turn,
 		)
-		const costMicroUsd = spent === undefined ? 0 : rowNumber(spent, "cost")
-		const unpricedRequests = spent === undefined ? 0 : rowNumber(spent, "unpriced")
-		const timing = settling === "corrected" ? undefined : settling.timing
-		if (settling === "corrected") {
-			// An earlier summary that is tried again later would put the old cost back.
-			sql.exec(
-				"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.costMicroUsd', ?, '$.unpricedRequests', ?) WHERE kind = 'run_summary' AND json_extract(payload_json, '$.turn') = ?",
-				costMicroUsd,
-				unpricedRequests,
-				run.turn,
-			)
-		}
 		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
 		const sessionId = rowString(meta, "session_id")
 		const candidate = runHandoffCandidate(run)
@@ -2747,8 +2736,8 @@ FROM session_meta WHERE id=1`,
 					run.error === null
 						? null
 						: (Option.getOrUndefined(decodeErrorType(run.error.payloadJson))?.error.type ?? null),
-				costMicroUsd,
-				unpricedRequests,
+				costMicroUsd: spent === undefined ? 0 : rowNumber(spent, "cost"),
+				unpricedRequests: spent === undefined ? 0 : rowNumber(spent, "unpriced"),
 				inputTokens: usage?.input_tokens ?? 0,
 				outputTokens: usage?.output_tokens ?? 0,
 				toolCalls: run.toolCallCount,
@@ -2758,7 +2747,7 @@ FROM session_meta WHERE id=1`,
 				firstToolMs: timing?.first_tool_ms ?? null,
 				...(candidate === undefined ? {} : { handoffCandidate: candidate }),
 				actor: run.actor ?? null,
-				...(settling === "corrected" ? { corrected: true } : {}),
+				...(corrected ? { corrected } : {}),
 			} satisfies SessionRunSummaryOutboxPayload,
 			settledBy.createdAt,
 		)
@@ -2776,7 +2765,7 @@ FROM session_meta WHERE id=1`,
 		}
 		const run = summarizeTurn(turn)
 		if (run.status === "settled") {
-			enqueueRunSummary(run, { timing })
+			enqueueRunSummary(run, timing)
 			sql.exec(
 				"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 				turn,
@@ -3758,10 +3747,10 @@ FROM session_meta WHERE id=1`,
 			const { state } = transition
 			const turnOpen =
 				settled.turn === state.turn && (state.status === "running" || state.status === "paused")
-			if (settled.turn <= state.turn && !turnOpen) {
+			if (settled.turn <= state.turn && !turnOpen && !isContextChangeRequest(settled.request_id)) {
 				const run = getRun(settled.turn)
 				if (run?.status === "settled") {
-					enqueueRunSummary(run, "corrected")
+					enqueueRunSummary(run, undefined, true)
 				}
 			}
 			return { settledAt, transition }
