@@ -13,6 +13,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const decodeAssertion = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -162,7 +163,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Chat agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Chat agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Chat environment" }),
 				api.createResource("/v1/vaults", { display_name: "Chat vault" }),
 			])
