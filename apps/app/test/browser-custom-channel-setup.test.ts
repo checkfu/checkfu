@@ -29,6 +29,7 @@ it.skipIf(!required && !chrome).each([
 			path,
 			identity_id: "workspace-one",
 			senders: { type: "listed", ids: [author] },
+			agent_updates: "follow",
 			bot_user_id: "workspace-one",
 			agent_id: "agt_channel",
 			environment_id: "env_channel",

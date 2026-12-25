@@ -53,6 +53,7 @@ it.skipIf(!required && !chrome)(
 			path: `/v1/incoming/${id}`,
 			agent_id: agent.id,
 			environment_id: environment.id,
+			agent_updates: "follow",
 			bot_user_id: agent.id,
 		}
 		let writes = 0

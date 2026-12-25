@@ -1634,6 +1634,59 @@ it("keeps omitted networking and reviews explicit networking changes and Agent n
 		),
 	))
 
+it("names each Agent whose model retires, in the plan and when it applies, and still applies", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write } = project
+				yield* standardProject(project)
+				const asked: Array<string> = []
+				const answering = (retirement: Readonly<Record<string, string | boolean>> | null) => ({
+					interceptFetch: async (
+						next: (request: Request) => Promise<Response>,
+						request: Request,
+					) => {
+						const { pathname } = new URL(request.url)
+						if (!pathname.startsWith("/v1/models/")) {
+							return next(request)
+						}
+						const id = decodeURIComponent(pathname.slice("/v1/models/".length))
+						asked.push(id)
+						return retirement === null
+							? Response.json({ type: "error" }, { status: 400 })
+							: Response.json({ type: "model", id, ...retirement })
+					},
+				})
+				const dated = { retires_on: "2027-03-14", replaced_by: "gpt-6" }
+				const planned = yield* apply(
+					[reporter, cloud],
+					["--dry-run"],
+					answering({ ...dated, usable: true }),
+				)
+				expect(planned.exitCode).toBe(0)
+				expect(planned.stderr.trim()).toBe(
+					`./${reporter}: ${model} retires on 2027-03-14. Use gpt-6 instead.`,
+				)
+				expect(asked).toEqual([model])
+
+				const applied = yield* apply(
+					[reporter, cloud],
+					["--yes"],
+					answering({ ...dated, usable: false, unusable_reason: "model_retired" }),
+				)
+				expect(applied.exitCode).toBe(0)
+				expect(applied.stderr.trim()).toBe(
+					`./${reporter}: ${model} retired on 2027-03-14 and is refused now. Use gpt-6 instead.`,
+				)
+
+				yield* write(reporter, agentSource("Renamed"))
+				expect(rows(yield* apply([reporter], ["--yes"], answering(null)))[0]).toMatchObject({
+					action: "update",
+				})
+			}),
+		),
+	))
+
 const atAutomationCapacity = () =>
 	Response.json(
 		{
@@ -2015,10 +2068,15 @@ it.each([
 				Effect.gen(function* () {
 					const { apply, readLock } = project
 					yield* standardProject(project)
+					const readsModel = (request: Request) =>
+						request.method === "GET" && new URL(request.url).pathname.startsWith("/v1/models/")
 					let id: string | undefined
 					const interrupted = yield* apply([source], ["--yes"], {
 						interceptFetch: async (next, request) => {
 							const created = await next(request)
+							if (readsModel(request)) {
+								return created
+							}
 							expect(created.status).toBe(201)
 							id = ((await created.json()) as { id: string }).id
 							const removed = await next(
@@ -2038,7 +2096,9 @@ it.each([
 					const methods: Array<string> = []
 					const replayed = yield* apply([source], ["--yes"], {
 						interceptFetch: async (next, request) => {
-							methods.push(request.method)
+							if (!readsModel(request)) {
+								methods.push(request.method)
+							}
 							const response = await next(request)
 							if (request.method === "POST") {
 								expect(response.status).toBe(201)

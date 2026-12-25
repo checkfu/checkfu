@@ -1,4 +1,4 @@
-import { inboundChannelsRevoke } from "@checkfu/sdk/fetch"
+import { inboundChannelsRevoke, inboundChannelsUpdate } from "@checkfu/sdk/fetch"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, ButtonLink, Callout } from "@checkfu/ui/controls"
@@ -12,8 +12,8 @@ import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import { fillSteps, registrationLabel } from "../channel-setup.ts"
-import type { AgentChannel } from "../effect-ui/ChannelData.ts"
 import {
+	AgentChannel,
 	channelEntryArgs,
 	GetAgentChannel,
 	GetChannelEntry,
@@ -65,6 +65,8 @@ const Message = UiSchema.TaggedEnum({
 	Retry: {},
 	Revoke: {},
 	Revoked: {},
+	SetUpdates: { updates: AgentChannel.fields.agent_updates },
+	Updated: {},
 	Failed: { error: Schema.String },
 })
 
@@ -88,6 +90,27 @@ class RevokeChannel extends Command.Service<RevokeChannel>()("dashboard/RevokeAg
 			try {
 				await apiRequest(inboundChannelsRevoke, { path: { channel_id: id }, signal })
 				return Message.Revoked()
+			} catch (error) {
+				return Message.Failed({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+class SetAgentUpdates extends Command.Service<SetAgentUpdates>()("dashboard/SetAgentUpdates", {
+	args: { id: Schema.String, updates: AgentChannel.fields.agent_updates },
+	success: Message,
+	invalidates: ({ id }) => [GetAgentChannel.entry({ id })],
+}) {
+	static readonly layer = this.toLayer(({ id, updates }) =>
+		Effect.promise(async (signal) => {
+			try {
+				await apiRequest(inboundChannelsUpdate, {
+					path: { channel_id: id },
+					body: { agent_updates: updates },
+					signal,
+				})
+				return Message.Updated()
 			} catch (error) {
 				return Message.Failed({ error: errorMessage(error) })
 			}
@@ -163,6 +186,13 @@ export const ChannelDetail = Html.component({
 						),
 			Retry: ($) => $.run(ReloadChannel.make({ id: $.props.id })),
 			Revoked: ($) => $.run(Navigate.make({ href: $.props.back, replace: true })),
+			SetUpdates: ($, { updates }) =>
+				$.model.busy
+					? $.model
+					: $.evolve({ busy: true, error: null }).run(
+							SetAgentUpdates.make({ id: $.props.id, updates }),
+						),
+			Updated: ($) => $.evolve({ busy: false }),
 			Failed: ($, { error }) => $.evolve({ busy: false, confirm: false, error }),
 		},
 		view: (h, model) => {
@@ -238,6 +268,7 @@ export const ChannelDetail = Html.component({
 							`The last delivery failed${failure.why === undefined ? "" : `: ${failure.why}`}. `,
 							h.time.attr("datetime", failure.created_at).children(timeAgo(failure.created_at)),
 						]),
+				pending ? null : agentUpdates(h, channel, model.busy || model.confirm),
 				channel.receiver_url === undefined
 					? null
 					: h.div.attrs(sx(styles.panel)).children(
@@ -317,8 +348,40 @@ export const ChannelDetail = Html.component({
 			WatchFirstMessage.layer,
 			ReloadChannel.layer,
 			RevokeChannel.layer,
+			SetAgentUpdates.layer,
 		]),
 	)
+
+/** What open conversations run once the agent has a newer version, and the last one that could not move there. */
+function agentUpdates(h: Html.H<typeof Message.Type>, channel: AgentChannel, busy: boolean) {
+	const follows = channel.agent_updates === "follow"
+	const refused = channel.refused_agent_update
+	const href = `/sessions/${encodeURIComponent(refused?.session_id ?? "")}`
+	return h.div.attrs({ "aria-labelledby": "channel-updates", ...sx(styles.panel) }).children(
+		h.h2.attr("id", "channel-updates").attrs(sx(ui.label)).children("Agent versions"),
+		h.p
+			.attrs(sx(ui.hint))
+			.children(
+				follows
+					? "Open conversations move to the agent's current version before their next message."
+					: "Open conversations stay on the version they started with. New ones start on the current version.",
+			),
+		refused === undefined
+			? null
+			: Callout(h, "error", [
+					`A conversation could not move. ${refused.message} `,
+					routeLink(h, href, Message.Navigate({ href }))
+						.attrs(sx(ui.underlined))
+						.children("Open session"),
+				]),
+		h.div.attrs(sx(styles.row)).children(
+			Button(h, { size: "sm", variant: "outline" })
+				.disabled(busy)
+				.on("click", Message.SetUpdates({ updates: follows ? "keep" : "follow" }))
+				.children(follows ? "Keep open conversations on their version" : "Follow the agent"),
+		),
+	)
+}
 
 /** The three steps that make a pending channel's app and finish the channel with it. */
 function pendingSetup(
