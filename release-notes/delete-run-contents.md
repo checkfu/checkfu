@@ -8,6 +8,6 @@ Runs started from this one, such as a rerun, a resumed run or a child run, keep 
 
 For a run started with an `Idempotency-Key`, a digest of the input is kept, so the same request still answers with the same run.
 
-Breaking: deleting a run's delivery now also removes the run's result, small step outputs, batch items, answers to waits and error messages. Read what you need before you delete. For a child run, the delete answers 409 until the run that started it has finished.
+Breaking: deleting a run's delivery removes the run's result, step outputs of any size, batch items, answers to waits and error messages. Read what you need before you delete. For a child run, the delete answers 409 until the run that started it has finished.
 
 Config changes: none
