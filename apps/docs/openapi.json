@@ -43641,7 +43641,7 @@
 													"additionalProperties": false
 												}
 											],
-											"description": "Match an event by event_type, such as user.message, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
+											"description": "Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
 										},
 										"created_at": {
 											"type": "string"
@@ -43759,7 +43759,7 @@
 												"additionalProperties": false
 											}
 										],
-										"description": "Match an event by event_type, such as user.message, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
+										"description": "Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
 									}
 								},
 								"required": ["agent_id", "name", "matcher"],
@@ -43879,7 +43879,7 @@
 																"additionalProperties": false
 															}
 														],
-														"description": "Match an event by event_type, such as user.message, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
+														"description": "Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
 													},
 													"created_at": {
 														"type": "string"

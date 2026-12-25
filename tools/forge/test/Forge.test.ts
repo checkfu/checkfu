@@ -15,6 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { AutomationHttpPolling } from "@checkfu/sdk/AutomationPolling"
 import { RunGoalConfig } from "@checkfu/sdk/RunGoal"
 import { parse } from "@cloudflare/forge"
 import type { Json } from "@cloudflare/forge"
@@ -26,6 +27,7 @@ import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "../src/ApplySchemas.ts"
 import { generateCliFiles } from "../src/CliTransformer.ts"
+import { numberMinimums } from "../src/JsonShapes.ts"
 import { generateDocsTables, sessionFilterTable } from "../src/DocsTables.ts"
 import { REPO_ROOT, runGenerate, runGenerateCommand } from "../src/Generate.ts"
 import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
@@ -2268,8 +2270,9 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("shows how to write a JSON flag whose objects need a type", () => {
+		const openApi = exportDeterministicOpenApiJson()
 		const commands =
-			generateCliFiles(parse(exportDeterministicOpenApiJson())).find(
+			generateCliFiles(parse(openApi), numberMinimums(openApi)).find(
 				(file) => file.path === "Commands.ts",
 			)?.content ?? ""
 		const helpOf = (command: string, flag: string): string => {
@@ -2288,6 +2291,13 @@ describe("Cloudflare Forge pipeline", () => {
 			{ type: "event", event_type: "<event_type>" },
 			{ type: "output", path: ["<path>"], value: "<value>" },
 		])
+		const pollingInterval = Schema.Struct({
+			every_seconds: AutomationHttpPolling.fields.every_seconds,
+		})
+		const polling = shapesIn(helpOf("automations create", "polling")).map((shape) =>
+			Schema.decodeSync(Schema.fromJsonString(pollingInterval))(shape),
+		)
+		expect(polling).toEqual([{ every_seconds: 60 }, { every_seconds: 60 }])
 		expect(shapesIn(helpOf("automations update", "schedule"))).toEqual([
 			'{"type":"cron"}',
 			'{"type":"once","at":"<at>"}',
