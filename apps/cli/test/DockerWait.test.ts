@@ -15,7 +15,8 @@ import { serve } from "../src/SelfHosted/Serve.ts"
 
 /**
  * A docker whose containers are files. `docker run` of a name with a `stuck-` file makes the
- * container and never returns, also not on SIGTERM; `docker rm` of it fails.
+ * container and never returns, also not on SIGTERM; `docker rm` of it fails. With a `conflict`
+ * file, Docker holds a name that `docker inspect` does not show yet.
  */
 const FAKE_DOCKER = `#!/bin/sh
 cd "$(dirname "$0")" || exit 1
@@ -23,11 +24,12 @@ echo "$*" >> calls
 for last; do :; done
 case "$1" in
 inspect)
-	[ -e "made-$last" ] && echo true && exit 0
+	[ ! -e conflict ] && [ -e "made-$last" ] && echo true && exit 0
 	echo "error: no such container: $last" >&2
 	exit 1 ;;
 run)
 	name=$4
+	[ -e conflict ] && echo "docker: Error response from daemon: Conflict. The container name is in use" >&2 && exit 125
 	if [ -e pull ]; then
 		echo "Unable to find image 'sandbox:test' locally" >&2
 		sleep 3
@@ -169,7 +171,12 @@ describe("a Docker command that does not return", () => {
 				])
 				expect(results.map(([id]) => id)).toEqual(["b", "c", "a"])
 				expect(results[2]?.[1]).toEqual({
-					error: expect.stringContaining(`Docker did not finish docker run of ${stuck}`),
+					error: expect.stringMatching(
+						new RegExp(
+							`Docker did not finish docker run of ${stuck} .*run \`docker pull\` first`,
+							"u",
+						),
+					),
 				})
 				expect(logged.join("\n")).toContain(`Docker has not finished docker run of ${stuck}`)
 			}).pipe(Effect.provide(NodeServices.layer)),
@@ -189,6 +196,23 @@ describe("a Docker command that does not return", () => {
 			expect(existsSync(file(`made-${name}`))).toBe(true)
 			expect(runs(name)).toBe(2)
 		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live(
+		"leaves a container that is still replaced after a start that found its name in use",
+		() =>
+			Effect.gen(function* () {
+				const name = "checkfu-env_1-ses_a"
+				writeFileSync(file(`stuck-${name}`), "")
+				const machines = yield* makeMachines
+				yield* Effect.flip(machines.start("ses_a"))
+				rmSync(file(`stuck-${name}`))
+				writeFileSync(file("conflict"), "")
+				expect((yield* machines.start("ses_a")).exitCode).toBe(125)
+				rmSync(file("conflict"))
+				expect((yield* machines.start("ses_a")).exitCode).toBe(0)
+				expect(runs(name)).toBe(3)
+			}).pipe(Effect.provide(NodeServices.layer)),
 	)
 
 	it.live("is not given up while it pulls an image, which the runner names at once", () =>

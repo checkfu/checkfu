@@ -76,7 +76,7 @@ export const waitForDocker = <A, E>(
 				yield* Effect.sleep(limit)
 				if (!pulling && !pulled) {
 					return yield* new MachineFailed({
-						message: `Docker did not finish ${command} within ${Duration.format(limit)}. Check that Docker answers on the runner's machine.`,
+						message: `Docker did not finish ${command} within ${Duration.format(limit)}. Check that Docker answers on the runner's machine.${args[0] === "run" ? " If the image is still being downloaded, run `docker pull` first." : ""}`,
 					})
 				}
 			}

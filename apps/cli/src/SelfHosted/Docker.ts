@@ -522,8 +522,11 @@ export const dockerMachines = (options: {
 					),
 					Effect.onExit((exit) => {
 						if (Exit.isSuccess(exit)) {
+							if (exit.value.exitCode !== 0) {
+								return afterRemoval(session)
+							}
 							abandoned.delete(session)
-							return exit.value.exitCode === 0 ? Effect.void : afterRemoval(session)
+							return Effect.void
 						}
 						abandoned.add(session)
 						return docker(["rm", "-f", container]).pipe(
@@ -625,11 +628,13 @@ export const dockerMachines = (options: {
 		const removeOutdated = Effect.flatMap(
 			listOwn(["-a", "--format", `{{.ID}} {{.Label "${MOUNTS_LABEL}"}}`]),
 			(lines) =>
-				removeContainers(
-					lines.flatMap((line) => {
+				Effect.forEach(
+					lines,
+					(line) => {
 						const [id = "", digest = ""] = line.split(" ")
-						return digest === mountsDigest ? [] : [id]
-					}),
+						return digest === mountsDigest ? Effect.void : removeContainers([id])
+					},
+					{ discard: true },
 				),
 		)
 
