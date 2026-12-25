@@ -14,8 +14,8 @@ import type { CustodySql } from "./SecretCustody.ts"
 import type { CallerClaims } from "@checkfu/pi/mcp"
 
 export const CALLER_SIGNING_KEYS = "caller-signing-keys"
-export const CALLER_TOKEN_ISSUER = "checkfu"
-export const CALLER_TOKEN_LIFETIME_SECONDS = 120
+const CALLER_TOKEN_ISSUER = "checkfu"
+const CALLER_TOKEN_LIFETIME_SECONDS = 120
 const KEY_SIGNS_FOR_MS = 30 * 24 * 60 * 60 * 1000
 const KEY_PUBLISHED_FOR_MS = KEY_SIGNS_FOR_MS + 7 * 24 * 60 * 60 * 1000
 

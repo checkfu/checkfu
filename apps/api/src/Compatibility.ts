@@ -13,6 +13,7 @@ export const TRACE_SAMPLING_RATE = 1
 export const runsFromSource = (moduleUrl: string): boolean =>
 	new URL(moduleUrl).pathname.endsWith(".ts")
 
+/** @public */
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",
 	maxDelay: "24 hours",

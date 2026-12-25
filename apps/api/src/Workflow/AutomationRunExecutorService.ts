@@ -29,7 +29,7 @@ export interface StartAutomationRunInput {
 	readonly platform_origin?: PlatformAutomationOrigin
 }
 
-export interface PlatformEventInput {
+interface PlatformEventInput {
 	readonly workspaceId: WorkspaceId
 	readonly eventId: string
 	readonly eventType: string

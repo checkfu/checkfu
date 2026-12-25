@@ -26,7 +26,7 @@ export const MAX_DEP_CACHE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 /** Maximum bytes accepted on `PUT /repo/blobs/:sha256`. */
 export const MAX_REPO_BLOB_UPLOAD_BYTES = MAX_BLOB_BYTES
 /** Maximum bytes of a blob upload that declares no length, which is held in memory to be stored. */
-export const MAX_UNDECLARED_BLOB_UPLOAD_BYTES = 16 * 1024 * 1024
+const MAX_UNDECLARED_BLOB_UPLOAD_BYTES = 16 * 1024 * 1024
 /** Maximum bytes accepted on `POST /repo/blobs/check`. */
 export const MAX_BLOBS_CHECK_BODY_BYTES = 1 * 1024 * 1024
 /** Maximum SHA-256 digests accepted in a single `POST /repo/blobs/check` payload. */
@@ -43,7 +43,7 @@ const utf8Decoder = new TextDecoder()
 const utf8Encoder = new TextEncoder()
 
 /** Deploy setting that turns off saving workspaces through the machine's workspace agent. */
-export const WORKSPACE_AGENT_SAVES_ENV = "CHECKFU_WORKSPACE_AGENT_SAVES"
+const WORKSPACE_AGENT_SAVES_ENV = "CHECKFU_WORKSPACE_AGENT_SAVES"
 
 /** Whether workspaces save through the workspace agent into their session's repository (default on). */
 export const workspaceAgentSaves = Config.withDefault(

@@ -63,7 +63,7 @@ Checkfu enforces actual settled spend with three hard guards:
 
 A message that was waiting when a limit stopped the turn keeps waiting. Raising the limit, or pausing the budget, does not start it: send another message, and the next turn gets both when they are from the same [`actor`](/concepts/sessions#actors). Another sender's message starts the waiting turn and runs in the one after it.
 
-Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 minutes, or the Agent's `turn_timeout_seconds`. See [Limits](/reference/limits#sessions).
+Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 minutes, or the Agent's `max_tool_calls_per_turn` and `turn_timeout_seconds`. See [Limits](/reference/limits#sessions).
 
 ### Budgets vs. Session spend cap
 
@@ -86,8 +86,10 @@ Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and l
 <CodeGroup>
 
 ```ts TypeScript
-const usage = await client.usage.list({ group_by: "model", from: "2026-12-01T00:00:00Z" })
-console.log(usage.totals, usage.groups)
+const usage = await client.get("/v1/usage", {
+	query: { group_by: "model", from: "2026-12-01T00:00:00Z" },
+})
+console.log(usage)
 ```
 
 ```sh curl

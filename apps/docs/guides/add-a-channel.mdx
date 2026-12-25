@@ -170,7 +170,7 @@ const pending = await client.inboundChannels.create({
 // Open pending.setup.manifest.create_url, create and install the app, store its bot token, then:
 
 const channel = await client.inboundChannels.update(pending.id, {
-	credential: { vault_id: vault.id, credential_id: botCredential.id },
+	credential: { vault_id: vault.id, credential_id: credential.id },
 	signing_secret: secret(process.env.SLACK_SIGNING_SECRET!),
 })
 ```

@@ -97,6 +97,9 @@ jobs:
 
   test-packages:
     name: test (${{ matrix.leg.name }})
+    # Behind the checks that decide most merges, so that those reach a runner first.
+    needs: [static, typecheck]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
