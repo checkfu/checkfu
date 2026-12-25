@@ -203,7 +203,12 @@ import {
 import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
 import { MCP_TURN_KEY } from "../src/Pi/Admission.ts"
 import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
-import { mcpCallScope, NO_CREDENTIAL } from "../src/Pi/PiMcpTypes.ts"
+import {
+	CALLER_NOT_NAMED,
+	CALLER_TOKEN_HEADER,
+	mcpCallScope,
+	NO_CREDENTIAL,
+} from "../src/Pi/PiMcpTypes.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { turnCallLog } from "../src/Pi/PiTurnCalls.ts"
 import { makePiSession } from "../src/Pi/Session.ts"
@@ -1927,6 +1932,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 		mcpFetch: typeof fetch = makeFakeMcpFetch(),
 		fakeDo = makeTestObjectState(name),
 	) => {
+		const signed: Array<string | undefined> = []
 		const session = await Effect.runPromise(
 			makePiSession({
 				state: fakeDo.state,
@@ -1953,12 +1959,17 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 						admittedTurn,
 						agentTools,
 						fetch: mcpFetch,
+						signCaller: async ({ actor }) => {
+							signed.push(actor)
+							return `signed-for-${actor}`
+						},
 					})
 				},
 			}),
 		)
 		return {
 			fakeDo,
+			signed,
 			run: (
 				turn: number,
 				own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp" | "builtins"> = {},
@@ -1991,7 +2002,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 
 	const pingServers = () => {
 		const listing = makeFakeMcpFetch()
-		const counted = { pings: 0 }
+		const counted = { pings: 0, callers: [] as Array<string | null> }
 		const mcpFetch: typeof fetch = async (input, init) => {
 			const body = typeof init?.body === "string" ? init.body : "{}"
 			const { id, method } = JSON.parse(body) as { readonly id?: number; readonly method?: string }
@@ -1999,6 +2010,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 				return listing(input, init)
 			}
 			counted.pings += 1
+			counted.callers.push(new Headers(init?.headers).get(CALLER_TOKEN_HEADER))
 			return Response.json({
 				jsonrpc: "2.0",
 				id,
@@ -2090,6 +2102,55 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 			const waits = await run(5, naming([server("docs", "always_ask")]))
 			expect(waits.ok).toBe("paused")
 			expect(counted.pings).toBe(2)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("signs a tool call only for the person who asked this turn", async () => {
+		const { counted, mcpFetch } = pingServers()
+		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
+		const ping = pinging(script)
+		const read: Array<string> = []
+		const { fakeDo, run, signed } = await turnSession(
+			"sess_turn_caller",
+			async (...call) => {
+				read.push(JSON.stringify(call[1].messages.at(-1)))
+				return ping(...call)
+			},
+			{},
+			mcpFetch,
+		)
+		const docs = server("docs", "always_allow")
+		const notes = server("notes", "always_allow")
+		const askedBy = (actor: string) => {
+			const named = naming([docs, notes])
+			return {
+				...named,
+				mcp: {
+					...named.mcp,
+					servers: [{ ...docs.binding, caller_token: true as const }, notes.binding],
+					caller: { workspace_id: "wksp_1", agent_id: "agent_1", actor },
+				},
+			}
+		}
+		try {
+			expect((await run(1, askedBy("alice"))).ok).toBe(true)
+			expect(counted.callers).toEqual(["signed-for-alice"])
+
+			expect((await run(2)).ok).toBe(true)
+			expect(read.at(-1)).toContain(CALLER_NOT_NAMED)
+			expect(signed).toEqual(["alice"])
+			expect(counted.callers).toEqual(["signed-for-alice"])
+
+			script.called = "mcp__notes__ping"
+			expect((await run(3)).ok).toBe(true)
+			expect(counted.callers).toEqual(["signed-for-alice", null])
+
+			script.called = "mcp__docs__ping"
+			expect((await run(4, askedBy("bob"))).ok).toBe(true)
+			expect(signed).toEqual(["alice", "bob"])
+			expect(counted.callers).toEqual(["signed-for-alice", null, "signed-for-bob"])
 		} finally {
 			fakeDo.close()
 		}
