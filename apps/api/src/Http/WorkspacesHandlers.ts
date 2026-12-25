@@ -190,7 +190,10 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 					}
 					return null
 				}
-				const model = yield* validateExecution(asked, id, { autoResolveCredential: true })
+				const model = yield* validateExecution(asked, id, {
+					autoResolveCredential: true,
+					named: current === null ? [] : [current.id],
+				})
 				return {
 					id: ConcreteModelId.make(model.id),
 					provider_credential_id: model.provider_credential_id ?? null,

@@ -137,8 +137,8 @@ const isListedByRouter = (router: string, { provider, model }: ModelRetirement):
 		: getCloudflareAiGatewayCatalogIndex().has(model)
 
 /**
- * The retirement a new agent is refused with: the model's own, or, for a model that the gateway or OpenRouter no
- * longer lists, the one its vendor published. Sessions already on such a model go on, because neither names a day.
+ * The retirement a new agent is refused with: the model's own, or, for a model that the gateway's or OpenRouter's list
+ * does not have, the one its vendor published. Sessions already on such a model go on, because neither names a day.
  */
 export const modelRetirementForNewAgents = (
 	requestedModelId: string,

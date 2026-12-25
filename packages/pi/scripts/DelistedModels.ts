@@ -78,6 +78,12 @@ export const readDelistedModels = (
 			]
 		}),
 	)
+	for (const [provider, models] of delisted) {
+		const added = Object.keys(models).filter((id) => saved[provider]?.[id] === undefined)
+		if (added.length > 0) {
+			process.stdout.write(`Left the list of ${provider}, and kept: ${added.join(", ")}\n`)
+		}
+	}
 	writeFileSync(SAVED, `${JSON.stringify(Object.fromEntries(delisted), null, "\t")}\n`, "utf8")
 	return delisted
 }
