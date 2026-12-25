@@ -29,6 +29,10 @@ const WebhookSigningSecret = Component.lazy("WebhookSigningSecret", () =>
 	import("./WebhookSigningSecret.ts").then(({ WebhookSigningSecret }) => WebhookSigningSecret),
 )
 
+const WebhookEventsEditor = Component.lazy("WebhookEventsEditor", () =>
+	import("./WebhookEventsEditor.ts").then(({ WebhookEventsEditor }) => WebhookEventsEditor),
+)
+
 const styles = stylex.create({
 	root: { display: "contents" },
 	section: { display: "flex", flexDirection: "column", rowGap: space.lg },
@@ -336,6 +340,9 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedRetryReceipt: {},
 	ClickedEditDestination: {},
 	ClickedCancelDestination: {},
+	ClickedEditEvents: {},
+	ClosedEvents: {},
+	SavedEvents: {},
 	ChangedEditedDestination: { value: Schema.String },
 	SubmittedDestination: {},
 	SavedDestination: {},
@@ -553,6 +560,7 @@ export const Webhooks = Html.component({
 			}),
 		),
 		destinationSaved: Schema.Boolean,
+		editingEvents: Schema.Boolean,
 		deletion: Deletion,
 		deletionError: Schema.NullOr(Schema.String),
 		rotation: Rotation,
@@ -624,6 +632,7 @@ export const Webhooks = Html.component({
 			deliveryActionError: null,
 			editingDestination: null,
 			destinationSaved: false,
+			editingEvents: false,
 			deletion: "closed",
 			deletionError: null,
 			rotation: "closed",
@@ -786,6 +795,10 @@ export const Webhooks = Html.component({
 					destinationSaved: false,
 				})
 			},
+			ClickedEditEvents: ($) => $.evolve({ editingEvents: true, destinationSaved: false }),
+			ClosedEvents: ($) => $.evolve({ editingEvents: false }),
+			SavedEvents: ($) =>
+				$.evolve({ editingEvents: false }).run(ReloadWebhook.make({ target: $.props })),
 			ClickedCancelDestination: ($) =>
 				$.model.editingDestination?.saving === true
 					? $.model
@@ -893,6 +906,7 @@ export const Webhooks = Html.component({
 				deliveryActionError,
 				editingDestination,
 				destinationSaved,
+				editingEvents,
 				deletion,
 				deletionError,
 				rotation,
@@ -1013,7 +1027,8 @@ export const Webhooks = Html.component({
 					rotationNeedsTab(rotation) ||
 					deliveryAction !== null ||
 					deletion !== "closed" ||
-					editingDestination !== null
+					editingDestination !== null ||
+					editingEvents
 				const editedUrl =
 					editingDestination === null ? null : parsePublicHttpsWebhookUrl(editingDestination.value)
 				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
@@ -1120,6 +1135,27 @@ export const Webhooks = Html.component({
 									.attrs({ "aria-label": "Receives", ...sx(styles.section) })
 									.children(
 										h.h2.attrs(sx(ui.medium)).children("Receives"),
+										editingEvents
+											? WebhookEventsEditor(h, {
+													key: props.endpoint,
+													props: { endpoint: props.endpoint, events: details.eventTypes },
+													onEmit: {
+														Saved: () => WebhooksMessage.SavedEvents(),
+														Closed: () => WebhooksMessage.ClosedEvents(),
+													},
+													fallback: (result) =>
+														AsyncResult.isFailure(result)
+															? Callout(h, "error", [
+																	"Could not load the event list. Reload the page and try again.",
+																])
+															: Loading(h, "Loading events…"),
+												})
+											: h.div.children(
+													Button(h, { variant: "outline", size: "sm" })
+														.disabled(busy)
+														.on("click", WebhooksMessage.ClickedEditEvents())
+														.children("Edit events"),
+												),
 										h.dl
 											.attrs(sx(styles.facts, ui.body))
 											.children(

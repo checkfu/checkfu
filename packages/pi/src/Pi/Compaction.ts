@@ -457,7 +457,7 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 								const now = api.now()
 								const userText = buildCompactionUserPrompt(input, compaction.instructions)
 								const request = {
-									[compactionRequest]: true,
+									[compactionRequest]: compaction.reason === "manual" ? "idle" : "turn",
 									messages: [
 										{
 											role: "system",
@@ -475,7 +475,7 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 											timestamp: now,
 										},
 									],
-								} satisfies Context & { [compactionRequest]: true }
+								} satisfies Context & { [compactionRequest]: "idle" | "turn" }
 								const response = await api.models.completeSimple(model, request, {
 									cacheRetention: "none",
 									maxTokens,

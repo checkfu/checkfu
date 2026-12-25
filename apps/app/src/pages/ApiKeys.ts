@@ -1,4 +1,5 @@
 import { apiKeysArchive, apiKeysCreate, apiKeysList } from "@checkfu/sdk/fetch"
+import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
 import { MAX_API_KEY_NAME_LENGTH } from "@checkfu/sdk/Schemas"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
@@ -184,7 +185,11 @@ class CreateApiKey extends Command.Service<CreateApiKey>()("dashboard/CreateApiK
 				return Message.FailedCreate({
 					message: isSignedOut(error)
 						? "Your session expired. Sign in again to create this key."
-						: errorMessage(error),
+						: error instanceof ApiError &&
+							  error.status >= 400 &&
+							  !isTransientHttpStatus(error.status)
+							? errorMessage(error)
+							: `${errorMessage(error)} The key may exist without having shown its secret. If it is in the list, archive it before you create another.`,
 					forbidden: failure(error) === "forbidden",
 				})
 			}
