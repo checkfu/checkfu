@@ -1914,19 +1914,21 @@ it("keeps idempotency conflicts pending and records a successful create receipt 
 			Effect.gen(function* () {
 				yield* write(reporter, agentSource("Reporter"))
 				const conflict = yield* apply([reporter], ["--yes"], {
-					interceptFetch: async () =>
-						Response.json(
-							{
-								type: "error",
-								error: {
-									type: "conflict_error",
-									code: "idempotency_key_reused",
-									message: "The key has a conflicting request.",
-								},
-								request_id: "req_test",
-							},
-							{ status: 409 },
-						),
+					interceptFetch: async (next, request) =>
+						request.method === "GET"
+							? next(request)
+							: Response.json(
+									{
+										type: "error",
+										error: {
+											type: "conflict_error",
+											code: "idempotency_key_reused",
+											message: "The key has a conflicting request.",
+										},
+										request_id: "req_test",
+									},
+									{ status: 409 },
+								),
 				})
 				expect(conflict.exitCode).toBe(CONFLICT_EXIT_CODE)
 				expect(yield* readLock).toMatchObject({
@@ -2075,7 +2077,7 @@ it.each([
 					const interrupted = yield* apply([source], ["--yes"], {
 						interceptFetch: async (next, request) => {
 							const created = await next(request)
-							if (readsModel(request)) {
+							if (request.method === "GET") {
 								return created
 							}
 							expect(created.status).toBe(201)
@@ -2292,7 +2294,10 @@ it("clears a replayed create rejected before any agent was created", () =>
 			Effect.gen(function* () {
 				yield* write(reporter, "name: Reporter\nmodel: unsupported-fixture\n")
 				const interrupted = yield* apply([reporter], ["--yes"], {
-					interceptFetch: () => Promise.reject(new Error("Connection lost before send.")),
+					interceptFetch: (next, request) =>
+						request.method === "GET"
+							? next(request)
+							: Promise.reject(new Error("Connection lost before send.")),
 				})
 				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
 				expect(yield* readLock).toHaveProperty("pending_creates")
