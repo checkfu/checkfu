@@ -167,10 +167,6 @@ export const commitOutcome = (
 export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
 	`blobs/${tenantId}/${lineageId}/${sha256}`
 
-/** Builds the R2 object key for a per-session dependency cache archive. */
-export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
-	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
-
 /** Storage adapter used by `RepoStore` for durable blob persistence in R2. */
 export interface RepoR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
