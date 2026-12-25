@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite"
 import * as Schema from "effect/Schema"
 import {
 	AutomationId,
+	Judgment,
 	SessionInputsUnresolved,
 	WorkflowHttp,
 	WorkflowHttpRefused,
@@ -299,6 +300,7 @@ const makeIsolatedExecutor = (
 	harness?: Harness["Service"],
 	/** what answers the run's HTTP steps */
 	http?: WorkflowHttp["Service"],
+	judgment?: Judgment["Service"],
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
@@ -321,6 +323,7 @@ const makeIsolatedExecutor = (
 				sessionRunnerLayer,
 				...(harness === undefined ? [SessionInputsUnresolved] : []),
 				...(http === undefined ? [] : [Layer.succeed(WorkflowHttp, http)]),
+				...(judgment === undefined ? [] : [Layer.succeed(Judgment, judgment)]),
 				SecureRandom.layerWebCrypto,
 			]),
 		)
@@ -347,6 +350,7 @@ const withExecutor = (
 		readonly client?: AutomationClientService
 		readonly harness?: Harness["Service"]
 		readonly http?: WorkflowHttp["Service"]
+		readonly judgment?: Judgment["Service"]
 	} = {},
 ): Promise<void> =>
 	Effect.runPromise(
@@ -357,6 +361,7 @@ const withExecutor = (
 					readNow,
 					options.harness,
 					options.http,
+					options.judgment,
 				)
 				cluster.setDriver(iso.executor)
 				yield* body(iso).pipe(
@@ -2399,6 +2404,95 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 					expect(listed?.finished_at).toBeGreaterThan(sentAt)
 				}),
 			{ harness },
+		)
+	})
+
+	it("returns from a ring while a revision's turn runs, and keeps count of the attempts", async () => {
+		let clockMs = 1_700_008_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_revised")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Revised", {
+			start: "draft",
+			nodes: {
+				draft: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_pieces", version: 1 },
+					environment_id: "env_pieces",
+					prompt: "Write the draft.",
+					criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
+					then: { done: null, not_met: "done", needs_action: null, error: null },
+				},
+				done: { type: "end", result: "{{nodes.draft.output.text}}" },
+			},
+		})
+		const revise = Promise.withResolvers<void>()
+		let turns = 0
+		let judged = 0
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: () =>
+				Effect.promise(async () => {
+					turns += 1
+					const turn = turns
+					if (turn > 1) {
+						await revise.promise
+					}
+					return {
+						thinking: null,
+						text: `Draft ${turn}`,
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		const judgment: Judgment["Service"] = {
+			ask: () => Effect.die("Unexpected question"),
+			askMany: () =>
+				Effect.sync(() => {
+					judged += 1
+					return { probabilities: { ready: [0.05] } }
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+					const { run_id } = yield* startByHand(iso.executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					const ring = () =>
+						Effect.promise(() => {
+							clockMs += 2000
+							return controller.fireAlarm(clockMs)
+						}).pipe(Effect.andThen(Effect.sleep("10 millis")))
+					for (let piece = 0; piece < 20 && turns < 2; piece += 1) {
+						yield* ring()
+					}
+					yield* ring()
+					expect(controller.store.getRun()?.status).toBe("running")
+					revise.resolve()
+					for (
+						let piece = 0;
+						piece < 20 && controller.store.getRun()?.status === "running";
+						piece += 1
+					) {
+						yield* ring()
+					}
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "Draft 2",
+					})
+					expect(parseRunProgress(controller.store.getDetails().progress_json).steps).toMatchObject(
+						[
+							{ node: "draft", exit: "not_met", criteria: [{ attempt: 1 }, { attempt: 2 }] },
+							{ node: "done" },
+						],
+					)
+					expect([turns, judged]).toEqual([2, 2])
+				}),
+			{ harness, judgment },
 		)
 	})
 
