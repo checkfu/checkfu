@@ -180,8 +180,10 @@ With a cloud browser, tabs and cookies persist across calls until ten minutes of
 Mint a short-lived live view URL for a human to watch or interact with the active tab (returns `409` before the first page opens or after close):
 
 ```ts
-const { url, expires_at } = await client.sessions.browser.createLiveView(sessionId)
+const { url, expires_at, tabs } = await client.sessions.browser.createLiveView(sessionId)
 ```
+
+`tabs` lists every open tab with its `page_url`, `title` and its own live view `url`, so an app can offer the others. The first is the one the top-level `url` shows. Each of these links lets whoever holds it use the browser: do not store them or show them to the agent.
 
 ## MCP tools
 
