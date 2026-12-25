@@ -524,7 +524,7 @@ export default OutboxCrashWorker.make(
 						{
 							kind: "session",
 							workspace_id: "ws_ending",
-							include_archived: false,
+							include_archived: true,
 							agent_id: null,
 							statuses: ["terminated"],
 							order: "desc",

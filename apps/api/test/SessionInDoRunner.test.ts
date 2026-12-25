@@ -1416,7 +1416,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							text: "one",
 						})
 						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
-						void controller.fireAlarm(now() + 3000)
+						void controller.fireAlarm(now() + 3000).catch(() => {})
 						const recorded = Effect.gen(function* () {
 							const runs = yield* tenantMem.service
 								.forTenant(WORKSPACE_ID)
