@@ -13239,7 +13239,9 @@ const sessionsForkCommand = CommandMake(
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagWithDescription(
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -13269,7 +13271,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

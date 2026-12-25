@@ -137142,7 +137142,7 @@
 						}
 					}
 				},
-				"description": "Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+				"description": "Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 				"summary": "Fork a session",
 				"requestBody": {
 					"content": {
@@ -137154,7 +137154,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991,
-										"description": "Optional event sequence number at which to branch the forked session."
+										"description": "Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork."
 									},
 									"title": {
 										"anyOf": [
