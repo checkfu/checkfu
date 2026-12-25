@@ -52,6 +52,39 @@ Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib
 
 The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number; without it the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` with `client.sessions.events.list(session_id, params={"limit": 1, "order": "desc"})`, send the message, then stream with that `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
+## Wait for a run
+
+`client.sessions.runs.create` with `"wait": True` sends a prompt to a Session and returns the run when it has ended. A run that failed, was refused or ran out of time raises nothing. Check it before you use its text:
+
+```python
+from checkfu import Checkfu
+
+def answered(run):
+    return (
+        run["status"] == "completed"
+        and run["stop_reason"]["type"] != "refusal"
+        # Only for a run with output_schema or verify.
+        and (run["output_grade"] is None or run["output_grade"]["status"] == "valid")
+        and (run["verification"] is None or run["verification"]["status"] == "passed")
+    )
+
+with Checkfu() as client:
+    agent = client.agents.create(body={"name": "Reporter", "model": "openai/gpt-6-luna"})
+    session = client.sessions.create(body={"agent": agent["id"]})
+    run = client.sessions.runs.create(session["id"], body={"prompt": "Say hello.", "wait": True})
+    print(run["text"] if answered(run) else ("No answer:", run["status"], run["stop_reason"], run["error"]))
+```
+
+`client.runs.create` runs one prompt on a Session that is deleted afterwards. With `answered` from above:
+
+```python
+with Checkfu() as client:
+    run = client.runs.create(body={"agent": agent["id"], "prompt": "Say hello.", "timeout_ms": 60_000})
+    print(run["text"] if answered(run) else ("No answer:", run["status"], run["stop_reason"], run["error"]))
+```
+
+Both wait 30 seconds unless you set `timeout_ms`, up to 120,000. After that the first returns a run that is still `queued` or `running` and goes on: read it again with `client.sessions.runs.retrieve(session_id, run_id)`. The second stops its run, with the status `stopped` and an `error` of type `timeout`. `client.agents.message` waits for a run too, but its result has no `stop_reason`, so it cannot show a refusal: its status is `completed`.
+
 ## Local tools
 
 `client.run_with_local_tools(session_id, prompt, tools)` sends a prompt, follows its turn to the end and answers the agent's [custom tool](/concepts/tools) calls with functions of your program. The agent must declare each tool: the model does not see one that only `tools` holds. `tools` maps its name to a function that takes the call's input.
@@ -75,8 +108,13 @@ with Checkfu() as client:
     })
     session = client.sessions.create(body={"agent": agent["id"]})
     result = client.run_with_local_tools(session["id"], "Where is order 1042?", {"lookup_order": lookup_order})
-    print(result.stop_reason, result.text)
+    if result.stop_reason == "end_turn":
+        print(result.text)
+    else:
+        print("No answer:", result.stop_reason)
 ```
+
+A turn that failed or was refused raises nothing: `stop_reason` says how it ended, such as `retries_exhausted` or `refusal`.
 
 The result also has `tool_runs`, each call with its output. A function returns text or anything JSON can hold, and what it returns past 16,384 characters is cut. An exception it raises is sent to the agent as the call's error. On `AsyncCheckfu` a function may be `async`; `Checkfu` refuses one with a `TypeError`.
 
