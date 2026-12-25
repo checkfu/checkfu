@@ -28,9 +28,15 @@ import * as Predicate from "effect/Predicate"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { Connection } from "../Connection/Connection.do.ts"
-import { CustodyCipher, canSealCustody, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
+import {
+	CustodyCipher,
+	canSealCustody,
+	holderSweep,
+	rewrapCustodyValue,
+} from "../Connection/CustodyCipher.ts"
 import type {
 	CustodyCipherService,
+	CustodyHolderSweep,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "../Connection/CustodyCipher.ts"
@@ -120,17 +126,12 @@ import type {
 	WorkspacePreparation,
 	WorkspaceRestore,
 } from "./WorkspaceShapes.ts"
+import { makeMachineMounts } from "./MachineMounts.ts"
 import {
-	decodePersistedMountState,
-	encodePersistedMountState,
-	hasMaterializedMounts,
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
-	materializeSandboxMounts,
-	syncMemoryMountsBack,
 	withNotSavedMemory,
 } from "./MountMaterializer.ts"
-import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
@@ -207,8 +208,6 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
-const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean =>
-	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
 const LAST_COMMAND_TURN = "last-command-turn"
 /** The outputs a machine held when it went to sleep, so listing them again does not start it. */
 const SLEEPING_OUTPUTS = "sleeping-outputs"
@@ -216,7 +215,6 @@ const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
 const GIT_IDENTITY = "git-identity"
 const readGitIdentity = Schema.decodeUnknownOption(AgentGitIdentity)
-const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
 const AWAKE_MACHINE = "awake-machine"
@@ -295,25 +293,6 @@ export const rewrapPlaintextRepositoryTokens = (
 	canSealCustody(cipher)
 		? rewrapWorkspaceRepositoryTokens(kv, sessionId, cipher, "seal")
 		: { updated: 0, skipped: 0, locked: 0 }
-
-export const readPersistedMountState = (kv: WorkspaceKvStore) =>
-	decodePersistedMountState(kv.get<unknown>(MOUNT_STATE))
-
-export const writePersistedMountState = (
-	kv: WorkspaceKvStore,
-	materialized: boolean,
-	snapshot: SandboxMountSnapshot | undefined,
-): void => {
-	if (!materialized && (snapshot === undefined || snapshot.memoryStores.length === 0)) {
-		kv.delete(MOUNT_STATE)
-		return
-	}
-	kv.put(MOUNT_STATE, encodePersistedMountState(materialized, snapshot))
-}
-
-export const clearPersistedMountState = (kv: WorkspaceKvStore): void => {
-	kv.delete(MOUNT_STATE)
-}
 
 // A dependency archive is stored in parts of this size, one held in memory at a time.
 const DEP_CACHE_PART_BYTES = 8 * 1024 * 1024
@@ -496,7 +475,7 @@ export interface SessionWorkspaceShape {
 	readonly configureStorage: (scope: WorkspaceStorageConfig) => Effect.Effect<void>
 	readonly rewrapRepositoryTokens: (
 		direction: CustodyRewrapDirection,
-	) => Effect.Effect<CustodyRewrapResult>
+	) => Effect.Effect<CustodyHolderSweep>
 	readonly discard: (sessionId: string) => Effect.Effect<void>
 }
 
@@ -1325,51 +1304,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
-				const prepareMachineMounts = async (
-					signal?: AbortSignal,
-				): Promise<SandboxMountSnapshot | undefined> => {
-					const plan = await runPromise(
-						loadSessionMountPlan(artifacts, memory),
-						signal === undefined ? undefined : { signal },
-					)
-					const hasAny = hasMaterializedMounts(plan)
-					const currentState = readPersistedMountState(storage.kv)
-					if (!hasAny && !currentState.materialized) {
-						return undefined
-					}
-					await machine.setUp(signal)
-					if (signal?.aborted === true) {
-						return undefined
-					}
-					const snapshot = await machine.inMachine(
-						(sandbox) =>
-							materializeSandboxMounts(sandbox, {
-								...plan,
-								...(currentState.materialized ? { cleanMissing: true } : {}),
-							}),
-						signal,
-						{ internal: true },
-					)
-					writePersistedMountState(storage.kv, hasAny, snapshot)
-					return snapshot
-				}
-				const syncActiveMemoryMounts = async (
-					snapshot: SandboxMountSnapshot | undefined,
-					signal?: AbortSignal,
-				): Promise<ReadonlyArray<string>> => {
-					if (snapshot === undefined || !hasWritableMemory(snapshot) || !machine.engaged()) {
-						return []
-					}
-					const report = await machine.inMachine(
-						(sandbox) =>
-							syncMemoryMountsBack(sandbox, snapshot, makeSessionMemoryWriteBack(memory)),
-						signal,
-						{ internal: true, passive: true },
-					)
-					const currentState = readPersistedMountState(storage.kv)
-					writePersistedMountState(storage.kv, currentState.materialized, report.nextSnapshot)
-					return report.notSaved
-				}
+				const machineMounts = makeMachineMounts({
+					kv: storage.kv,
+					load: (signal) => runPromise(loadSessionMountPlan(artifacts, memory), { signal }),
+					setUp: machine.setUp,
+					engaged: machine.engaged,
+					inMachine: machine.inMachine,
+					memory: makeSessionMemoryWriteBack(memory),
+				})
 
 				const runBash = async (
 					input: unknown,
@@ -1381,30 +1323,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
 						)
 					}
-					let snapshot: SandboxMountSnapshot | undefined
-					try {
-						snapshot = await prepareMachineMounts(signal)
-						const mounted = snapshot
-						return await commandThenMemory(
-							() =>
-								machine.command(
-									["bash", "-c", decoded.value.command],
-									{
-										cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
-										seconds: decoded.value.timeout ?? BASH_SECONDS,
-									},
+					const { command, cwd = WORKING_DIRECTORY, timeout = BASH_SECONDS } = decoded.value
+					return machineMounts
+						.use(signal, async (unsaved) =>
+							withNotSavedMemory(
+								await commandThenMemory(
+									() => machine.command(["bash", "-c", command], { cwd, seconds: timeout }, signal),
+									async (result) =>
+										withNotSavedMemory(result, await machineMounts.saveAndTell(signal)),
 									signal,
 								),
-							async (result) =>
-								withNotSavedMemory(result, await syncActiveMemoryMounts(mounted, signal)),
-							signal,
+								unsaved,
+							),
 						)
-					} catch (error) {
-						if (snapshot !== undefined && !signal.aborted) {
-							await syncActiveMemoryMounts(snapshot).catch(() => undefined)
-						}
-						return failed(messageOf(error))
-					}
+						.catch((error: unknown) => failed(messageOf(error)))
 				}
 
 				const awakeMachine = () => storage.kv.get<AwakeMachine>(AWAKE_MACHINE)
@@ -1676,10 +1608,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								capture: (directory) => on.capture(directory, signal),
 								saveFile: (capturePath, bytes) =>
 									askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
-								send: (conversationId, text, files) =>
-									askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text, files), {
-										signal,
-									}),
+								send: (conversationId, text, files, takeReplies) =>
+									askApi(
+										api.sessionChannelMessage(
+											sessionId,
+											turn,
+											conversationId,
+											text,
+											files,
+											...(takeReplies ? ([true] as const) : []),
+										),
+										{ signal },
+									),
 							}),
 						).catch((error: unknown) =>
 							failed(
@@ -1767,16 +1707,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					sleepAfter(Duration.millis(machine.sleepRetryMs(machineSize().idleMs))),
 				)
 				const sleepNow = async (): Promise<boolean> => {
-					await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot).catch(
-						(error: unknown) => {
-							void runPromise(
-								Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
-							)
-						},
-					)
+					await machineMounts.save().catch((error: unknown) => {
+						void runPromise(
+							Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
+						)
+					})
 					const slept = await machine.sleep()
 					if (slept) {
-						clearPersistedMountState(storage.kv)
+						machineMounts.forget()
 						storage.kv.delete(AWAKE_MACHINE)
 						if (waking().length > 0) {
 							await runPromise(checkWakesAfter(0))
@@ -1793,15 +1731,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					signal: AbortSignal,
 					message?: string,
 				): Promise<void> => {
-					await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot, signal).catch(
-						(error: unknown) => {
-							if (!signal.aborted) {
-								void runPromise(
-									Effect.logWarning("Memory mount sync failed at checkpoint", sessionId, error),
-								)
-							}
-						},
-					)
+					await machineMounts.save(signal).catch((error: unknown) => {
+						if (!signal.aborted) {
+							void runPromise(
+								Effect.logWarning("Memory mount sync failed at checkpoint", sessionId, error),
+							)
+						}
+					})
 					await saveLocalFiles(turn, message)
 					await machine.checkpoint(signal, message)
 					await recordCommit(turn, signal)
@@ -2454,7 +2390,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 					rewrapRepositoryTokens: (
 						direction: CustodyRewrapDirection,
-					): Effect.Effect<CustodyRewrapResult> =>
+					): Effect.Effect<CustodyHolderSweep> =>
 						Effect.sync(() =>
 							storage.transactionSync(() => {
 								const result = rewrapWorkspaceRepositoryTokens(
@@ -2466,7 +2402,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								if (direction !== "open") {
 									tokensRewrapped = true
 								}
-								return result
+								return holderSweep(cipher, result)
 							}),
 						),
 					discard: (discarded: string) =>
@@ -2477,7 +2413,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								)
 							}
 							storage.kv.put(DISCARDED, true)
-							clearPersistedMountState(storage.kv)
+							machineMounts.forget()
 							fence.stop()
 							yield* idle
 								.cancel(SLEEP)

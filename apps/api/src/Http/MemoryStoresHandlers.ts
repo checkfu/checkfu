@@ -512,6 +512,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 								MemoryStoreNotFound: () =>
 									reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
 								MemoryVersionNotFound: () => reject(404, `Memory version ${target} not found.`),
+								MemoryStoreBusy: () =>
+									reject(
+										409,
+										"The memory store changed too often to redact this version. Try again.",
+									),
 							}),
 						)
 					if (latest?.commitId === target) {

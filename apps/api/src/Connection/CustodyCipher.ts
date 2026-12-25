@@ -21,6 +21,8 @@ export interface CustodyCipherService {
 	readonly seal: (plaintext: string, aad: string) => string
 	readonly open: (stored: string, aad: string) => CustodyOpenResult
 	readonly isSealed: (stored: string) => boolean
+	/** Tells keys apart without giving them away: the same for two ciphers that seal with the same key. */
+	readonly activeKeyId?: () => string
 }
 
 const sealCapabilities = new WeakMap<CustodyCipherService, () => boolean>()
@@ -160,7 +162,18 @@ export const makeAesGcmCustodyCipher = (options: {
 		return { ok: false, reason: "locked" }
 	}
 	return withCustodySealCapability(
-		{ seal, open, isSealed: isAesGcmSealed },
+		{
+			seal,
+			open,
+			isSealed: isAesGcmSealed,
+			activeKeyId: () =>
+				keyBuffers[0] === undefined
+					? "none"
+					: createHash("sha256")
+							.update("checkfu.custody.id.v1:")
+							.update(keyBuffers[0])
+							.digest("hex"),
+		},
 		() => mode !== "decrypt_only" && keyBuffers.length > 0,
 	)
 }
@@ -187,18 +200,48 @@ export interface CustodyRewrapResult {
 	readonly locked: number
 }
 
+/** Raise it with every sweep step added, so a holder still on code without that step is told apart. */
+const SWEEP_STEPS = 1
+
+/** What a holder's sweep answers: its counts, and the steps and active key it ran with. */
+export interface CustodyHolderSweep extends CustodyRewrapResult {
+	readonly ran?: string
+}
+
+const sweepRun = (cipher: CustodyCipherService): string =>
+	`${SWEEP_STEPS}:${cipher.activeKeyId?.() ?? "none"}`
+
+export const holderSweep = (
+	cipher: CustodyCipherService,
+	result: CustodyRewrapResult,
+): CustodyHolderSweep => ({ ...result, ran: sweepRun(cipher) })
+
+/**
+ * A holder can run the previous deploy's code and keys for a while. Its counts say nothing about the current key, so
+ * all it holds, or at least one secret, counts as locked until it runs what the caller runs.
+ */
+export const checkedSweep = (
+	cipher: CustodyCipherService,
+	{ updated, skipped, locked, ran }: CustodyHolderSweep,
+): CustodyRewrapResult =>
+	ran === sweepRun(cipher)
+		? { updated, skipped, locked }
+		: { updated: 0, skipped: 0, locked: Math.max(1, updated + skipped + locked) }
+
 export const CREDENTIAL_LOCKED_MESSAGE =
 	"This credential is locked because its encryption key is unavailable."
+
+export type CustodyValueRewrap =
+	| { readonly status: "updated"; readonly value: string }
+	| { readonly status: "skipped" }
+	| { readonly status: "locked" }
 
 export const rewrapCustodyValue = (
 	cipher: CustodyCipherService,
 	stored: string,
 	aad: string,
 	direction: CustodyRewrapDirection,
-):
-	| { readonly status: "updated"; readonly value: string }
-	| { readonly status: "skipped" }
-	| { readonly status: "locked" } => {
+): CustodyValueRewrap => {
 	const opened = cipher.open(stored, aad)
 	if (!opened.ok) {
 		return { status: "locked" }

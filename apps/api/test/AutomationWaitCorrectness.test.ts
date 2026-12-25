@@ -28,6 +28,7 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import {
 	AutomationClient,
 	makeAutomationClientFromStores,
@@ -1228,6 +1229,67 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		["between two steps", "fetch"],
+		["after its last step", "done"],
+	])("goes on at the recovery tick when it is cut %s", async (_when, recorded) => {
+		let clockMs = 1_700_008_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_between")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut between", {
+			start: "fetch",
+			nodes: {
+				fetch: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/issues",
+					then: { out: "done", error: null, refused: null },
+				},
+				done: { type: "end", result: "{{nodes.fetch.output.body}}" },
+			},
+		})
+		let sends = 0
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.sync(() => {
+					sends += 1
+					return { output: { status: 200, body: "fetched" } }
+				}),
+		}
+		const cut = silencingClient(cluster.client, (method) => {
+			const details = cluster.getRunEntry(automationRunId(automationId, 1)).controller.store
+			return (
+				method === "patchDetails" &&
+				parseRunProgress(details.getDetails().progress_json).steps.at(-1)?.node === recorded
+			)
+		})
+		cluster.setRunWrapper(cut.hold)
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					void controller.fireAlarm(clockMs)
+					yield* waitUntil(cut.silenced, "the piece to record its step and be cut")
+					cut.speak()
+					clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					const run = controller.store.getRun()
+					expect(run?.status).toBe("completed")
+					expect(parseRunOutcome(run?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "fetched",
+					})
+					const { steps } = parseRunProgress(controller.store.getDetails().progress_json)
+					expect(steps.map(({ node }) => node)).toEqual(["fetch", "done"])
+					expect(sends).toBe(1)
+				}),
+			{ http },
+		)
+	})
+
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
@@ -1589,6 +1651,59 @@ describe("Automation run recovery after its driver goes silent", () => {
 						null,
 					])
 				}),
+		)
+	})
+
+	it("sends the event of an ended run again when it does not get through at first", async () => {
+		let clockMs = 1_700_013_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_followed")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Followed", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		const sent: Array<string> = []
+		let tries = 0
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, tenantMem }) =>
+				Effect.gen(function* () {
+					// a follower not indexed yet is asked about every event
+					tenantMem.storeFor(WORKSPACE_ID).recordListingRows(
+						[
+							makeAutomationListingRow({
+								id: "auto_follower",
+								name: "Follower",
+								workspace_id: WORKSPACE_ID,
+								created_at: clockMs,
+								revision: 1,
+								agent_id: null,
+								status: 0,
+							}),
+						],
+						[],
+					)
+					const run = cluster.getRunEntry((yield* startByHand(executor, automationId)).run_id)
+					yield* waitUntil(() => tries === 1, "the first try")
+					clockMs += 3_600_000
+					yield* Effect.promise(() => run.controller.fireAlarm(clockMs))
+					expect(sent).toEqual(["automation_run.succeeded"])
+					expect(run.listAlarmJobs()).toEqual([])
+				}),
+			{
+				client: {
+					...cluster.client,
+					dispatchPlatform: ({ event }) =>
+						Effect.sync(() => {
+							tries += 1
+							if (tries === 1) {
+								throw new Error("offline")
+							}
+							sent.push(event.eventType)
+						}),
+				},
+			},
 		)
 	})
 

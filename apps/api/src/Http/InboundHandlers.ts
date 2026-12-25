@@ -922,6 +922,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 										params.conversation_id,
 										text,
 										null,
+										null,
 									)
 								: ({ status: "not_found" } as const)
 						switch (sent.status) {
@@ -944,6 +945,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								)
 							case "unavailable":
 								return yield* reject(503, "The channel's credential is unavailable.")
+							case "uncertain":
+								return yield* reject(
+									409,
+									"The channel did not answer, so the message may have been posted. Look at the conversation before sending it again.",
+								)
 							case "refused":
 								return yield* reject(
 									409,

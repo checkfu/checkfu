@@ -3,7 +3,7 @@ title: "Models and providers"
 description: "Select models, manage workspace provider keys, and connect built-in or custom inference endpoints."
 ---
 
-Every Agent runs on Pi and selects a model by ID. Write `<provider>/<model-id>` (such as `anthropic/claude-sonnet-5-5`, `openai/gpt-5.4`, or `openrouter/anthropic/claude-sonnet-5.5`). Bare IDs work for models in the built-in Anthropic and OpenAI catalogs.
+Every Agent runs on Pi and selects a model by ID. Write `<provider>/<model-id>` (such as `anthropic/claude-sonnet-5-5`, `openai/gpt-6.2-sol`, or `openrouter/anthropic/claude-sonnet-5.5`). Bare IDs work for models in the built-in Anthropic and OpenAI catalogs.
 
 One model request outputs at most 32,000 tokens (or the model's lower limit); truncated replies set `truncated: true`.
 
@@ -43,7 +43,7 @@ Any provider in the integrations catalog with a fixed inference host works out o
 | `google-gemini`     | `google-gemini/<model-id>`               | Yes                    |
 | `groq`              | `groq/<model-id>`                        | Yes                    |
 | `mistral`           | `mistral/<model-id>`                     | Yes                    |
-| `openai`            | `openai/gpt-5.4`                         | Yes                    |
+| `openai`            | `openai/gpt-6.2-sol`                     | Yes                    |
 | `openrouter`        | `openrouter/anthropic/claude-sonnet-5.5` | Yes                    |
 | `together`          | `together/<model-id>`                    | Yes                    |
 | `vercel-ai-gateway` | `vercel-ai-gateway/<model-id>`           | Unpriced               |
@@ -93,26 +93,6 @@ Pass your own unused `provider` ID and a `definition` (`source: "custom"`):
 	pricing or reasoning metadata — its requests count as unpriced under an active spend limit.
 </Note>
 
-### Price a custom provider's model
-
-A deployment's `CHECKFU_PROVIDERS` manifest can set `price` on a model entry, in US dollars per million tokens. Its requests are then priced as a `catalog_estimate`, its pricing reads `source: "operator"`, and it runs under a blocking budget. All four rates are required:
-
-```json
-{
-	"gateway": {
-		"name": "Internal gateway",
-		"format": "openai-responses",
-		"base_url": "https://gateway.example.com/v1",
-		"api_key_env": "CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY",
-		"models": {
-			"house-1": { "price": { "input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5 } }
-		}
-	}
-}
-```
-
-A model without `price` stays unpriced. A provider saved as a workspace credential cannot carry a price yet.
-
 Revoking a credential immediately blocks further requests from every Agent version pinned to it. A Session with a saved credential can switch models within the same provider using [`selectRuntime`](/concepts/sessions#switch-models-mid-session).
 
 ## Model discovery
@@ -124,7 +104,7 @@ Revoking a credential immediately blocks further requests from every Agent versi
 | Provider                | Environment variables                                                                  | Example model                                                    |
 | :---------------------- | :------------------------------------------------------------------------------------- | :--------------------------------------------------------------- |
 | `anthropic`             | `ANTHROPIC_API_KEY`                                                                    | `anthropic/claude-sonnet-5-5`                                    |
-| `openai`                | `OPENAI_API_KEY`                                                                       | `openai/gpt-5.4`                                                 |
+| `openai`                | `OPENAI_API_KEY`                                                                       | `openai/gpt-6.2-sol`                                             |
 | `openrouter`            | `OPENROUTER_API_KEY`                                                                   | `openrouter/anthropic/claude-sonnet-5.5`                         |
 | `cloudflare-ai-gateway` | `CLOUDFLARE_GATEWAY_ID` (+ `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` for HTTPS) | `cloudflare-ai-gateway/claude-sonnet-5-5`                        |
 | `cloudflare-workers-ai` | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`                                       | `cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017` |
@@ -149,6 +129,26 @@ checkfu deploy
 | `auth`                                                         | Alternative to `api_key_env`: `{ "type": "none" }`, `{ "type": "bearer", "env": "..." }`, or `{ "type": "api_key_header", "header": "...", "env": "..." }`. |
 | `name`, `default_model`                                        | Optional display name and default model ID.                                                                                                                 |
 | `headers`, `secret_headers`                                    | Static headers and `CHECKFU_PROVIDER_SECRET_*`-backed secret headers.                                                                                       |
-| `context_window`, `max_tokens`, `reasoning`, `input`, `models` | Optional provider defaults and per-model overrides.                                                                                                         |
+| `context_window`, `max_tokens`, `reasoning`, `input`, `models` | Optional provider defaults and per-model overrides, including a model's [`price`](#price-a-custom-providers-model).                                         |
 
 Missing secrets referenced by `CHECKFU_PROVIDERS` fail at deploy time. See [Configuration](/self-hosting/configuration).
+
+### Price a custom provider's model
+
+A deployment's `CHECKFU_PROVIDERS` manifest can set `price` on a model entry, in US dollars per million tokens. Its requests are then priced as a `catalog_estimate`, its pricing reads `source: "operator"`, and it runs under a blocking budget. All four rates are required:
+
+```json
+{
+	"gateway": {
+		"name": "Internal gateway",
+		"format": "openai-responses",
+		"base_url": "https://gateway.example.com/v1",
+		"api_key_env": "CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY",
+		"models": {
+			"house-1": { "price": { "input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5 } }
+		}
+	}
+}
+```
+
+A model without `price` stays unpriced. A provider saved as a workspace credential cannot carry a price yet.

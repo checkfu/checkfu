@@ -42,7 +42,7 @@ checkfu agents retrieve --agent-id "$AGENT_ID" --transform '{id,name}'
 
 ## Input and idempotency
 
-Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). When the flags are enough, the command does not wait for `stdin`. When you give no body flags and none is required, it waits two seconds for the first byte. Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
+Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). When you give no body flags and none is required, it waits two seconds for the first byte. When a required field is missing, it waits for the document. Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
 
 In both project files and piped YAML, repeat values instead of using aliases. For example, replace `description: *agent` with `description: Review`. Quote keys that look like numbers or booleans, as in `metadata: { "2026": year }`.
 
@@ -53,7 +53,7 @@ checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 ```
 
-- Supported writes accept `--idempotency-key`. `sessions:events send`, `automations create`, and `files upload` generate one automatically if omitted and print it to `stderr`.
+- Supported writes accept `--idempotency-key`. `sessions:events send`, `automations create`, and `files upload` generate one automatically if omitted and print it to `stderr`. A file over 16 MiB is sent in parts, each retried by itself, and takes no key.
 - Paginated lists accept `--limit` and `--page` (`sessions:resources list` returns all remaining resources when `--limit` is omitted).
 
 ## Sessions
