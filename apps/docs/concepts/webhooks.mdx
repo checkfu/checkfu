@@ -83,6 +83,8 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **Model**            | `model.retiring`                                                                                                                                                              |
 | **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                                           |
 
+`automation_run.failed` is sent when an Automation run fails. A run whose last step is an agent sends `automation_run.succeeded` once the agent's Session has started, so a turn that fails there sends `session.status_idled` instead. The run's `first_turn` shows how that turn ended.
+
 `model.retiring` is sent about 30 days and again about 7 days before a provider stops serving a model, once for each Agent whose current version names it, as its model or as a backup. Its `data.id` is the Agent, with `model`, `retires_on` and `replaced_by` beside it.
 
 Payloads carry the event ID, timestamp, event type, resource ID, a parent ID where there is one (`automation_id`, `vault_id`), and the few event-specific fields named above. Fetch the resource from the API for full state:
