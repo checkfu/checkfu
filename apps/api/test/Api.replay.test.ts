@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { NOT_RECORDED } from "@checkfu/pi/session-protocol"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -160,6 +161,21 @@ it("replays a recorded turn on a fork: each call the turn made gets its recorded
 				).toEqual([false, true])
 				expect(ran).toEqual(["prod"])
 				expect(lastMessage(yield* events(id))).toBe("saw ok:deployed prod")
+
+				const sessions = Effect.map(
+					call("GET", "/v1/sessions"),
+					({ body }) => (body.data as ReadonlyArray<unknown>).length,
+				)
+				const before = yield* sessions
+				const paused = yield* call("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+					admission: { new_work: "paused" },
+				})
+				expect(paused.status).toBe(200)
+				expect(yield* call("POST", `/v1/sessions/${id}/replay`, { turn: 2 })).toMatchObject({
+					status: 409,
+					body: { error: { code: "workspace_paused" } },
+				})
+				expect(yield* sessions).toBe(before)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
