@@ -459,27 +459,32 @@ const makeCodeMode = (
 					const args = yield* decodeSearchInput(input, { onExcessProperty: "error" }).pipe(
 						Effect.mapError(invalidArguments),
 					)
-					const terms = queryTerms(args.query ?? "")
+					const query = args.query ?? ""
 					const methodFilter = args.method?.toUpperCase()
 					const inPrefix = pathFilter(searchableCatalog, args.path_prefix)
 					const offset = args.offset ?? 0
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
-					const scored = searchableCatalog.flatMap((tool, index) =>
-						(methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) ||
-						!inPrefix(tool)
-							? []
-							: [
-									{
-										tool,
-										index,
-										exact: terms.length === 1 && terms[0] === tool.name.toLowerCase(),
-										score:
-											terms.length === 0 ? { matched: 1, weight: 0 } : searchScore(tool, terms),
-									},
-								],
-					)
 					// An endpoint that matches some of the words is kept, ranked by how many; one that deletes ranks after its equals.
-					const matches = scored.filter(({ score }) => score.matched > 0)
+					const matching = (terms: ReadonlyArray<string>) =>
+						searchableCatalog
+							.flatMap((tool, index) =>
+								(methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) ||
+								!inPrefix(tool)
+									? []
+									: [
+											{
+												tool,
+												index,
+												exact: terms.length === 1 && terms[0] === tool.name.toLowerCase(),
+												score:
+													terms.length === 0 ? { matched: 1, weight: 0 } : searchScore(tool, terms),
+											},
+										],
+							)
+							.filter(({ score }) => score.matched > 0)
+					const found = matching(queryTerms(query))
+					const unknownName = found.length === 0 && /^[a-z]+_\w+$/iu.test(query.trim())
+					const matches = unknownName ? matching(queryTerms(wordsOf(query).join(" "))) : found
 					const ranked = matches.toSorted(
 						(a, b) =>
 							Number(b.exact) - Number(a.exact) ||
@@ -505,6 +510,11 @@ const makeCodeMode = (
 						}))
 					const next = offset + endpoints.length
 					return {
+						...(unknownName
+							? {
+									note: `This search has no endpoint named ${query.trim()}.${matches.length > 0 ? " The nearest are listed." : ""} Some endpoints exist only in the dashboard, CLI or HTTP API.`,
+								}
+							: {}),
 						total: matches.length,
 						endpoints,
 						...(next < matches.length ? { next_offset: next } : {}),

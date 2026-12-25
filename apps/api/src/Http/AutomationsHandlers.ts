@@ -2319,12 +2319,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "A recovery was already queued for this run.")
 			}
 			const runRecord = yield* findRunById(source, workspaceId)
-			const point =
-				runRecord.status === "failed"
-					? yield* executor.findRecoverableStep({ run_id: source })
-					: undefined
+			if (runRecord.status !== "failed") {
+				return yield* reject(409, "This run did not fail, so it has no step to recover.")
+			}
+			const point = yield* executor.findRecoverableStep({ run_id: source })
 			if (point === undefined) {
-				return yield* reject(409, "This run has no recoverable failed step.")
+				return yield* reject(
+					409,
+					"This run has no recoverable failed step. Rerun it to run the current workflow again with the same delivery.",
+				)
 			}
 			return yield* queueRunWithIdempotency({
 				id: position.id,
