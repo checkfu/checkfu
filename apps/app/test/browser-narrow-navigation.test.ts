@@ -27,6 +27,7 @@ const sections = [
 	["/members", "Members", "Members"],
 	["/traces", "Traces", "Traces"],
 	["/webhooks", "Webhooks", "Webhooks"],
+	["/models", "Models", "Models"],
 	["/budgets", "Budgets", "Budgets"],
 	["/usage", "Usage", "Usage"],
 ] as const
@@ -396,7 +397,7 @@ it.skipIf(!required && !chrome)(
 										"the default catalog at its first page",
 									)
 								}
-								await see("Model provider credentials")
+								await see("Models page")
 								await send("Page.navigate", { url: origin + "/integrations?view=catalog" })
 								await click("Choose a vault for Linear MCP", "a")
 								await see(activeVault.display_name)
