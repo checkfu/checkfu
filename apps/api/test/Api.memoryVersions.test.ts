@@ -230,6 +230,63 @@ it("keeps every redaction made beside other redactions and writes", async () => 
 	}
 })
 
+it("refuses a write under the store's own folder, and deletes an old memory there without touching the store's files", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const created = yield* call("POST", "/v1/memory_stores", { name: "Own" })
+				const { id } = yield* Effect.promise(
+					() => created.json() as Promise<{ readonly id: string }>,
+				)
+				const base = `/v1/memory_stores/${id}/memories`
+				const write = (path: string) =>
+					Effect.map(call("POST", base, { path, content: "mine" }), ({ status }) => status)
+				expect(yield* write("/.checkfu")).toBe(409)
+				expect(yield* write("/.checkfu/a.md")).toBe(409)
+				expect(yield* write("/.checkfu-notes.md")).toBe(201)
+
+				const tenants = yield* TenantClient
+				const store = yield* tenants.getMemoryStoreById(id)
+				const repo = (yield* RepoClient).forLineage(store?.lineage_id ?? "")
+				const main = "refs/heads/main"
+				yield* repo.applyFileChanges({
+					refName: main,
+					author: "store",
+					message: "kept by the store",
+					writes: [{ path: ".checkfu/a.md", bytes: new Uint8Array([1]) }],
+				})
+				const old = MemoryId.make("mem_e123456789abcdef01234567")
+				yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).writeMemoryV2({
+					id: old,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					memory_store_id: id,
+					path: "/.checkfu/a.md",
+					content: "mine",
+					content_sha256: "0".repeat(64),
+					content_size_bytes: 4,
+					precondition: { type: "if_not_exists" },
+					max_memories: 10,
+				})
+				expect((yield* call("DELETE", `${base}/${old}`)).status).toBe(200)
+				expect((yield* call("GET", `${base}/${old}`)).status).toBe(404)
+				const kept = yield* repo.readFileAtRef(main, ".checkfu/a.md")
+				expect(Array.from(kept?.bytes ?? [])).toEqual([1])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it("answers 409 to a redaction when other changes to the store come first each time", async () => {
 	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 	try {
