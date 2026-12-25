@@ -217,7 +217,11 @@ const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(ArchiveTeardownPayload),
 )
 // A new session is erased until all of it is written. A fork is undone until its events are in; a session past that point is published.
-const CreationPayload = Schema.Struct({ mode: Schema.Literals(["open", "fork", "publish"]) })
+const CreationPayload = Schema.Struct({
+	mode: Schema.Literals(["open", "fork", "publish"]),
+	/** The call that is opening the session. */
+	opener: Schema.optionalKey(Schema.String),
+})
 const decodeCreationPayload = Schema.decodeUnknownSync(Schema.fromJsonString(CreationPayload))
 // A session waiting for a running slot asks the workspace again this often until its wait ends.
 const ADMISSION_POLL_MS = 2000
@@ -773,21 +777,22 @@ export const makeSessionObjectController = (
 		return run
 	}
 
-	const scheduleCreation = async (mode: "open" | "fork" | "publish", nowMs: number) => {
+	const scheduleCreation = async (payload: typeof CreationPayload.Type, nowMs: number) => {
 		holdForInline(CREATION_JOB_ID, nowMs)
 		await alarms().schedule({
 			jobId: CREATION_JOB_ID,
 			kind: CREATION_JOB_KIND,
 			dueAt: nowMs + INLINE_RECHECK_MS,
-			payload: { mode },
+			payload,
 			policy: "retry",
 		})
 	}
 
-	const abandonCreation = (mode: "open" | "fork") =>
+	const abandonCreation = (mode: "open" | "fork", opener?: string) =>
 		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 			Effect.promise(async () => {
-				if (pendingCreation()?.mode !== mode) {
+				const pending = pendingCreation()
+				if (pending?.mode !== mode || pending.opener !== opener) {
 					return false
 				}
 				inlineHolds.delete(CREATION_JOB_ID)
@@ -2060,9 +2065,17 @@ export const makeSessionObjectController = (
 					}
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
-						await scheduleCreation("fork", nowMs)
-					} else if (opening === true && (fresh || pendingCreation()?.mode === "open")) {
-						await scheduleCreation("open", nowMs)
+						await scheduleCreation({ mode: "fork" }, nowMs)
+					} else if (opening !== undefined) {
+						const pending = pendingCreation()
+						if (fresh || pending?.mode === "open") {
+							await scheduleCreation(
+								result.opened || pending === undefined
+									? { mode: "open", opener: opening }
+									: pending,
+								nowMs,
+							)
+						}
 					}
 					return result
 				}),
@@ -2567,7 +2580,7 @@ export const makeSessionObjectController = (
 					if (fork !== undefined && !store().completeFork(fork)) {
 						return false
 					}
-					await scheduleCreation("publish", nowMs)
+					await scheduleCreation({ mode: "publish" }, nowMs)
 					return true
 				}),
 			),
@@ -2579,7 +2592,7 @@ export const makeSessionObjectController = (
 				}
 			}),
 		abandonFork: () => abandonCreation("fork"),
-		abandonOpen: () => abandonCreation("open"),
+		abandonOpen: (opener) => abandonCreation("open", opener),
 		erase: () => Effect.promise(eraseObject),
 		runnerOpenSession: (input) =>
 			withInDoRunner((runner) =>

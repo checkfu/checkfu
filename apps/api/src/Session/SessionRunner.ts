@@ -1929,8 +1929,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 
 	const openSession: SessionRunnerService["openSession"] = Effect.fnUntraced(function* (given) {
-		/** Whether what this call leaves behind is its own to undo, and not another call's session. */
-		let opening = false
+		/** Names this call to the object, which undoes only the session this call opened. */
+		const opener = yield* nextUuid()
 		return yield* Effect.gen(function* () {
 			const inherited =
 				given.model_spend_limit_micro_usd ?? given.agent_default_model_spend_limit_micro_usd
@@ -1990,7 +1990,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 									}),
 						}),
 			}
-			opening = true
 			const { opened } = yield* stub.init({
 				sessionId: input.session_id,
 				tenantId: input.workspace_id,
@@ -2010,7 +2009,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? {}
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
-				opening: true,
+				opening: opener,
 				...(input.ends === undefined ? {} : { ends: input.ends }),
 				...(input.idempotency === undefined || fork !== undefined
 					? {}
@@ -2028,7 +2027,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 				},
 			})
-			opening = opened
 			if (input.inherited === undefined) {
 				yield* lifecycleBoundary("create.publish", input.session_id)
 			}
@@ -2049,9 +2047,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return { ...snapshot, existed: !opened }
 		}).pipe(
 			Effect.onError(() =>
-				opening
-					? Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen())
-					: Effect.void,
+				Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen(opener)),
 			),
 		)
 	})

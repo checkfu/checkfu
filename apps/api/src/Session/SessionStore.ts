@@ -1253,8 +1253,7 @@ export const makeSessionStore = (
 		},
 	): InitSessionResult & { readonly opened: boolean } =>
 		sql.transaction(() => {
-			const fresh = readMetaAndState() === null
-			const result = initialize(input)
+			const { fresh, ...result } = initialize(input)
 			const identity = input.forkIdentity ?? input.idempotency
 			if (fresh && identity !== undefined) {
 				sql.exec(
@@ -1289,7 +1288,7 @@ export const makeSessionStore = (
 		readonly limitMicroUsd?: number
 		/** The workspace commit the session's machine starts from, when it begins from another's save. */
 		readonly headCommitId?: string
-	}): InitSessionResult => {
+	}): InitSessionResult & { readonly fresh: boolean } => {
 		const ended = sqlOne(
 			sql,
 			"SELECT EXISTS (SELECT 1 FROM session_deletion WHERE id = 1) AS deleting, EXISTS (SELECT 1 FROM session_tombstone WHERE id = 1) AS retired",
@@ -1333,9 +1332,10 @@ export const makeSessionStore = (
 			if (existing === null) {
 				throw new Error("SessionDO has not been initialized")
 			}
-			return existing
+			return { ...existing, fresh: false }
 		}
 		return {
+			fresh: true,
 			meta: {
 				sessionId: input.sessionId,
 				tenantId: input.tenantId,
