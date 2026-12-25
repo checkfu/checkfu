@@ -311,9 +311,12 @@ export const AutomationClientLive = Layer.effect(
 			dispatchPlatform: (page) =>
 				Effect.suspend(() => {
 					const dispatcher = automationStubs("platform:" + page.event.workspaceId)
+					const { eventType, originTurn, originRunId } = page.event
 					// An object on older code ignores these fields and could loop. It lacks this method, so
-					// it refuses the event.
-					return page.event.originTurn === undefined && page.event.originRunId === undefined
+					// it refuses the event. It has always had a Session's own events, and keeps them.
+					return (originTurn === undefined && originRunId === undefined) ||
+						eventType === "session.status_idled" ||
+						eventType === "session.status_terminated"
 						? run(dispatcher.dispatchPlatform(page))
 						: run(dispatcher.dispatchProduced(page))
 				}),

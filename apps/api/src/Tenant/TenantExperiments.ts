@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema"
 import { rowString, rowNumber, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { moveFollowingProfiles } from "./TenantAgentProfiles.ts"
 
 const state = Schema.decodeUnknownSync(
 	Schema.Literals(["draft", "running", "promoted", "discarded"]),
@@ -101,16 +102,25 @@ export const makeExperiments = (sql: DoSql) => ({
 		confirmation: string,
 		next: string,
 	) =>
-		sqlOne(
-			sql,
-			`UPDATE agent_experiments SET state=?,confirmation=? WHERE workspace_id=? AND agent_id=? AND confirmation=? AND state=? RETURNING id`,
-			action === "promote" ? "promoted" : "discarded",
-			next,
-			workspace,
-			agent,
-			confirmation,
-			action === "promote" ? "running" : "draft",
-		) !== undefined,
+		sql.transaction(() => {
+			const finished = sqlOne(
+				sql,
+				`UPDATE agent_experiments SET state=?,confirmation=? WHERE workspace_id=? AND agent_id=? AND confirmation=? AND state=? RETURNING *`,
+				action === "promote" ? "promoted" : "discarded",
+				next,
+				workspace,
+				agent,
+				confirmation,
+				action === "promote" ? "running" : "draft",
+			)
+			if (finished === undefined) {
+				return false
+			}
+			if (action === "promote") {
+				moveFollowingProfiles(sql, workspace, agent, experiment(finished).candidate)
+			}
+			return true
+		}),
 	recordExperimentSession: (experimentId: string, session: string, version: number) => {
 		sql.exec(
 			"INSERT OR REPLACE INTO experiment_sessions(experiment_id,session_id,version) VALUES(?,?,?)",

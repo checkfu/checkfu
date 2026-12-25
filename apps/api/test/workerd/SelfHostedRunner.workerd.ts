@@ -437,13 +437,22 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 	)
 
 	it(
-		"clones a private repository on the runner through Checkfu's relay, its token never in the machine",
+		"clones a private repository on the runner through Checkfu's relay after its forwarder stopped, its token never in the machine",
 		{
 			timeout: 600_000,
 			tags: ["acceptance"],
 		},
 		async () => {
 			const running = startRunner()
+			const forwarder = `checkfu-runner-${RUNNER_ID}-${environmentId}-egress`
+			const forwarderRuns = () =>
+				spawnSync("docker", ["inspect", "-f", "{{.State.Running}}", forwarder], {
+					encoding: "utf8",
+				}).stdout.trim()
+			await expect.poll(forwarderRuns, { timeout: 60_000 }).toBe("true")
+			// As after a restart of Docker, which leaves the forwarder stopped: the clone needs it.
+			docker("stop", "-t", "0", forwarder)
+			expect(forwarderRuns()).toBe("false")
 			const before = fakeGitHub.requests.length
 			const session = await helpers.createResource<{ readonly id: string }>("/v1/sessions", {
 				agent: agentId,

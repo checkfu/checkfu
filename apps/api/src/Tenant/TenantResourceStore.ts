@@ -1,5 +1,6 @@
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
+import { moveFollowingProfiles } from "./TenantAgentProfiles.ts"
 import { admitPublication } from "./TenantExperiments.ts"
 import {
 	containsText,
@@ -1554,12 +1555,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "version_conflict" as const }
 			}
 			const nextVersion = existing.version + 1
-			sql.exec(
-				"UPDATE agent_profiles SET version=?,generation=generation+1 WHERE workspace_id=? AND agent_id=? AND follow_latest=1",
-				nextVersion,
-				existing.workspace_id,
-				input.id,
-			)
+			if (input.experiment?.type !== "apply") {
+				moveFollowingProfiles(sql, existing.workspace_id, input.id, nextVersion)
+			}
 			sql.exec(
 				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, model_fallbacks = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, max_tool_calls_per_turn = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
 				nextVersion,

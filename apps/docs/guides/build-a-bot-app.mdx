@@ -124,6 +124,6 @@ await sendAndStream(
 ## 4. Add channels, routines, and forks
 
 - **Chat channels:** Connect the same Agent to Slack, Telegram, Discord, or LINE with [Add a chat channel](/guides/add-a-channel).
-- **Morning briefing:** Schedule an [Automation](/concepts/automations) that mounts the same `memory_store`. Read the run's result when its `automation_run.succeeded` [Webhook](/concepts/webhooks) arrives, or let the agent post it with `send_channel_message`.
+- **Morning briefing:** Schedule an [Automation](/concepts/automations) that mounts the same `memory_store`. Read the reply from the run's Session when its `session.status_idled` [Webhook](/concepts/webhooks) arrives, or let the agent post it with `send_channel_message`.
 - **What-if branching:** Call `POST /v1/sessions/{session_id}/fork` at any `at_seq` to branch a conversation and its `/workspace` snapshot with zero byte copies.
 - **Multi-tenant accounts:** Let each user connect their own OAuth accounts in an isolated Vault with [Build on your users' accounts](/guides/build-on-your-users-accounts).
