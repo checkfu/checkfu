@@ -6,6 +6,7 @@ import {
 	OpenApiSelection,
 	ProviderCredentialId,
 	ProviderWireFormat,
+	RunnerMounts,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
@@ -42,7 +43,13 @@ import {
 	ProcessCall,
 } from "../Workspace/WorkspaceShapes.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
-import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
+import {
+	ConnectedRunner,
+	Heartbeat,
+	ResultReceipt,
+	WorkItem,
+	WorkResult,
+} from "../SelfHosted/WorkQueue.ts"
 
 const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 
@@ -203,8 +210,18 @@ export const SessionHostCalls = {
 	sealVault: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	readSkill: { args: Schema.Tuple([Schema.String]), result: SkillReading },
 	leaseWork: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int, Schema.Int]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.Int,
+			Schema.Int,
+			Schema.optionalKey(RunnerMounts),
+		]),
 		result: Schema.Array(WorkItem),
+	},
+	environmentRunner: {
+		args: Schema.Tuple([Schema.String]),
+		result: Schema.NullOr(ConnectedRunner),
 	},
 	heartbeatWork: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Array(Schema.String)]),

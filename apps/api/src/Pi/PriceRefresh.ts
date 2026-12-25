@@ -1,5 +1,6 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import { providers } from "@checkfu/integrations/providers"
+import { catalogPricesBehind } from "@checkfu/pi/usage"
 import type { RefreshedPriceTable } from "@checkfu/pi/usage"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as BigDecimal from "effect/BigDecimal"
@@ -98,6 +99,15 @@ export const refreshPrices = (
 				Effect.flatMap(HttpClientResponse.schemaBodyJson(OpenRouterModels)),
 			)
 		const table = openRouterPriceTable(models, DateTime.formatIso(yield* DateTime.now))
+		// A model the catalog prices by tier keeps that price, so a table that has moved on is a catalog to update.
+		yield* Effect.forEach(
+			catalogPricesBehind(table),
+			(behind) =>
+				Effect.logWarning("The catalog price a model keeps differs from its refreshed price").pipe(
+					Effect.annotateLogs(behind),
+				),
+			{ discard: true },
+		)
 		yield* bucket
 			.put(REFRESHED_PRICES_KEY, JSON.stringify(table), {
 				httpMetadata: { contentType: "application/json" },

@@ -48,7 +48,7 @@ import {
 	writeStdoutLine,
 } from "../TerminalOutput.ts"
 import { callLabel, questionOf, readTypedAnswer } from "./SessionsConnectAnswer.ts"
-import type { WaitingCall } from "./SessionsConnectAnswer.ts"
+import type { ShownCall, WaitingCall } from "./SessionsConnectAnswer.ts"
 import {
 	applyMessageReceipt,
 	applySessionEvent,
@@ -531,8 +531,8 @@ const renderConnectEvent = (
 			event.stop_reason.type === "requires_action"
 		) {
 			const { calls } = transition.state
-			yield* showWaitingCalls(sessionId, calls, inputIsPiped)
-			yield* Ref.update(stateRef, (state) => markCallsShown(state, calls, outstandingCalls(calls)))
+			const printed = yield* showWaitingCalls(sessionId, calls, inputIsPiped)
+			yield* Ref.update(stateRef, (state) => markCallsShown(state, printed))
 		}
 		if (transition.shouldWakeWaiter) {
 			const settleDeferred = yield* Ref.get(settleDeferredRef)
@@ -565,14 +565,19 @@ export const shellQuote = (text: string): string =>
 
 export const MAX_SHOWN_ARGUMENT_CHARACTERS = 2000
 
-const shownText = (text: string): string => {
+const cutText = (text: string): { readonly text: string; readonly whole: boolean } => {
 	const characters = Array.from(text)
 	return characters.length <= MAX_SHOWN_ARGUMENT_CHARACTERS
-		? characters.join("")
-		: `${characters.slice(0, MAX_SHOWN_ARGUMENT_CHARACTERS).join("")}… (${characters.length - MAX_SHOWN_ARGUMENT_CHARACTERS} more characters)`
+		? { text, whole: true }
+		: {
+				text: `${characters.slice(0, MAX_SHOWN_ARGUMENT_CHARACTERS).join("")}… (${characters.length - MAX_SHOWN_ARGUMENT_CHARACTERS} more characters)`,
+				whole: false,
+			}
 }
 
-const shownArguments = (input: unknown): string => shownText(stringifyTerminalSafeJson(input))
+const shownText = (text: string): string => cutText(text).text
+
+const cutArguments = (input: unknown) => cutText(stringifyTerminalSafeJson(input))
 
 export const describeWaitingCall = (
 	sessionId: string,
@@ -602,8 +607,10 @@ export const describeWaitingCall = (
 	}
 	return [
 		`[waits] ${callLabel(call)} (${toolUseId})`,
-		`  arguments: ${shownArguments(call.input)}`,
-		`  ${call.awaits === "confirmation" ? "allow" : "answer"}: ${answerHint(sessionId, toolUseId, call.awaits)}`,
+		`  arguments: ${cutArguments(call.input).text}`,
+		call.awaits === "confirmation" && call.inputTruncated
+			? "  The log keeps only part of these arguments, so the call cannot be allowed here."
+			: `  ${call.awaits === "confirmation" ? "allow" : "answer"}: ${answerHint(sessionId, toolUseId, call.awaits)}`,
 	]
 }
 
@@ -639,22 +646,32 @@ export const answerHint = (
 const showWaitingCalls = (sessionId: string, calls: SessionFold, inputIsPiped: boolean) =>
 	Effect.gen(function* () {
 		const waiting = outstandingCalls(calls)
+		const printed = new Map<string, ShownCall>()
 		for (const toolUseId of waiting) {
 			const call = calls.calls.get(toolUseId)
+			const whole = call !== undefined && cutArguments(call.input).whole
 			const lines = describeWaitingCall(sessionId, toolUseId, call)
 			const id = waiting.size > 1 ? ` ${toolUseId}` : ""
 			const typed =
 				inputIsPiped || call === undefined
 					? []
 					: [
-							call.awaits === "confirmation"
-								? `  or type: /allow${id}, /deny${id} [REASON]`
-								: `  or type: /answer${id} TEXT`,
+							call.awaits === "result"
+								? `  or type: /answer${id} TEXT`
+								: call.inputTruncated
+									? `  or type: /show${id} to read the part the log keeps, /deny${id} [REASON]`
+									: whole
+										? `  or type: /allow${id}, /deny${id} [REASON]`
+										: `  or type: /show${id} to read all of it, /deny${id} [REASON]`,
 						]
 			for (const line of [...lines, ...typed]) {
 				yield* writeStderrLine(escapeTerminalControlCharacters(line))
 			}
+			if (call !== undefined) {
+				printed.set(toolUseId, { call, whole })
+			}
 		}
+		return printed
 	})
 
 type InterruptDelivery =
@@ -733,6 +750,20 @@ const dispatchTypedAnswer = (
 		}
 		if (typed._tag === "refuse") {
 			yield* writeStderrLine(escapeTerminalControlCharacters(typed.reason))
+			return true
+		}
+		if (typed._tag === "show") {
+			const { toolUseId, call } = typed
+			yield* writeStderrLine(
+				escapeTerminalControlCharacters(
+					`${callLabel(call)} (${toolUseId})\n  arguments: ${stringifyTerminalSafeJson(call.input)}${
+						call.inputTruncated ? "\n  The log keeps only part of these arguments." : ""
+					}`,
+				),
+			)
+			yield* Ref.update(stateRef, (state) =>
+				markCallsShown(state, new Map([[toolUseId, { call, whole: true }]])),
+			)
 			return true
 		}
 		const key = yield* client.generateIdempotencyKey
@@ -1014,11 +1045,11 @@ export const sessionsConnectCommand = Command.make(
 			const initiallyEnded = session.status === "terminated" || session.archived_at !== null
 
 			yield* writeStderrLine(
-				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty ? "/allow, /deny, /answer, " : ""}/interrupt, or /exit.`,
+				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`,
 			)
-			if (!rawStructuredMode) {
-				yield* showWaitingCalls(sessionId, baseline.calls, !isInteractiveTty)
-			}
+			const printed = rawStructuredMode
+				? new Map<string, ShownCall>()
+				: yield* showWaitingCalls(sessionId, baseline.calls, !isInteractiveTty)
 
 			const openedState = createInitialConnectState({
 				trackPipedTurns: !isInteractiveTty,
@@ -1028,11 +1059,7 @@ export const sessionsConnectCommand = Command.make(
 				ended: initiallyEnded,
 				calls: baseline.calls,
 			})
-			const stateRef = yield* Ref.make<ConnectState>(
-				rawStructuredMode
-					? openedState
-					: markCallsShown(openedState, baseline.calls, outstandingCalls(baseline.calls)),
-			)
+			const stateRef = yield* Ref.make<ConnectState>(markCallsShown(openedState, printed))
 
 			const settleDeferredRef = yield* Ref.make(yield* Deferred.make<void>())
 			const streamFailedRef = yield* Ref.make<Cause.Cause<CliFailure> | null>(null)

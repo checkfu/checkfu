@@ -389,7 +389,10 @@ const presentedCredential = (own: string) =>
 	})
 
 const missingScope = (scope: string) =>
-	reject(403, `This API key does not have the ${scope} scope.`)
+	reject(
+		403,
+		`This call needs the ${scope} scope. The API key was made without it, or the role of its workspace member does not allow it.`,
+	)
 
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. */
 export const requireScope = (scope: string) =>
@@ -471,7 +474,10 @@ const authenticationLayer = <R>(
 						)
 					}
 					if (presented.length === 0) {
-						return yield* reject(401, "Invalid or missing API key.")
+						return yield* reject(
+							401,
+							"No API key was sent. Send it as Authorization: Bearer <key> or in the x-api-key header.",
+						)
 					}
 					const keyHash = yield* hashApiKey(digest, presented)
 					yield* failedKeys.check(keyHash)

@@ -14,7 +14,7 @@ Create a bot at the vendor, copy its token, and run:
 checkfu channels add telegram
 ```
 
-The command prompts for the bot token (and Agent/Environment if the workspace has more than one), stores the token in the **Channel credentials** Vault, creates the channel, prints any remaining vendor steps, and waits up to five minutes for your first test message. Run `checkfu channels add` with no type to list supported channels.
+The command prompts for the bot token (and Agent/Environment if the workspace has more than one), stores the token in the **Channel credentials** Vault, creates the channel, prints any remaining vendor steps, and waits up to five minutes for your first test message. Run `checkfu channels add` with no type to choose from the supported channels; without a terminal it prints them.
 
 In scripts or CI, pass all values via flags and supply secrets through environment variables or `stdin` (never as flag values):
 
@@ -34,7 +34,7 @@ checkfu channels add telegram --agent support --environment production \
 | `--vault ID`                | Store the bot token in a specific Vault instead of **Channel credentials**. |
 | `--no-wait`, `--timeout`    | Skip waiting for the first message, or wait `N` seconds.                    |
 
-Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting.
+Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting. When the channel's `registration.status` is `failed`, the command does not wait: it exits 1 with the reason and the `checkfu inbound-channels revoke` command to run before adding the channel again.
 
 ### Slack
 
@@ -82,15 +82,16 @@ token_env: TELEGRAM_BOT_TOKEN
 TELEGRAM_BOT_TOKEN=... checkfu apply
 ```
 
-| Field                                                                        | Value                                                                                |
-| :--------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| `channel`                                                                    | Catalog channel ID, such as `telegram` or `slack`.                                   |
-| `agent`                                                                      | Relative path to the Agent file, or Agent ID.                                        |
-| `environment`                                                                | Relative path to the Environment file, or ID. Omit when the project has exactly one. |
-| `token_env`                                                                  | Environment variable holding the bot token.                                          |
-| `signing_secret_env`, `verification_token_env`                               | Environment variables for additional vendor secrets where required.                  |
-| `senders`                                                                    | Optional [sender admission rule](/concepts/channels#sender-access-control-senders).  |
-| `application_id`, `team_id`, `identity_id`, `space`, `recipient`, `settings` | Channel-specific non-secret inputs, such as Slack's `application_id`.                |
+| Field                                                                        | Value                                                                                                                       |
+| :--------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `channel`                                                                    | Catalog channel ID, such as `telegram` or `slack`.                                                                          |
+| `agent`                                                                      | Relative path to the Agent file, or Agent ID.                                                                               |
+| `environment`                                                                | Relative path to the Environment file, or ID. Omit when the project has exactly one.                                        |
+| `token_env`                                                                  | Environment variable holding the bot token.                                                                                 |
+| `signing_secret_env`, `verification_token_env`                               | Environment variables for additional vendor secrets where required.                                                         |
+| `senders`                                                                    | Optional [sender admission rule](/concepts/channels#sender-access-control-senders).                                         |
+| `application_id`, `team_id`, `identity_id`, `space`, `recipient`, `settings` | Channel-specific non-secret inputs, such as Slack's `application_id`.                                                       |
+| `sender_vaults`, `connection_requests`                                       | Optional [per-sender Vaults and sign-in links](/guides/build-on-your-users-accounts). Changing either replaces the channel. |
 
 Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels declared in project files must reference an existing app (`application_id` + `signing_secret_env`).
 
@@ -104,7 +105,7 @@ Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels 
 
 | Channel  | Done by Checkfu                                                                                     | Left at the vendor                                                                                              |
 | :------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Add the bot to a group if needed; turn privacy mode off (`/setprivacy`) to receive all group messages.          |
+| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Nothing. People message the bot directly; a message in a group is ignored.                                      |
 | Discord  | Reads application ID and public key from bot token and sets Interactions Endpoint URL.              | Register a slash command (e.g. `/ask`) with contexts `[0, 1]`, install to servers, enable User Install for DMs. |
 | LINE     | Reads bot ID and sets webhook URL.                                                                  | Enable **Use webhook** in the Messaging API tab (LINE's API cannot toggle it).                                  |
 | Slack    | Generates app manifest pointing at `receiver_url` and reads `team_id` from bot token on completion. | Create the app from the manifest, install it, and submit the bot token and signing secret.                      |

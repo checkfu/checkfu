@@ -89,17 +89,18 @@ Automations, Channels and Agents can reference sibling files by relative path in
 - An Agent lists its [subagents](/concepts/agents#subagents) the same way: `subagents.agents: [{ agent_id: ./researcher.md }]`. Without `version`, changing the subagent's file also updates the Agent that lists it.
 - `automation_id: ./child.yaml` names the Automation that a `run` step, an `each` step's `run` action, or a `parallel` branch starts.
 - `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
-- **Metadata:** For Memory Stores, Vaults, and Automations, project files declare the complete desired metadata map (omitting a key deletes it; omitting the map clears it). Direct API updates patch metadata instead.
+- An Agent mounts a Memory Store of the project the same way: `memory_stores: [{ type: memory_store, memory_store_id: ../memory_stores/reports.yaml }]`. `export` writes the mount by file when it exports the store too.
+- **Metadata:** For Agents, Environments, Memory Stores, Vaults, and Automations, project files declare the complete desired metadata map (omitting a key deletes it; omitting the map clears it). Direct API updates patch metadata instead.
 
 ## Lockfile and flags
 
-| Flag               | Effect                                                                                                                                                                        |
-| :----------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`        | Print the plan without writing anything.                                                                                                                                      |
-| `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                                                      |
-| `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                                                  |
-| `--prune`          | Archive Agents, Environments, Automations, and budgets whose files were removed, delete removed webhooks, and revoke removed Channels. Refused while an Automation uses them. |
-| `--rotate-secrets` | Re-read every Channel's secrets from its environment variables and replace each Channel.                                                                                      |
+| Flag               | Effect                                                                                                                                                                                           |
+| :----------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`        | Print the plan without writing anything.                                                                                                                                                         |
+| `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                                                                         |
+| `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                                                                     |
+| `--prune`          | Archive Agents, Environments, Automations, and budgets whose files were removed, delete removed webhooks, and revoke removed Channels. Refused while an Automation or a Channel still uses them. |
+| `--rotate-secrets` | Re-read every Channel's secrets from its environment variables and replace each Channel.                                                                                                         |
 
 - **Lockfile versions:** `checkfu-lock.json` stays at version 1 until a project tracks a Channel, at which point `apply` writes version 2 (older CLIs refuse v2 lockfiles).
 - **Multiple deployments:** Each lockfile is bound to one `base_url`. Pass `--lock-file checkfu-lock.staging.json` for a second deployment.
@@ -123,7 +124,7 @@ if ! jq -se 'length == 1 and (.[0] | type == "array" and length > 0 and
   all(.[]; type == "object" and (.file | type == "string" and length > 0) and
   (.action == "unchanged" or .action == "create" or .action == "update" or
    .action == "blocked" or .action == "skipped" or .action == "archive" or
-   .action == "revoke" or .action == "forget")))' \
+   .action == "delete" or .action == "revoke" or .action == "forget")))' \
   "$preview" > /dev/null 2>&1; then
   echo "Expected a nonempty Checkfu project preview." >&2
   exit 1

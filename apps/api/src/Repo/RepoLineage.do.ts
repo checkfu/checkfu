@@ -10,6 +10,7 @@ import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { commitOutcome, makeRepoStore, readTreeOf } from "./RepoStore.ts"
+import { RepoLineageDO } from "./RepoWorkerDef.ts"
 import { readTreeChanges } from "./TreeChunks.ts"
 import type {
 	ApplyFileChangesInput,
@@ -150,11 +151,6 @@ export type RepoLineageShape = {
 	readonly collectGarbage: () => Effect.Effect<GcReport>
 	readonly deleteRefsAndGc: (refs: ReadonlyArray<string>) => Effect.Effect<GcReport>
 }
-
-/** Lean Durable Object owning content-addressed trees, commits, refs, and blob indexes per lineage. */
-export class RepoLineageDO extends Cloudflare.DurableObject<RepoLineageDO, RepoLineageShape>()(
-	"RepoLineageDO",
-) {}
 
 /** Constructs the in-process `RepoLineageDO` handler + alarm controller for live DOs and tests. */
 export const makeRepoLineageController = (options: {
