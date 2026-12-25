@@ -11515,7 +11515,8 @@ const Files = HttpApiGroup.make("files")
 				),
 				content_type: Schema.optionalKey(
 					ArtifactContentType.annotate({
-						description: "Media type; inferred from the filename extension when omitted",
+						description:
+							"Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension",
 					}),
 				),
 				expires_in_seconds: Schema.optionalKey(FileLifetimeFromString),

@@ -190920,7 +190920,7 @@
 							"minLength": 3,
 							"maxLength": 128,
 							"pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(?:; ?[ -~]+)?$",
-							"description": "Media type; inferred from the filename extension when omitted"
+							"description": "Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension"
 						},
 						"required": false
 					},
