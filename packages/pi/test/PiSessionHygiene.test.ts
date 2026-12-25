@@ -575,6 +575,96 @@ describe("PiSession turn setup", () => {
 	}, 20_000)
 
 	it.each([
+		{
+			name: "a saved credential",
+			saved: true,
+			refused: "openai",
+			origin:
+				'The request used the saved provider credential pcred_mine; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/pcred_mine.',
+		},
+		{
+			name: "the deployment's key",
+			saved: false,
+			refused: "openai",
+			origin:
+				"The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace.",
+		},
+		{
+			name: "the deployment's key of a backup model, with a saved credential for the first",
+			saved: true,
+			refused: "anthropic",
+			origin:
+				"The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace.",
+		},
+	])(
+		"says which key a provider refused: $name",
+		async ({ saved, refused, origin }) => {
+			const fakeDo = makeTestObjectState(`sess_refused_key_${saved}_${refused}`)
+			const models = makeScriptedPiModels(async (model) => {
+				const status = model.provider === refused ? 401 : 529
+				const message: AssistantMessage = {
+					...makeAssistantReply(model, null, "", 0, 0),
+					content: [],
+					stopReason: "error",
+					errorMessage: `${status} ${status === 401 ? "invalid x-api-key" : "Overloaded"}`,
+				}
+				withProviderStatus(message, status)
+				return message
+			})
+			const session = await Effect.runPromise(
+				makePiSession({
+					state: fakeDo.state,
+					providers: {
+						forSession: () =>
+							Effect.succeed({
+								createModels: () => models,
+								pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+								checkCredentials: () => ({ ok: true }) as const,
+							}),
+					},
+					modelCredentials: { find: async () => ({}), fetch: () => fetch },
+					workspace: () => ({
+						declarations: async () => [],
+						enter: async () => true,
+						call: async () => ({ content: [], isError: false }),
+						saveToolResultFiles: async () => true,
+						writeScriptOutput: async () => undefined,
+					}),
+					codeMode: () => ({ execute: async () => undefined }),
+					usage: { begin: async () => undefined, settle: async () => undefined },
+				}),
+			)
+			try {
+				const outcome = await Effect.runPromise(
+					session.runTurn({
+						operationId: "turn:1",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						...(saved ? { modelCredentialId: "pcred_mine" } : {}),
+						...(refused === "openai"
+							? {}
+							: { fallbacks: [{ provider: "anthropic", modelId: "claude-sonnet-5-5" }] }),
+						system: null,
+						text: "Hello.",
+					}),
+				)
+				expect(outcome).toMatchObject({
+					ok: false,
+					error: {
+						error_type: "model_authentication_error",
+						message: `${refused === "openai" ? "OpenAI" : "Anthropic"} returned 401: invalid x-api-key. ${origin}`,
+					},
+				})
+			} finally {
+				fakeDo.close()
+			}
+		},
+		20_000,
+	)
+
+	it.each([
 		["a tool that runs", "bash", { n: 1 }],
 		["a tool that does not exist", "missing", { n: 1 }],
 		["arguments the tool does not take", "bash", { n: "one" }],

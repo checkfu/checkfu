@@ -3,6 +3,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import { expect, it } from "vitest"
+import { actionsExtension, customToolsExtension } from "../src/Pi/PiActions.ts"
 import { exportPiContext, runPiDurableTurn, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
@@ -271,3 +272,86 @@ it("starts the next turn while Pi still answers a message of a turn whose answer
 		await backend.close()
 	}
 })
+
+// Ending a turn aborts it first and the messages it had not taken in after it. A next turn or a copy can come between.
+it.each([
+	"in the same object",
+	"after the object restarted",
+	"when its context is copied first",
+] as const)(
+	"does not answer a message of a turn that was cut off before its messages were ended, %s",
+	async (where) => {
+		const firstCall = deferred()
+		const release = deferred()
+		const contexts: Array<ReadonlyArray<string>> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			contexts.push(texts(context))
+			if (contexts.length === 1) {
+				firstCall.resolve()
+				await release.promise
+				return {
+					...makeAssistantReply(model, null, "", 10, 5),
+					content: [{ type: "toolCall", id: "call_ask", name: "ask_human", arguments: {} }],
+					stopReason: "toolUse",
+				}
+			}
+			return makeAssistantReply(model, null, "Here is the March report.", 30, 9)
+		})
+		const registry = () => {
+			const installed = createCheckfuRegistry()
+			installed.install(
+				customToolsExtension([
+					{
+						type: "custom",
+						name: "ask_human",
+						description: "Asks a person.",
+						input_schema: { type: "object", properties: {} },
+					},
+				]),
+			)
+			installed.install(
+				actionsExtension(
+					() => undefined,
+					undefined,
+					(name) => name === "ask_human",
+				),
+			)
+			return installed
+		}
+		const first = await createInMemoryPiDurableBackend(models, 1, registry())
+		const running = Effect.runPromise(runPiDurableTurn(first, turn("turn:1", "Find the report")))
+		await firstCall.promise
+		await Effect.runPromise(
+			steerPiDurableTurn(first, "turn:1", "turn:1:steer:a", "Only the March one"),
+		)
+		release.resolve()
+		expect(await running).toMatchObject({ ok: "paused" })
+		await Effect.runPromise(first.abort("turn:1"))
+		expect(await first.wait("turn:1")).toMatchObject({ status: "unanswered" })
+		if (where === "after the object restarted") {
+			first.retire()
+		}
+		const backend =
+			where === "after the object restarted"
+				? await createInMemoryPiDurableBackend(models, 1, registry(), undefined, {
+						storage: first.storage,
+					})
+				: first
+		try {
+			if (where === "when its context is copied first") {
+				await Effect.runPromise(
+					exportPiContext(backend, { turn: 1, unpublishedOperationIds: ["turn:1"] }),
+				)
+			}
+			const next = await Effect.runPromise(
+				runPiDurableTurn(backend, { ...turn("turn:2", "Only the March one"), turn: 2 }),
+			)
+			expect(next).toMatchObject({ ok: true, reply: { text: "Here is the March report." } })
+			expect(
+				contexts.slice(1).map((read) => read.filter((text) => text.startsWith("user: "))),
+			).toEqual([["user: Only the March one"]])
+		} finally {
+			await backend.close()
+		}
+	},
+)
