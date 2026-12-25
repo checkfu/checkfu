@@ -166,7 +166,7 @@ import {
 	ARTIFACT_TOOL,
 	CHANNEL_MESSAGE_TOOL,
 	CONNECTION_REQUEST_TOOL,
-	BASH_SECONDS,
+	BASH_WAIT_SECONDS,
 	BASH_TOOL,
 	COPY_FILE_TOOL,
 	DIFF_TOOL,
@@ -1374,27 +1374,38 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const runBash = async (
 					input: unknown,
 					signal: AbortSignal,
+					turn: number,
 				): Promise<WorkspaceToolResult> => {
 					const decoded = decodeBashToolArguments(input)
 					if (Option.isNone(decoded)) {
 						return failed(
-							"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
+							"bash takes `command`, and optionally `cwd`, a path, and `wait_seconds` and `timeout`, whole seconds up to 600.",
 						)
 					}
 					let snapshot: SandboxMountSnapshot | undefined
 					try {
 						snapshot = await prepareMachineMounts(signal)
 						const mounted = snapshot
+						const { command, cwd = WORKING_DIRECTORY, timeout } = decoded.value
+						const waitSeconds = decoded.value.wait_seconds ?? timeout ?? BASH_WAIT_SECONDS
+						const inMachine = (argv: ReadonlyArray<string>, seconds: number) =>
+							machine.command(argv, { cwd, seconds }, signal)
 						return await commandThenMemory(
-							() =>
-								machine.command(
-									["bash", "-c", decoded.value.command],
-									{
-										cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
-										seconds: decoded.value.timeout ?? BASH_SECONDS,
+							async () => {
+								if (timeout !== undefined && timeout <= waitSeconds) {
+									return inMachine(["bash", "-c", command], timeout)
+								}
+								const { waitForCommand } = await import("./ProcessTools.ts")
+								const id = newProcessId()
+								return waitForCommand(
+									{ id, text: command, waitSeconds, maxSeconds: timeout ?? 0 },
+									inMachine,
+									() => {
+										processStarted()
+										return holdWake({ id, command, turn })
 									},
-									signal,
-								),
+								)
+							},
 							async (result) =>
 								withNotSavedMemory(result, await syncActiveMemoryMounts(mounted, signal)),
 							signal,
@@ -1586,7 +1597,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return machine.command(argv, { cwd: WORKING_DIRECTORY, seconds: 30 }, signal)
 					}
 					if (call.name === BASH_TOOL.name) {
-						return runBash(call.arguments, signal)
+						return runBash(call.arguments, signal, turn)
 					}
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")

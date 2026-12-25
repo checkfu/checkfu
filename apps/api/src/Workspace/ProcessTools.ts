@@ -121,14 +121,41 @@ export const isProcessTool = (name: string): name is ProcessToolName =>
 
 const dir = PROCESS_DIRECTORY
 
+const IGNORE_STATE = `[ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true`
+
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
 // A process given a time limit is stopped by a watchdog in its own group, which leaves timeout's exit code. The
 // watchdog outlives a command that ends sooner, to stop what that command left running.
-const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; [ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
+const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; ${IGNORE_STATE}; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
 mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; printf '%s' "$by" >"$d/$id.by"; : >"$d/$id.log"
 setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`
+
+const stillRunning = (id: string): string => `[${id} still runs]`
+
+// Runs a command as START does and waits for it. When the wait passes first, the command is left running as a
+// background process. Its .pid file is written only then: until then the call that waits for it counts its time,
+// and no other tool lists it. It reads no input, as a command of bash never did. The timer has its own group, so
+// ending it leaves no sleep behind, and it repeats its signal, which a wait that is about to begin would miss.
+const WAIT_FOR_COMMAND = `id=$1; wait=$2; max=$3; cmd=$4; d=${dir}; f=$d/$id; p=; t=
+{ mkdir -p "$d" && : >"$f.log" && printf '%s' "$cmd" >"$f.cmd" && printf agent >"$f.by"; } || exit 1
+${IGNORE_STATE}
+exec 2>/dev/null
+quiet() { [ -z "$t" ] || kill -KILL -- "-$t" || kill -KILL "$t"; }
+drop() { quiet; rm -f -- "$f.log" "$f.cmd" "$f.by" "$f.exit"; }
+trap 'p=\${p:-$!}; kill -TERM -- "-$p" || kill -TERM "$p"; { sleep 5; kill -KILL -- "-$p"; } </dev/null >/dev/null & cat "$f.log"; drop; exit 143' TERM
+late=; trap 'late=1' USR1
+marked='{ bash -c "$1"; code=$?; } 2> >(exec sed -u "s/^/stderr: /"); marker=$!; for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$marker" 2>/dev/null || break; sleep 0.1; done; exit "$code"'
+setsid bash -c 'if [ "$4" -gt 0 ]; then ( trap "" TERM; sleep "$4"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & guard=$!; fi; bash -c "$5" _ "$1" >"$2" 2>&1; code=$?; [ -s "$3" ] || echo "$code" >"$3"; [ -z "$guard" ] || kill -KILL "$guard"' _ "$cmd" "$f.log" "$f.exit" "$max" "$marked" </dev/null >/dev/null &
+p=$!
+setsid bash -c 'sleep "$1"; while kill -USR1 "$2"; do sleep 0.5; done' _ "$wait" "$$" </dev/null >/dev/null &
+t=$!
+while [ -z "$late" ] && kill -0 "$p"; do wait "$p"; code=$?; done
+if [ -n "$late" ] && [ ! -s "$f.exit" ] && kill -0 "$p"; then
+	echo "$p" >"$f.pid"; cat "$f.log"; [ -z "$(tail -c 1 "$f.log")" ] || echo; echo "${stillRunning("$id")}"; quiet; exit 0
+fi
+ended=$(cat "$f.exit"); cat "$f.log"; drop; exit "\${ended:-\${code:-1}}"`
 
 // A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
 const STATE = `alive() { kill -0 "$1" 2>/dev/null && { [ ! -r "/proc/$1/cmdline" ] || grep -qa "$2" "/proc/$1/cmdline"; }; }
@@ -145,6 +172,7 @@ echo "$(state "$id") $size $((offset < size ? offset + left : size))"; tail -c +
 const WRITE = `d=${dir}; id=$1; ${GONE}
 ${STATE}
 [ "$(state "$id")" = running ] || { echo "not running"; exit 0; }
+[ -p "$d/$id.in" ] || { echo "no input"; exit 0; }
 printf '%s' "$2" >"$d/$id.in"; echo written`
 
 const STOP = `d=${dir}; id=$1; ${GONE}
@@ -245,6 +273,60 @@ export const startProcess = async (
 	)
 	const output = started.output.trim()
 	return started.ok && output.endsWith("started") ? undefined : output
+}
+
+// Room for the machine to end the script that waits, after the wait itself.
+const WAIT_MARGIN_SECONDS = 10
+
+/**
+ * Runs a command for at most `waitSeconds`, then leaves it running as the background process `id`.
+ * `adopt` is told of a command left running, and says whether the session is woken when it ends.
+ */
+export const waitForCommand = async (
+	command: {
+		readonly id: string
+		readonly text: string
+		readonly waitSeconds: number
+		/** Seconds after which it is stopped, 0 for no limit. */
+		readonly maxSeconds: number
+	},
+	run: (argv: ReadonlyArray<string>, seconds: number) => Promise<WorkspaceToolResult>,
+	adopt: () => boolean,
+): Promise<WorkspaceToolResult> => {
+	const { id, waitSeconds, maxSeconds } = command
+	const startedAt = Date.now()
+	const result = await run(
+		[
+			"bash",
+			"-c",
+			WAIT_FOR_COMMAND,
+			"bash",
+			id,
+			String(waitSeconds),
+			String(maxSeconds),
+			command.text,
+		],
+		waitSeconds + WAIT_MARGIN_SECONDS,
+	)
+	const [block] = result.content
+	const mark = stillRunning(id)
+	if (block?.type !== "text" || !block.text.endsWith(mark)) {
+		return result
+	}
+	const elapsed = Math.round((Date.now() - startedAt) / 1000)
+	const next = adopt()
+		? "A message will tell you when it ends, so go on with other work or end your turn."
+		: "Too many processes already wait to wake this session, so look at it with process_read."
+	const limit = maxSeconds === 0 ? "" : ` It is stopped after ${maxSeconds} seconds in all.`
+	return {
+		...result,
+		content: [
+			{
+				type: "text",
+				text: `${block.text.slice(0, -mark.length)}[Still running after ${elapsed} seconds, now as background process ${id}. ${next}${limit} The process tools read, watch and stop it.]`,
+			},
+		],
+	}
 }
 
 /** Stops a background process and what it started, answering `missing` for an ID it does not know. */
@@ -394,11 +476,17 @@ export const runProcessTool = async (
 			)
 			const outcome = written.output.trim()
 			const gone = goneOf(outcome)
-			return outcome === "written"
-				? answered(`Wrote ${decoded.input.length} characters to ${decoded.process_id}.`)
-				: gone === undefined
-					? failed(`${decoded.process_id} is not running.`)
-					: goneAnswer(decoded.process_id, gone)
+			if (outcome === "written") {
+				return answered(`Wrote ${decoded.input.length} characters to ${decoded.process_id}.`)
+			}
+			if (outcome === "no input") {
+				return failed(
+					`${decoded.process_id} was started by bash and reads no input. Start it with process_start to write to it.`,
+				)
+			}
+			return gone === undefined
+				? failed(`${decoded.process_id} is not running.`)
+				: goneAnswer(decoded.process_id, gone)
 		}
 		case "process_stop": {
 			const decoded = Option.getOrUndefined(decoders.process_stop(args))

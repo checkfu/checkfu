@@ -36,4 +36,4 @@ export const processEnd = async (
 
 /** What the session is told. It names no output: that is the process's own words, for a tool result to carry. */
 export const wakeMessage = (process: WakingProcess, end: string): string =>
-	`Background process ${process.id} ${end}. You asked to be woken when it did. Read its output with process_read.\nCommand: ${process.command}`
+	`Background process ${process.id} ${end}. Read its output with process_read.\nCommand: ${process.command}`

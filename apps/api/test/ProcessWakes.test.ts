@@ -38,7 +38,7 @@ describe("waking a session when a process ends", () => {
 		expect(await processEnd(ID, machine.run, signal)).toBe("running")
 		await expect.poll(() => processEnd(ID, machine.run, signal)).toBe("exited with code 3")
 		expect(wakeMessage({ id: ID, command: "npm test", turn: 1 }, "exited with code 3")).toBe(
-			`Background process ${ID} exited with code 3. You asked to be woken when it did. Read its output with process_read.\nCommand: npm test`,
+			`Background process ${ID} exited with code 3. Read its output with process_read.\nCommand: npm test`,
 		)
 		expect(await processEnd(ID, undefined, signal)).toBe("ended when the machine stopped")
 
