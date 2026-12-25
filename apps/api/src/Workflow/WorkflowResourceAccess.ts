@@ -21,11 +21,11 @@ const resourceNouns = {
 	message: "Session",
 } as const satisfies Record<WorkflowResource["type"], string>
 
+export const unavailableInStep = (noun: string) =>
+	`The ${noun} of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.`
+
 export const workflowResourceUnavailable = ({ type }: Pick<WorkflowResource, "type">) =>
-	refuseWorkflowResource(
-		"workflow_resource_unavailable",
-		`The ${resourceNouns[type]} of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.`,
-	)
+	refuseWorkflowResource("workflow_resource_unavailable", unavailableInStep(resourceNouns[type]))
 
 export const workflowResourceId = (node: WorkflowResource): string | null => {
 	switch (node.type) {

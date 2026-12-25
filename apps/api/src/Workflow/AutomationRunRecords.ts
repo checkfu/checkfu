@@ -674,6 +674,20 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 	}
 }
 
+/**
+ * An agent step that ends its path is recorded before its Session opens, so an error after it is
+ * only in the outcome. It belongs to that step.
+ */
+export const withOpeningError = (
+	steps: ReadonlyArray<AutomationRunStep>,
+	error: StoredRunOutcome["error"],
+): ReadonlyArray<AutomationRunStep> => {
+	const last = steps.at(-1)
+	return last?.type === "agent" && last.exit === null && error !== undefined && error !== null
+		? [...steps.slice(0, -1), { ...last, exit: "error", error }]
+		: steps
+}
+
 export const ERASED_MESSAGE = "The message was deleted with the run's delivery."
 
 /** A step as a deleted run keeps it: where it went, when, how large its output was, and what kind of error it met. */

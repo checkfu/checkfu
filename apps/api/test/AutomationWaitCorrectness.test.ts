@@ -3824,6 +3824,10 @@ describe("Automation run recovery after its driver goes silent", () => {
 			"Path left, step check: The request failed. The request was GET example.com.",
 		],
 		[
+			"a path whose Session cannot open",
+			"Path left, step ask: The automation's agent or pinned agent version is not available.",
+		],
+		[
 			"a child run",
 			"Child run arun_auto_told_child_1 failed at step check: The request failed. The request was GET example.com.",
 		],
@@ -3833,6 +3837,8 @@ describe("Automation run recovery after its driver goes silent", () => {
 		],
 	] as const)("tells which step failed after %s", async (kind, message) => {
 		const clockMs = 1_700_008_500_000
+		const cannotOpen = kind === "a path whose Session cannot open"
+		const inPath = cannotOpen || kind === "a parallel path"
 		const cluster = makeSharedAutomationCluster(() => clockMs)
 		const check = {
 			type: "http",
@@ -3850,18 +3856,18 @@ describe("Automation run recovery after its driver goes silent", () => {
 		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Told", {
 			start: "work",
 			nodes: {
-				work:
-					kind === "a parallel path"
-						? {
-								type: "parallel",
-								branches: {
-									left: { type: "inline", start: "check" },
-									right: { type: "inline", start: "fine" },
-								},
-								then,
-							}
-						: { type: "run", automation_id: childId, timeout: 300, then },
-				...(kind === "a parallel path" ? { check, fine: { type: "end", result: "fine" } } : {}),
+				work: inPath
+					? {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: cannotOpen ? "ask" : "check" },
+								right: { type: "inline", start: "fine" },
+							},
+							then,
+						}
+					: { type: "run", automation_id: childId, timeout: 300, then },
+				...(inPath ? { fine: { type: "end", result: "fine" } } : {}),
+				...(cannotOpen ? { ask: { type: "agent", prompt: "Hello" } } : inPath ? { check } : {}),
 				done: { type: "end", result: "ok" },
 			},
 		})
@@ -3896,6 +3902,11 @@ describe("Automation run recovery after its driver goes silent", () => {
 					const { store } = cluster.getRunEntry(run_id).controller
 					yield* waitUntil(() => store.getRun()?.status === "failed", "the run to fail")
 					expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")?.error?.message).toBe(message)
+					if (inPath) {
+						const { branch_steps } = parseRunProgress(store.getDetails().progress_json)
+						const failed = Object.values(branch_steps ?? {}).map((steps) => steps.at(-1)?.error)
+						expect(failed.filter((error) => error !== undefined)).toHaveLength(1)
+					}
 				}),
 			{ client, http },
 		)

@@ -12,6 +12,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { providedRuntime } from "../ProvidedRuntime.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
+import { AUTOMATION_AT_CAPACITY } from "./AutomationRunExecutorService.ts"
 import type { AutomationRunExecutorService } from "./AutomationRunExecutorService.ts"
 import type { AutomationConfigRecord } from "./AutomationStore.ts"
 
@@ -175,8 +176,7 @@ export const makeAutomationPoll = Effect.gen(function* () {
 							case "at_capacity":
 								return {
 									cursor,
-									problem:
-										"This automation has too many unfinished runs. The next poll will retry.",
+									problem: `${AUTOMATION_AT_CAPACITY} The next poll will retry.`,
 								}
 							default:
 								return {

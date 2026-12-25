@@ -61,7 +61,11 @@ import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { placedObjectCalls } from "../Placement.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
-import { AutomationRunExecutor, startEventRun } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	AUTOMATION_AT_CAPACITY,
+	AutomationRunExecutor,
+	startEventRun,
+} from "../Workflow/AutomationRunExecutorService.ts"
 import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -411,7 +415,7 @@ const inboundObject = Effect.gen(function* () {
 						...response(429, {
 							error:
 								run.limited === "at_capacity"
-									? "This automation has too many unfinished runs."
+									? AUTOMATION_AT_CAPACITY
 									: "The run for this delivery is still starting.",
 						}),
 						retry_at: run.retry_at,

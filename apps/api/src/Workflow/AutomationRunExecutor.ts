@@ -6,6 +6,7 @@ import {
 	storedTriggerContext,
 	parseRunTrigger,
 	parseRunOutcome,
+	parseRunProgress,
 	parseRunPosition,
 } from "./AutomationRunRecords.ts"
 import {
@@ -642,7 +643,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						)
 						return
 					}
-					yield* Effect.logError("AutomationRunExecutor defect", params.runId, defect)
+					const details = yield* automations
+						.forRun(params.runId)
+						.getDetails()
+						.pipe(Effect.catchDefect(() => Effect.undefined))
+					const last = details && parseRunProgress(details.progress_json).steps.at(-1)
+					yield* Effect.logError(
+						"AutomationRunExecutor defect",
+						params.runId,
+						`after step ${last?.node ?? "none"}`,
+						defect,
+					)
 					yield* settleRunOutcome(
 						params,
 						"failed",

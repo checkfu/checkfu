@@ -21,6 +21,7 @@ import {
 	parseRunTrigger,
 	parseRunPosition,
 	parseRunProgress,
+	withOpeningError,
 } from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
@@ -111,6 +112,12 @@ const inlineOutcomeToResult = (
 	)
 }
 
+const stepsOf = (progressJson: string, { error, error_type }: ChildRunOutcome) =>
+	withOpeningError(
+		parseRunProgress(progressJson).steps,
+		error === undefined ? undefined : { type: error_type ?? "workflow_error", message: error },
+	)
+
 const failedStepOf = (steps: ReadonlyArray<AutomationRunStep>): string | undefined => {
 	const last = steps.at(-1)
 	return last?.error === undefined ? undefined : last.node
@@ -140,7 +147,7 @@ export const makeRunResume = ({
 					childRunId,
 					outcome,
 					timedOut,
-					details && failedStepOf(parseRunProgress(details.progress_json).steps),
+					details && failedStepOf(stepsOf(details.progress_json, outcome)),
 				),
 		)
 
@@ -193,12 +200,12 @@ export const makeRunResume = ({
 				const outcome = parsedOutcome ?? (yield* readChildRunOutcome(branch.run_id))
 				if (branch.kind === "inline") {
 					const branchDetails = yield* automations.forRun(branch.run_id).getDetails()
-					const branchProgress = parseRunProgress(branchDetails.progress_json)
-					branchStepsMap[branch.run_id] = branchProgress.steps
+					const branchSteps = stepsOf(branchDetails.progress_json, outcome)
+					branchStepsMap[branch.run_id] = branchSteps
 					resumedBranches.push({
 						name: branch.name,
 						branch_id: branch.run_id,
-						result: inlineOutcomeToResult(branch.name, outcome, failedStepOf(branchProgress.steps)),
+						result: inlineOutcomeToResult(branch.name, outcome, failedStepOf(branchSteps)),
 					})
 				} else {
 					resumedBranches.push({

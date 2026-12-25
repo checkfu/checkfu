@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
+import { unavailableInStep } from "./WorkflowResourceAccess.ts"
 import { ApiAnswer, buildRequest } from "@checkfu/pi/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
@@ -334,10 +335,7 @@ export const makeAutomationTool = (
 			}
 			if (!(yield* hasCredential(workspace_id, request))) {
 				return yield* Effect.fail(
-					refusal(
-						"tool_credential_unavailable",
-						"The vault credential of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.",
-					),
+					refusal("tool_credential_unavailable", unavailableInStep("vault credential")),
 				)
 			}
 			const output = yield* request.target.type === "mcp"

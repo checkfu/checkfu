@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
+import { unavailableInStep } from "./WorkflowResourceAccess.ts"
 import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "@checkfu/pi/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import {
@@ -98,10 +99,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 				}
 				if (!(yield* credentialed.hasCredential(workspace_id, request.credential))) {
 					return yield* Effect.fail(
-						refuse(
-							"http_credential_unavailable",
-							"The vault credential of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.",
-						),
+						refuse("http_credential_unavailable", unavailableInStep("vault credential")),
 					)
 				}
 				const { vault_id, credential_id } = request.credential
