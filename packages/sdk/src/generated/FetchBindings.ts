@@ -6171,6 +6171,7 @@ export type JsonCustomTool = {
 	readonly description: string
 	readonly input_schema: { readonly [key: string]: JsonValue }
 	readonly url?: string
+	readonly deferred?: boolean
 }
 export type JsonOpenApiSignInCredential = {
 	readonly id: string
@@ -6371,6 +6372,7 @@ export type JsonAgentToolInput =
 			readonly description: string
 			readonly input_schema: { readonly [key: string]: JsonValue }
 			readonly url?: string
+			readonly deferred?: boolean
 	  }
 	| {
 			readonly operations: ReadonlyArray<{
@@ -6651,6 +6653,7 @@ export type JsonAgentToolInputInput =
 			readonly description: string
 			readonly input_schema: { readonly [key: string]: JsonValue }
 			readonly url?: string | undefined
+			readonly deferred?: boolean | undefined
 	  }
 	| {
 			readonly operations: ReadonlyArray<{
@@ -6891,11 +6894,18 @@ export type JsonMessageAgentBodyInput = {
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 }
+export type JsonSessionRunStatus =
+	| "queued"
+	| "running"
+	| "requires_action"
+	| "completed"
+	| "stopped"
+	| "failed"
 export type JsonAgentMessageResource = {
 	readonly type: "agent_message"
 	readonly session_id: string
 	readonly run_id: string
-	readonly status: "queued" | "running" | "requires_action" | "completed" | "stopped" | "failed"
+	readonly status: JsonSessionRunStatus
 	readonly text: string | null
 }
 export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
@@ -8854,13 +8864,6 @@ export type JsonCodingTaskInputInput = {
 	readonly budget_micro_usd: number
 	readonly credential?: string | undefined
 }
-export type JsonSessionRunStatus =
-	| "queued"
-	| "running"
-	| "requires_action"
-	| "completed"
-	| "stopped"
-	| "failed"
 export type JsonFileOrigin =
 	| { readonly type: "upload" }
 	| {
@@ -9405,6 +9408,10 @@ export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined
 }
+export type JsonRequiresActionStopReason = {
+	readonly type: "requires_action"
+	readonly event_ids: ReadonlyArray<string>
+}
 export type JsonStopReason = {
 	readonly type:
 		| "end_turn"
@@ -9414,10 +9421,6 @@ export type JsonStopReason = {
 		| "budget_unavailable"
 		| "refusal"
 		| "tool_limit"
-}
-export type JsonRequiresActionStopReason = {
-	readonly type: "requires_action"
-	readonly event_ids: ReadonlyArray<string>
 }
 export type JsonTurnCost = {
 	readonly micro_usd: number | null
@@ -10352,7 +10355,7 @@ export type JsonSessionStatusIdleEvent = {
 	readonly type: "session.status_idle"
 	readonly created_at: string
 	readonly processed_at: string | null
-	readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason
+	readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason
 	readonly turn: number
 	readonly stop_details: {
 		readonly type: "refusal"
@@ -11637,14 +11640,16 @@ export interface PromiseOperationTypes {
 				readonly first_turn?: {
 					readonly status: JsonAutomationRunFirstTurnStatus
 					readonly stop_reason:
-						| "end_turn"
-						| "interrupted"
-						| "retries_exhausted"
-						| "budget_reached"
-						| "budget_unavailable"
-						| "refusal"
-						| "tool_limit"
-						| "requires_action"
+						| (
+								| "end_turn"
+								| "interrupted"
+								| "retries_exhausted"
+								| "budget_reached"
+								| "budget_unavailable"
+								| "refusal"
+								| "tool_limit"
+								| "requires_action"
+						  )
 						| null
 					readonly event_seq: number
 					readonly updated_at: string
@@ -11777,14 +11782,16 @@ export interface PromiseOperationTypes {
 			readonly first_turn?: {
 				readonly status: JsonAutomationRunFirstTurnStatus
 				readonly stop_reason:
-					| "end_turn"
-					| "interrupted"
-					| "retries_exhausted"
-					| "budget_reached"
-					| "budget_unavailable"
-					| "refusal"
-					| "tool_limit"
-					| "requires_action"
+					| (
+							| "end_turn"
+							| "interrupted"
+							| "retries_exhausted"
+							| "budget_reached"
+							| "budget_unavailable"
+							| "refusal"
+							| "tool_limit"
+							| "requires_action"
+					  )
 					| null
 				readonly event_seq: number
 				readonly updated_at: string
@@ -12675,14 +12682,16 @@ export interface PromiseOperationTypes {
 				readonly first_turn?: {
 					readonly status: JsonAutomationRunFirstTurnStatus
 					readonly stop_reason:
-						| "end_turn"
-						| "interrupted"
-						| "retries_exhausted"
-						| "budget_reached"
-						| "budget_unavailable"
-						| "refusal"
-						| "tool_limit"
-						| "requires_action"
+						| (
+								| "end_turn"
+								| "interrupted"
+								| "retries_exhausted"
+								| "budget_reached"
+								| "budget_unavailable"
+								| "refusal"
+								| "tool_limit"
+								| "requires_action"
+						  )
 						| null
 					readonly event_seq: number
 					readonly updated_at: string
@@ -12781,14 +12790,16 @@ export interface PromiseOperationTypes {
 			readonly first_turn?: {
 				readonly status: JsonAutomationRunFirstTurnStatus
 				readonly stop_reason:
-					| "end_turn"
-					| "interrupted"
-					| "retries_exhausted"
-					| "budget_reached"
-					| "budget_unavailable"
-					| "refusal"
-					| "tool_limit"
-					| "requires_action"
+					| (
+							| "end_turn"
+							| "interrupted"
+							| "retries_exhausted"
+							| "budget_reached"
+							| "budget_unavailable"
+							| "refusal"
+							| "tool_limit"
+							| "requires_action"
+					  )
 					| null
 				readonly event_seq: number
 				readonly updated_at: string
@@ -14291,7 +14302,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -15021,7 +15032,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -16464,7 +16475,7 @@ export interface PromiseOperationTypes {
 						readonly type: "session.status_idle"
 						readonly created_at: string
 						readonly processed_at: string | null
-						readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason
+						readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason
 						readonly turn: number
 						readonly stop_details: {
 							readonly type: "refusal"
@@ -17051,7 +17062,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -17101,7 +17112,7 @@ export interface PromiseOperationTypes {
 				readonly turn: number
 				readonly status: JsonSessionRunStatus
 				readonly actor: string | null
-				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+				readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
@@ -17141,7 +17152,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null

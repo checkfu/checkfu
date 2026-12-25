@@ -27,7 +27,7 @@ with Checkfu() as client:
                 break
 ```
 
-Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page; `client.pages(client.agents.list, params={"limit": 100})` yields every item, reading pages as they are needed. Path values follow the method: `client.pages(client.sessions.events.list, session_id)`. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths.
+Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` (one that is `None` is left out) and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page; `client.pages(client.agents.list, params={"limit": 100})` yields every item, reading pages as they are needed. Path values follow the method: `client.pages(client.sessions.events.list, session_id)`. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths.
 
 ## Async calls
 
@@ -50,7 +50,12 @@ The stream follows the session until it is archived. The server closes each conn
 
 ## Files
 
-`client.files.upload(data, filename="report.pdf")` sends bytes and returns the File. It also takes `content_type` and `expires_in_seconds`. `client.files.download(file_id)` returns the bytes. Both keep the whole file in memory.
+`client.files.upload(data, filename="report.pdf")` sends bytes and returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes` or another buffer, not an open file. `client.files.download(file_id)` returns the bytes. Both keep the whole file in memory.
+
+Two more calls return the bytes of what an agent made:
+
+- `client.artifacts.versions.download(artifact_id, version, params={"file": "report.pdf"})` for one file of an [Artifact](/concepts/artifacts) version.
+- `client.sessions.workspace.download(session_id, params={"path": "/workspace/report.csv"})` for one file of a session's saved workspace.
 
 ## Retries
 
@@ -58,6 +63,6 @@ A call that is safe to repeat is sent up to two more times when the connection f
 
 ## Errors and webhooks
 
-HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`. The server's message is in `error.body["error"]["message"]`; it may quote what you sent, so the text leaves it out unless it only names a wrong field. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
+HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`. The server's message is in `error.body["error"]["message"]`; it may quote what you sent, so the text leaves it out unless it only says which field is wrong and what it takes. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
 
 Call `checkfu.verify_webhook(raw_bytes, headers, signing_secret)` before processing a delivery. Pass the original body bytes. The function checks the signature and a five-minute timestamp window, then returns the decoded event. An invalid signature or timestamp raises `WebhookVerificationError`. Deduplicate by event ID before taking action.

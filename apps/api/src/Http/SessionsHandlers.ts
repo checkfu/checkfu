@@ -1627,32 +1627,34 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		return yield* rejectQueueFull(sessionId, sent.queue_length)
 	}
 	// The run is read through the message, which moves to a later turn when the one it joined ends unread.
-	const readRun = sessions.forSession(sessionId).getRunForEvent(eventId)
-	let run = yield* readRun
+	const stub = sessions.forSession(sessionId)
+	const readRun = stub.getRunForEvent(eventId)
+	let run = input.waitMs === undefined ? yield* readRun : null
 	if (input.waitMs !== undefined) {
 		const deadline = (yield* Clock.currentTimeMillis) + input.waitMs
-		const settledBy = (turn: number) =>
-			Effect.flatMap(Clock.currentTimeMillis, (now) =>
-				runner.waitForTurnSettlement(sessionId, turn, Duration.millis(Math.max(0, deadline - now))),
-			)
-		if (run?.status === "queued") {
-			// The turn before it decides whether this run starts by itself.
-			yield* settledBy(run.turn - 1)
+		let waited = ""
+		while (true) {
+			// Read before the run, so a turn that ended and holds the run is seen on the run.
+			const state = (yield* stub.getSnapshot())?.state
 			run = yield* readRun
-		}
-		while (
-			run !== null &&
-			run.heldBy === undefined &&
-			(run.status === "queued" || run.status === "running") &&
-			(yield* Clock.currentTimeMillis) < deadline
-		) {
-			yield* settledBy(run.turn)
-			const next = yield* readRun
-			const waited = next?.turn === run.turn && next.status === run.status
-			run = next
-			if (waited) {
+			const left = deadline - (yield* Clock.currentTimeMillis)
+			if (
+				state === undefined ||
+				run === null ||
+				run.heldBy !== undefined ||
+				(run.status !== "queued" && run.status !== "running") ||
+				left <= 0
+			) {
 				break
 			}
+			const found = `${run.turn} ${run.status}`
+			if (found === waited) {
+				break
+			}
+			// Each turn before the run's own decides whether the next one starts by itself.
+			const turn = Math.min(run.turn, state.status === "running" ? state.turn : state.turn + 1)
+			yield* runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left))
+			waited = turn === run.turn ? found : ""
 		}
 	}
 	if (run === null) {
@@ -2366,10 +2368,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return session.status === "terminated" && session.stopping !== true
 				}
 				const stub = sessions.forSession(session.id)
-				const [waiting, scheduled, children] = yield* Effect.all(
-					[stub.listPendingInputs(), stub.listScheduledInputs(), stub.listSubagentSessions()],
+				const [scheduled, children] = yield* Effect.all(
+					[stub.listScheduledInputs(), stub.listSubagentSessions()],
 					{ concurrency: "unbounded" },
 				)
+				// A message only moves from scheduled to waiting to a turn, so reads in this order cannot miss it.
+				const waiting = yield* stub.listPendingInputs()
+				const state = (yield* stub.getSnapshot())?.state
+				if (state?.turn !== session.turn || state.status === "running") {
+					return false
+				}
 				const next =
 					waiting.length === 0
 						? null
@@ -2617,7 +2625,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			if (parseTenantEnvironmentConfig(environment)?.type !== "cloud") {
 				return yield* reject(400, "Only cloud workspaces save a reusable checkout.")
 			}
-			const { lineageId, cloneCommitId } = yield* sessions.forSession(sourceTask).getRunCommits(1)
+			const sourceSession = sessions.forSession(sourceTask)
+			const { lineageId, cloneCommitId } = yield* sourceSession.getRunCommits(
+				yield* sourceSession.getFirstTurn(),
+			)
 			if (!cloneCommitId) {
 				return yield* reject(409, "The source task has no saved checkout yet.")
 			}
@@ -3552,11 +3563,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (repository?.type !== "github_repository" || repository.coding_task === undefined) {
 					return yield* reject(404, "Coding task not found.")
 				}
-				const record = (yield* sessions
-					.forSession(id)
-					.listSessionOutputs({ order: "asc", limit: 1 })).data[0]
+				const stub = sessions.forSession(id)
+				const turn = yield* stub.getFirstTurn()
+				const record = (yield* stub.listSessionOutputs({ order: "asc", limit: 1 })).data[0]
 				const files =
-					record?.turn === 1
+					record?.turn === turn
 						? decodeSavedOutputs(record.saved_json).flatMap((file) => {
 								const match = /^coding-([0-9a-f]{40})-([0-9a-f]{40})\.(diff|patch)$/u.exec(
 									file.path,
@@ -3566,12 +3577,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									: []
 							})
 						: []
-				return { repository, task: repository.coding_task, files, captured: record !== undefined }
+				return {
+					repository,
+					task: repository.coding_task,
+					turn,
+					files,
+					captured: record !== undefined,
+				}
 			})
 		const taskStatus = (id: SessionId) =>
 			Effect.gen(function* () {
-				const { repository, task, files, captured } = yield* taskOf(id)
-				const record = yield* sessions.forSession(id).getRun(1)
+				const { repository, task, turn, files, captured } = yield* taskOf(id)
+				const record = yield* sessions.forSession(id).getRun(turn)
 				const run = record === null ? undefined : serializeSessionRun(id, record, [])
 				const summary = run?.text ?? null
 				const pr = summary
@@ -6155,6 +6172,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												return deltas
 											}
 											const { payload } = frame
+											if (payload.type === "agent.message" || payload.type === "agent.thinking") {
+												previewOrder.committed(payload.id)
+											}
 											return [
 												Sse.encoder.write({
 													_tag: "Event",
