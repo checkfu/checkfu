@@ -73,7 +73,7 @@ describe("control characters in names", () => {
 					["POST", "/v1/api_keys", "name", (name) => ({ name })],
 					["POST", "/v1/budgets/budget_missing", "name", (name) => ({ name })],
 					["POST", "/v1/artifacts", "name", (name) => ({ name })],
-					["POST", "/v1/eval_sets/evalset_missing", "name", (name) => ({ name })],
+					["POST", "/v1/eval_sets/evset_000000000000000000000000", "name", (name) => ({ name })],
 					["POST", "/v1/vaults", "display_name", (display_name) => ({ display_name })],
 				]
 				for (const [method, path, field, body] of cases) {

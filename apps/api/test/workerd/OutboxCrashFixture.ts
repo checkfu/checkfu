@@ -101,6 +101,7 @@ const uploadOnePart = (files: FileStore["Service"], id: string) =>
 	}).pipe(Effect.orDie)
 
 const SLOW_JOIN_ID = "file_slow_join"
+const SLOW_JOIN_BEGUN = `begun/${SLOW_JOIN_ID}`
 
 /** The bucket, except that joining one file's parts takes a second and ending its upload does not stop that. */
 const SlowJoinBucket = Layer.effect(
@@ -112,21 +113,24 @@ const SlowJoinBucket = Layer.effect(
 			Effect.map(bind(resource), (bucket): Cloudflare.R2.ReadWriteBucketClient => ({
 				...bucket,
 				resumeMultipartUpload: (key, uploadId) =>
-					Effect.map(
-						bucket.resumeMultipartUpload(key, uploadId),
-						(multipart): Cloudflare.R2.MultipartUpload =>
-							key.includes(SLOW_JOIN_ID)
-								? {
-										...multipart,
-										abort: () => (joining.has(uploadId) ? Effect.void : multipart.abort()),
-										complete: (parts) =>
-											Effect.sync(() => joining.add(uploadId)).pipe(
-												Effect.andThen(Effect.sleep("1 second")),
-												Effect.andThen(multipart.complete(parts)),
-											),
-									}
-								: multipart,
-					),
+					Effect.gen(function* () {
+						const multipart = yield* bucket.resumeMultipartUpload(key, uploadId)
+						if (!key.includes(SLOW_JOIN_ID)) {
+							return multipart
+						}
+						const runtime = yield* RuntimeContext
+						return {
+							...multipart,
+							abort: () => (joining.has(uploadId) ? Effect.void : multipart.abort()),
+							complete: (parts: Array<Cloudflare.R2.UploadedPart>) =>
+								Effect.gen(function* () {
+									joining.add(uploadId)
+									yield* Effect.orDie(bucket.put(SLOW_JOIN_BEGUN, "x"))
+									yield* Effect.sleep("1 second")
+									return yield* multipart.complete(parts)
+								}).pipe(Effect.provideService(RuntimeContext, runtime)),
+						}
+					}),
 			}))
 	}),
 )
@@ -634,7 +638,14 @@ export default OutboxCrashWorker.make(
 					yield* Effect.all(
 						[
 							Effect.exit(files.joinParts(SLOW_JOIN_ID)),
-							Effect.orDie(files.purge(SLOW_JOIN_ID)).pipe(Effect.delay("300 millis")),
+							bucket
+								.head(SLOW_JOIN_BEGUN)
+								.pipe(
+									Effect.delay("20 millis"),
+									Effect.repeat({ until: (begun) => begun !== null }),
+									Effect.andThen(files.purge(SLOW_JOIN_ID)),
+									Effect.orDie,
+								),
 						],
 						{ concurrency: "unbounded" },
 					)

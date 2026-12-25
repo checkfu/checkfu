@@ -39,7 +39,7 @@ import {
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
-import { SessionRunner } from "../Session/SessionRunner.ts"
+import { publishSessionTo } from "../Session/SessionPublication.ts"
 import type { SessionContextChange, SessionSettingsPatch } from "../Session/SessionStore.ts"
 import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -59,7 +59,7 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import type { apiError } from "./Api.ts"
-import { reject, rejectEnded } from "./HttpHelpers.ts"
+import { reject } from "./HttpHelpers.ts"
 import { LIST_MODELS } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
@@ -101,7 +101,6 @@ export const withConfiguration = (
 export const makeSessionConfiguration = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
-	const runner = yield* SessionRunner
 	const eventBus = yield* SessionEventBus
 	const customProviders = yield* configuredApiCustomProviders
 	const configuredProviders = new Set(yield* configuredProviderIds)
@@ -401,7 +400,16 @@ export const makeSessionConfiguration = Effect.gen(function* () {
 			}
 		})
 
-	/** Moves a session to another version of its agent, with the settings the same request changes. */
+	/** Lists a session under the version it has, again when a move stopped before it was listed. */
+	const listVersion = (sessionId: SessionViewSnapshot["id"]) =>
+		Effect.flatMap(sessions.forSession(sessionId).getSnapshot(), (snapshot) =>
+			snapshot === null ? Effect.void : Effect.ignore(publishSessionTo(tenants, snapshot)),
+		)
+
+	/**
+	 * Moves a session to another version of its agent, with the settings the same request changes. It fails when the
+	 * session cannot run on the version, and answers what came first when the session was not free to move.
+	 */
 	const moveToVersion = (
 		session: SessionViewSnapshot,
 		version: number,
@@ -428,32 +436,18 @@ export const makeSessionConfiguration = Effect.gen(function* () {
 				patch: { ...patch, resources_json: JSON.stringify(agent.resources) },
 				context: { ...context, workspace_model: agent.workspace_model ?? null },
 			})
-			switch (result.type) {
-				case "ended":
-					return yield* rejectEnded(
-						session.id,
-						yield* runner.getSession(session.id, session.workspace_id),
-					)
-				case "busy":
-					return yield* reject(
-						409,
-						`Session ${session.id} cannot change its Agent version while a turn runs or waits for an answer.`,
-					)
-				case "superseded":
-					return yield* reject(
-						409,
-						`Another request changed session ${session.id}'s Agent version or resources. Read the session and try again.`,
-					)
-				case "moved":
-					yield* eventBus.publish(session.id, result.event)
+			if (result.type !== "moved") {
+				return result
 			}
+			yield* eventBus.publish(session.id, result.event)
 			yield* appendWorkspaceAudit({
 				workspace_id: session.workspace_id,
 				action: "session.agent_updated",
 				resource_id: session.id,
 				detail: { from_version: session.agent_version, to_version: version },
 			})
-			return { version, removed }
+			yield* listVersion(session.id)
+			return { type: "moved" as const, version, removed }
 		})
 
 	return {
@@ -461,6 +455,7 @@ export const makeSessionConfiguration = Effect.gen(function* () {
 		checkOverrideModel,
 		checkRuntime,
 		declareSessionTools,
+		listVersion,
 		mergeOverrides,
 		moveToVersion,
 		onAgentVersion,
