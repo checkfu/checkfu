@@ -2118,9 +2118,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
 					return workedAt + seconds * 1000
 				}
+				const hostSilence = Effect.flatMap(
+					machines,
+					(chosen) => chosen.silence ?? Effect.succeed(null),
+				).pipe(Effect.orElseSucceed(() => null))
 				const machineStatus = async (): Promise<MachineStatus> => {
 					if (storage.kv.get(DISCARDED) === true || !machine.engaged()) {
 						return { services: [], machine: null, working: false }
+					}
+					const silence = machine.awake() ? await runPromise(hostSilence) : null
+					if (silence !== null) {
+						return { services: [], machine: { state: "unknown", ...silence }, working: false }
 					}
 					if (machine.busy()) {
 						return {

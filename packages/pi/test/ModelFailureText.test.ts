@@ -59,6 +59,15 @@ describe("the error of a turn whose model request failed", () => {
 		})
 	})
 
+	it("asks for less work when the conversation stopped fitting after tools ran", () => {
+		expect(
+			failure(400, "Your input exceeds the context window of this model.", false, true),
+		).toMatchObject({
+			error_type: "prompt_too_long",
+			message: `OpenAI returned 400: Your input exceeds the context window of this model. Ask for a smaller part of the work, so that its tool results fit, or switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime. ${TOOLS_RAN}`,
+		})
+	})
+
 	it("stays a rate limit when the provider counts too many tokens a minute", () => {
 		expect(failure(429, "Too many tokens, please wait.", false)).toMatchObject({
 			error_type: "model_rate_limited_error",

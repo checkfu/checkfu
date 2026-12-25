@@ -9,13 +9,33 @@ import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { SessionTokenClaims, SessionTokenScope } from "../Session/SessionToken.ts"
 import { SessionTokenAccess } from "./Api.ts"
-import { reject } from "./HttpHelpers.ts"
+import { reject, RetryHint } from "./HttpHelpers.ts"
+import { memberScopes } from "./MemberScopes.ts"
 
 /** The claims of the session token that authenticated the request, or null for an API key. */
 export const SessionTokenGrant = Context.Reference<SessionTokenClaims | null>(
 	"@checkfu/api/SessionTokenGrant",
 	{ defaultValue: () => null },
 )
+
+const keyScopeOf = (scope: SessionTokenScope) =>
+	scope === "events:read" ? "sessions:read" : "sessions:write"
+
+/** Whether the member whose key made a token is still in the workspace, in a role that allows all its scopes. */
+const memberAllows = (tenants: TenantClient["Service"], claims: SessionTokenClaims) =>
+	claims.memberId === undefined
+		? Effect.succeed(true)
+		: Effect.map(tenants.directory.activeMember(claims.tenantId, claims.memberId), (member) => {
+				const allowed = member === null ? [] : memberScopes(member.role, null)
+				return (
+					allowed === null || claims.scopes.every((scope) => allowed.includes(keyScopeOf(scope)))
+				)
+			})
+
+const memberUnknown = Effect.flatMap(RetryHint, (hint) => {
+	hint.retry = true
+	return reject(503, "The session token could not be checked. Retry shortly.")
+})
 
 /**
  * Verifies a session token for one endpoint: the endpoint must accept session tokens, the token must
@@ -33,14 +53,27 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 				return yield* reject(401, "Invalid or expired session token. Mint a new one.")
 			}
 			// a token issued before its session's tokens were revoked opens nothing
-			const unrevoked = Option.isNone(tenants)
+			const uncut = Option.isNone(tenants)
 				? Effect.succeed(true)
 				: tenants.value
 						.forTenant(claims.tenantId)
 						.sessionTokensNotBefore(claims.sessionId)
 						.pipe(Effect.map((notBefore) => notBefore === null || claims.iat >= notBefore))
-			if (!(yield* unrevoked)) {
+			const allowed = Option.isNone(tenants)
+				? Effect.succeed(true)
+				: memberAllows(tenants.value, claims)
+			const [isUncut, isAllowed] = yield* Effect.all(
+				[uncut, allowed.pipe(Effect.catchDefect(() => memberUnknown))],
+				{ concurrency: 2 },
+			)
+			if (!isUncut) {
 				return yield* reject(401, "This session token was revoked. Mint a new one.")
+			}
+			if (!isAllowed) {
+				return yield* reject(
+					401,
+					"The workspace member whose key made this session token was removed, or their role no longer allows it. Mint a new one.",
+				)
 			}
 			const accepted = Context.getOption(endpoint.annotations, SessionTokenAccess)
 			if (Option.isNone(accepted)) {
@@ -50,7 +83,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 				return yield* reject(403, "A session token can only reach its own session.")
 			}
 			yield* requireSessionTokenScope(claims, accepted.value)
-			return { claims, unrevoked }
+			return { claims, checks: [uncut, allowed] }
 		})
 })
 

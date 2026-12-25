@@ -26,6 +26,8 @@ export const SavedOutput = Schema.Struct({
 	size: NonNegativeInt,
 	sha256: FileSha256,
 	content_type: FileContentType,
+	/** The turn that saved the file; a later turn that left it unchanged lists it too. */
+	turn: Schema.optionalKey(NonNegativeInt),
 })
 export type SavedOutput = typeof SavedOutput.Type
 

@@ -2,13 +2,19 @@ import {
 	AutomationDelivery,
 	PlatformAutomationOrigin,
 	WorkflowStateWrites,
+	addRunUsage,
 	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationSessionPosition,
 	AutomationTriggerContext,
 } from "@checkfu/domain/Automation"
-import { AutomationRunStep, AutomationWorkflowUsage, NonNegativeInt } from "@checkfu/sdk/Schemas"
+import {
+	AutomationLastRunOutcome,
+	AutomationRunStep,
+	AutomationWorkflowUsage,
+	NonNegativeInt,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -21,13 +27,14 @@ import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
-import type { AutomationRunMeta } from "./AutomationStore.ts"
+import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 
 const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
 const MAX_STATE_BYTES = 64 * 1024
 const MAX_STATE_KEY_LENGTH = 128
-const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
+export const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
+export const LAST_RUN_KEY = "$internal:last_run"
 export const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
 const PublicRunStatusSchema = Schema.Union([
@@ -311,11 +318,18 @@ const StoredRunRecoveryMetaSchema = Schema.Struct({
 	source_run_id: Schema.optionalKey(Schema.String),
 })
 
+/** How the Automation's last ended run ended. */
+const StoredLastRun = Schema.Struct({
+	run: Schema.Int,
+	outcome: AutomationLastRunOutcome,
+	ended_at: Schema.Int,
+})
+export const decodeStoredLastRun = Schema.decodeUnknownOption(Schema.fromJsonString(StoredLastRun))
+
 const AutomationInternalStatsSchema = Schema.Struct({
 	last_run_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 	started_count: Schema.optionalKey(Schema.Finite),
 	skipped_count: Schema.optionalKey(Schema.Finite),
-	delivery_erasure_revision: Schema.optionalKey(Schema.Finite),
 	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 })
 
@@ -525,27 +539,40 @@ export interface AutomationInternalStats {
 	readonly last_run_at: number | null
 	readonly started_count: number
 	readonly skipped_count: number
-	readonly delivery_erasure_revision: number
 	readonly workflow_usage?: AutomationWorkflowUsage
 	/** The last poll, kept apart from these counters and written only by the poll alarm. */
 	readonly last_poll?: PollState
+	/** How the newest ended run ended, written only by the Automation's object. */
+	readonly last_run?: typeof StoredLastRun.Type
 }
 
-const parseAutomationStats = (
+export const parseAutomationStats = (
 	raw: string | null | undefined,
-	rawPoll: string | null | undefined,
+	rawPoll?: string | null,
+	rawLastRun?: string | null,
 ): AutomationInternalStats => {
+	const lastRun = Option.getOrUndefined(decodeStoredLastRun(rawLastRun))
 	const parsed = raw ? Option.getOrUndefined(decodeAutomationStatsJson(raw)) : undefined
 	const lastPoll = rawPoll ? Option.getOrUndefined(decodePollState(rawPoll)) : undefined
 	return {
 		last_run_at: parsed?.last_run_at ?? null,
 		started_count: parsed?.started_count ?? 0,
 		skipped_count: parsed?.skipped_count ?? 0,
-		delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
 		...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
 		...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
+		...(lastRun === undefined ? {} : { last_run: lastRun }),
 	}
 }
+
+export const withEndedRun = (
+	stats: AutomationInternalStats,
+	{ public_status, usage }: Pick<AutomationRunSettlement, "public_status" | "usage">,
+): AutomationInternalStats => ({
+	...stats,
+	started_count: stats.started_count + (public_status === "started" ? 1 : 0),
+	skipped_count: stats.skipped_count + (public_status === "skipped" ? 1 : 0),
+	...(usage === undefined ? {} : { workflow_usage: addRunUsage(stats.workflow_usage, usage) }),
+})
 
 export const readAutomationStats = (stub: AutomationStub): Effect.Effect<AutomationInternalStats> =>
 	Effect.map(
@@ -559,26 +586,14 @@ export const readAutomationStats = (stub: AutomationStub): Effect.Effect<Automat
 /** All a list row needs, in one call to the Automation's object. */
 export const readAutomationRecord = (stub: AutomationStub) =>
 	Effect.map(
-		stub.getRecord([INTERNAL_STATS_CURSOR_KEY, POLL_STATE_KEY, AWAITING_RECEIPT_KEY]),
-		({ config, details, cursors: [raw, rawPoll, awaitingReceipt] }) => ({
+		stub.getRecord([INTERNAL_STATS_CURSOR_KEY, POLL_STATE_KEY, AWAITING_RECEIPT_KEY, LAST_RUN_KEY]),
+		({ config, details, cursors: [raw, rawPoll, awaitingReceipt, rawLastRun] }) => ({
 			config,
 			details,
-			stats: parseAutomationStats(raw, rawPoll),
+			stats: parseAutomationStats(raw, rawPoll, rawLastRun),
 			awaitingReceipt: awaitingReceipt === "1",
 		}),
 	)
-
-export const patchAutomationStats = (
-	stub: AutomationStub,
-	update: (current: AutomationInternalStats) => AutomationInternalStats,
-): Effect.Effect<AutomationInternalStats> =>
-	Effect.gen(function* () {
-		const current = yield* readAutomationStats(stub)
-		const next = update(current)
-		const { last_poll: _lastPoll, ...counters } = next
-		yield* stub.setPollingCursor(INTERNAL_STATS_CURSOR_KEY, JSON.stringify(counters))
-		return next
-	})
 
 export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 	if (raw === "") {
@@ -857,6 +872,14 @@ export const commitAutomationUserState = (
 
 export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<number> =>
 	Effect.map(stub.replaceState({ values: {} }), ({ revision }) => revision)
+
+/** The inline paths that recorded steps joined, without those an earlier run did. */
+export const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
+	steps.flatMap(({ branch_runs, reused_branches }) =>
+		Object.entries(branch_runs ?? {}).flatMap(([name, id]) =>
+			id.startsWith("wfbranch_") && reused_branches?.includes(name) !== true ? [id] : [],
+		),
+	)
 
 /** The id of the run an inline branch of a `parallel` step is stored under. */
 export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`

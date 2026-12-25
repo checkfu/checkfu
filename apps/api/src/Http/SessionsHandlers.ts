@@ -4021,14 +4021,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									machine:
 										machine.state === "asleep"
 											? machine
-											: {
-													state: machine.state,
-													reason: machine.reason,
-													sleeps_at:
-														machine.sleepsAt === null
-															? null
-															: DateTime.makeUnsafe(machine.sleepsAt),
-												},
+											: machine.state === "unknown"
+												? {
+														state: machine.state,
+														runner_seen_at:
+															machine.seenAt === null ? null : DateTime.makeUnsafe(machine.seenAt),
+													}
+												: {
+														state: machine.state,
+														reason: machine.reason,
+														sleeps_at:
+															machine.sleepsAt === null
+																? null
+																: DateTime.makeUnsafe(machine.sleepsAt),
+													},
 								}),
 						settled: status !== null && !status.working && (yield* settledSession(view)),
 					}
@@ -5028,6 +5034,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						yield* Effect.logError("Session token signing is not configured.")
 						return yield* reject(500, "Session token signing is not configured.")
 					}
+					const memberId = yield* ActingMember
 					const token = yield* Effect.promise(() =>
 						mintSessionToken(
 							{
@@ -5035,6 +5042,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								sessionId: params.session_id,
 								scopes,
 								...(payload.actor === undefined ? {} : { actor: payload.actor }),
+								...(memberId === null ? {} : { memberId }),
 								iat,
 								exp,
 							},
@@ -5918,7 +5926,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						[
 							...waiting.map((input) => item(input.payload, input.createdAt, null, null)),
 							...scheduled.map((input) =>
-								item(input.payload, input.createdAt, input.scheduledFor, input.repeat),
+								// Rows of a session object of v0.0.9 have no `repeat`.
+								item(input.payload, input.createdAt, input.scheduledFor, input.repeat ?? null),
 							),
 						],
 						null,

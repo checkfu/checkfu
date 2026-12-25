@@ -1,4 +1,5 @@
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import {
@@ -43,14 +44,21 @@ import {
 	makeAutomationRuntimeStore,
 } from "./AutomationRuntimeStore.ts"
 
+import type { AutomationLastRunOutcome } from "@checkfu/sdk/Schemas"
 import {
 	ERASED_MESSAGE,
+	INTERNAL_STATS_CURSOR_KEY,
+	LAST_RUN_KEY,
 	RUN_IDEM_KEY,
 	RUN_WITH_INPUT_SCOPE,
+	decodeStoredLastRun,
 	isRunInputFingerprint,
+	parseAutomationStats,
 	runInputFingerprint,
+	withEndedRun,
 	withoutRunContents,
 } from "./AutomationRunRecords.ts"
+import type { AutomationInternalStats } from "./AutomationRunRecords.ts"
 
 export * from "./AutomationRuntimeStore.ts"
 
@@ -510,10 +518,18 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		}
 	}
 
+	const updateStats = (
+		update: (current: AutomationInternalStats) => AutomationInternalStats,
+	): void =>
+		setPollingCursor(
+			INTERNAL_STATS_CURSOR_KEY,
+			JSON.stringify(update(parseAutomationStats(getPollingCursor(INTERNAL_STATS_CURSOR_KEY)))),
+		)
+
 	const pruneAdmissions = () => {
 		for (const row of sqlAll(
 			sql,
-			"SELECT run_id, slot_id FROM admission_runs WHERE status IN ('completed', 'failed', 'cancelled', 'unstarted') AND admitted_at < ? LIMIT 100",
+			"SELECT run_id, slot_id FROM admission_runs WHERE status IN ('completed', 'failed', 'cancelled', 'unstarted') AND finished_at < ? LIMIT 100",
 			now() - ADMISSION_KEPT_MS,
 		)) {
 			sql.exec("DELETE FROM admission_runs WHERE run_id = ?", rowString(row, "run_id"))
@@ -574,11 +590,15 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 					input.runId,
 				)
 				if (existing !== undefined) {
-					sql.exec(
-						"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ? AND status = 'unstarted'",
+					const restarted = sqlOne(
+						sql,
+						"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ? AND status = 'unstarted' RETURNING run_id",
 						now(),
 						input.runId,
 					)
+					if (restarted !== undefined) {
+						updateStats((stats) => ({ ...stats, last_run_at: now() }))
+					}
 					return { admitted: true, activeCount: activeRunCount(), runId: input.runId }
 				}
 			}
@@ -603,6 +623,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 							now(),
 							runId,
 						)
+						updateStats((stats) => ({ ...stats, last_run_at: now() }))
 						const position = automationRunPosition(runId)
 						return {
 							admitted: true,
@@ -662,6 +683,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			) {
 				setPollingCursor(input.slotId, input.platformAttempt)
 			}
+			updateStats((stats) => ({ ...stats, last_run_at: now() }))
 			return {
 				admitted: true,
 				activeCount: currentActive + 1,
@@ -693,6 +715,24 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			runId,
 		) !== undefined
 
+	/** Adds an ended run to the automation's totals, once however often its settlement is repeated. */
+	const countRun = (
+		runId: string,
+		settlement: Pick<AutomationRunSettlement, "public_status" | "usage">,
+	): void =>
+		sql.transaction(() => {
+			const first = sqlOne(
+				sql,
+				"UPDATE admission_runs SET counted_at = ? WHERE run_id = ? AND counted_at IS NULL RETURNING run_id",
+				now(),
+				runId,
+			)
+			if (first === undefined) {
+				return
+			}
+			updateStats((stats) => withEndedRun(stats, settlement))
+		})
+
 	/**
 	 * Pauses the automation for a run that ended with `reason`, once per run: a settlement delivered
 	 * again leaves an automation that was turned back on alone. True while the pause for `reason` stands.
@@ -710,6 +750,19 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			return true
 		}
 		return config?.status === "paused" && runtimeStore.getDetails().pause_reason === reason
+	}
+
+	/** Keeps how the newest ended run ended: an older run that ends later, or the same one again, changes nothing. */
+	const recordRunEnd = (runId: string, outcome: AutomationLastRunOutcome): void => {
+		const run = automationRunPosition(runId)?.run
+		const status = getConfig()?.status
+		if (run === undefined || status === undefined || status === "archived") {
+			return
+		}
+		const last = Option.getOrUndefined(decodeStoredLastRun(getPollingCursor(LAST_RUN_KEY)))
+		if (last === undefined || run > last.run) {
+			setPollingCursor(LAST_RUN_KEY, JSON.stringify({ run, outcome, ended_at: now() }))
+		}
 	}
 
 	const activeRunCount = (): number => {
@@ -762,7 +815,9 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		admitRun,
 		runOfSlot,
 		releaseRun,
+		countRun,
 		pauseAfterRun,
+		recordRunEnd,
 		activeRunCount,
 		eraseAll,
 	}

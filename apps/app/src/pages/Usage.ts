@@ -78,6 +78,7 @@ const WorkspaceUsage = Schema.Struct({
 	agentMs: Schema.Int,
 	days: Schema.Array(Day),
 	agents: Schema.Array(Agent),
+	agentsTruncated: Schema.Boolean,
 })
 
 class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage", {
@@ -118,6 +119,7 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage
 							agent: group.key,
 							...modelUsage(group),
 						})),
+						agentsTruncated: listed.groups_truncated === true,
 					}
 				},
 				catch: errorMessage,
@@ -261,6 +263,13 @@ export const Usage = Html.component({
 							),
 							h.section.attrs({ "aria-label": "By agent", ...sx(styles.section) }).children(
 								h.h2.attrs(sx(ui.medium)).children("By agent"),
+								usage.agentsTruncated
+									? h.p
+											.attrs(sx(ui.caption))
+											.children(
+												`Only the ${countLabel(usage.agents.length)} agents with the highest cost are listed. The totals above include every agent.`,
+											)
+									: null,
 								DataTable(h, {
 									rows: usage.agents,
 									rowKey: ({ agent }) => agent ?? "",

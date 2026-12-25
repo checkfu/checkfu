@@ -57,6 +57,7 @@ import { customToolFaults } from "@checkfu/pi/openapi"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as ByteSize from "effect/ByteSize"
 import type * as Cause from "effect/Cause"
+import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Digest from "effect/crypto/Digest"
@@ -773,5 +774,12 @@ export const makeTestServer = (
 				}
 			})
 
-		return { run }
+		return {
+			run,
+			/** Lets the hour end of every message that waits in the session for a running slot. */
+			dropQueuedMessages: (sessionId: string) =>
+				Effect.map(Clock.currentTimeMillis, (now) =>
+					sessionClient.storeFor(sessionId).dropLateInputs(now + ADMISSION_WAIT_MS),
+				),
+		}
 	})

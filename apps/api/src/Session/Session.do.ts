@@ -5,6 +5,7 @@ import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { automationRunPosition } from "@checkfu/domain/Automation"
 import { DELETED } from "@checkfu/domain/Listing"
 import { Harness, OutputsSaver, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
@@ -71,6 +72,7 @@ import type { SessionClientService } from "./SessionClient.ts"
 import { SessionDO } from "./SessionDoDef.ts"
 import type { SessionObjectShape } from "./SessionDoDef.ts"
 import { SessionEventBus, makeSessionEventBus } from "./SessionEventBus.ts"
+import { automationOutcomeOf } from "./SessionRunStatus.ts"
 import type {
 	SessionEventBusOptions,
 	SessionEventBusService,
@@ -1457,6 +1459,8 @@ export const makeSessionObjectController = (
 						resource_id: event.sessionId,
 						occurred_at: event.occurred_at,
 						workspace_id: WorkspaceId.make(event.workspaceId),
+						// Automations start only for a turn that saved a file, and only a named turn reaches them.
+						...(event.saved_files === true ? { turn: event.turn } : {}),
 					})
 					.pipe(
 						Effect.provideService(PreloadedWebhookFirstPage, page),
@@ -1573,6 +1577,20 @@ export const makeSessionObjectController = (
 			}
 			if (run.parentSessionId !== undefined) {
 				await runEffect(tellParent(run.parentSessionId, run))
+			}
+			const automationId =
+				run.endsRunId === undefined ? undefined : automationRunPosition(run.endsRunId)?.id
+			if (
+				run.endsRunId !== undefined &&
+				automationId !== undefined &&
+				options.automations !== undefined
+			) {
+				await runEffect(
+					options.automations
+						.forAutomation(automationId)
+						.recordRunEnd(run.endsRunId, automationOutcomeOf(run))
+						.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+				)
 			}
 			if (options.traces?.sendTrace !== undefined) {
 				await runEffect(
