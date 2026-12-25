@@ -18,7 +18,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
@@ -1525,6 +1525,31 @@ describe("Automation run recovery after its driver goes silent", () => {
 					expect(stats.workflow_usage?.steps ?? 0).toBeLessThanOrEqual(1)
 				}),
 			{ client },
+		)
+	})
+
+	it("finishes a run while its workspace cannot list it", async () => {
+		const clockMs = 1_700_013_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const id = AutomationId.make("auto_unlisted")
+		registerAutomation(cluster.getAutomationStore(id), id, "Unlisted", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, tenantMem }) =>
+				Effect.gen(function* () {
+					vi.spyOn(tenantMem.storeFor(WORKSPACE_ID), "recordListingRows").mockImplementation(() => {
+						throw new Error("Reset")
+					})
+					const { store } = cluster.getRunEntry(
+						(yield* startByHand(executor, id)).run_id,
+					).controller
+					yield* waitUntil(() => store.getRun()?.status === "completed", "the run to end")
+					expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")?.result).toBe("ok")
+				}),
 		)
 	})
 
