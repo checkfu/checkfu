@@ -85,6 +85,7 @@ import {
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
 import type { SessionCoreState } from "./SessionState.ts"
+import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "./SessionDepCache.ts"
 import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
@@ -94,8 +95,6 @@ import {
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
-	sessionDepCacheArchiveKey,
-	sessionDepCachePrefix,
 	sessionSpilloverPrefix,
 } from "./SessionStore.ts"
 import type {

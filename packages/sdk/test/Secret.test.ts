@@ -33,6 +33,13 @@ describe("secret()", () => {
 		expect(Checkfu.secret).toBe(secret)
 	})
 
+	it("refuses a value that is not set, such as a missing environment variable", () => {
+		const missing: Record<string, string> = {}
+		expect(() => secret(missing["SERVICE_API_KEY"]!)).toThrow(
+			"secret() needs a string and got undefined. Check that the environment variable it reads is set.",
+		)
+	})
+
 	it("is accepted by secret request fields and sent as a plain JSON string", async () => {
 		const bodies: Array<unknown> = []
 		const client = new Checkfu({
@@ -104,6 +111,31 @@ describe("secret()", () => {
 		expect(() => encodeJsonBody(body)).toThrow(
 			"Expected a string or secret(value) from @checkfu/sdk\n  at resources[0].authorization_token",
 		)
+	})
+
+	it("is accepted for a repository's token and sent as a plain JSON string", async () => {
+		const { bodies, client } = capture()
+		const repository = {
+			type: "github_repository",
+			url: "https://github.com/acme/site",
+			authorization_token: secret("ghp_example_token_value"),
+		} as const
+		await client.sessions
+			.create({ agent: "agnt_1", resources: [repository] })
+			.catch(() => undefined)
+		await client.sessions.resources
+			.update("sesrsc_1", {
+				session_id: "sess_1",
+				authorization_token: repository.authorization_token,
+			})
+			.catch(() => undefined)
+		expect(bodies).toEqual([
+			{
+				agent: "agnt_1",
+				resources: [{ ...repository, authorization_token: "ghp_example_token_value" }],
+			},
+			{ authorization_token: "ghp_example_token_value" },
+		])
 	})
 
 	it("sends credential updates given as auth", async () => {

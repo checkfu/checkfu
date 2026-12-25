@@ -1501,7 +1501,7 @@ assert.equal((await waitForRun(replay.id, "waiting", "release")).rerun_of, origi
 await fails(
 	["automation-runs", "recover", "--automation-run-id", replay.id],
 	5,
-	/no recoverable failed step/u,
+	/This run did not fail/u,
 )
 assert.deepEqual(
 	await run(["automation-runs", "cancel", "--automation-run-id", replay.id, "--node", "release"]),

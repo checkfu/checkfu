@@ -67,7 +67,7 @@ interface ResourceField {
 	readonly optional?: boolean
 	readonly choices?: ReadonlyArray<string>
 	readonly resource?: typeof WorkspaceFinderKind.Type
-	readonly template?: true
+	readonly template?: true | "number"
 }
 
 const memoryStore = {
@@ -118,7 +118,12 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 	artifact_read: [artifact, path, { key: "version", label: "Version (optional)", optional: true }],
 	artifact_save: [
 		artifact,
-		{ key: "expected_version", label: "Expected current version" },
+		{
+			key: "expected_version",
+			label: "Expected current version",
+			description: "Enter a number or reference the version from an Artifact read.",
+			template: "number",
+		},
 		{
 			key: "files",
 			label: "Files",
@@ -246,7 +251,8 @@ export function resourceNodeOf({ kind, fields }: ResourceDraft): ResourceNode | 
 				return {
 					...artifact,
 					action: "save",
-					expected_version: integer(fields.expected_version),
+					expected_version:
+						integer(fields.expected_version) ?? (fields.expected_version || undefined),
 					files: files._tag === "Some" ? files.value : undefined,
 					then: conflict,
 				}
@@ -276,6 +282,7 @@ export function workflowResourceFields<M>(
 	samples: ReadonlyArray<WorkflowSampleField>,
 ) {
 	const textSamples = samples.filter(({ value }) => typeof value === "string")
+	const numberSamples = samples.filter(({ value }) => typeof value === "number")
 	return fieldsFor[draft.kind].flatMap(
 		({ key, label, description, multiline, choices, optional, resource, template }) => {
 			const fieldId = `${id}-${key}`
@@ -334,7 +341,8 @@ export function workflowResourceFields<M>(
 					),
 				]
 			}
-			if (template !== true || textSamples.length === 0) {
+			const mapped = template === "number" ? numberSamples : textSamples
+			if (template === undefined || mapped.length === 0) {
 				return [input]
 			}
 			return [
@@ -343,7 +351,7 @@ export function workflowResourceFields<M>(
 					id: `${fieldId}-sample`,
 					label: `Map ${label}`,
 					current: value,
-					samples: textSamples,
+					samples: mapped,
 					busy,
 					edit: (reference) => change({ value: reference ?? "" }),
 				}),

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
-import { groupNames, groups } from "./Journeys.ts"
+import { groupNames, groups, usesMachineImages } from "./Journeys.ts"
 import { legLimits } from "./LegDurations.ts"
 
 const root = resolve(import.meta.dirname, "../..")
@@ -37,7 +37,9 @@ const Ci = Schema.Struct({
 			}),
 		}),
 		journeys: Schema.Struct({
-			strategy: Schema.Struct({ matrix: Schema.Struct({ group: Schema.Array(Schema.String) }) }),
+			strategy: Schema.Struct({
+				matrix: Schema.Struct({ group: Schema.Array(Schema.String), exclude: Schema.String }),
+			}),
 		}),
 	}),
 })
@@ -144,6 +146,17 @@ it("fails both required summaries of a pull request when static or typecheck is 
 	}
 })
 
+it("accepts skipped browser journeys only when the pull request leaves the Dashboard alone", () => {
+	const green = { EVENT: "pull_request", STATIC: "success", TYPECHECK: "success" }
+	const journeys = (DASHBOARD: string, JOURNEYS: string) =>
+		summary("test", { ...green, PACKAGES: "success", DASHBOARD, JOURNEYS }).passes
+	expect(journeys("false", "skipped")).toBe(true)
+	expect(journeys("true", "success")).toBe(true)
+	expect(journeys("true", "failure")).toBe(false)
+	expect(journeys("true", "skipped")).toBe(false)
+	expect(journeys("", "skipped")).toBe(false)
+})
+
 it("accepts skipped Workerd lanes only when the pull request needs none", () => {
 	const green = { EVENT: "pull_request", STATIC: "success", TYPECHECK: "success", MAIN: "skipped" }
 	const lanes = (LANES: string, PR: string) => summary("workerd", { ...green, LANES, PR }).passes
@@ -165,16 +178,34 @@ it("runs every other journey group in the journeys job after merge", () => {
 	expect(journeys.toSorted()).toEqual(groupNames.filter((name) => !isWorkerd(name)).toSorted())
 })
 
+it("runs only the Dashboard's browser journeys in the journeys job of a pull request", () => {
+	const { group, exclude } = workflow("ci.yml", Ci).jobs.journeys.strategy.matrix
+	const left = group.filter((name) => !exclude.includes(`{"group":"${name}"}`))
+	expect(left).toEqual(["browser-dashboard"])
+})
+
+it("puts every browser file in exactly one group", () => {
+	const files = readdirSync(join(root, "apps/app/test"))
+		.filter((name) => name.startsWith("browser-") && name.endsWith(".test.ts"))
+		.map((name) => `test/${name}`)
+	const grouped = groupNames
+		.filter((name) => name.startsWith("browser"))
+		.flatMap((name) => [...groups[name].files])
+	expect(grouped.toSorted()).toEqual(files.toSorted())
+})
+
 it("offers every group when verifying a candidate by hand", () => {
 	const options = workflow("verify-candidate.yml", Candidate).on.workflow_dispatch.inputs.group
 		.options
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
 })
 
-it("asks for the machine images in every candidate Workerd group", () => {
+it("asks for the machine images in the candidate groups that use them", () => {
 	const { steps } = workflow("verify-candidate.yml", CandidateSetup).jobs.verify
 	const asked = steps.flatMap((step) => step.with?.["machine-images"] ?? []).join()
-	expect(groupNames.filter(isWorkerd).filter((name) => !asked.includes(`"${name}"`))).toEqual([])
+	expect(groupNames.filter((name) => asked.includes(`"${name}"`))).toEqual(
+		groupNames.filter(usesMachineImages),
+	)
 })
 
 it("gives every candidate Workerd group more time than it gets on main", () => {

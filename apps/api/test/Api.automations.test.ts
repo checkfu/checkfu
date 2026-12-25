@@ -1246,6 +1246,55 @@ it(
 	},
 )
 
+it("says to rerun a failed run with no recoverable step, and that a run which did not fail has none", () =>
+	run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const recoverRunOf = Effect.fnUntraced(function* (nodes: unknown, status: string) {
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Send an article",
+						start: "send",
+						nodes,
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const fired = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${created.body.id}/run`,
+					)
+					const source = `/v1/automation_runs/${fired.body.id}`
+					const settled = yield* readSettledRun(call<RunBody>(apiFetch, "GET", source))
+					expect(settled.body).toMatchObject({ status })
+					expect(settled.body).not.toHaveProperty("recoverable_step")
+					return yield* call(apiFetch, "POST", `${source}/recover`)
+				})
+				const send = {
+					type: "http",
+					method: "POST",
+					url: "https://publisher.example.com/articles",
+					then: { out: null, error: null },
+				}
+				expect(yield* recoverRunOf({ send }, "failed")).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							message:
+								"This run has no recoverable failed step. Rerun it to run the current workflow again with the same delivery.",
+						},
+					},
+				})
+				expect(
+					yield* recoverRunOf({ send: { type: "end", result: "Sent" } }, "succeeded"),
+				).toMatchObject({
+					status: 409,
+					body: { error: { message: "This run did not fail, so it has no step to recover." } },
+				})
+			}),
+		undefined,
+		undefined,
+		async () => new Response(null, { status: 503 }),
+	))
+
 it(
 	"resumes past finished agent steps, inline ones included, without running or paying for them again",
 	{ timeout: 45_000 },

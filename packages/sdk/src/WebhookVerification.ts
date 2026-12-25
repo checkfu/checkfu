@@ -16,6 +16,11 @@ export const WebhookEventData = Schema.Struct({
 	),
 	retires_on: Schema.optionalKey(Schema.String),
 	replaced_by: Schema.optionalKey(Schema.String),
+	identity_id: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "The new channel identity, on inbound_channel.identity_created events",
+		}),
+	),
 	vault_id: Schema.optionalKey(
 		Schema.String.annotate({ description: "Parent Vault, on vault_credential events" }),
 	),

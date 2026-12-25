@@ -33,14 +33,16 @@ env:
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 # Pull requests run the fast gates: static, package tests, and the pre-merge workerd reference leg
-# (Pi + BundleBudget against local fake model servers). The full workerd matrix, SQLite DO
-# invariants, journeys, and CLI platform matrix run on pushes to main.
+# (Pi + BundleBudget against local fake model servers). One that changes the Dashboard also runs the
+# browser journeys that need no Docker. The full workerd matrix, SQLite DO invariants, the other
+# journeys, and CLI platform matrix run on pushes to main.
 jobs:
   static:
     runs-on: ubuntu-26.04
     timeout-minutes: 6
     outputs:
       lanes: ${{ steps.lanes.outputs.lanes }}
+      dashboard: ${{ steps.lanes.outputs.dashboard }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -49,7 +51,7 @@ jobs:
       - uses: ./.github/actions/setup
       - if: ${{ !cancelled() && github.event_name != 'push' }}
         id: lanes
-        name: Choose the workerd lanes that this change can affect
+        name: Choose the workerd lanes and browser journeys that this change can affect
         run: bun tools/forge/src/PrWorkerdLanes.ts >> "$GITHUB_OUTPUT"
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         name: Check PR kernel separation
@@ -186,13 +188,14 @@ jobs:
           fi
           test "$TYPECHECK" = success
           test "$PACKAGES" = success
-          if [ "$EVENT" != push ]; then exit 0; fi
+          if [ "$EVENT" != push ] && [ "$DASHBOARD" = false ]; then exit 0; fi
           test "$JOURNEYS" = success
         env:
           EVENT: ${{ github.event_name }}
           STATIC: ${{ needs.static.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           PACKAGES: ${{ needs.test-packages.result }}
+          DASHBOARD: ${{ needs.static.outputs.dashboard }}
           JOURNEYS: ${{ needs.journeys.result }}
 
   domain:
@@ -410,20 +413,21 @@ jobs:
   journeys:
     name: journeys (${{ matrix.group }})
     needs: [static, typecheck]
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || needs.static.outputs.dashboard == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 40 || 32 }}
     strategy:
       fail-fast: false
       matrix:
-        group: [clients, ui, browser, browser-rest, conformance, mcp, api]
+        group: [clients, ui, browser, browser-rest, browser-dashboard, conformance, mcp, api]
+        exclude: ${{ fromJSON(github.event_name == 'push' && '[]' || '[{"group":"clients"},{"group":"ui"},{"group":"browser"},{"group":"browser-rest"},{"group":"conformance"},{"group":"mcp"},{"group":"api"}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          machine-images: ${{ startsWith(matrix.group, 'browser') }}
+          machine-images: ${{ startsWith(matrix.group, 'browser') && matrix.group != 'browser-dashboard' }}
       # A new link-local address reads to Chrome as a network change (ERR_NETWORK_CHANGED).
       - if: startsWith(matrix.group, 'browser')
         name: Keep container interfaces from changing host addresses
@@ -431,7 +435,7 @@ jobs:
       - if: startsWith(matrix.group, 'browser')
         name: Install pinned Chrome
         # Chrome for Testing at a fixed version, so a runner image update cannot change the browser.
-        # Downloaded each run (only on main): restoring a cache this size is no faster.
+        # Downloaded each run: restoring a cache this size is no faster.
         run: |
           chrome=""
           for attempt in 1 2 3; do

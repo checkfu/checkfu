@@ -42,6 +42,7 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"file.created",
 	"file.deleted",
 	"inbound_channel.delivery_failed",
+	"inbound_channel.identity_created",
 ] as const
 
 export const WEBHOOK_EVENT_TYPES = [

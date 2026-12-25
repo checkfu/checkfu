@@ -1,5 +1,6 @@
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { answered, failed } from "./ToolText.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
 export const ConnectionRequestArguments = Schema.Struct({
@@ -34,26 +35,12 @@ export const requestConnection = async (
 ): Promise<WorkspaceToolResult> => {
 	const decoded = Option.getOrUndefined(decodeArguments(args))
 	if (decoded === undefined) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: "request_connection needs service: the catalog ID of the service to connect.",
-				},
-			],
-			isError: true,
-		}
+		return failed("request_connection needs service: the catalog ID of the service to connect.")
 	}
 	const link = await request(decoded.service)
 	return link.ok
-		? {
-				content: [
-					{
-						type: "text",
-						text: `Give the person this link as written, in your reply to this conversation and nowhere else: ${link.url}\nIt connects their ${decoded.service} account and works for ${link.minutes} minutes. Their next message can use the account.`,
-					},
-				],
-				isError: false,
-			}
-		: { content: [{ type: "text", text: link.message }], isError: true }
+		? answered(
+				`Give the person this link as written, in your reply to this conversation and nowhere else: ${link.url}\nIt connects their ${decoded.service} account and works for ${link.minutes} minutes. Their next message can use the account.`,
+			)
+		: failed(link.message)
 }

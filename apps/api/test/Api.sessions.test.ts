@@ -4339,6 +4339,95 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		expect(mapped).not.toHaveProperty("mcp_server_name")
 	})
 
+	it.each(["archived", "awaiting an action"] as const)(
+		"refuses a create sent again when its messages were never stored and the session is %s",
+		async (ended) => {
+			let cut = true
+			const { layer, closeAll } = makePiDurableTestLayer(
+				async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+				{
+					wrapSessionClient: (client) => ({
+						forSession: (id) => {
+							const stub = client.forSession(id)
+							return {
+								...stub,
+								submitUserInput: (input) => {
+									if (cut) {
+										cut = false
+										return Effect.die(new Error("The session object was cut off"))
+									}
+									if (ended === "awaiting an action" && input.inputId.includes("input_initial_")) {
+										return Effect.succeed({ status: "paused" as const })
+									}
+									return stub.submitUserInput(input)
+								},
+							}
+						},
+					}),
+				},
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const post = (path: string, body: unknown, key?: string) =>
+							sendRequest(apiFetch, {
+								method: "POST",
+								path,
+								headers:
+									key === undefined ? AUTH_HEADERS : { ...AUTH_HEADERS, "idempotency-key": key },
+								body,
+							}).pipe(
+								Effect.flatMap((res) =>
+									Effect.promise(async () => ({
+										status: res.status,
+										body: (await res.json()) as { readonly id: string },
+									})),
+								),
+							)
+						const agent = yield* post("/v1/agents", { name: "Agent", model: "gpt-4o-mini" })
+						const environment = yield* post("/v1/environments", { name: "Env" })
+						const create = post(
+							"/v1/sessions",
+							{
+								agent: agent.body.id,
+								environment_id: environment.body.id,
+								initial_events: [{ type: "user.message", content: messageContent("First") }],
+							},
+							"create-refused",
+						)
+						expect((yield* create).status).toBe(500)
+						const listed = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: "/v1/sessions",
+							headers: AUTH_HEADERS,
+						})
+						const id = (
+							(yield* Effect.promise(() => listed.json())) as {
+								readonly data: ReadonlyArray<{ readonly id: string }>
+							}
+						).data[0]?.id
+						expect(
+							(yield* post(`/v1/sessions/${id}/events`, {
+								events: [{ type: "user.message", content: messageContent("Another") }],
+							})).status,
+						).toBe(200)
+						if (ended === "archived") {
+							expect((yield* post(`/v1/sessions/${id}/archive`, {})).status).toBe(200)
+						}
+						for (let attempt = 0; attempt < 2; attempt += 1) {
+							const again = yield* create
+							expect(again.status).toBe(409)
+							expect(JSON.stringify(again.body)).toContain(ended)
+						}
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
+
 	it("creates a session and its initial events together and replays the same create", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 			makeAssistantReply(model, null, extractLastUserText(context), 1, 1),

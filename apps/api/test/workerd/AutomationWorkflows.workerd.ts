@@ -394,11 +394,9 @@ describe("automation workflows through native Workers", () => {
 			})
 			expect((await apiJson(output, { signal })).status).toBe(404)
 			expect((await physical()).status).toBe(404)
-			expect((await read()).body).toMatchObject({
-				status: "succeeded",
-				result: "Checks completed",
-				stored_outputs_available: false,
-			})
+			const erased = (await read()).body
+			expect(erased).toMatchObject({ status: "succeeded", stored_outputs_available: false })
+			expect(erased).not.toHaveProperty("result")
 		},
 	)
 

@@ -11,6 +11,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { addAfterRow, nextRowCursor } from "./TenantPages.ts"
 
 // ─── Shared Pagination & Helpers ─────────────────────────────────────────────
 
@@ -25,24 +26,26 @@ export const FILE_EXPIRY_JOB_KIND = "file_expiry"
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
 
-const encodeRowCursor = (createdAt: number, rowid: number): string => `${createdAt}:${rowid}`
-
-const decodeRowCursor = (
-	cursor: string | undefined,
-): { readonly createdAt: number; readonly rowid: number } | null => {
-	if (cursor === undefined || cursor === "") {
-		return null
+/** Limits a list to the asked dates and to the rows after its cursor. */
+const addPageConditions = (
+	conditions: Array<string>,
+	params: Array<string | number | null>,
+	options: {
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly cursor?: string
+	},
+	order: "asc" | "desc",
+) => {
+	if (options.created_from !== undefined) {
+		conditions.push("created_at >= ?")
+		params.push(options.created_from)
 	}
-	const sep = cursor.lastIndexOf(":")
-	if (sep <= 0) {
-		return null
+	if (options.created_through !== undefined) {
+		conditions.push("created_at <= ?")
+		params.push(options.created_through)
 	}
-	const createdAt = Number(cursor.slice(0, sep))
-	const rowid = Number(cursor.slice(sep + 1))
-	if (!Number.isSafeInteger(createdAt) || !Number.isSafeInteger(rowid)) {
-		return null
-	}
-	return { createdAt, rowid }
+	addAfterRow(conditions, params, order, options.cursor)
 }
 
 const holdsOrIsHeldBy = (a: string, b: string): boolean =>
@@ -981,23 +984,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("filename_search"))
 			params.push(normalizeSearch(options.filename_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -1005,15 +992,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			...params,
 			limit + 1,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
 		return {
-			data: slice.map(decodeFileRow),
-			next_cursor:
-				hasMore && last !== undefined
-					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeFileRow),
+			next_cursor: nextRowCursor(rows, limit, "_rowid"),
 		}
 	}
 
@@ -1263,6 +1244,21 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return getEnvironmentV2(id)
 		})
 
+	/** Every Environment the workspace ever had, deleted ones too: their stored setup layers outlive them. */
+	const pageEnvironmentIds = (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+	): ReadonlyArray<{ readonly id: string; readonly created_at: number }> =>
+		sqlAll(
+			sql,
+			"SELECT id, created_at FROM environments_v2 WHERE workspace_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?",
+			workspaceId,
+			after?.created_at ?? -1,
+			after?.id ?? "",
+			limit,
+		).map((row) => ({ id: rowString(row, "id"), created_at: rowNumber(row, "created_at") }))
+
 	const listEnvironmentsV2 = (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
@@ -1284,23 +1280,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -1308,15 +1288,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			...params,
 			limit + 1,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
 		return {
-			data: slice.map(decodeEnvironmentRow),
-			next_cursor:
-				hasMore && last !== undefined
-					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeEnvironmentRow),
+			next_cursor: nextRowCursor(rows, limit, "_rowid"),
 		}
 	}
 
@@ -1663,23 +1637,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -1687,15 +1645,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			...params,
 			limit + 1,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
 		return {
-			data: slice.map(decodeAgentRow),
-			next_cursor:
-				hasMore && last !== undefined
-					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeAgentRow),
+			next_cursor: nextRowCursor(rows, limit, "_rowid"),
 		}
 	}
 
@@ -2001,23 +1953,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -2025,15 +1961,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			...params,
 			limit + 1,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
 		return {
-			data: slice.map(decodeArtifactRow),
-			next_cursor:
-				hasMore && last !== undefined
-					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeArtifactRow),
+			next_cursor: nextRowCursor(rows, limit, "_rowid"),
 		}
 	}
 
@@ -2272,23 +2202,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -2296,15 +2210,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			...params,
 			limit + 1,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
 		return {
-			data: slice.map(decodeMemoryStoreRow),
-			next_cursor:
-				hasMore && last !== undefined
-					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
-					: null,
+			data: rows.slice(0, limit).map(decodeMemoryStoreRow),
+			next_cursor: nextRowCursor(rows, limit, "_rowid"),
 		}
 	}
 
@@ -2683,6 +2591,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		archiveEnvironmentV2,
 		deleteEnvironmentV2,
 		listEnvironmentsV2,
+		pageEnvironmentIds,
 		// Agents
 		getAgentV2,
 		getAgentVersionV2,

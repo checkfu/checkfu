@@ -98,6 +98,7 @@ In the Dashboard, open the channel and choose **Make a pairing code**.
 
 - The code is in that answer only, such as `7KQM-3XWR`. It works once, for 10 minutes or for `expires_in_seconds` (60 to 3,600). A channel holds at most 100 unused codes.
 - The code must be the whole message. The bot confirms the link, the Agent never sees the message, and its event has `paired: true`. A code written in a shared conversation, or within a longer message, stops working.
+- To hear when a code is used, subscribe a [Webhook](/concepts/webhooks#events) to `inbound_channel.identity_created`. Its `data.id` is the channel and `data.identity_id` the new identity. Read that identity: its `vault_ids` show whose code it was.
 - With `senders: { "type": "linked" }`, a code is how a new person gets in. With `listed`, only the listed senders can use one.
 - Someone who already has an identity is told so, and the code stays usable. Delete the identity first to change their Vaults.
 - After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of that hour. A valid code from someone who already has an identity counts as one of their five. Other messages go on as before.
@@ -133,7 +134,7 @@ Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; 
 ## Platform notes
 
 - **Slack**: Verifies Slack signatures, isolates Sessions per user and thread, replies in-thread, and attaches PNG/JPEG/GIF/WebP images up to 256 KiB when `files:read` is granted. One image is attached per message. Every other file, such as a PDF, a CSV, a larger image or a second image, is kept as a File and mounted under `/mnt/session/uploads/<name>`, and the message says where with the file's type and size: up to 8 files per message, each up to 16 MiB. A file past those limits, or one the bot cannot read, is named in the message with the reason it was not delivered, so the agent can tell the sender.
-- **Discord**: Uses HTTP Interactions (no Gateway required), verifies Ed25519 signatures (5-minute window), answers `PING`, defers within 3 seconds, edits via the 15-minute interaction token (falling back to bot token), and caps replies at 2,000 characters.
+- **Discord**: The command's first text option is the message; without one, the Agent gets the command's name, such as `/ask`. Files attached to a command are not delivered. Uses HTTP Interactions (no Gateway required), verifies Ed25519 signatures (5-minute window), answers `PING`, defers within 3 seconds, edits via the 15-minute interaction token (falling back to bot token), and caps replies at 2,000 characters.
 - **WhatsApp / Messenger**: Require `signing_secret` (Meta app secret) and a separate `verification_token` (16–512 printable ASCII chars) for webhook challenge verification.
 - **GitHub / Linear comment threads**: Subscribe to issue comment webhooks; comments authored by the bot's own credential are ignored to prevent loops.
 

@@ -35,6 +35,7 @@ import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
 import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
 import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
 import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { EnvironmentLayerObjects } from "@checkfu/api/Workspace/EnvironmentLayerObjects"
 import { WorkflowTool } from "@checkfu/domain/Automation"
 import {
 	OutputsUnsaved,
@@ -73,6 +74,7 @@ import * as Predicate from "effect/Predicate"
 import type * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Queue from "effect/Queue"
+import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
@@ -387,6 +389,7 @@ export const makeTestServer = (
 		).pipe(Layer.provideMerge(connectionLayer))
 		const providerCredentials = yield* ProviderCredentialRegistry
 		const ServerLayer = Layer.mergeAll(
+			Layer.mock(EnvironmentLayerObjects, {}),
 			listingStore,
 			repoClient.layer,
 			SessionEventBusLive,
@@ -621,7 +624,7 @@ export const makeTestServer = (
 							return Effect.die("unused")
 						}
 						const [program = "", ...rest] = command.args
-							.map(String)
+							.map((arg) => (typeof arg === "string" ? arg : Redacted.value(arg)))
 							.filter((arg) => arg !== "--no-env-file" && !arg.startsWith("--config="))
 						const result = options.spawn(
 							program.endsWith("alchemy-query.ts")

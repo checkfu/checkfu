@@ -70,6 +70,9 @@ For `static_secret` (and optionally `api_oauth` and `environment_variable`, whic
 
 ```ts
 // Example: OAuth 2.0 client credentials
+const { CLIENT_ID, CLIENT_SECRET } = process.env
+if (!CLIENT_ID || !CLIENT_SECRET) throw new Error("Set CLIENT_ID and CLIENT_SECRET")
+
 await client.vaults.credentials.create(vault.id, {
 	auth: {
 		type: "static_secret",
@@ -80,7 +83,7 @@ await client.vaults.credentials.create(vault.id, {
 			scopes: ["orders:read"],
 			client_auth: "basic",
 		},
-		token: secret(`${process.env.CLIENT_ID}:${process.env.CLIENT_SECRET}`),
+		token: secret(`${CLIENT_ID}:${CLIENT_SECRET}`),
 	},
 })
 ```

@@ -143,7 +143,7 @@ it.skipIf(!required && !chrome).for([
 						await expect(sdk.automationRuns.stepOutput(queued.id, 1, branch)).rejects.toMatchObject(
 							{ status: 404 },
 						)
-						expect((await sdk.automationRuns.retrieve(queued.id)).result).toBe("Report ready")
+						expect((await sdk.automationRuns.retrieve(queued.id)).result).toBeUndefined()
 					}),
 				TEST_API_KEY,
 			)
