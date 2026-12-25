@@ -1231,7 +1231,8 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	stream_idle_timeout_seconds: Schema.optionalKey(
 		Schema.NullOr(AgentStreamIdleTimeoutSeconds).annotate({
-			description: "Replacement stream idle timeout in seconds. null turns it off.",
+			description:
+				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again.",
 		}),
 	),
 	max_identical_tool_calls: Schema.optionalKey(
@@ -3310,7 +3311,8 @@ export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
 
 const DraftRevision = {
 	revision: NonNegativeInt.annotate({
-		description: "Current draft revision. Use zero for a new draft.",
+		description:
+			"The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
 	}),
 }
 
@@ -4811,7 +4813,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
+			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 /** Request body schema for registering a new outbound webhook endpoint. */
@@ -5832,7 +5834,7 @@ const Capabilities = Schema.Struct({
 	}),
 	limits: Schema.Record(Schema.String, NonNegativeInt).annotate({
 		description:
-			"The limits a client must keep to, by name: events_per_request, file_bytes, message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn.",
+			"The limits a client must keep to, by name: events_per_request, file_bytes (one upload request; an upload in parts takes a larger file), message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn (for an agent that sets no limit of its own).",
 	}),
 }).annotate({ identifier: "Capabilities" })
 
@@ -7255,7 +7257,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "List a channel's events")
 			.annotate(
 				OpenApi.Description,
-				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -8976,7 +8978,7 @@ export const CodingTaskInput = Schema.Struct({
 		description:
 			"Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
 	}),
-	budget_micro_usd: RunModelSpendLimit.check(Schema.isGreaterThan(0)),
+	budget_micro_usd: SessionModelSpendLimit.check(Schema.isGreaterThan(0)),
 	credential: Schema.optionalKey(
 		RepositoryTokenText.annotate({
 			description: "Repository token for a private clone or pull request. Never returned.",
@@ -9268,7 +9270,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -10402,7 +10404,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Send session events")
 			.annotate(
 				OpenApi.Description,
-				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
+				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units, and at least 1 when the message has no images.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",
@@ -11705,7 +11707,8 @@ const Automations = HttpApiGroup.make("automations")
 				),
 				trigger_type: Schema.optionalKey(
 					Schema.Literals(["manual", "schedule", "platform", "poll"]).annotate({
-						description: "Only runs started this way: manual, schedule, platform or poll.",
+						description:
+							"Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun.",
 					}),
 				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
