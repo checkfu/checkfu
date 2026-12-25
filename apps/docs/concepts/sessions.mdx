@@ -92,7 +92,7 @@ curl -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events" \
 	-d '{"events":[{"type":"user.message","content":[{"type":"text","text":"Plan my day."}],"repeat":{"expression":"0 8 * * 1-5","timezone":"Europe/London"}}]}'
 ```
 
-The Session keeps one entry in its inputs, with `repeat` and the next time in `scheduled_for`. Each message sent is a `user.message` event with an ID of its own, and its turn counts against the same spend limits and budgets as any other. Times missed while the service could not run are sent once, and a time is skipped while the message sent before it still waits for its turn. Cancelling the input, archiving the Session or deleting it ends the series. A session token cannot set `repeat`. The Dashboard lists scheduled messages under **Session details**.
+The Session keeps one entry in its inputs, with `repeat` and the next time in `scheduled_for`. Each message sent is a `user.message` event with an ID of its own, and its turn counts against the same spend limits and budgets as any other. Times missed while the service could not run are sent once, and a time is skipped while the message sent before it still waits for its turn. A message that comes due while a turn waits for an approval or another answer ends that turn, as any message sent then does. Cancelling the input, archiving the Session or deleting it ends the series. A session token cannot set `repeat`. The Dashboard lists scheduled messages under **Session details**.
 
 This gives each of your users a recurring message in their own Session without an [Automation](/concepts/automations) per user. Use an Automation when each run should have a Session of its own or more than one step.
 

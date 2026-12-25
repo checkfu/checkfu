@@ -242,6 +242,21 @@ it(
 				})
 				.toHaveLength(2)
 			expect(sends).toBe(2)
+			// The first event again, after the second check-in was posted.
+			expect(await deliver()).toBe(true)
+			expect(sends).toBe(2)
+			// Two check-ins end before their events are handled: the newest is posted, once.
+			await checkInNow()
+			await expect.poll(() => checkIns().length, { timeout: 120_000 }).toBe(3)
+			await checkInNow()
+			await expect.poll(() => checkIns().length, { timeout: 120_000 }).toBe(4)
+			const late = checkIns().slice(2)
+			expect(
+				await Promise.all(
+					late.map(({ body, headers }) => assistant?.receiveWebhook(body, headers)),
+				),
+			).toEqual([true, true])
+			expect(sends).toBe(3)
 			expect(inbox.every((message) => message.user === "ada")).toBe(true)
 			await Promise.all(handled)
 		} finally {

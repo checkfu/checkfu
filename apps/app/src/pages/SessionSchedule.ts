@@ -6,8 +6,10 @@ import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { Command, Component, Query, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { apiRequest, errorMessage, withSignal } from "../api.ts"
+import { firingLabel } from "../automation-firing-label.ts"
+import { schedulePresetLabel } from "../automation-schedule-preset.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey } from "../effect-ui/SessionCache.ts"
@@ -28,14 +30,15 @@ const Scheduled = Schema.Struct({
 	id: Schema.String,
 	text: Schema.String,
 	at: Schema.String,
-	/** The cron expression and time zone of a repeating message. */
-	repeats: Schema.NullOr(Schema.String),
+	/** When a repeating message is sent, in words where they are short, and the time zone of that. */
+	repeats: Schema.NullOr(Schema.Struct({ times: Schema.String, zone: Schema.String })),
 })
 
-const ScheduleChanged = Query.Tag("dashboard/SessionScheduleChanged")
+/** The scheduled messages of a session may have changed. */
+export const ScheduleChanged = Query.Tag("dashboard/SessionScheduleChanged")
 
 class ReadSchedule extends Query.Service<ReadSchedule>()("dashboard/ReadSessionSchedule", {
-	args: SessionKey,
+	args: { ...SessionKey, seen: Schema.String },
 	success: Schema.Array(Scheduled),
 	error: CollectionError,
 	staleTime: 0,
@@ -59,7 +62,12 @@ class ReadSchedule extends Query.Service<ReadSchedule>()("dashboard/ReadSessionS
 										.join("\n"),
 									at: scheduled_for,
 									repeats:
-										repeat === undefined ? null : `${repeat.expression} · ${repeat.timezone}`,
+										repeat === undefined
+											? null
+											: {
+													times: schedulePresetLabel(repeat.expression) ?? repeat.expression,
+													zone: repeat.timezone,
+												},
 								},
 							],
 				)
@@ -102,10 +110,15 @@ class ReloadSchedule extends Command.Service<ReloadSchedule>()("dashboard/Reload
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+const Summary = Html.ref("SessionSchedule.summary", "summary")
+const EndButton = Html.ref("SessionSchedule.end", "button")
+const silent = () => Component.noop
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
 /** The messages a session holds for later, read when opened, each with a button that ends it. */
 export const SessionSchedule = Html.component({
 	name: "SessionSchedule",
-	props: Schema.Struct(SessionKey),
+	props: Schema.Struct({ ...SessionKey, turn: Schema.Int, status: Schema.String }),
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		cancelling: Schema.NullOr(Schema.String),
@@ -116,7 +129,9 @@ export const SessionSchedule = Html.component({
 	queries: {
 		schedule: {
 			query: ReadSchedule,
-			args: ({ model, props: { sessionId } }) => (model.open ? { sessionId } : undefined),
+			// A message that was sent started a turn, so the list is read again when the session moves on.
+			args: ({ model, props: { sessionId, turn, status } }) =>
+				model.open ? { sessionId, seen: `${turn} ${status}` } : undefined,
 			restore: false,
 		},
 	},
@@ -131,8 +146,15 @@ export const SessionSchedule = Html.component({
 							CancelScheduled.make({ sessionId: $.props.sessionId, id }),
 						)
 					: $.model,
-			Cancelled: ($, { error }) => $.evolve({ cancelling: null, error }),
-			Reload: ($) => $.run(ReloadSchedule.make()),
+			Cancelled: ($, { error }) => {
+				const { cancelling } = $.model
+				return $.evolve({ cancelling: null, error }).run(
+					error === null || cancelling === null
+						? HtmlCommand.focus(Summary, silent)
+						: HtmlCommand.focus(EndButton.at(cancelling), silent),
+				)
+			},
+			Reload: ($) => $.run(ReloadSchedule.make(), HtmlCommand.focus(Summary, silent)),
 		},
 		view: (h, { open, cancelling, error }) => {
 			const scheduled = valueOf(h.queries.schedule)
@@ -166,11 +188,16 @@ export const SessionSchedule = Html.component({
 										h.p
 											.attrs(sx(ui.controlHint))
 											.children(
-												repeats === null ? "Sent at " : `Repeats at ${repeats}. Next at `,
-												h.time.attr("datetime", at).children(new Date(at).toLocaleString()),
+												repeats === null
+													? "Sends at "
+													: `Repeats: ${repeats.times} · ${repeats.zone}. Next at `,
+												h.time
+													.attr("datetime", at)
+													.children(firingLabel(at, repeats?.zone ?? localZone())),
 											),
 									),
 								Button(h, { variant: "outline", size: "sm" })
+									.ref(EndButton.at(id))
 									.attr("aria-label", `${label}: ${text.slice(0, 60)}`)
 									.disabled(cancelling !== null)
 									.on("click", Message.Cancel({ id }))
@@ -184,7 +211,7 @@ export const SessionSchedule = Html.component({
 				.attr("open", open ? "" : undefined)
 				.on("toggle", ({ open }) => Message.Toggle({ open }))
 				.children(
-					h.summary.attrs(sx(styles.summary)).children("Scheduled messages"),
+					h.summary.ref(Summary).attrs(sx(styles.summary)).children("Scheduled messages"),
 					open ? list() : null,
 					error === null ? null : Callout(h, "error", [error]),
 				)

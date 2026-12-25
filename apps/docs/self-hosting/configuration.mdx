@@ -124,6 +124,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
 ```
 
 - While `paused`, new Session turns, Automation starts/resumes, connect-link submissions, incoming deliveries, and new Linux machine boots return `409 workspace_paused` (nothing is queued). A one-time Automation run that comes due starts once, within 15 minutes after the resume. In-flight turns finish; reads, cancels, interrupts, tool answers, and config changes still work.
+- Messages that already wait in a Session, and scheduled messages that come due, stay waiting and run after you resume the workspace, within 30 seconds and up to `max_running_sessions` at a time. A repeating message is sent once, whatever number of its times passed.
 - Add `"stop_running_work": true` to interrupt every running turn and cancel every queued, running, or waiting Automation run asynchronously. Poll the workspace until `admission.stop.status` changes from `"in_progress"` to `"completed"`.
 - Send `"new_work": "allowed"` to resume (cannot be combined with `stop_running_work`).
 

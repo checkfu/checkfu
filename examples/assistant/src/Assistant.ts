@@ -166,10 +166,9 @@ export const createAssistant = async (options: AssistantOptions) => {
 		return reply === null ? null : { user: user.id, text: reply.text }
 	}
 
-	const pending = new Map<string, Promise<boolean>>()
-	const sent = new Map<string, number>()
-	const retentionMs = 14 * 24 * 60 * 60 * 1000
-	const maxSent = 2048
+	// Per person: the run posted last, and the posting that is under way.
+	const posted = new Map<string, string>()
+	const posting = new Map<string, Promise<boolean>>()
 
 	const postCheckIn = async (user: User) => {
 		const [run] = (
@@ -178,11 +177,16 @@ export const createAssistant = async (options: AssistantOptions) => {
 		if (run?.status !== "completed") {
 			return false
 		}
+		// A webhook can arrive more than once, or late, when a newer check-in is already posted.
+		if (posted.get(user.id) === run.id) {
+			return true
+		}
 		const [conversation] = (await client.inboundChannels.listConversations(user.channelId)).data
 		if (run.text === null || run.text === "" || conversation === undefined) {
 			return false
 		}
 		await client.inboundChannels.sendMessage(user.channelId, conversation.id, { text: run.text })
+		posted.set(user.id, run.id)
 		return true
 	}
 
@@ -195,35 +199,11 @@ export const createAssistant = async (options: AssistantOptions) => {
 		if (event.data.type !== "session.status_idled" || user === undefined) {
 			return false
 		}
-		const now = Date.now()
-		for (const [id, expires] of sent) {
-			if (expires > now) {
-				break
-			}
-			sent.delete(id)
-		}
-		if (sent.has(event.id)) {
-			return true
-		}
-		const active = pending.get(event.id)
-		if (active !== undefined) {
-			return active
-		}
-		const delivery = postCheckIn(user)
-			.then((delivered) => {
-				if (delivered) {
-					sent.set(event.id, Date.now() + retentionMs)
-					if (sent.size > maxSent) {
-						const [oldest] = sent.keys()
-						if (oldest !== undefined) {
-							sent.delete(oldest)
-						}
-					}
-				}
-				return delivered
-			})
-			.finally(() => pending.delete(event.id))
-		pending.set(event.id, delivery)
+		// One posting at a time for each person, so events that arrive together post a check-in once.
+		const delivery = (posting.get(user.id) ?? Promise.resolve(true))
+			.catch(() => false)
+			.then(() => postCheckIn(user))
+		posting.set(user.id, delivery)
 		return delivery
 	}
 
