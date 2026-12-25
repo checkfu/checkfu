@@ -136,7 +136,7 @@ A message dropped after an hour in the queue (`admission_timeout`) has `exhauste
 | `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                                                                                          |
 | `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                                                                                       |
 | `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.                                                                             |
-| `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                                                                                          |
+| `missing_api_key_error`           | No credential is configured for the Agent's model provider. The `message` names the environment variable to set, and says when a saved provider credential would do. |
 | `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 60 minutes.                                                                      |
 | `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                                               |
 | `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                                                         |
