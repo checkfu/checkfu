@@ -102,7 +102,7 @@ A field the key may not read is left out.
 
 ## Read usage
 
-`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, `session`, or `actor`) for grouped subtotals. `actor` groups by the person named on the message that opened the turn. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.
+`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, `automation_id`, and `actor`, and pass `group_by` (`agent`, `model`, `session`, or `actor`) for grouped subtotals. `actor` groups by the person named on the message that opened the turn. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.
 
 `cost_micro_usd` is the known cost. A request whose model has no price, such as one on a custom provider, adds nothing to it: it is counted in `unpriced_requests` (in `totals`, each group and each series bucket) and its entry has `unpriced: true`, as a session's own usage counts it.
 
@@ -122,13 +122,15 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12
 
 </CodeGroup>
 
-`groups` holds at most 100 values, those with the highest cost first, and has no next page. When it leaves others out, the answer has `groups_truncated: true`; `totals` still counts every request. To read an agent that is left out, filter by `agent_id`. For a person, use the runs, as [below](#cost-per-person).
+`groups` holds at most 100 values, those with the highest cost first, and has no next page. When it leaves others out, the answer has `groups_truncated: true`; `totals` still counts every request. To read an agent or a person that is left out, filter by `agent_id` or `actor`.
 
 `GET /v1/usage` also answers `machine.duration_ms` and `agent.duration_ms`, the machine time and agent time under the same filters. `GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets, each with its `machine` and `agent` time.
 
-A Workspace's stored bytes are counted once a day: its files, the current version of each artifact, and the memories in its memory stores. Session workspace snapshots are not counted yet. `GET /v1/usage` answers the latest count at or before `to` as `storage` (`counted_on`, `bytes`, and the bytes of each kind), and each `/v1/usage/series` bucket answers the count taken on its day. `storage` is null before the first count and for a read filtered by `agent_id`, `session_id` or `automation_id`, since storage belongs to the Workspace. Counts are kept for 400 days. Raw request rows, and the rows of machine and agent time that hourly series read, are retained for 35 days; daily totals of tokens, cost, machine time and agent time are retained for 400 days (ranges touching days older than 35 days include whole-day rollup totals). For one Session's receipts, call `GET /v1/sessions/{session_id}/usage/requests`.
+A Workspace's stored bytes are counted once a day: its files, the current version of each artifact, and the memories in its memory stores. Session workspace snapshots are not counted yet. `GET /v1/usage` answers the latest count at or before `to` as `storage` (`counted_on`, `bytes`, and the bytes of each kind), and each `/v1/usage/series` bucket answers the count taken on its day. `storage` is null before the first count and for a read filtered by `agent_id`, `session_id`, `automation_id` or `actor`, since storage belongs to the Workspace. Counts are kept for 400 days. Raw request rows, and the rows of machine and agent time that hourly series read, are retained for 35 days; daily totals of tokens, cost, machine time and agent time are retained for 400 days (ranges touching days older than 35 days include whole-day rollup totals). For one Session's receipts, call `GET /v1/sessions/{session_id}/usage/requests`.
 
 ### Cost per person
+
+`GET /v1/usage?actor=user_42` answers what one person's turns used, for up to 400 days. Machine and agent time are not kept per person and are 0 in it, and `group_by=model` cannot be combined with `actor`. Usage recorded before v0.0.9 names no person and is not in this answer; `group_by=actor` shows it under the `null` key.
 
 With more than 100 people, or for a report that must name each of them, add up the runs instead: `GET /v1/runs` pages through every run of the last 90 days, with its `actor` and known cost.
 
