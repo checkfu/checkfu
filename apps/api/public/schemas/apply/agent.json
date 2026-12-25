@@ -250,6 +250,10 @@
 							"url": {
 								"type": "string",
 								"maxLength": 2048
+							},
+							"deferred": {
+								"type": "boolean",
+								"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 							}
 						},
 						"required": ["type", "name", "description", "input_schema"],
@@ -1206,6 +1210,10 @@
 											},
 											"required": ["type"],
 											"additionalProperties": false
+										},
+										"take_replies": {
+											"type": "boolean",
+											"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 										}
 									},
 									"required": ["name"],

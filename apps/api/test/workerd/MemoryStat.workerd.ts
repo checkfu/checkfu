@@ -3,6 +3,7 @@ import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { AUTH_HEADERS, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const startRoleWorker = (signal: AbortSignal, logs: Array<string>) => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -36,7 +37,7 @@ it(
 		const worker = await startRoleWorker(signal, logs)
 		try {
 			const create = createResource.bind(undefined, worker.baseUrl)
-			const agent = await create("agents", { name: "Memory probe", model: "gpt-4o-mini" })
+			const agent = await create("agents", { name: "Memory probe", model: TEST_MODEL })
 			const env = await create("environments", { name: "Memory probe" })
 			const store = await create("memory_stores", { name: "Memory comparison" })
 			const attached = await create("sessions", {

@@ -7,6 +7,7 @@ import { recorded, signInAt, startConnectSignIn } from "./ConnectSignInVendor.ts
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { TEST_API_KEY } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const CLIENT = { clientId: "workerd-client", clientSecret: "client-SECRET-workerd-7c1e" }
 const ORIGIN = "https://platform.ringcentral.com"
@@ -91,7 +92,7 @@ it(
 			const [agent, environment, botVault] = await Promise.all([
 				client.agents.create({
 					name: "Phone number reader",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					tools: [toolset],
 				}),
 				client.environments.create({ name: "Link channel workspace" }),

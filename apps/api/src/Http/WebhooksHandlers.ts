@@ -195,6 +195,22 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				}),
 			)
 
+		const auditChange = Effect.fnUntraced(function* (
+			before: TenantWebhookEndpointRecord,
+			after: TenantWebhookEndpointRecord,
+		) {
+			const from = webhookTarget(before)
+			const to = webhookTarget(after)
+			if (canonicalJson(from) !== canonicalJson(to)) {
+				yield* appendWorkspaceAudit({
+					workspace_id: yield* CurrentWorkspace,
+					action: "webhook.updated",
+					resource_id: after.id,
+					detail: { from, to },
+				})
+			}
+		})
+
 		const retrieve = (id: WebhookId) => Effect.map(requireLive(id), webhookResource)
 
 		// A filter naming nothing of the workspace would silently mute the endpoint.
@@ -368,16 +384,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								resource_id: params.webhook_id,
 							})
 						}
-						const from = webhookTarget(before)
-						const to = webhookTarget(updated.webhook)
-						if (canonicalJson(from) !== canonicalJson(to)) {
-							yield* appendWorkspaceAudit({
-								workspace_id: workspaceId,
-								action: "webhook.updated",
-								resource_id: params.webhook_id,
-								detail: { from, to },
-							})
-						}
+						yield* auditChange(before, updated.webhook)
 						return webhookResource(updated.webhook)
 					}),
 				),
@@ -386,6 +393,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						const before = yield* requireLive(params.webhook_id)
 						const result = yield* tenants
 							.forTenant(workspaceId)
 							.pauseWebhookEndpoint(params.webhook_id, workspaceId)
@@ -394,6 +402,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								resource_id: params.webhook_id,
 							})
 						}
+						yield* auditChange(before, result.webhook)
 						return webhookResource(result.webhook)
 					}),
 				),
@@ -402,6 +411,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						const before = yield* requireLive(params.webhook_id)
 						const result = yield* tenants
 							.forTenant(workspaceId)
 							.resumeWebhookEndpoint(params.webhook_id, workspaceId)
@@ -410,6 +420,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								resource_id: params.webhook_id,
 							})
 						}
+						yield* auditChange(before, result.webhook)
 						return webhookResource(result.webhook)
 					}),
 				),

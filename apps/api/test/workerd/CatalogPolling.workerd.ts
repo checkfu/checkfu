@@ -2,6 +2,7 @@ import { expect, it } from "vitest"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"runs a catalog poll through the native Vault worker and honors revocation",
@@ -37,7 +38,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				createResource("/v1/agents", { name: "Catalog issue reader", model: "gpt-4o-mini" }),
+				createResource("/v1/agents", { name: "Catalog issue reader", model: TEST_MODEL }),
 				createResource("/v1/environments", { name: "Catalog issue workspace" }),
 				createResource("/v1/vaults", { display_name: "Catalog issue credentials" }),
 			])

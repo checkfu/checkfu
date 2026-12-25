@@ -15,6 +15,7 @@ import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { TEST_CUSTOM_API_KEY, startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
+import { OTHER_TEST_MODEL, TEST_MODEL } from "./TestModel.ts"
 
 const startProviderWorker = (
 	baseUrl: string,
@@ -191,7 +192,7 @@ const openRouterModel = "openrouter/openai/gpt-4o-mini"
 const anthropicWireModel = "claude-sonnet-4-6"
 const anthropicModel = `anthropic/${anthropicWireModel}`
 const credentialHarnesses = {
-	pi: { provider: "openai", model: "gpt-4o-mini", endpoint: openAIEndpoint },
+	pi: { provider: "openai", model: TEST_MODEL, endpoint: openAIEndpoint },
 } satisfies Record<
 	AgentHarness,
 	{
@@ -288,7 +289,7 @@ it(
 			for (const id of [one, two]) {
 				const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
 					name: id,
-					model: { id: "gpt-4o-mini", provider_credential_id: id },
+					model: { id: TEST_MODEL, provider_credential_id: id },
 				})
 				const session = await api.createResource<{ readonly id: string }>("/v1/sessions", {
 					agent: agent.id,
@@ -304,10 +305,10 @@ it(
 				const unsupported = await selectRuntime("claude-sonnet-5-5")
 				expect(unsupported.status).toBe(400)
 				expect(await unsupported.text()).toContain("active provider credential")
-				const supported = await selectRuntime("gpt-4o")
+				const supported = await selectRuntime(OTHER_TEST_MODEL)
 				expect(supported.status, await supported.clone().text()).toBe(200)
 				expect(await supported.json()).toMatchObject({
-					runtime: { model: { id: "gpt-4o" } },
+					runtime: { model: { id: OTHER_TEST_MODEL } },
 				})
 				const reply = await api.replyAfterTurn(session.id, id, 1)
 				expect(
@@ -318,14 +319,17 @@ it(
 					}),
 				).toBe(`Echo: ${id}`)
 			}
-			expect(provider.requests.map((request) => request.model)).toEqual(["gpt-4o", "gpt-4o"])
+			expect(provider.requests.map((request) => request.model)).toEqual([
+				OTHER_TEST_MODEL,
+				OTHER_TEST_MODEL,
+			])
 			expect(provider.requests.map((request) => request.authorization)).toEqual([
 				`Bearer ${tokenOne}`,
 				`Bearer ${tokenTwo}`,
 			])
 			const latest = await api.apiFetch(`/v1/agents/${lastAgent}`, {
 				method: "POST",
-				body: { model: { id: "gpt-4o-mini", provider_credential_id: one } },
+				body: { model: { id: TEST_MODEL, provider_credential_id: one } },
 			})
 			expect([200, 202]).toContain(latest.status)
 			await expect
@@ -374,7 +378,7 @@ it(
 			expect(await listed.text()).not.toContain(tokenTwo)
 			const rejected = await api.apiFetch("/v1/agents", {
 				method: "POST",
-				body: { name: "Revoked", model: { id: "gpt-4o-mini", provider_credential_id: two } },
+				body: { name: "Revoked", model: { id: TEST_MODEL, provider_credential_id: two } },
 			})
 			expect(rejected.status).toBe(400)
 			await api.replyAfterTurn(lastSession, "This turn uses a revoked key", 2)
@@ -662,7 +666,7 @@ it(
 			})
 			const coordinator = await api.createResource("/v1/agents", {
 				name: "Saved provider coordinator",
-				model: { id: "gpt-4o-mini", provider_credential_id: coordinatorKey },
+				model: { id: TEST_MODEL, provider_credential_id: coordinatorKey },
 				subagents: { max_concurrent: 1, agents: [{ agent_id: reader.id }] },
 			})
 			const session = await api.createResource("/v1/sessions", {
@@ -966,7 +970,7 @@ describe("Agent model credentials through public clients", () => {
 				})
 				const agent = await api.createResource("/v1/agents", {
 					name: "Reading list helper",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 				})
 				const mcpUrl = surface === "mcp" ? await mcpAddress(worker.logs) : undefined
 				if (surface === "mcp" && mcpUrl === undefined) {
@@ -1678,12 +1682,12 @@ describe("Agent model credentials through public clients", () => {
 						body: { model: selectedModel },
 					})
 				expect((await select(anthropicModel)).status).toBe(400)
-				expect(await select("gpt-4o")).toMatchObject({
+				expect(await select(OTHER_TEST_MODEL)).toMatchObject({
 					status: 200,
 					body: {
 						id: session.id,
 						agent: { id: agent.id, model },
-						runtime: { model: { id: "gpt-4o" } },
+						runtime: { model: { id: OTHER_TEST_MODEL } },
 					},
 				})
 				expect(await api.replyAfterTurn(session.id, secondPrompt, 2)).toBe(`Echo: ${secondPrompt}`)
@@ -1774,7 +1778,7 @@ describe("Agent model credentials through public clients", () => {
 
 				const input = {
 					name: "Reading list helper",
-					model: { id: "gpt-4o-mini", provider_credential_id: id },
+					model: { id: TEST_MODEL, provider_credential_id: id },
 				}
 				const entry = await installed.connect(baseUrl, "", environmentId, signal)
 				const mcpUrl = surface === "mcp" ? await mcpAddress(worker.logs) : undefined

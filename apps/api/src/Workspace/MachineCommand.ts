@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 
 const AGENT_CALLS = "/tmp/checkfu-calls"
@@ -9,6 +10,7 @@ export const COMMAND_MARK = "CHECKFU_COMMAND=1"
 const GRACE_SECONDS = 30
 export const commandTimeoutMs = (seconds: number) => (seconds + GRACE_SECONDS) * 1000
 const NOT_STARTED = "0 0 not-started"
+const KILLED_EXIT_CODE = 137
 
 const callsDirFor = (user: string | undefined): string => {
 	if (user === undefined) {
@@ -61,10 +63,13 @@ cat "$work/b"; rm -rf -- "$work"; exit "$code"`
  * How a command ended, from the line the command script writes to stderr: its output's size,
  * whether its deadline stopped it, and how many bytes of output were left out.
  */
-export const commandReport = (stderr: string) => {
+export const commandReport = (exitCode: number, stderr: string) => {
 	const report = /^(\d+) ([01])(?: (\d+))?$/mu.exec(stderr.trimEnd())
+	const deadline = report === null ? undefined : report[2] === "1"
 	return {
-		deadline: report === null ? undefined : report[2] === "1",
+		timedOut:
+			(exitCode === TIMED_OUT && deadline !== false) ||
+			(exitCode === KILLED_EXIT_CODE && deadline === true),
 		cut: Number(report?.[3] ?? 0) > 0,
 	}
 }

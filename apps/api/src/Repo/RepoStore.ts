@@ -171,10 +171,6 @@ export const commitOutcome = (
 export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
 	`blobs/${tenantId}/${lineageId}/${sha256}`
 
-/** Builds the R2 object key for a per-session dependency cache archive. */
-export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
-	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
-
 /** Storage adapter used by `RepoStore` for durable blob persistence in R2. */
 export interface RepoR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
@@ -476,7 +472,6 @@ export const makeRepoStore = (
 	// while GC acquires exclusive access so concurrent writes cannot race r2.deleteMany.
 	let activeShared = 0
 	let gcActive = false
-	let activeGcDeadCommits: ReadonlySet<string> | null = null
 	const sharedWaiters: Array<() => void> = []
 	const gcWaiters: Array<() => void> = []
 
@@ -497,6 +492,17 @@ export const makeRepoStore = (
 			const nextShared = sharedWaiters.shift()
 			nextShared?.()
 		}
+	}
+
+	let headTurn: Promise<unknown> = Promise.resolve()
+	/**
+	 * Runs work that moves a ref's head after the work before it, so a tree built from a head is
+	 * committed on that head. The caller holds the shared lock.
+	 */
+	const withHeadTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const next = headTurn.then(work)
+		headTurn = next.catch(() => undefined)
+		return next
 	}
 
 	const withSharedLock = async <T>(fn: () => Promise<T> | T): Promise<T> => {
@@ -805,28 +811,32 @@ export const makeRepoStore = (
 		return { bytes: fetched, fromR2: true }
 	}
 
+	// A blob can be restored when its bytes are in SQLite or its upload to R2 has completed.
+	const missingBlobs = (shas: Iterable<string>): ReadonlySet<string> => {
+		const missing = new Set(shas)
+		const unique = [...missing]
+		for (let i = 0; i < unique.length; i += SQL_UNION_IN_CHUNK_SIZE) {
+			const chunk = unique.slice(i, i + SQL_UNION_IN_CHUNK_SIZE)
+			const placeholders = chunk.map(() => "?").join(", ")
+			const rows = sqlAll(
+				sql,
+				`SELECT sha256 FROM blobs_cache WHERE sha256 IN (${placeholders}) UNION SELECT sha256 FROM blobs_index WHERE r2_synced = 1 AND sha256 IN (${placeholders})`,
+				...chunk,
+				...chunk,
+			)
+			for (const row of rows) {
+				missing.delete(rowString(row, "sha256"))
+			}
+		}
+		return missing
+	}
+
 	const hasBlobs = (shas: ReadonlyArray<string>): ReadonlyArray<string> => {
 		for (const sha of shas) {
 			assertSha256(sha)
 		}
-		if (shas.length === 0) {
-			return []
-		}
-		const unique = [...new Set(shas)]
-		const present = new Set<string>()
-		for (let i = 0; i < unique.length; i += SQL_IN_CHUNK_SIZE) {
-			const chunk = unique.slice(i, i + SQL_IN_CHUNK_SIZE)
-			const placeholders = chunk.map(() => "?").join(", ")
-			const rows = sqlAll(
-				sql,
-				`SELECT sha256 FROM blobs_index WHERE sha256 IN (${placeholders})`,
-				...chunk,
-			)
-			for (const row of rows) {
-				present.add(rowString(row, "sha256"))
-			}
-		}
-		return shas.filter((sha) => !present.has(sha))
+		const missing = missingBlobs(shas)
+		return shas.filter((sha) => missing.has(sha))
 	}
 
 	const nextR2OutboxAttemptAt = (): number | null => {
@@ -1106,28 +1116,8 @@ export const makeRepoStore = (
 		return storeRoot(listed)
 	}
 
-	// A blob can be restored when its bytes are in SQLite or its upload to R2 has completed.
-	const missingBlobsOfTree = (entries: ReadonlyArray<TreeEntry>): ReadonlyArray<string> => {
-		const unique = [...new Set(entries.map((entry) => entry.sha256))]
-		if (unique.length === 0) {
-			return []
-		}
-		const held = new Set<string>()
-		for (let i = 0; i < unique.length; i += SQL_UNION_IN_CHUNK_SIZE) {
-			const chunk = unique.slice(i, i + SQL_UNION_IN_CHUNK_SIZE)
-			const placeholders = chunk.map(() => "?").join(", ")
-			const rows = sqlAll(
-				sql,
-				`SELECT sha256 FROM blobs_cache WHERE sha256 IN (${placeholders}) UNION SELECT sha256 FROM blobs_index WHERE r2_synced = 1 AND sha256 IN (${placeholders})`,
-				...chunk,
-				...chunk,
-			)
-			for (const row of rows) {
-				held.add(rowString(row, "sha256"))
-			}
-		}
-		return unique.filter((sha) => !held.has(sha)).toSorted()
-	}
+	const missingBlobsOfTree = (entries: ReadonlyArray<TreeEntry>): ReadonlyArray<string> =>
+		[...missingBlobs(entries.map((entry) => entry.sha256))].toSorted()
 
 	const getCommit = (commitId: string): CommitRecord | null => {
 		const row = sqlOne(
@@ -1249,7 +1239,7 @@ export const makeRepoStore = (
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
 		readonly orphan?: boolean
-	}) => withSharedLock(() => commitRefUnlocked(input))
+	}) => withSharedLock(() => withHeadTurn(() => commitRefUnlocked(input)))
 
 	/**
 	 * Commits `changes` on `refName` to the tree of its head, which must be `parentCommitId`. With
@@ -1319,16 +1309,18 @@ export const makeRepoStore = (
 					added.push(after)
 				}
 			})
-			const made = await commitRefUnlocked(
-				{
-					refName: input.refName,
-					treeId,
-					author: input.author,
-					message: input.message,
-					metadata: receipt,
-					...expected,
-				},
-				true,
+			const made = await withHeadTurn(() =>
+				commitRefUnlocked(
+					{
+						refName: input.refName,
+						treeId,
+						author: input.author,
+						message: input.message,
+						metadata: receipt,
+						...expected,
+					},
+					true,
+				),
 			)
 			sql.exec(
 				"DELETE FROM blob_grants WHERE ref_name = ? AND grant_id <= ?",
@@ -1360,11 +1352,7 @@ export const makeRepoStore = (
 				return existing
 			}
 		}
-		if (
-			input.sourceCommitId !== "" &&
-			(activeGcDeadCommits?.has(input.sourceCommitId) === true ||
-				getCommit(input.sourceCommitId) === null)
-		) {
+		if (input.sourceCommitId !== "" && getCommit(input.sourceCommitId) === null) {
 			throw new Error(`Cannot fork unknown commit ${input.sourceCommitId}`)
 		}
 		const ts = now()
@@ -1535,10 +1523,8 @@ export const makeRepoStore = (
 	}
 
 	const applyFileChangesUnlocked = async (input: ApplyFileChangesInput) => {
-		const map = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
-		for (const rawPath of input.deletes ?? []) {
-			map.delete(normalizeTreePath(rawPath))
-		}
+		const deleted = (input.deletes ?? []).map(normalizeTreePath)
+		const written: Array<TreeEntry> = []
 		let queuedOutbox = false
 		for (const write of input.writes ?? []) {
 			const path = normalizeTreePath(write.path)
@@ -1546,22 +1532,30 @@ export const makeRepoStore = (
 			if (stored.queuedOutbox) {
 				queuedOutbox = true
 			}
-			map.set(path, {
+			written.push({
 				path,
 				sha256: stored.sha256,
 				size: stored.size,
 				mode: write.mode ?? 0o644,
 			})
 		}
-		const treeId = await createTreeUnlocked([...map.values()])
-		const committed = await commitRefUnlocked({
-			refName: input.refName,
-			treeId,
-			author: input.author,
-			message: input.message,
-			...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+		return withHeadTurn(async () => {
+			const files = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
+			for (const path of deleted) {
+				files.delete(path)
+			}
+			for (const entry of written) {
+				files.set(entry.path, entry)
+			}
+			const committed = await commitRefUnlocked({
+				refName: input.refName,
+				treeId: await createTreeUnlocked([...files.values()]),
+				author: input.author,
+				message: input.message,
+				...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+			})
+			return { ...committed, queuedOutbox }
 		})
-		return { ...committed, queuedOutbox }
 	}
 
 	const applyFileChanges = (input: ApplyFileChangesInput) =>
@@ -1637,13 +1631,15 @@ export const makeRepoStore = (
 			if (history[0] === target) {
 				return target
 			}
-			const restored = await commitRefUnlocked({
-				refName: input.refName,
-				treeId: target.treeId,
-				author: input.author,
-				message: `restore ${input.targetCommitId.slice(0, 12)}`,
-				metadata: { restored_from: input.targetCommitId },
-			})
+			const restored = await withHeadTurn(() =>
+				commitRefUnlocked({
+					refName: input.refName,
+					treeId: target.treeId,
+					author: input.author,
+					message: `restore ${input.targetCommitId.slice(0, 12)}`,
+					metadata: { restored_from: input.targetCommitId },
+				}),
+			)
 			return restored.commit
 		})
 
@@ -1911,41 +1907,45 @@ export const makeRepoStore = (
 			.map((row) => rowString(row, "commit_id"))
 			.filter((id) => !liveCommits.has(id))
 
-		activeGcDeadCommits = deadCommits.length > 0 ? new Set(deadCommits) : null
-		try {
-			// Delete unreachable R2 blobs in bounded chunks (<=6 concurrent requests).
-			if (deadBlobs.length > 0) {
-				const lineage = getLineage()
-				const chunks: Array<ReadonlyArray<string>> = []
-				for (let i = 0; i < deadBlobs.length; i += 100) {
-					chunks.push(
-						deadBlobs
-							.slice(i, i + 100)
-							.map((sha) => lineageBlobKey(lineage.tenantId, lineage.lineageId, sha)),
-					)
-				}
-				await runBoundedConcurrency(chunks, MAX_R2_CONCURRENCY, (keys) => r2.deleteMany(keys))
+		// The index rows go last: until then they name what is still to be deleted from R2, and no
+		// longer call it stored, so a write after a cut stores it again.
+		sql.transaction(() => {
+			for (const sha of deadBlobs) {
+				sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
+				sql.exec("DELETE FROM blobs_cache WHERE sha256 = ?", sha)
+				sql.exec("UPDATE blobs_index SET r2_synced = 0 WHERE sha256 = ?", sha)
 			}
-
-			sql.transaction(() => {
-				for (const sha of deadBlobs) {
-					sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
-					sql.exec("DELETE FROM blobs_cache WHERE sha256 = ?", sha)
-					sql.exec("DELETE FROM blobs_index WHERE sha256 = ?", sha)
-				}
-				for (const id of deadTrees) {
-					sql.exec("DELETE FROM trees WHERE tree_id = ?", id)
-				}
-				for (const id of deadChunks) {
-					sql.exec("DELETE FROM tree_chunks WHERE chunk_id = ?", id)
-				}
-				for (const id of deadCommits) {
-					sql.exec("DELETE FROM commits WHERE commit_id = ?", id)
-				}
-			})
-		} finally {
-			activeGcDeadCommits = null
+			for (const id of deadTrees) {
+				sql.exec("DELETE FROM trees WHERE tree_id = ?", id)
+			}
+			for (const id of deadChunks) {
+				sql.exec("DELETE FROM tree_chunks WHERE chunk_id = ?", id)
+			}
+			for (const id of deadCommits) {
+				sql.exec("DELETE FROM commits WHERE commit_id = ?", id)
+			}
+		})
+		// Delete unreachable R2 blobs in bounded chunks (<=6 concurrent requests).
+		if (deadBlobs.length > 0) {
+			const lineage = getLineage()
+			const chunks: Array<ReadonlyArray<string>> = []
+			for (let i = 0; i < deadBlobs.length; i += 100) {
+				chunks.push(
+					deadBlobs
+						.slice(i, i + 100)
+						.map((sha) => lineageBlobKey(lineage.tenantId, lineage.lineageId, sha)),
+				)
+			}
+			await runBoundedConcurrency(chunks, MAX_R2_CONCURRENCY, (keys) => r2.deleteMany(keys))
 		}
+
+		sql.transaction(() => {
+			for (const sha of deadBlobs) {
+				// a read during the deletes above may have cached it again
+				sql.exec("DELETE FROM blobs_cache WHERE sha256 = ?", sha)
+				sql.exec("DELETE FROM blobs_index WHERE sha256 = ?", sha)
+			}
+		})
 
 		return {
 			liveRefs: refs.length,

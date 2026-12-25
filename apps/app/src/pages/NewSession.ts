@@ -1,4 +1,5 @@
-import { credentialErrorFor, lengthError } from "../session-errors.ts"
+import { credentialErrorFor } from "../session-errors.ts"
+import { lengthError } from "../text-limits.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Button, Field, Textarea } from "@checkfu/ui/controls"

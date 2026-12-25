@@ -4,6 +4,7 @@ import type {
 	EnvironmentFile,
 	EnvironmentSetupStep,
 } from "@checkfu/sdk/Schemas"
+import { AGENT_PACKAGE_ENV } from "./MachineSetup.ts"
 
 /** A Dockerfile line the importer could not turn into environment config. */
 interface UnmappedLine {
@@ -63,15 +64,37 @@ const instructionsOf = (dockerfile: string): ReadonlyArray<Instruction> => {
 	return instructions
 }
 
-/** Splits shell-like words, honouring single and double quotes; null when quoting is unbalanced. */
-const wordsOf = (text: string): ReadonlyArray<string> | null => {
+type ValueOf = (name: string) => string | undefined
+
+/**
+ * Splits shell-like words, honouring single and double quotes; null when quoting is unbalanced.
+ * With `valueOf`, a variable outside single quotes becomes its value, and one without a value, or
+ * with a modifier such as `${NAME:-other}`, makes the whole text null.
+ */
+const wordsOf = (text: string, valueOf?: ValueOf): ReadonlyArray<string> | null => {
 	const words: Array<string> = []
 	let word = ""
 	let inWord = false
 	let quote: "'" | '"' | null = null
 	for (let index = 0; index < text.length; index += 1) {
 		const char = text.charAt(index)
-		if (quote !== null) {
+		const reference =
+			valueOf !== undefined && char === "$" && quote !== "'"
+				? /^\$(?:\{(\w+)\}|([A-Za-z_]\w*)|\{)/u.exec(text.slice(index))
+				: null
+		if (reference !== null) {
+			const value = valueOf?.(reference[1] ?? reference[2] ?? "")
+			if (value === undefined) {
+				return null
+			}
+			word += value
+			inWord = true
+			index += reference[0].length - 1
+		} else if (quote === null && char === "\\" && index + 1 < text.length) {
+			index += 1
+			word += text.charAt(index)
+			inWord = true
+		} else if (quote !== null) {
 			if (char === quote) {
 				quote = null
 			} else if (char === "\\" && quote === '"' && index + 1 < text.length) {
@@ -118,8 +141,11 @@ const execFormOf = (rest: string): ReadonlyArray<string> | null => {
 const quoted = (word: string) =>
 	/^[A-Za-z0-9_./:=@%+-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`
 
-const envPairsOf = (rest: string): ReadonlyArray<readonly [string, string]> | null => {
-	const words = wordsOf(rest)
+const envPairsOf = (
+	rest: string,
+	valueOf: ValueOf,
+): ReadonlyArray<readonly [string, string]> | null => {
+	const words = wordsOf(rest, valueOf)
 	if (words === null || words.length === 0) {
 		return null
 	}
@@ -258,6 +284,17 @@ const packageRunOf = (command: string): ReadonlyArray<PackageCommand> | null => 
 	return installs.length > 0 ? installs : null
 }
 
+/** Whether a command runs apt, which only root can. */
+const usesApt = (command: string) =>
+	/(?:^|[;&|(]\s*|\b(?:sudo|then|do)\s+|=\S*\s+)apt(?:-get)?\s/u.test(command)
+
+const AGENT_DIRECTORIES = ["/home/agent", "/workspace", "/tmp"]
+const agentCanMake = (path: string) =>
+	path === "/" ||
+	AGENT_DIRECTORIES.some((directory) => path === directory || path.startsWith(`${directory}/`))
+const notMade = (path: string) =>
+	`Setup runs as the agent, which cannot make ${path}. Use a path under ${AGENT_DIRECTORIES.join(", ")}.`
+
 const joinPath = (base: string, path: string) => {
 	const joined = path.startsWith("/") ? path : `${base.replace(/\/+$/u, "")}/${path}`
 	const parts: Array<string> = []
@@ -279,7 +316,7 @@ const IGNORED = new Map([
 	["ENTRYPOINT", "A session's machine runs the agent's commands, not an image entrypoint."],
 	["EXPOSE", "A session's machine does not publish ports; previews reach its ports directly."],
 	["LABEL", "An environment has no image labels; use its metadata."],
-	["USER", "Setup runs as root and the agent as its own user."],
+	["USER", "System packages install as root; setup steps and commands run as the agent."],
 	["VOLUME", "The session's workspace is saved for it; volumes do not apply."],
 	["HEALTHCHECK", "A session's machine has no health check."],
 	["ARG", "Build arguments do not apply; use ENV for a variable."],
@@ -293,6 +330,7 @@ const IGNORED = new Map([
  * Turns a Dockerfile into environment config: its base image is reported and not pulled,
  * package installs become packages, ENV becomes env, COPY of a given file becomes files,
  * WORKDIR sets the directory of the steps after it, and every other RUN becomes one step.
+ * A line that only root could run is reported, because steps run as the agent.
  */
 export const importDockerfile = (
 	dockerfile: string,
@@ -304,8 +342,11 @@ export const importDockerfile = (
 	const files: Array<EnvironmentFile> = []
 	const steps: Array<EnvironmentSetupStep> = []
 	let baseImage: string | null = null
+	let laterStage = false
 	let workdir = "/"
 	const made = new Set(["/"])
+	const valueOf: ValueOf = (name) =>
+		Object.hasOwn(env, name) ? env[name] : name === "PATH" ? AGENT_PACKAGE_ENV.PATH : undefined
 	const skip = (instruction: Instruction, reason: string) =>
 		unmapped.push({ line: instruction.line, instruction: instruction.keyword, reason })
 	const step = (command: string) => {
@@ -318,18 +359,22 @@ export const importDockerfile = (
 
 	for (const instruction of instructionsOf(dockerfile)) {
 		const { keyword, rest } = instruction
+		laterStage ||= keyword === "FROM" && baseImage !== null
+		if (laterStage) {
+			skip(instruction, "Only the first stage is imported, and a later FROM starts another one.")
+			continue
+		}
 		if (keyword === "FROM") {
-			if (baseImage !== null) {
-				skip(instruction, "Only the first stage is imported; a later FROM starts another image.")
-				continue
-			}
 			baseImage = wordsOf(rest)?.find((word) => !word.startsWith("--")) ?? rest
 			continue
 		}
 		if (keyword === "ENV") {
-			const pairs = envPairsOf(rest)
+			const pairs = envPairsOf(rest, valueOf)
 			if (pairs === null) {
-				skip(instruction, "The variables could not be read.")
+				skip(
+					instruction,
+					"The variables could not be read, or use one that no ENV before them sets.",
+				)
 				continue
 			}
 			for (const [name, value] of pairs) {
@@ -338,12 +383,17 @@ export const importDockerfile = (
 			continue
 		}
 		if (keyword === "WORKDIR") {
-			const words = wordsOf(rest)
+			const words = wordsOf(rest, valueOf)
 			if (words?.length !== 1 || words[0] === undefined) {
-				skip(instruction, "WORKDIR takes one directory.")
+				skip(instruction, "WORKDIR takes one directory, with variables that an ENV before it sets.")
 				continue
 			}
-			workdir = joinPath(workdir, words[0])
+			const directory = joinPath(workdir, words[0])
+			if (!agentCanMake(directory)) {
+				skip(instruction, `${notMade(directory)} The steps after it run in ${workdir}.`)
+				continue
+			}
+			workdir = directory
 			continue
 		}
 		if (keyword === "RUN") {
@@ -357,9 +407,21 @@ export const importDockerfile = (
 				continue
 			}
 			// Packages install before every step, so one after a step stays a step to keep its order.
-			const installs = steps.length === 0 ? packageRunOf(rest) : null
+			// No step can change what apt installs, so its packages keep their meaning when moved.
+			const mapped = packageRunOf(rest)
+			const installs =
+				steps.length === 0 || mapped?.every(({ manager }) => manager === "apt") === true
+					? mapped
+					: null
 			if (installs === null) {
-				step(rest)
+				if (usesApt(rest)) {
+					skip(
+						instruction,
+						"Setup steps run as the agent, and apt needs root. Put the system packages in a RUN of their own, with options that take no value.",
+					)
+				} else {
+					step(rest)
+				}
 				continue
 			}
 			for (const install of installs) {
@@ -368,7 +430,7 @@ export const importDockerfile = (
 			continue
 		}
 		if (keyword === "COPY") {
-			const words = wordsOf(rest)
+			const words = wordsOf(rest, valueOf)
 			const options = words?.filter((word) => word.startsWith("--")) ?? []
 			const paths = words?.filter((word) => !word.startsWith("--")) ?? []
 			const [source, destination] = paths
@@ -388,9 +450,15 @@ export const importDockerfile = (
 				skip(instruction, `${source} was not given in context_files.`)
 				continue
 			}
-			const target = destination.endsWith("/")
-				? joinPath(workdir, `${destination}${source.split("/").at(-1) ?? source}`)
-				: joinPath(workdir, destination)
+			const place = joinPath(workdir, destination)
+			const target =
+				/(?:^|\/)\.{0,2}$/u.test(destination) || place === workdir
+					? joinPath(place, source.split("/").at(-1) ?? source)
+					: place
+			if (!agentCanMake(target)) {
+				skip(instruction, notMade(target))
+				continue
+			}
 			const mode = options.find((option) => option.startsWith("--chmod="))?.slice(8)
 			const executable = mode !== undefined && /^[0-7]*[1357][0-7]*$/u.test(mode.slice(-3))
 			files.push(executable ? { path: target, content, executable } : { path: target, content })
