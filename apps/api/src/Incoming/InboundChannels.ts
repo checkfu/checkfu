@@ -87,6 +87,7 @@ import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import type { SessionEventRow } from "../Session/SessionStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
@@ -475,14 +476,6 @@ interface SendWindow {
 	readonly count: number
 }
 
-/** A message whose send named a turn, with what a reply to it needs. */
-interface JoinedMessage {
-	readonly id: string
-	readonly receivedAt: number
-	readonly address?: ChannelAddress
-	readonly messageId?: string
-}
-
 interface ReplyJob {
 	readonly session: SessionId
 	readonly thread: string
@@ -500,8 +493,26 @@ interface ReplyJob {
 	readonly asked?: ReadonlyArray<string>
 	/** When a press last let the turn go on, so its end is looked for quickly again. */
 	readonly resumedAt?: number
-	/** The messages sent into this turn. One the turn ends without reading is answered in a later turn. */
-	readonly joined?: ReadonlyArray<JoinedMessage>
+}
+
+/**
+ * A message the channel sent into a turn, with what a reply to it needs. It is kept under its turn until that
+ * turn's reply is read: a turn that ended without reading the message has by then moved it to a later turn.
+ */
+interface SentMessage {
+	/** Its place in the session's events, which a move to another turn does not change. */
+	readonly seq: number
+	readonly receivedAt: number
+	readonly address?: ChannelAddress
+	readonly messageId?: string
+}
+const sentPrefix = (session: SessionId, turn: number) => `sent:${session}:${turn}:`
+
+/** A message its session took: the wait for its turn's reply, and the message to keep under that turn. */
+interface Admitted {
+	readonly wait: ReplyJob
+	readonly id: string
+	readonly sent: SentMessage
 }
 
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
@@ -577,7 +588,6 @@ const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
 const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
 const MAX_ASKED = 64
-const MAX_JOINED = 32
 const MAX_PROMPTS = 5
 const PRESS_MS = 10 * 60 * 1000
 const APPROVE = "y"
@@ -1065,14 +1075,14 @@ const channelObject = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessionClient.forSession(sessionId)
 			let afterSeq = 0
-			let sentTurn: number | undefined
+			let sent: Pick<SessionEventRow, "seq" | "turn"> | undefined
 			const unsentTexts: Array<string> = []
 			const unsentImages: Array<{ readonly file_id: string }> = []
 			for (;;) {
 				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
 				for (const event of page.data) {
 					if (event.eventId === commandId) {
-						sentTurn = event.turn
+						sent = { seq: event.seq, turn: event.turn }
 					}
 					if (event.type === "user.message" && event.turn > currentTurn) {
 						const decoded = decodeUserMessagePayload(event.payloadJson)
@@ -1089,22 +1099,29 @@ const channelObject = Effect.gen(function* () {
 				}
 				afterSeq = page.nextAfterSeq
 			}
-			return { sentTurn, unsentTexts, unsentImages }
+			return { sent, unsentTexts, unsentImages }
 		})
 
-	/** The turn each of these recent messages is in now. */
-	const readMessageTurns = (sessionId: SessionId, ids: ReadonlyArray<string>) =>
-		Effect.map(
-			sessionClient
-				.forSession(sessionId)
-				.listEvents({ types: ["user.message"], order: "desc", limit: 200 }),
-			(page) =>
-				new Map(
-					page.data
-						.filter(({ eventId }) => ids.includes(eventId))
-						.map(({ eventId, turn }) => [eventId, turn] as const),
-				),
-		)
+	/** The turn each of these user messages is in now. Reads from the oldest of them to the newest message. */
+	const readMessageTurns = (sessionId: SessionId, seqs: ReadonlyArray<number>) =>
+		Effect.gen(function* () {
+			const stub = sessionClient.forSession(sessionId)
+			const turns = new Map<number, number>()
+			let afterSeq = Math.min(...seqs) - 1
+			while (turns.size < seqs.length) {
+				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
+				for (const event of page.data) {
+					if (seqs.includes(event.seq)) {
+						turns.set(event.seq, event.turn)
+					}
+				}
+				if (!page.hasMore || page.nextAfterSeq === null) {
+					break
+				}
+				afterSeq = page.nextAfterSeq
+			}
+			return turns
+		})
 
 	return {
 		tenants,
@@ -1904,65 +1921,64 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
-			// Stores the wait for a turn's reply, or adds the job's messages to the wait the turn has.
-			const awaitReply = Effect.fnUntraced(function* (job: ReplyJob) {
-				const key = replyKey(job.session, job.turn)
-				const waiting = yield* storage.get<ReplyJob>(key)
-				if (waiting === undefined) {
-					yield* storage.put(key, job)
+			// Stores the wait for a turn's reply, unless the turn has one.
+			const awaitReply = Effect.fnUntraced(function* (wait: ReplyJob) {
+				const key = replyKey(wait.session, wait.turn)
+				if ((yield* storage.get<ReplyJob>(key)) === undefined) {
+					yield* storage.put(key, wait)
 					yield* reply.schedule(key, { after: "1 second", payload: key })
 					yield* forget.schedule(key, { after: "2 days", payload: key })
-					return
 				}
-				const known = waiting.joined ?? []
-				const added = (job.joined ?? []).filter(({ id }) => known.every((other) => other.id !== id))
-				if (added.length > 0) {
-					yield* storage.put(key, {
-						...waiting,
-						joined: [...known, ...added].slice(-MAX_JOINED),
-					} satisfies ReplyJob)
-				}
+			})
+
+			const keepSent = Effect.fnUntraced(function* ({ wait, id, sent }: Admitted) {
+				const key = `${sentPrefix(wait.session, wait.turn)}${id}`
+				yield* storage.put(key, sent)
+				yield* forget.schedule(key, { after: "2 days", payload: key })
 			})
 
 			// A message the turn ended without reading was moved to a later turn, which answers it there.
 			const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
-				const joined = job.joined ?? []
-				if (joined.length === 0) {
+				const sent = yield* storage.list<SentMessage>({
+					prefix: sentPrefix(job.session, job.turn),
+				})
+				if (sent.size === 0) {
 					return
 				}
 				const turns = yield* readMessageTurns(
 					job.session,
-					joined.map(({ id }) => id),
+					[...sent.values()].map(({ seq }) => seq),
 				)
-				for (const message of joined) {
-					const turn = turns.get(message.id)
-					if (turn !== undefined && turn > job.turn) {
-						const { id: _, ...from } = message
-						yield* storage.transaction(
-							awaitReply({
-								session: job.session,
-								thread: job.thread,
-								turn,
-								state: "pending",
-								...from,
-								joined: [message],
-							}),
-						)
-					}
+				for (const [key, { seq, ...from }] of sent) {
+					const turn = turns.get(seq)
+					yield* storage.transaction(
+						Effect.gen(function* () {
+							if (turn !== undefined && turn > job.turn) {
+								yield* awaitReply({
+									session: job.session,
+									thread: job.thread,
+									turn,
+									state: "pending",
+									...from,
+								})
+							}
+							yield* storage.delete(key)
+						}),
+					)
 				}
 			})
 
 			// A wait that is over follows nothing, so a message sent into its turn waits where it is now.
-			const placed = Effect.fnUntraced(function* (job: ReplyJob) {
-				const waiting = yield* storage.get<ReplyJob>(replyKey(job.session, job.turn))
+			const placed = Effect.fnUntraced(function* (taken: Admitted) {
+				const { wait, sent } = taken
+				const waiting = yield* storage.get<ReplyJob>(replyKey(wait.session, wait.turn))
 				if (waiting === undefined || waiting.state === "pending") {
-					return job
+					return taken
 				}
-				const turns = yield* readMessageTurns(
-					job.session,
-					(job.joined ?? []).map(({ id }) => id),
-				)
-				return { ...job, turn: Math.max(job.turn, ...turns.values()) }
+				const turn = (yield* readMessageTurns(wait.session, [sent.seq])).get(sent.seq)
+				return turn === undefined || turn <= wait.turn
+					? taken
+					: { ...taken, wait: { ...wait, turn } }
 			})
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
@@ -2317,7 +2333,7 @@ const channelObject = Effect.gen(function* () {
 
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
-			): Effect.fn.Return<ReplyJob | "retry" | DeliveryFailure | null> {
+			): Effect.fn.Return<Admitted | "retry" | DeliveryFailure | null> {
 				const owned = yield* binding
 				if (owned === undefined) {
 					return null
@@ -2331,18 +2347,19 @@ const channelObject = Effect.gen(function* () {
 					...(job.address === undefined ? {} : { address: job.address }),
 					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
 				}
-				const replyTo = (session: SessionId, turn: number): ReplyJob => ({
-					session,
-					thread: job.thread,
-					turn,
-					state: "pending",
-					...from,
-					joined: [{ id: commandId, ...from }],
+				const replyTo = (
+					session: SessionId,
+					{ seq, turn }: Pick<SessionEventRow, "seq" | "turn">,
+				): Admitted => ({
+					wait: { session, thread: job.thread, turn, state: "pending", ...from },
+					id: commandId,
+					sent: { seq, ...from },
 				})
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
-					// An earlier try may have sent it and lost the receipt. A message this old only reads: a lookup
-					// that fails ends it, where a retry would hold its conversation's later messages.
-					const sent = yield* Effect.gen(function* () {
+					// An earlier try may have sent it and lost the receipt. A message this old only reads. None of
+					// these reads has a typed failure, so the catch ends the message however one fails, where a
+					// retry would hold its conversation's later messages.
+					const taken = yield* Effect.gen(function* () {
 						const session =
 							(yield* holderOf(owned, job.thread)) ??
 							(yield* sessionIdFor(owned, job, identityFor)).session
@@ -2350,10 +2367,10 @@ const channelObject = Effect.gen(function* () {
 						if (view === null) {
 							return undefined
 						}
-						const { sentTurn } = yield* readSessionMessageState(session, view.turn, commandId)
-						return sentTurn === undefined ? undefined : replyTo(session, sentTurn)
+						const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
+						return sent === undefined ? undefined : replyTo(session, sent)
 					}).pipe(Effect.catchDefect(() => Effect.undefined))
-					return sent ?? "message_expired"
+					return taken ?? "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
@@ -2431,8 +2448,8 @@ const channelObject = Effect.gen(function* () {
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
 				// Taken by an earlier try whose receipt was lost.
-				if (messageState.sentTurn !== undefined) {
-					return replyTo(session, messageState.sentTurn)
+				if (messageState.sent !== undefined) {
+					return replyTo(session, messageState.sent)
 				}
 				if (image !== null && snapshot.status === "running") {
 					const next = [...messageState.unsentImages, image]
@@ -2477,7 +2494,7 @@ const channelObject = Effect.gen(function* () {
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
 				}
-				return replyTo(session, sent.turn)
+				return replyTo(session, { seq: sent.event.seq, turn: sent.turn })
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
 				const job = yield* storage.get<DeliveryJob>(jobKey(id))
@@ -2501,8 +2518,9 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				const owned = yield* binding
-				const replyJob =
+				const taken =
 					typeof admitted === "string" || admitted === null ? null : yield* placed(admitted)
+				const replyJob = taken?.wait ?? null
 				if (typeof admitted === "string" && owned !== undefined) {
 					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
 				}
@@ -2529,8 +2547,9 @@ const channelObject = Effect.gen(function* () {
 						if (conversation !== undefined) {
 							yield* storage.put(conversationKey(conversation.id), conversation)
 						}
-						if (replyJob !== null) {
-							yield* awaitReply(replyJob)
+						if (taken !== null) {
+							yield* awaitReply(taken.wait)
+							yield* keepSent(taken)
 						}
 						const head = yield* storage.get<ThreadQueue>(key)
 						if (head === undefined || head.head !== job.position) {

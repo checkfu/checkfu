@@ -43,7 +43,8 @@ import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
-import { SessionClient, type SessionClientService } from "../src/Session/SessionClient.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
@@ -5096,6 +5097,8 @@ const approvalFixture =
 			readonly ignoresTurn?: true
 			/** The session takes the first message, but the channel never hears that it did and tries again after this long. */
 			readonly losesReceiptForMs?: number
+			/** How many reads of a session fail once the receipt is lost; each failed read takes one away. */
+			readonly unreadable?: { left: number }
 		} = {},
 	) =>
 	async () => {
@@ -5163,6 +5166,15 @@ const approvalFixture =
 								host.layer,
 								Layer.succeed(SessionRunner, {
 									...runner,
+									getSession: (...read) =>
+										Effect.suspend(() => {
+											const { unreadable } = options
+											if (!receiptLost || unreadable === undefined || unreadable.left === 0) {
+												return runner.getSession(...read)
+											}
+											unreadable.left -= 1
+											return Effect.die(new Error("The session could not be read."))
+										}),
 									sendUserMessage: (input) =>
 										Effect.flatMap(runner.sendUserMessage(input), (sent) => {
 											if (receiptLost) {
@@ -5522,6 +5534,23 @@ it(
 				expect(replies.map(({ text }) => text)).toEqual(["Reply to Hello", "Reply to Again"])
 			}),
 		{ ignoresTurn: true },
+	),
+)
+
+const unreadable = { left: 1 }
+it(
+	"ends an old message whose session cannot be read, and answers the conversation's next message",
+	{ timeout: 90_000 },
+	approvalFixture(
+		({ replies, send, until }) =>
+			Effect.gen(function* () {
+				yield* send(654_321, "Hello")
+				yield* until(() => unreadable.left === 0)
+				yield* send(654_321, "Again")
+				yield* until(() => replies.length === 1)
+				expect(replies.map(({ text }) => text)).toEqual(["Reply to Again"])
+			}),
+		{ losesReceiptForMs: 11 * 60 * 1000, unreadable },
 	),
 )
 
