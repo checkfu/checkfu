@@ -1132,8 +1132,12 @@ it(
 			const resumed = yield* deliver("first")
 			expect(resumed.status).toBe(200)
 			expect(yield* deliver("first")).toEqual(resumed)
+			expect((yield* request("POST", target + "/pause")).status).toBe(200)
+			expect(yield* deliver("first")).toEqual(resumed)
+			expect((yield* deliver("second")).status).toBe(409)
+			expect((yield* request("POST", target + "/unpause")).status).toBe(200)
 			expect((yield* request("POST", target + "/archive")).status).toBe(200)
-			expect((yield* deliver("second")).status).toBe(404)
+			expect((yield* deliver("third")).status).toBe(404)
 			expect((yield* request("GET", endpoint)).body).toMatchObject({
 				automation_status: "archived",
 			})
@@ -4141,6 +4145,91 @@ const signedNumberText = (id: string, text: string, sender = "US.1") =>
 			signedNumberSecret,
 		),
 	)
+
+const channelEvents = (
+	api: (method: string, path: string) => Effect.Effect<Response>,
+	channel: string,
+) =>
+	Effect.gen(function* () {
+		const listed = yield* api("GET", `/v1/inbound_channels/${channel}/events`)
+		const { data } = (yield* Effect.promise(() => listed.json())) as {
+			readonly data: ReadonlyArray<{ readonly outcome: string; readonly reason?: string }>
+		}
+		return data.map(({ outcome, reason }) =>
+			reason === undefined ? outcome : `${outcome} ${reason}`,
+		)
+	})
+
+it(
+	"takes one of two copies of a message that arrive at once",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, settle, inputs }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const copy = Effect.flatMap(signedNumberText("wamid.Y29weQ==", "Once"), (delivery) =>
+				post(binding.path, delivery),
+			)
+			const answers = yield* Effect.all([copy, copy], { concurrency: 2 })
+			expect(answers.map(({ status }) => status)).toEqual([200, 200])
+			yield* settle(1)
+			expect(inputs).toEqual(["Once"])
+			expect((yield* channelEvents(api, binding.id)).toSorted()).toEqual([
+				"deduplicated",
+				"received",
+				"replied",
+			])
+		}),
+	),
+)
+
+it(
+	"answers 429 to a conversation's ninth waiting message, says why, and takes it when it is sent again",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, inputs }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const send = (index: number) =>
+				Effect.flatMap(
+					signedNumberText(`wamid.${btoa(`message-${index}`)}`, `Message ${index}`),
+					(delivery) => Effect.map(post(binding.path, delivery), ({ status }) => status),
+				)
+			for (let index = 1; index <= 8; index++) {
+				expect(yield* send(index)).toBe(200)
+			}
+			expect(yield* send(9)).toBe(429)
+			expect(
+				(yield* channelEvents(api, binding.id)).filter((event) => event !== "received"),
+			).toEqual(["failed queue_full"])
+			yield* until(() => inputs.length === 8)
+			expect(yield* send(9)).toBe(200)
+			yield* until(() => inputs.length === 9)
+			expect(inputs).toEqual(Array.from({ length: 9 }, (_, index) => `Message ${index + 1}`))
+		}),
+	),
+)
+
+it(
+	"accepts a message for a paused workspace, starts nothing and says why",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, events, inputs, replies }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const paused = yield* api("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+				admission: { new_work: "paused" },
+			})
+			expect(paused.status).toBe(200)
+			const answer = yield* post(binding.path, yield* signedNumberText("wamid.cGF1c2U=", "Hello"))
+			expect(answer.status).toBe(200)
+			yield* until(() => events.length === 1)
+			expect(yield* channelEvents(api, binding.id)).toEqual([
+				"failed session_unavailable",
+				"received",
+			])
+			expect(events).toMatchObject([{ data: { reason: "session_unavailable" } }])
+			expect([...inputs, ...replies]).toEqual([])
+		}),
+	),
+)
 
 it(
 	"sends a long reply as parts cut at paragraph breaks, in order, and sends a part the vendor put off once",
