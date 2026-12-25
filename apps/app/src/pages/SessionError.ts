@@ -20,6 +20,7 @@ const styles = stylex.create({
 	},
 	disclosure: { cursor: "pointer", color: color.red, fontSize: font.control },
 })
+const keyErrors = new Set(["model_authentication_error", "missing_api_key_error"])
 const Message = UiSchema.TaggedEnum({ Review: {} })
 export const SessionError = Html.component({
 	name: "SessionError",
@@ -65,6 +66,13 @@ export const SessionError = Html.component({
 			.attrs(sx(styles.stack, styles.errorPanel))
 			.children(
 				h.p.attrs(sx(ui.body)).children(message),
+				!keyErrors.has(type)
+					? null
+					: h.div.children(
+							ButtonLink(h, "/models#provider-credentials", { size: "sm", variant: "outline" })
+								.attrs({ target: "_blank", rel: "noopener" })
+								.children("Open model provider keys (new tab)"),
+						),
 				!reviewRepositories
 					? null
 					: h.div

@@ -541,6 +541,84 @@ it.each([
 	)
 })
 
+it.each([
+	["a create", "paused"],
+	["a create", "full"],
+	["a message to an agent", "paused"],
+	["a message to an agent", "full"],
+] as const)(
+	"names the session that %s opened in a workspace that is %s, and says how to go on",
+	async (request, state) => {
+		const release = Promise.withResolvers<void>()
+		const { hook, wrapSessionClient } = onceOpened()
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const { workspace, headers, post, agent, environment_id } = yield* workspaceWith(call, {
+						start: "done",
+						nodes: { done: { type: "end", result: "Done" } },
+					})
+					if (state === "full") {
+						expect(
+							(yield* call("POST", `/v1/workspaces/${workspace}`, {
+								limits: { max_running_sessions: 1 },
+							})).status,
+						).toBe(200)
+						const busy = yield* post("/v1/sessions", {
+							agent,
+							environment_id,
+							initial_events: [message("Hold")],
+						})
+						expect(busy.status).toBe(201)
+					}
+					const known = yield* sessionIds(call, headers)
+					const [path, body] =
+						request === "a create"
+							? ["/v1/sessions", { agent, environment_id, initial_events: [message("Start")] }]
+							: [`/v1/agents/${agent}/message`, { input: "Start", wait: false }]
+					const ask = (key: string | undefined) => {
+						hook.run = state === "paused" ? () => Effect.asVoid(pause(call, workspace)) : null
+						return call("POST", path, body, {
+							...headers,
+							...(key === undefined ? {} : { "idempotency-key": key }),
+						})
+					}
+					for (const key of ["given", undefined]) {
+						expect((yield* resume(call, workspace)).status).toBe(200)
+						const before = yield* sessionIds(call, headers)
+						const refused = yield* ask(key)
+						expect(refused.status).toBe(state === "paused" ? 409 : 429)
+						const [opened, ...others] = (yield* sessionIds(call, headers)).filter(
+							(id) => !before.includes(id),
+						)
+						expect(others).toEqual([])
+						const text = JSON.stringify(refused.body)
+						expect(text).toContain(`Session ${opened} was created`)
+						expect(text).toContain(`POST /v1/sessions/${opened}/events`)
+						expect(text.includes("with the same Idempotency-Key")).toBe(key !== undefined)
+						expect(text).toContain("second session")
+					}
+					expect(yield* sessionIds(call, headers)).toHaveLength(known.length + 2)
+					release.resolve()
+				}),
+			"readable",
+			() => (state === "full" ? release.promise : Promise.resolve()),
+			{ wrapSessionClient },
+		)
+	},
+)
+
+const sessionIds = (call: Call, headers: Readonly<Record<string, string>>) =>
+	call("GET", "/v1/sessions", undefined, headers).pipe(
+		Effect.flatMap(({ body }) =>
+			Schema.decodeUnknownEffect(
+				Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+			)(body),
+		),
+		Effect.map(({ data }) => data.map(({ id }) => id)),
+		Effect.orDie,
+	)
+
 it.each(["paused", "full"] as const)(
 	"answers a repeated message with its turn in a workspace that is %s, though its receipt is gone",
 	async (state) => {

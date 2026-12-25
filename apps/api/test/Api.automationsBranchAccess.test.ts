@@ -99,12 +99,22 @@ const run = async <A>(
 			marked: Set<string>
 			/** the keys an automation object stored values under */
 			cursors: Set<string>
+			/** automations that answer some calls differently from what is stored */
+			answering: Map<string, Partial<ReturnType<AutomationClient["Service"]["forAutomation"]>>>
 		},
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	outputs?: WorkflowOutputs["Service"],
 ): Promise<A> => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
-		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+	const answering: Parameters<typeof body>[0]["answering"] = new Map()
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model, context) =>
+			makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => ({ ...client.forAutomation(id), ...answering.get(id) }),
+			}),
+		},
 	)
 	try {
 		return await Effect.runPromise(
@@ -162,7 +172,7 @@ const run = async <A>(
 						},
 					}),
 				)
-				return yield* body({ ...makeClient(apiFetch), reads, updating, marked, cursors })
+				return yield* body({ ...makeClient(apiFetch), reads, updating, marked, cursors, answering })
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
@@ -445,7 +455,21 @@ describe("Automation branch access and top-level run node validation", () => {
 				})
 				expect((yield* api.delete(`${path}/delivery`)).status).toBe(409)
 				expect((yield* api.get(path)).body).toMatchObject({ result: "kept" })
-				yield* parentRun.patchDetails({ position_json })
+				yield* parentRun.patchDetails({ position_json, cancel_requested: true })
+				const [direct] = parseRunPosition(position_json).branch_ids ?? []
+				expect(
+					yield* api.post(`/v1/automation_runs/${started.body.id}/approval`, {
+						node: "hold",
+						resolution: "approved",
+						branch_id: direct,
+					}),
+				).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("The run was cancelled.") } },
+				})
+				const directRun = (yield* AutomationClient).forRun(direct ?? "")
+				expect(yield* directRun.getRun()).toMatchObject({ status: "waiting" })
+				yield* parentRun.patchDetails({ cancel_requested: false })
 				yield* api.post(`/v1/automation_runs/${started.body.id}/cancel`)
 				yield* pollUntil(
 					api.get<RunBody>(`/v1/automation_runs/${started.body.id}`),
@@ -632,6 +656,27 @@ describe("Automation branch access and top-level run node validation", () => {
 					).toBe(404)
 					yield* runAStub.patchDetails({ position_json: JSON.stringify(originalPos) })
 
+					const leafRun = (yield* AutomationClient).forRun(nestedBranchId)
+					const between = originalPos.branch_ids ?? []
+					for (const [stopped, says] of [
+						[runAStub, "The run was cancelled."],
+						[(yield* AutomationClient).forRun(between[0] ?? ""), "The branch was cancelled."],
+					] as const) {
+						yield* stopped.patchDetails({ cancel_requested: true })
+						expect(
+							yield* api.post(`${runAPath}/approval`, {
+								node: "leaf_hold",
+								resolution: "approved",
+								branch_id: nestedBranchId,
+							}),
+						).toMatchObject({
+							status: 409,
+							body: { error: { message: expect.stringContaining(says) } },
+						})
+						expect(yield* leafRun.getRun()).toMatchObject({ status: "waiting" })
+						yield* stopped.patchDetails({ cancel_requested: false })
+					}
+
 					// Approve leaf wait and verify both direct and nested branch reads work after settlement.
 					expect(
 						(yield* api.post(`${runAPath}/approval`, {
@@ -645,6 +690,24 @@ describe("Automation branch access and top-level run node validation", () => {
 						({ status, body }) => status === 200 && body.status === "succeeded",
 					)
 					expect(yield* readOnce(alias)).toEqual(settledRunA)
+					const answerAgain = (resolution: string, branch_id: string) =>
+						api.post<ErrorBody>(`${runAPath}/approval`, {
+							node: "leaf_hold",
+							resolution,
+							branch_id,
+						})
+					yield* runAStub.patchDetails({ cancel_requested: true })
+					expect((yield* answerAgain("approved", nestedBranchId)).status).toBe(200)
+					yield* runAStub.patchDetails({ cancel_requested: false })
+					expect(yield* answerAgain("declined", nestedBranchId)).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								message: expect.stringContaining("was already approved. The run has finished."),
+							},
+						},
+					})
+					expect((yield* answerAgain("approved", runB2.body.id)).status).toBe(409)
 					const outerLeftId = settledRunA.body.steps?.[0]?.branch_runs?.["left"]
 					expect(outerLeftId).toBeDefined()
 					if (outerLeftId !== undefined) {
@@ -755,6 +818,70 @@ describe("Automation branch access and top-level run node validation", () => {
 							definition: { name: "Draft with foreign child", ...runGraph(wsBChild.body.id) },
 						}),
 					).toMatchObject({ status: 400, body: expectedError })
+
+					const child = wsAActive.body.id
+					const late = yield* api.post<{ readonly id: string }>("/v1/automations", {
+						name: "Waits before its child",
+						start: "pause",
+						nodes: {
+							pause: { type: "wait", for: 1, then: { out: "delegate" } },
+							...runGraph(child).nodes,
+						},
+					})
+					const workspace = "/v1/workspaces/ws_default"
+					const admission = (new_work: "paused" | "allowed") =>
+						api.post(workspace, { admission: { new_work } })
+					for (const [parent, before, reason] of [
+						[
+							validParent.body.id,
+							Effect.sync(() =>
+								api.answering.set(child, { getConfig: () => Effect.succeed(null) }),
+							),
+							"no longer exists. Choose another one in this step, then rerun.",
+						],
+						[
+							validParent.body.id,
+							Effect.sync(() =>
+								api.answering.set(child, {
+									admitRun: () =>
+										Effect.succeed({
+											admitted: false,
+											reason: "at_capacity",
+											activeCount: 0,
+											unchecked: [],
+										}),
+								}),
+							),
+							"could not be started now. Rerun to try again.",
+						],
+						[
+							late.body.id,
+							Effect.void,
+							"could not be started because the workspace is paused. Rerun after it resumes.",
+						],
+						[
+							validParent.body.id,
+							api.post(`/v1/automations/${child}/archive`),
+							"is archived. Choose another one in this step, then rerun.",
+						],
+					] as const) {
+						yield* before
+						const fired = yield* api.post<RunBody>(`/v1/automations/${parent}/run`)
+						const read = api.get<RunBody>(`/v1/automation_runs/${fired.body.id}`)
+						if (parent === late.body.id) {
+							yield* pollUntil(read, ({ body }) => body.status === "waiting")
+							yield* admission("paused")
+						}
+						const failed = yield* pollUntil(read, ({ body }) => body.status === "failed")
+						expect(failed.body).toMatchObject({
+							error: {
+								type: "workflow_child_unavailable",
+								message: `Child automation ${child} ${reason}`,
+							},
+						})
+						yield* admission("allowed")
+						api.answering.clear()
+					}
 				}),
 			),
 	)

@@ -182,6 +182,14 @@ it.skipIf(!required && !chrome)(
 							})()`),
 							"focus on the exact committed tool request",
 						)
+						expect(
+							await evaluate<boolean>(`(() => {
+								const send = [...document.querySelectorAll("#session-tool-${pending.seq} button")]
+									.find(button => button.textContent.trim() === "Send result")
+								const { left, top, width, height } = send.getBoundingClientRect()
+								return document.elementFromPoint(left + width / 2, top + height / 2) === send
+							})()`),
+						).toBe(true)
 						await typeInto("Result", result)
 						const path = await evaluate<string>("location.pathname + location.search")
 						const documentStart = await evaluate<number>("performance.timeOrigin")
