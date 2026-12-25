@@ -42,6 +42,7 @@ export interface StartRunInternalExtra {
 	readonly ancestors?: ReadonlyArray<string>
 	readonly parent_budget_run_id?: string
 	readonly recovery?: StoredRunRecoverySource
+	readonly earlier_run_ids?: ReadonlyArray<string>
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 	readonly overrideGraphJson?: string
 	readonly overrideRevision?: number
