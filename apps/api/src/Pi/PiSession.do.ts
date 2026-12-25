@@ -76,8 +76,10 @@ type SessionAutomationMcp = (
 	signal: AbortSignal,
 ) => Promise<SessionAutomationMcpReply>
 
-// Usage goes straight to the session's own object, which admits and settles each request once however
-// often it is asked. A stub stays broken after its object restarts, so each try takes a new one.
+/**
+ * Usage goes straight to the session's own object, which admits and settles each request once however
+ * often it is asked. A stub stays broken after its object restarts, so each try takes a new one.
+ */
 export const recordHarnessUsage = (
 	session: (sessionId: string) => Cloudflare.DurableObjectStub<SessionObjectShape>,
 	telemetry: TurnTelemetryReporter | undefined,
