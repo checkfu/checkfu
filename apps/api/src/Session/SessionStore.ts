@@ -324,6 +324,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 			sessionId: Schema.String,
 			seq: Schema.Int,
 			occurred_at: Schema.Int,
+			turn: Schema.optionalKey(Schema.Int),
 		}),
 	),
 )
@@ -4161,6 +4162,7 @@ FROM session_meta WHERE id=1`,
 			workspaceId: meta.tenantId,
 			seq: settled.seq,
 			occurred_at: settled.createdAt,
+			turn,
 		}
 		return {
 			events,

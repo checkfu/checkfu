@@ -869,7 +869,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			sessionWebhookEvent(
 				workspaceId,
 				sessionId,
-				{ seq: row.seq, occurred_at: row.createdAt },
+				{ seq: row.seq, occurred_at: row.createdAt, turn: row.turn },
 				eventType,
 			),
 		)
