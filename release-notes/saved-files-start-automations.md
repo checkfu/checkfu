@@ -9,7 +9,8 @@ Each saved file starts one run. A turn can save up to 500 files, so one turn can
 
 To limit this:
 
-- Pause the Automation, or remove its `file.created` trigger, if it must not follow every saved file. No setting starts one run for all the files of a turn.
+- Pause the Automation, or remove its `file.created` trigger, if it must not follow every saved file.
+- Use the `session.outputs_recorded` trigger instead to start one run for all the files a turn saves.
 - Set `run_budget_micro_usd` on the Automation to limit what one run may spend on models.
 - Create a workspace or Agent budget with `action: "block"` to limit the total. Without one, nothing limits the total.
 

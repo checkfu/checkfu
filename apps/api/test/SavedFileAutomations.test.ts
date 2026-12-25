@@ -21,6 +21,14 @@ import {
 
 const OUTPUTS = "/mnt/session/outputs"
 const end = { type: "end", result: "{{trigger.body.automation_id}}" }
+const write = {
+	type: "file",
+	action: "write",
+	name: "copy.txt",
+	mime_type: "text/plain",
+	content: "copy",
+	then: { out: "end", error: null },
+}
 const agentStep = { type: "agent", then: { done: "end", needs_action: null, error: null } }
 
 type Harness = ReturnType<typeof makePiDurableTestLayer>
@@ -455,14 +463,6 @@ it(
 					name: "Report",
 					files: [{ path: "a.txt", content: "one" }],
 				})
-				const write = {
-					type: "file",
-					action: "write",
-					name: "copy.txt",
-					mime_type: "text/plain",
-					content: "copy",
-					then: { out: "end", error: null },
-				}
 				const save = {
 					type: "artifact",
 					action: "save",
@@ -485,4 +485,28 @@ it(
 				expect(yield* producers(saver)).toHaveLength(1)
 			}),
 		),
+)
+
+it("ends a chain of Automations that each write a File", { timeout: 60_000 }, () =>
+	inWorld(({ automation, call, producers }) =>
+		Effect.gen(function* () {
+			const ids: Array<string> = []
+			for (const name of ["A", "B", "C", "D", "E"]) {
+				ids.push(yield* automation(name, "file.created", write))
+			}
+			const [first = "", second = "", ...rest] = ids
+			const run = call("POST", `/v1/automations/${first}/run`)
+			yield* Effect.forEach(rest, (id) => call("POST", `/v1/automations/${id}/pause`))
+			yield* run
+			// Two of them do not start each other back and forth.
+			expect(yield* producers(second)).toEqual([first])
+			expect(yield* producers(first)).toEqual([null])
+			yield* Effect.forEach(rest, (id) => call("POST", `/v1/automations/${id}/unpause`))
+			yield* run
+			expect(yield* producers(first)).toEqual([null, null])
+			const started = yield* Effect.forEach([second, ...rest], producers)
+			// The first run above, then 4 runs that each start 3, that each start 2, which start none.
+			expect(started.flat()).toHaveLength(1 + 4 + 4 * 3 + 4 * 3 * 2)
+		}),
+	),
 )

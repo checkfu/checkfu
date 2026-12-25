@@ -1,7 +1,20 @@
-# Write File and Save Artifact send their events
+# Automations now start for Files and Artifacts that a workflow step saves
 
-Look at your Automations and webhooks before you upgrade. A workflow step that writes a File now sends `file.created`, and one that saves an Artifact sends `artifact.version_added`, as the API does. Both sent nothing before. An active Automation with one of these triggers now starts after such a step, and its runs can spend: one run for each File or version. Pause it, or change its trigger, if it must not. A budget with `action: "block"` limits the total; without one, nothing does.
+Look at your Automations before you upgrade. Automations on `file.created` and `artifact.version_added` start more often after it, and that can cost money. An active Automation now starts in these cases, where it did not start before:
 
-An Automation does not start from its own steps, and a chain of Automations still ends after three runs. A step that finds its File or version already saved sends nothing again.
+- `file.created`: a workflow step writes a File.
+- `artifact.version_added`: a workflow step saves an Artifact version.
+
+The webhooks for these two events are now sent too.
+
+Each File or version starts one run. One `each` step can write up to 50 Files, so it can start up to 50 runs of the same Automation.
+
+To limit this:
+
+- Pause the Automation, or remove its trigger, if it must not follow what workflow steps save.
+- Set `run_budget_micro_usd` on the Automation to limit what one run may spend on models.
+- Create a workspace or Agent budget with `action: "block"` to limit the total. Without one, nothing limits the total.
+
+An Automation does not start from its own work. A chain of Automations still ends after three runs. A step that runs again and finds its File or version already saved starts nothing. During the upgrade, some of these events can start no Automation.
 
 Config changes: none.
