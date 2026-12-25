@@ -3,17 +3,28 @@ import { WebhookEventSubscription } from "@checkfu/sdk/Schemas"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { WebhookEventPicker } from "./WebhookEventPicker.ts"
 
 const styles = stylex.create({
 	form: { maxWidth: "36rem", display: "flex", flexDirection: "column", rowGap: space.lg },
-	actions: { display: "flex", alignItems: "center", gap: space.md },
+	// The list is longer than a window: its buttons stay in view.
+	actions: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		position: "sticky",
+		bottom: 0,
+		backgroundColor: color.background,
+		borderTop: `1px solid ${color.border}`,
+		paddingBlock: space.md,
+	},
 })
 
 const Choice = Schema.Array(WebhookEventSubscription)
@@ -77,7 +88,8 @@ export const WebhookEventsEditor = Html.component({
 		view: (h, { events, saving, error }) => {
 			const gone = h.props.events.filter((event) => !isEvent(event))
 			return h.form
-				.attrs({ "aria-label": "Edit events", ...sx(styles.form) })
+				.attrs({ "aria-label": "Edit events", tabindex: "-1", ...sx(styles.form) })
+				.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
 				.on("submit", Message.Submitted())
 				.children(
 					WebhookEventPicker(h, {
