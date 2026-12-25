@@ -2,12 +2,15 @@ import * as Clock from "effect/Clock"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import type { RepoStub } from "../Repo/RepoClient.ts"
 import type { CommitRecord, TreeEntry } from "../Repo/RepoStore.ts"
 
 const MEMORY_MAIN_REF = "refs/heads/main"
 const REDACTIONS_PATH = ".checkfu/memory-redactions.json"
+const REDACT_ATTEMPTS = 16
 
 export interface MemoryVersionSummary {
 	readonly commitId: string
@@ -23,6 +26,9 @@ export class MemoryVersionNotFound extends Data.TaggedError("MemoryVersionNotFou
 	readonly commitId: string
 	readonly message: string
 }> {}
+
+/** Other changes to the store came first each time this one was tried. */
+export class MemoryStoreBusy extends Data.TaggedError("MemoryStoreBusy") {}
 
 /** One page of a memory's saved versions, newest first, and where the next page starts. */
 export interface MemoryVersionPage {
@@ -156,7 +162,7 @@ export const makeVersionedMemoryStoreFromStub = (
 		readonly commitId: string
 		readonly reason: string
 		readonly author: string
-	}): Effect.Effect<void, MemoryVersionNotFound> =>
+	}): Effect.Effect<void, MemoryVersionNotFound | MemoryStoreBusy> =>
 		Effect.gen(function* () {
 			const unknown = new MemoryVersionNotFound({
 				commitId: input.commitId,
@@ -168,7 +174,7 @@ export const makeVersionedMemoryStoreFromStub = (
 			yield* ensureInitialized()
 			const redactedAt = yield* Clock.currentTimeMillis
 			// The record is one file, so it is written only on top of the commit it was read from.
-			for (;;) {
+			yield* Effect.gen(function* () {
 				const parent = (yield* stub.getRef(MEMORY_MAIN_REF))?.commitId ?? ""
 				const head = yield* stub.getCommit(parent)
 				const files = head === null ? null : yield* stub.getTree(head.treeId)
@@ -191,10 +197,16 @@ export const makeVersionedMemoryStoreFromStub = (
 					expectedParentId: parent,
 					metadata: { redacted_commit_id: input.commitId },
 				})
-				if (outcome.committed) {
-					return
+				if (!outcome.committed) {
+					return yield* new MemoryStoreBusy()
 				}
-			}
+			}).pipe(
+				Effect.retry({
+					while: Predicate.isTagged("MemoryStoreBusy"),
+					times: REDACT_ATTEMPTS - 1,
+					schedule: Schedule.spaced("50 millis").pipe(Schedule.jittered),
+				}),
+			)
 		})
 
 	const listVersions = (limit = 50): Effect.Effect<ReadonlyArray<MemoryVersionSummary>> =>

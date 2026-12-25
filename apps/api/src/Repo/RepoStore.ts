@@ -471,6 +471,17 @@ export const makeRepoStore = (
 		}
 	}
 
+	let headTurn: Promise<unknown> = Promise.resolve()
+	/**
+	 * Runs work that moves a ref's head after the work before it, so a tree built from a head is
+	 * committed on that head. The caller holds the shared lock.
+	 */
+	const withHeadTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const next = headTurn.then(work)
+		headTurn = next.catch(() => undefined)
+		return next
+	}
+
 	const withSharedLock = async <T>(fn: () => Promise<T> | T): Promise<T> => {
 		if (!gcActive && gcWaiters.length === 0) {
 			activeShared += 1
@@ -1221,7 +1232,7 @@ export const makeRepoStore = (
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
 		readonly orphan?: boolean
-	}) => withSharedLock(() => commitRefUnlocked(input))
+	}) => withSharedLock(() => withHeadTurn(() => commitRefUnlocked(input)))
 
 	/**
 	 * Commits `changes` on `refName` to the tree of its head, which must be `parentCommitId`. With
@@ -1291,16 +1302,18 @@ export const makeRepoStore = (
 					added.push(after)
 				}
 			})
-			const made = await commitRefUnlocked(
-				{
-					refName: input.refName,
-					treeId,
-					author: input.author,
-					message: input.message,
-					metadata: receipt,
-					...expected,
-				},
-				true,
+			const made = await withHeadTurn(() =>
+				commitRefUnlocked(
+					{
+						refName: input.refName,
+						treeId,
+						author: input.author,
+						message: input.message,
+						metadata: receipt,
+						...expected,
+					},
+					true,
+				),
 			)
 			sql.exec(
 				"DELETE FROM blob_grants WHERE ref_name = ? AND grant_id <= ?",
@@ -1523,12 +1536,7 @@ export const makeRepoStore = (
 				mode: write.mode ?? 0o644,
 			})
 		}
-		// A commit made meanwhile holds files this tree would leave out, so the changes go on top of it.
-		for (;;) {
-			const expectedParentId = verifyCommitPreconditions(
-				{ refName: input.refName },
-				getRef(input.refName),
-			)
+		return withHeadTurn(async () => {
 			const files = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
 			for (const path of deleted) {
 				files.delete(path)
@@ -1536,23 +1544,15 @@ export const makeRepoStore = (
 			for (const entry of written) {
 				files.set(entry.path, entry)
 			}
-			const treeId = await createTreeUnlocked([...files.values()])
-			try {
-				const committed = await commitRefUnlocked({
-					refName: input.refName,
-					treeId,
-					author: input.author,
-					message: input.message,
-					expectedParentId,
-					...(input.metadata === undefined ? {} : { metadata: input.metadata }),
-				})
-				return { ...committed, queuedOutbox }
-			} catch (error) {
-				if (!isParentConflict(error)) {
-					throw error
-				}
-			}
-		}
+			const committed = await commitRefUnlocked({
+				refName: input.refName,
+				treeId: await createTreeUnlocked([...files.values()]),
+				author: input.author,
+				message: input.message,
+				...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+			})
+			return { ...committed, queuedOutbox }
+		})
 	}
 
 	const applyFileChanges = (input: ApplyFileChangesInput) =>
@@ -1628,13 +1628,15 @@ export const makeRepoStore = (
 			if (history[0] === target) {
 				return target
 			}
-			const restored = await commitRefUnlocked({
-				refName: input.refName,
-				treeId: target.treeId,
-				author: input.author,
-				message: `restore ${input.targetCommitId.slice(0, 12)}`,
-				metadata: { restored_from: input.targetCommitId },
-			})
+			const restored = await withHeadTurn(() =>
+				commitRefUnlocked({
+					refName: input.refName,
+					treeId: target.treeId,
+					author: input.author,
+					message: `restore ${input.targetCommitId.slice(0, 12)}`,
+					metadata: { restored_from: input.targetCommitId },
+				}),
+			)
 			return restored.commit
 		})
 

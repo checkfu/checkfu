@@ -230,6 +230,60 @@ it("keeps every redaction made beside other redactions and writes", async () => 
 	}
 })
 
+it("answers 409 to a redaction when other changes to the store come first each time", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const repos = yield* RepoClient
+				let tries = 0
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(RepoClient, {
+						forLineage: (lineage) => {
+							const versions = repos.forLineage(lineage)
+							return {
+								...versions,
+								commitRef: (input) =>
+									Effect.andThen(
+										versions.applyFileChanges({
+											refName: input.refName,
+											author: "beside",
+											message: "beside",
+											writes: [{ path: "beside.md", bytes: new Uint8Array([(tries += 1)]) }],
+										}),
+										versions.commitRef(input),
+									),
+							}
+						},
+					}),
+				)
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+				const store = yield* json<{ readonly id: string }>(
+					yield* call("POST", "/v1/memory_stores", { name: "Busy" }),
+				)
+				const base = `/v1/memory_stores/${store.id}/memories`
+				const { id } = yield* json<Memory>(
+					yield* call("POST", base, { path: "/a.md", content: "one" }),
+				)
+				const refused = yield* call("POST", `${base}/${id}/redact`, { reason: "private" })
+				expect(refused.status).toBe(409)
+				expect(tries).toBe(16)
+				const kept = yield* json<Memory>(yield* call("GET", `${base}/${id}`))
+				expect(kept.content).toBe("one")
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it.each(["before the store is marked", "after the store is gone"])(
 	"leaves no version of a write that lands %s",
 	async (when) => {
