@@ -16,7 +16,6 @@ const client = new Checkfu()
 
 const session = await client.sessions.create({
 	agent: process.env.AGENT_ID!,
-	environment_id: process.env.ENVIRONMENT_ID, // optional; defaults to the workspace's default Environment
 })
 
 await client.sessions.events.send(session.id, {

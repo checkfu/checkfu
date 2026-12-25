@@ -307,13 +307,18 @@
 								"type": "string",
 								"minLength": 1,
 								"maxLength": 256,
-								"description": "Artifact whose files to mount, read-only"
+								"description": "Artifact whose files to mount"
 							},
 							"version": {
 								"type": "integer",
 								"minimum": 1,
 								"maximum": 9007199254740991,
 								"description": "Version to mount (default: the current version)"
+							},
+							"access": {
+								"type": "string",
+								"enum": ["read_only", "read_write"],
+								"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 							},
 							"mount_path": {
 								"type": "string",
@@ -2626,13 +2631,18 @@
 												"type": "string",
 												"minLength": 1,
 												"maxLength": 256,
-												"description": "Artifact whose files to mount, read-only"
+												"description": "Artifact whose files to mount"
 											},
 											"version": {
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 9007199254740991,
 												"description": "Version to mount (default: the current version)"
+											},
+											"access": {
+												"type": "string",
+												"enum": ["read_only", "read_write"],
+												"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 											},
 											"mount_path": {
 												"type": "string",

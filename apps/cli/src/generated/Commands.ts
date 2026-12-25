@@ -9942,6 +9942,22 @@ const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "senderVaults",
+			flagName: "sender-vaults",
+			wireName: "sender_vaults",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "connectionRequests",
+			flagName: "connection-requests",
+			wireName: "connection_requests",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "credential",
 			flagName: "credential",
 			wireName: "credential",
@@ -9994,6 +10010,20 @@ const inboundChannelsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		senderVaults: FlagString("sender-vaults").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connectionRequests: FlagString("connection-requests").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -10019,7 +10049,7 @@ const inboundChannelsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+		"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -11738,8 +11768,8 @@ const otelExportersCreateCommand = CommandMake(
 			FlagWithDescription("Required. Full public HTTPS trace ingestion URL, including its path."),
 			FlagOptional,
 		),
-		protocol: FlagLiterals("protocol", ["otlp_http_json"]).pipe(
-			FlagWithDescription("Required. Send trace data as JSON over HTTPS."),
+		protocol: FlagLiterals("protocol", ["otlp_http_json", "otlp_http_protobuf"]).pipe(
+			FlagWithDescription("Required. Send trace data over HTTPS as OTLP JSON or OTLP protobuf."),
 			FlagOptional,
 		),
 		enabled: FlagBoolean("enabled").pipe(
@@ -11757,7 +11787,7 @@ const otelExportersCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(otelExportersCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a trace exporter for this workspace. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
+		"Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
 	),
 )
 

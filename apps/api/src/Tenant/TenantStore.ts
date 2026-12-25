@@ -13,6 +13,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
+import { DELETED } from "@checkfu/domain/Listing"
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -27,11 +28,12 @@ import type {
 	TenantWebhookPage,
 } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
-import { makeTenantResourceStore } from "./TenantResourceStore.ts"
+import { FILE_EXPIRY_JOB_KIND, makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type {
 	ByteKind,
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
+	TenantFileRecord,
 } from "./TenantResourceStore.ts"
 import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
@@ -96,6 +98,33 @@ const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
 const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
+
+export const fileDeletedListingRow = (
+	id: string,
+	workspaceId: string,
+	deletedAt: number,
+): TenantListingUpsertRow => ({
+	kind: "file",
+	id,
+	workspace_id: workspaceId,
+	created_at: deletedAt,
+	agent_id: null,
+	status: DELETED,
+	resource_created_at: null,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
 
 /** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
@@ -2304,7 +2333,7 @@ export const armTenantStorageCount = async (
 	return true
 }
 
-/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
+/** Executes due `TenantDO` alarm jobs (`byte_purge`, `file_expiry`, `webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
 export const runTenantAlarmJobs = async (
 	store: TenantStore,
 	alarms: ReturnType<typeof makeAlarmJobs>,
@@ -2317,6 +2346,8 @@ export const runTenantAlarmJobs = async (
 			ageMs: number,
 			success: boolean,
 		) => void
+		/** Publishes that a file reached the end of its lifetime; it hears of one again after a failure. */
+		readonly announceExpired?: (file: TenantFileRecord) => Promise<void>
 		readonly retentionBatchLimit?: number
 		readonly storageBatchLimit?: number
 		readonly onRetentionArmedChange?: (armed: boolean) => void
@@ -2335,6 +2366,20 @@ export const runTenantAlarmJobs = async (
 			} finally {
 				options.observePurge?.(kind, nowMs - job.dueAt, nowMs - deletedAt, success)
 			}
+		},
+		[FILE_EXPIRY_JOB_KIND]: async (job) => {
+			const file = store.expireFile(job.jobId, nowMs)
+			if (file === null || file.internal) {
+				return
+			}
+			store.recordListingRows(
+				[fileDeletedListingRow(file.id, file.workspace_id, file.updated_at)],
+				[],
+			)
+			if (options?.announceExpired === undefined) {
+				throw new Error("No publisher for expired files")
+			}
+			await options.announceExpired(file)
 		},
 		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
 			const report = store.countStorage(nowMs, options?.storageBatchLimit)

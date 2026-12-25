@@ -280,10 +280,10 @@ export const sessionHostRoutes = (
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			...traceCustody(cipher, (endpoint, headers, body) =>
+			...traceCustody(cipher, (endpoint, headers, body, protocol) =>
 				Effect.gen(function* () {
 					const { sendTrace } = yield* Effect.promise(() => import("../Webhooks/TraceDelivery.ts"))
-					return yield* sendTrace(endpoint, headers, body)
+					return yield* sendTrace(endpoint, headers, body, protocol)
 				}),
 			),
 			machineStatus: (id) => workspace(id).machineStatus(id),
@@ -295,12 +295,24 @@ export const sessionHostRoutes = (
 					"SessionHostWorker",
 					"SessionWorkspace",
 					"prepare",
-					Effect.orDie(
-						workspace(sessionId).prepare(token, repositories, config, environmentId, gitIdentity),
-					),
+					Effect.gen(function* () {
+						const runner =
+							config?.type === "self_hosted"
+								? yield* environmentWork(environmentId).runner(sessionId)
+								: null
+						return yield* workspace(sessionId).prepare(
+							token,
+							repositories,
+							config,
+							environmentId,
+							gitIdentity,
+							runner?.mounts,
+						)
+					}).pipe(Effect.orDie),
 				),
-			leaseWork: (environmentId, runner, capacity, waitMs) =>
-				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),
+			leaseWork: (environmentId, runner, capacity, waitMs, mounts) =>
+				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs, mounts)),
+			environmentRunner: (environmentId) => Effect.orDie(environmentWork(environmentId).runner()),
 			heartbeatWork: (environmentId, runner, leased) =>
 				Effect.orDie(environmentWork(environmentId).heartbeat(runner, leased)),
 			leasedWork: (environmentId, item) =>

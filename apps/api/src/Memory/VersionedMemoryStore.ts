@@ -260,6 +260,15 @@ export const makeVersionedMemoryStoreFromStub = (
 			return { versions: found.map((saved) => summaryOf(saved, redactions)), next: from ?? null }
 		})
 
+	const contentAt = (commit: CommitRecord, path: string): Effect.Effect<string | null> =>
+		Effect.gen(function* () {
+			const tree = (yield* stub.getTree(commit.treeId)) ?? []
+			const wanted = withoutSlashes(path)
+			const entry = tree.find((candidate) => candidate.path === wanted)
+			const bytes = entry === undefined ? null : yield* stub.getBlob(entry.sha256)
+			return bytes === null ? null : textDecoder.decode(bytes)
+		})
+
 	/** One saved version of the memory at `path` with its content; null when that commit did not touch it. */
 	const readVersionOf = (
 		commitId: string,
@@ -278,8 +287,7 @@ export const makeVersionedMemoryStoreFromStub = (
 			if (summary.redacted) {
 				return { summary, content: null }
 			}
-			const read = yield* readAtVersion(commitId, path)
-			return { summary, content: read === null ? null : read.content }
+			return { summary, content: yield* contentAt(commit, path) }
 		})
 
 	const readAtVersion = (
@@ -292,17 +300,8 @@ export const makeVersionedMemoryStoreFromStub = (
 				return { content: "[REDACTED]", redacted: true }
 			}
 			const commit = yield* stub.getCommit(commitId)
-			if (commit === null) {
-				return null
-			}
-			const tree = (yield* stub.getTree(commit.treeId)) ?? []
-			const normalized = path.replace(/^\/+/, "").replace(/\/+$/, "")
-			const entry = tree.find((e) => e.path === normalized)
-			if (entry === undefined) {
-				return null
-			}
-			const bytes = yield* stub.getBlob(entry.sha256)
-			return bytes === null ? null : { content: textDecoder.decode(bytes), redacted: false }
+			const content = commit === null ? null : yield* contentAt(commit, path)
+			return content === null ? null : { content, redacted: false }
 		})
 
 	const listFiles = (): Effect.Effect<ReadonlyArray<TreeEntry>> =>

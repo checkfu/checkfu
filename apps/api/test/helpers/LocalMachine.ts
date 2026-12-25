@@ -13,7 +13,7 @@ command -v setsid >/dev/null || setsid() { exec perl -MPOSIX -e 'POSIX::setsid()
 /** Runs the machine's scripts in bash on this computer, over a workspace folder of their own. */
 export const makeLocalMachine = () => {
 	const workspace = mkdtempSync(join(tmpdir(), "checkfu-machine-"))
-	const run: MachineScript = (script, args) =>
+	const run: MachineScript = (script, args, _options, signal) =>
 		new Promise((resolve) => {
 			execFile(
 				"bash",
@@ -23,6 +23,7 @@ export const makeLocalMachine = () => {
 					"bash",
 					...args,
 				],
+				{ signal },
 				(error, stdout) => {
 					resolve({ ok: error === null, output: stdout })
 				},

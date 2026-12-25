@@ -3,9 +3,9 @@
 import { callOperation, listOperation, streamSessionEventsPromise } from "../PromiseRuntime.ts"
 import type {
 	APIPromise,
-	CursorPage,
 	EventStreamPromise,
 	ItemOf,
+	PageOf,
 	PagePromise,
 	PromiseRequestOptions,
 	PromiseSdkRuntime,
@@ -42,10 +42,10 @@ export class ActivityResource {
 		params?: PromiseOperationTypes["activity.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["activity.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["activity.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["activity.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["activity.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "activity.list",
@@ -73,10 +73,10 @@ export class AgentsVersionsResource {
 		params?: PromiseOperationTypes["agents.versions.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["agents.versions.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["agents.versions.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["agents.versions.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["agents.versions.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "agents.versions.list",
@@ -239,10 +239,10 @@ export class AgentsResource {
 		params?: PromiseOperationTypes["agents.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["agents.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["agents.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["agents.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["agents.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "agents.list",
@@ -512,10 +512,10 @@ export class ApiKeysResource {
 		params?: PromiseOperationTypes["apiKeys.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["apiKeys.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["apiKeys.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["apiKeys.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["apiKeys.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "apiKeys.list",
@@ -601,10 +601,10 @@ export class ArtifactsVersionsResource {
 		params?: PromiseOperationTypes["artifacts.versions.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["artifacts.versions.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["artifacts.versions.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["artifacts.versions.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["artifacts.versions.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "artifacts.versions.list",
@@ -728,10 +728,10 @@ export class ArtifactsResource {
 		params?: PromiseOperationTypes["artifacts.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["artifacts.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["artifacts.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["artifacts.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["artifacts.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "artifacts.list",
@@ -795,10 +795,10 @@ export class AuditResource {
 		params?: PromiseOperationTypes["audit.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["audit.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["audit.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["audit.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["audit.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "audit.list",
@@ -839,10 +839,10 @@ export class AutomationRunsResource {
 		params?: PromiseOperationTypes["automationRuns.batchItems"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["automationRuns.batchItems"]["result"]>>,
+		PageOf<PromiseOperationTypes["automationRuns.batchItems"]["result"]>,
 		ItemOf<PromiseOperationTypes["automationRuns.batchItems"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["automationRuns.batchItems"]["result"]>(
 			this.#runtime,
 			{
 				id: "automationRuns.batchItems",
@@ -937,10 +937,10 @@ export class AutomationRunsResource {
 		params?: PromiseOperationTypes["automationRuns.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["automationRuns.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["automationRuns.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["automationRuns.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["automationRuns.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "automationRuns.list",
@@ -1121,10 +1121,10 @@ export class AutomationsRunsResource {
 		params?: PromiseOperationTypes["automations.runs.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["automations.runs.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["automations.runs.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["automations.runs.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["automations.runs.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "automations.runs.list",
@@ -1268,10 +1268,10 @@ export class AutomationsResource {
 		params?: PromiseOperationTypes["automations.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["automations.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["automations.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["automations.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["automations.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "automations.list",
@@ -1650,10 +1650,10 @@ export class BudgetsResource {
 		params?: PromiseOperationTypes["budgets.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["budgets.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["budgets.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["budgets.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["budgets.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "budgets.list",
@@ -1810,10 +1810,10 @@ export class CatalogEntriesResource {
 		params?: PromiseOperationTypes["catalogEntries.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["catalogEntries.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["catalogEntries.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["catalogEntries.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["catalogEntries.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "catalogEntries.list",
@@ -2081,10 +2081,10 @@ export class EnvironmentsResource {
 		params?: PromiseOperationTypes["environments.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["environments.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["environments.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["environments.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["environments.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "environments.list",
@@ -2232,10 +2232,10 @@ export class EvalSetsRunsResource {
 		params?: PromiseOperationTypes["evalSets.runs.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["evalSets.runs.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "evalSets.runs.list",
@@ -2295,10 +2295,10 @@ export class EvalSetsResource {
 		params?: PromiseOperationTypes["evalSets.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["evalSets.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["evalSets.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["evalSets.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["evalSets.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "evalSets.list",
@@ -2433,10 +2433,10 @@ export class FilesResource {
 		params?: PromiseOperationTypes["files.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["files.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["files.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["files.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["files.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "files.list",
@@ -2533,10 +2533,10 @@ export class GoalsResource {
 		params?: PromiseOperationTypes["goals.rate"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["goals.rate"]["result"]>>,
+		PageOf<PromiseOperationTypes["goals.rate"]["result"]>,
 		ItemOf<PromiseOperationTypes["goals.rate"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["goals.rate"]["result"]>(
 			this.#runtime,
 			{
 				id: "goals.rate",
@@ -2742,10 +2742,10 @@ export class InboundBindingsResource {
 		params?: PromiseOperationTypes["inboundBindings.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["inboundBindings.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["inboundBindings.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["inboundBindings.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["inboundBindings.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "inboundBindings.list",
@@ -3010,10 +3010,10 @@ export class InboundChannelsIdentitiesResource {
 		params?: PromiseOperationTypes["inboundChannels.identities.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.identities.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["inboundChannels.identities.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["inboundChannels.identities.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["inboundChannels.identities.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "inboundChannels.identities.list",
@@ -3081,10 +3081,10 @@ export class InboundChannelsResource {
 		params?: PromiseOperationTypes["inboundChannels.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["inboundChannels.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["inboundChannels.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["inboundChannels.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "inboundChannels.list",
@@ -3104,10 +3104,10 @@ export class InboundChannelsResource {
 		params?: PromiseOperationTypes["inboundChannels.listConversations"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.listConversations"]["result"]>>,
+		PageOf<PromiseOperationTypes["inboundChannels.listConversations"]["result"]>,
 		ItemOf<PromiseOperationTypes["inboundChannels.listConversations"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["inboundChannels.listConversations"]["result"]>(
 			this.#runtime,
 			{
 				id: "inboundChannels.listConversations",
@@ -3127,10 +3127,10 @@ export class InboundChannelsResource {
 		params?: PromiseOperationTypes["inboundChannels.listEvents"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.listEvents"]["result"]>>,
+		PageOf<PromiseOperationTypes["inboundChannels.listEvents"]["result"]>,
 		ItemOf<PromiseOperationTypes["inboundChannels.listEvents"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["inboundChannels.listEvents"]["result"]>(
 			this.#runtime,
 			{
 				id: "inboundChannels.listEvents",
@@ -3219,7 +3219,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
+	/** Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
 	update(
 		channelId: PromiseOperationTypes["inboundChannels.update"]["path"]["channel_id"],
 		params: PromiseOperationTypes["inboundChannels.update"]["body"],
@@ -3251,10 +3251,10 @@ export class IssuesResource {
 		params?: PromiseOperationTypes["issues.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["issues.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["issues.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["issues.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["issues.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "issues.list",
@@ -3315,10 +3315,10 @@ export class MemoryStoresMemoriesVersionsResource {
 		params?: PromiseOperationTypes["memoryStores.memories.versions.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["memoryStores.memories.versions.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["memoryStores.memories.versions.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["memoryStores.memories.versions.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["memoryStores.memories.versions.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "memoryStores.memories.versions.list",
@@ -3410,10 +3410,10 @@ export class MemoryStoresMemoriesResource {
 		params?: PromiseOperationTypes["memoryStores.memories.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["memoryStores.memories.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["memoryStores.memories.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["memoryStores.memories.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["memoryStores.memories.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "memoryStores.memories.list",
@@ -3573,10 +3573,10 @@ export class MemoryStoresResource {
 		params?: PromiseOperationTypes["memoryStores.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["memoryStores.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["memoryStores.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["memoryStores.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["memoryStores.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "memoryStores.list",
@@ -3640,10 +3640,10 @@ export class ModelsResource {
 		params?: PromiseOperationTypes["models.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["models.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["models.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["models.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["models.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "models.list",
@@ -3720,10 +3720,10 @@ export class OauthClientsResource {
 		params?: PromiseOperationTypes["oauthClients.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["oauthClients.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["oauthClients.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["oauthClients.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["oauthClients.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "oauthClients.list",
@@ -3782,7 +3782,7 @@ export class OtelExportersResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	/** Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. */
 	create(
 		params: PromiseOperationTypes["otelExporters.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -3879,10 +3879,10 @@ export class PeopleResource {
 		params?: PromiseOperationTypes["people.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["people.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["people.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["people.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["people.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "people.list",
@@ -3946,10 +3946,10 @@ export class ProviderCredentialsResource {
 		params?: PromiseOperationTypes["providerCredentials.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["providerCredentials.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["providerCredentials.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["providerCredentials.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["providerCredentials.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "providerCredentials.list",
@@ -4032,10 +4032,10 @@ export class RunsResource {
 		params?: PromiseOperationTypes["runs.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["runs.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["runs.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["runs.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["runs.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "runs.list",
@@ -4103,10 +4103,10 @@ export class SessionsEventsResource {
 		params?: PromiseOperationTypes["sessions.events.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.events.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.events.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.events.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.events.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.events.list",
@@ -4228,10 +4228,10 @@ export class SessionsOutputsResource {
 		params?: PromiseOperationTypes["sessions.outputs.history"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.outputs.history"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.outputs.history"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.outputs.history"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.outputs.history"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.outputs.history",
@@ -4403,10 +4403,10 @@ export class SessionsResourcesResource {
 		params?: PromiseOperationTypes["sessions.resources.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.resources.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.resources.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.resources.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.resources.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.resources.list",
@@ -4521,10 +4521,10 @@ export class SessionsRunsResource {
 		params?: PromiseOperationTypes["sessions.runs.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.runs.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.runs.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.runs.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.runs.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.runs.list",
@@ -4598,10 +4598,10 @@ export class SessionsUsageRequestsResource {
 		params?: PromiseOperationTypes["sessions.usage.requests.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.usage.requests.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.usage.requests.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.usage.requests.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.usage.requests.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.usage.requests.list",
@@ -4677,10 +4677,10 @@ export class SessionsWorkspaceResource {
 		params?: PromiseOperationTypes["sessions.workspace.listCommits"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.workspace.listCommits"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.workspace.listCommits"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.workspace.listCommits"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.workspace.listCommits"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.workspace.listCommits",
@@ -4700,10 +4700,10 @@ export class SessionsWorkspaceResource {
 		params?: PromiseOperationTypes["sessions.workspace.listFiles"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.workspace.listFiles"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.workspace.listFiles"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.workspace.listFiles"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.workspace.listFiles"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.workspace.listFiles",
@@ -4979,10 +4979,10 @@ export class SessionsResource {
 		params?: PromiseOperationTypes["sessions.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["sessions.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["sessions.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["sessions.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["sessions.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "sessions.list",
@@ -5140,10 +5140,10 @@ export class UsageResource {
 		params?: PromiseOperationTypes["usage.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["usage.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["usage.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["usage.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["usage.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "usage.list",
@@ -5320,10 +5320,10 @@ export class VaultsCredentialsResource {
 		params?: PromiseOperationTypes["vaults.credentials.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["vaults.credentials.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["vaults.credentials.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["vaults.credentials.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["vaults.credentials.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "vaults.credentials.list",
@@ -5486,10 +5486,10 @@ export class VaultsResource {
 		params?: PromiseOperationTypes["vaults.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["vaults.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["vaults.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["vaults.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["vaults.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "vaults.list",
@@ -5549,10 +5549,10 @@ export class WebhooksDeliveriesResource {
 		params?: PromiseOperationTypes["webhooks.deliveries.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["webhooks.deliveries.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["webhooks.deliveries.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["webhooks.deliveries.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["webhooks.deliveries.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "webhooks.deliveries.list",
@@ -5656,10 +5656,10 @@ export class WebhooksResource {
 		params?: PromiseOperationTypes["webhooks.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["webhooks.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["webhooks.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["webhooks.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["webhooks.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "webhooks.list",
@@ -6022,10 +6022,10 @@ export class WorkspacesResource {
 		params?: PromiseOperationTypes["workspaces.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["workspaces.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["workspaces.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["workspaces.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["workspaces.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "workspaces.list",
@@ -7325,6 +7325,7 @@ export type JsonArtifactMountParams = {
 	readonly type: "artifact"
 	readonly artifact_id: string
 	readonly version?: number
+	readonly access?: "read_only" | "read_write"
 	readonly mount_path?: string
 }
 export type JsonAutomationSessionResource =
@@ -7905,6 +7906,7 @@ export type JsonArtifactMountParamsInput = {
 	readonly type: "artifact"
 	readonly artifact_id: string
 	readonly version?: number | undefined
+	readonly access?: "read_only" | "read_write" | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonFileMountParamsInput = {
@@ -8975,6 +8977,8 @@ export type JsonDecisionsResponse = {
 	readonly model: string
 	readonly decisions: ReadonlyArray<JsonDecisionAnswer>
 }
+export type JsonMemoryAccess = "read_write" | "read_only"
+export type JsonRunnerMount = { readonly name: string; readonly access: JsonMemoryAccess }
 export type JsonEnvironmentType = "cloud" | "self_hosted"
 export type JsonEnvironmentNetworking =
 	| { readonly type: "unrestricted" }
@@ -9625,7 +9629,6 @@ export type JsonMachineCredential = {
 	readonly env: string | null
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
-export type JsonMemoryAccess = "read_write" | "read_only"
 export type JsonSessionFileStatus = "available" | "deleted"
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
 export type JsonSessionContextChanged = {
@@ -12924,11 +12927,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -12958,11 +12963,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -12998,11 +13005,13 @@ export interface PromiseOperationTypes {
 				readonly hard_threshold_reached: boolean
 				readonly blocked_by_unpriced_request: boolean
 				readonly effect?: {
-					readonly daily_average_units: number | null
-					readonly reaches_limit_at: string | null
+					readonly daily_average_units?: number | null
+					readonly reaches_limit_at?: string | null
 					readonly blocks_now: boolean
-					readonly running_sessions: ReadonlyArray<string>
-					readonly running_automation_runs: ReadonlyArray<string>
+					readonly running_session_count: number
+					readonly running_automation_run_count: number
+					readonly running_sessions?: ReadonlyArray<string>
+					readonly running_automation_runs?: ReadonlyArray<string>
 				}
 				readonly created_at: string
 				readonly updated_at: string
@@ -13034,11 +13043,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -13068,11 +13079,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -13102,11 +13115,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -13136,11 +13151,13 @@ export interface PromiseOperationTypes {
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
 			readonly effect?: {
-				readonly daily_average_units: number | null
-				readonly reaches_limit_at: string | null
+				readonly daily_average_units?: number | null
+				readonly reaches_limit_at?: string | null
 				readonly blocks_now: boolean
-				readonly running_sessions: ReadonlyArray<string>
-				readonly running_automation_runs: ReadonlyArray<string>
+				readonly running_session_count: number
+				readonly running_automation_run_count: number
+				readonly running_sessions?: ReadonlyArray<string>
+				readonly running_automation_runs?: ReadonlyArray<string>
 			}
 			readonly created_at: string
 			readonly updated_at: string
@@ -13371,6 +13388,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13401,6 +13422,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13448,6 +13473,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13491,6 +13520,10 @@ export interface PromiseOperationTypes {
 							readonly error_code: string
 							readonly log_tail: string
 					  }
+				readonly runner?: {
+					readonly mounts: ReadonlyArray<JsonRunnerMount>
+					readonly seen_at: string
+				} | null
 				readonly id: string
 				readonly type: "environment"
 				readonly version: number
@@ -13529,6 +13562,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13559,6 +13596,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -14483,6 +14524,8 @@ export interface PromiseOperationTypes {
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 				| { readonly type: "linked" }
 				| undefined
+			readonly sender_vaults?: { readonly type: "create" } | null | undefined
+			readonly connection_requests?: { readonly type: "reply" } | null | undefined
 			readonly credential?:
 				| { readonly vault_id: string; readonly credential_id: string }
 				| undefined
@@ -15011,7 +15054,7 @@ export interface PromiseOperationTypes {
 		readonly body: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly headers?: { readonly [key: string]: string } | undefined
@@ -15019,7 +15062,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -15046,7 +15089,7 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly name: string
 				readonly endpoint: string
-				readonly protocol: "otlp_http_json"
+				readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 				readonly enabled: boolean
 				readonly sample_rate: number
 				readonly id: string
@@ -15067,7 +15110,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -15363,6 +15406,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15498,6 +15542,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15645,6 +15690,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15812,6 +15858,7 @@ export interface PromiseOperationTypes {
 							readonly manifest: string
 							readonly name: string
 							readonly mount_path: string
+							readonly access?: "read_write"
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -15944,6 +15991,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16079,6 +16127,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16214,6 +16263,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16343,6 +16393,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16927,6 +16978,7 @@ export interface PromiseOperationTypes {
 					readonly manifest: string
 					readonly name: string
 					readonly mount_path: string
+					readonly access?: "read_write"
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -17007,6 +17059,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -17083,6 +17136,7 @@ export interface PromiseOperationTypes {
 					readonly manifest: string
 					readonly name: string
 					readonly mount_path: string
+					readonly access?: "read_write"
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -17156,6 +17210,7 @@ export interface PromiseOperationTypes {
 					readonly manifest: string
 					readonly name: string
 					readonly mount_path: string
+					readonly access?: "read_write"
 					readonly created_at: string
 					readonly updated_at: string
 			  }

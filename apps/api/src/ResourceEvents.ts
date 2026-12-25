@@ -14,6 +14,19 @@ interface ResourceEvent {
 	readonly occurred_at: number
 }
 
+export const fileDeletedEvent = (
+	id: string,
+	workspaceId: WorkspaceId,
+	deletedAt: number,
+): ResourceEvent => ({
+	event_id: `evt_file_${id}_deleted`,
+	event_type: "file.deleted",
+	resource_type: "file",
+	resource_id: id,
+	workspace_id: workspaceId,
+	occurred_at: deletedAt,
+})
+
 /** Publishes what happened to a resource to webhooks and automations, whichever this deployment runs. */
 export const makeResourceEvents = Effect.gen(function* () {
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))

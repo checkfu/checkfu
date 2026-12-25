@@ -188,6 +188,7 @@ import {
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
+	RunnerMounts,
 	RunnerWorkItem,
 	RunnerWorkResult,
 	MAX_ARTIFACT_BODY_BYTES,
@@ -294,6 +295,7 @@ import {
 	BrowserToolset,
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,
+	SUBAGENT_TOOL_NAMES,
 	CustomTool,
 	CustomToolName,
 	McpToolset,
@@ -748,12 +750,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"run_code",
 	"tool_search",
 	"subagent",
-	"subagent_start",
-	"subagent_read",
-	"subagent_message",
-	"subagent_wait",
-	"subagent_stop",
-	"subagent_list",
+	...SUBAGENT_TOOL_NAMES,
 	"request_connection",
 ]
 
@@ -6726,6 +6723,18 @@ export const UpdateInboundChannel = Schema.Struct({
 		}),
 	),
 	senders: inboundChannelTarget.senders,
+	sender_vaults: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("create") })).annotate({
+			description:
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it.",
+		}),
+	),
+	connection_requests: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("reply") })).annotate({
+			description:
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending.",
@@ -6973,7 +6982,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Update a bound incoming channel")
 			.annotate(
 				OpenApi.Description,
-				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -8505,6 +8514,12 @@ export const LeaseWorkBody = Schema.Struct({
 	wait_seconds: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 25 })).annotate({
 			description: "Seconds to wait for work before answering with no items (default 25)",
+		}),
+	),
+	mounts: Schema.optionalKey(
+		RunnerMounts.annotate({
+			description:
+				"Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)",
 		}),
 	),
 })

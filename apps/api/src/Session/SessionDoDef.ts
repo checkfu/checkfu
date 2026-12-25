@@ -1,4 +1,5 @@
 import type { CachedTokens } from "./SessionRuntimeStore.ts"
+import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import type { PassageRequest, HistoryPassage } from "./SessionHistory.ts"
 import type { HistoryScope } from "./SharedHistory.ts"
 import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
@@ -7,6 +8,7 @@ import type {
 	HarnessTurnTiming,
 	MessageImage,
 	SessionId,
+	SessionRuntime,
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
@@ -50,6 +52,7 @@ import type {
 	SessionPendingInputPayload,
 	ScheduleUserMessageResult,
 	PendingInputCancellation,
+	RuntimeSelection,
 	ScheduledInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
@@ -159,7 +162,6 @@ interface RunnerSendUserInterruptInput {
 type RunnerSendUserInterruptResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow }
 	| { readonly status: "not_found" }
-	| { readonly status: "not_running" }
 	| { readonly status: "terminated" }
 
 /** Wire-safe input payload for `SessionDO.runnerAnswerToolConfirmation`. */
@@ -269,6 +271,13 @@ interface ScheduleUserMessageInput {
 	readonly traceparent?: string
 }
 
+/** Word that a process the agent left running ended, and the turn that started the process. */
+interface ProcessWakeInput {
+	readonly input_id: string
+	readonly turn: number
+	readonly text: string
+}
+
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
 	readonly init: (
@@ -302,6 +311,10 @@ export type SessionObjectShape = {
 	readonly scheduleUserMessage: (
 		input: ScheduleUserMessageInput,
 	) => Effect.Effect<ScheduleUserMessageResult>
+	/** Starts a turn with word that a process ended, unless none may start; false while it cannot be taken. */
+	readonly wakeForProcess: (input: ProcessWakeInput) => Effect.Effect<boolean>
+	/** Who takes the turn's result when it ends: the run of an automation, or the agent that started a subagent. */
+	readonly resultTakenBy: (turn: number) => Effect.Effect<ResultTaker | null>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	/** Records a session a subagent tool of this session started. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>
@@ -393,6 +406,9 @@ export type SessionObjectShape = {
 	readonly patchDetails: (
 		patch: Partial<SessionDetailsRecord>,
 	) => Effect.Effect<SessionDetailsRecord>
+	readonly selectRuntime: (
+		next: Pick<SessionRuntime, "harness" | "model">,
+	) => Effect.Effect<RuntimeSelection>
 	readonly putToolConfirmation: (input: {
 		readonly id: string
 		readonly turn: number
