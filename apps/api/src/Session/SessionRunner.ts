@@ -306,6 +306,8 @@ export interface SessionRunnerService {
 			readonly images?: ReadonlyArray<MessageImage>
 			readonly incoming_event?: unknown
 			readonly actor?: string
+			/** The same in every try; a later `sendUserMessage` with it finds this message. */
+			readonly event_id?: string
 			readonly traceparent?: string
 		}>
 		/** The JSON Schema the first turn's reply must match. */
@@ -2097,8 +2099,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const turn = transition.state.turn
 					const batch: Array<QueuedTurnMessage> = []
 					for (const [idx, msg] of input.messages.entries()) {
-						const eventId = submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
-						yield* appendAndPublish(input.session_id, {
+						const eventId =
+							msg.event_id ?? submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
+						const event = yield* appendAndPublish(input.session_id, {
 							...(input.automationId === undefined ? {} : { automationId: input.automationId }),
 							eventId,
 							turn,
@@ -2114,6 +2117,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 								...(msg.traceparent === undefined ? {} : { traceparent: msg.traceparent }),
 							},
 						})
+						if (msg.event_id !== undefined) {
+							yield* stub.claimIdempotency({
+								key_hash: `runner:evt:${msg.event_id}`,
+								fingerprint: msg.event_id,
+								result_json: JSON.stringify({ event, turn, started: true }),
+							})
+						}
 						batch.push({
 							text: msg.text,
 							images: msg.images ?? [],

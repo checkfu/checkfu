@@ -91,6 +91,7 @@ interface RunnerSendInitialMessagesInput {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly actor?: string
+		readonly event_id?: string
 		readonly traceparent?: string
 	}>
 	readonly output?: TurnOutputContract

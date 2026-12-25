@@ -240,6 +240,9 @@ export const StoredRunPositionSchema = Schema.Struct({
 	active_batch: Schema.optionalKey(
 		Schema.NullOr(Schema.Struct({ node: Schema.String, visit: Schema.Finite })),
 	),
+	keyed_session: Schema.optionalKey(
+		Schema.Struct({ step: Schema.String, session_id: Schema.String }),
+	),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
@@ -447,6 +450,8 @@ export interface StoredRunPosition {
 	} | null
 	/** The batch step whose items' Sessions run; any drive takes it up from its kept items. */
 	readonly active_batch?: { readonly node: string; readonly visit: number } | null
+	/** The Session reused by key that an agent step took, named by the Session ID the step has without a key. */
+	readonly keyed_session?: { readonly step: string; readonly session_id: string }
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 	/**
 	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
