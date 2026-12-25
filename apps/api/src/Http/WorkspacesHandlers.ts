@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { ObjectUpdating } from "../Placement.ts"
 import type { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
@@ -165,12 +166,16 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 		const checkedModel = (
 			alias: WorkspaceModelAlias,
 			asked: UpdateWorkspaceBody["default_model"],
-			current: WorkspaceModel | null,
+			current: WorkspaceModel | null | undefined,
 			id: WorkspaceId,
 		) =>
 			Effect.gen(function* () {
 				if (asked === undefined) {
 					return undefined
+				}
+				// A tenant object of v0.0.9 has no such setting, and would drop it and answer 200.
+				if (current === undefined) {
+					return yield* Effect.die(new ObjectUpdating({ method: "updateWorkspace" }))
 				}
 				if (asked === null) {
 					if (current !== null) {

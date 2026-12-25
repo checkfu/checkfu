@@ -3,6 +3,7 @@ import { AutomationId, automationRunId } from "@checkfu/domain/Automation"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RpcCallError } from "alchemy/Rpc"
 import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { describe, expect, it } from "vitest"
@@ -33,6 +34,8 @@ const answers = <A>(value: unknown) => value as A
 
 const without = <A extends object>(value: A, ...keys: ReadonlyArray<string>): A =>
 	answers(Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key))))
+
+const WORKSPACE_SETTINGS = ["queue_when_full", "default_model", "default_fast_model"]
 
 const CACHED = ["cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens"]
 
@@ -178,6 +181,17 @@ const liveAutomations = (
 
 const previousTenants = (client: TenantClient["Service"]): TenantClient["Service"] => ({
 	...client,
+	directory: {
+		...client.directory,
+		ensureDefaultWorkspace: () =>
+			Effect.map(client.directory.ensureDefaultWorkspace(), (row) =>
+				without(row, ...WORKSPACE_SETTINGS),
+			),
+		getWorkspace: (id) =>
+			Effect.map(client.directory.getWorkspace(id), (row) =>
+				row === null ? null : without(row, ...WORKSPACE_SETTINGS),
+			),
+	},
 	forTenant: (id) => {
 		const object = client.forTenant(id)
 		return {
@@ -201,6 +215,10 @@ const previousSessions = (client: SessionClient["Service"]): SessionClient["Serv
 		const object = client.forSession(id)
 		return {
 			...object,
+			listScheduledInputs: () =>
+				Effect.map(object.listScheduledInputs(), (rows) =>
+					rows.map((row) => without(row, "repeat")),
+				),
 			getUsageSummary: () =>
 				Effect.map(object.getUsageSummary(), (usage) => without(usage, ...CACHED)),
 			listModelRequests: (input) =>
@@ -623,6 +641,42 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				const session = yield* createIdleSession(fetch)
 				const usage = yield* send("GET", `/v1/sessions/${session.id}/usage`)
 				expect([usage.status, usage.body.recorded_usage.cache_read_input_tokens]).toEqual([200, 0])
+			}),
+		)
+	})
+
+	it("lists a message that a session holds for later", async () => {
+		await withApi(({ fetch, send }) =>
+			Effect.gen(function* () {
+				const session = yield* createIdleSession(fetch)
+				const later = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 }))
+				const sent = yield* send("POST", `/v1/sessions/${session.id}/events`, {
+					events: [
+						{
+							type: "user.message",
+							content: [{ type: "text", text: "Plan the day." }],
+							scheduled_for: later,
+						},
+					],
+				})
+				expect(sent.status).toBe(200)
+				const listed = yield* send("GET", `/v1/sessions/${session.id}/inputs`)
+				expect(listed.status).toBe(200)
+				expect(listed.body.data).toMatchObject([{ turn: null, scheduled_for: later }])
+				expect(listed.body.data[0]).not.toHaveProperty("repeat")
+			}),
+		)
+	})
+
+	it("sets a workspace's default model, or asks to try again", async () => {
+		await withApi(({ send }) =>
+			Effect.gen(function* () {
+				const path = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+				const set = yield* send("POST", path, { default_model: { id: "openai/gpt-4o-mini" } })
+				expect([set.status, set.retry]).toEqual(
+					release === "the previous" ? [503, "true"] : [200, null],
+				)
+				expect((yield* send("POST", path, { name: "Main" })).status).toBe(200)
 			}),
 		)
 	})
