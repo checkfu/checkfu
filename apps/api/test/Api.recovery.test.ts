@@ -168,9 +168,9 @@ describe("one Pi conversation per session", () => {
 		},
 		{
 			stop: "is still waiting when the turn's time limit passes",
-			abortGrace: "2500 millis",
+			abortGrace: "1400 millis",
 			interruptTimeout: "20 seconds",
-			turnTimeout: "1500 millis",
+			turnTimeout: "1 second",
 			reached: false,
 		},
 	] as const)(
