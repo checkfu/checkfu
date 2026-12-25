@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite"
 import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput, TurnFailed } from "@checkfu/domain/Session"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
+import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -236,7 +237,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 					c.runnerWaitForTurnSettlement,
 				),
 				awaitAdmission: w1("awaitAdmission", c.awaitAdmission),
-				clearPendingInputs: w0("clearPendingInputs", c.clearPendingInputs),
+				dropLateInputs: w1("dropLateInputs", c.dropLateInputs),
 				runnerBeginModelUsage: w1("runnerBeginModelUsage", c.runnerBeginModelUsage),
 				runnerSettleModelUsage: w1("runnerSettleModelUsage", c.runnerSettleModelUsage),
 			} satisfies SessionStub
@@ -3124,6 +3125,107 @@ describe("Messages scheduled for later", () => {
 							yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
 							expect(asked).toEqual([["due"]])
 							expect(yield* controller.countPendingInputs()).toBe(0)
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+	it.each([
+		{ stopReason: "refusal", sent: "after", ends: "end_turn" },
+		{ stopReason: "budget_reached", sent: "after", ends: "budget_reached" },
+		{ stopReason: "budget_unavailable", sent: "after", ends: "budget_unavailable" },
+		{ stopReason: "refusal", sent: "during", ends: null },
+		{ stopReason: "budget_reached", sent: "during", ends: null },
+		{ stopReason: "budget_unavailable", sent: "during", ends: null },
+	] as const)(
+		"with no record that it queued, a message sent $sent a turn that ended in $stopReason leaves the queue; its turn ends: $ends",
+		async ({ stopReason, sent, ends }) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_960_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_queued_after_stop")
+			const asked: Array<ReadonlyArray<string>> = []
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness((args) =>
+					Effect.sync(() => {
+						asked.push(args.input)
+						return makeReply("done")
+					}),
+				),
+			})
+			const send = controller.submitUserInput({
+				runId: "queued",
+				inputId: "evt_queued",
+				text: "queued",
+				images: [],
+				maxPending: 8,
+				awaitingAdmission: true,
+				eventPayload: { type: "user.message", content: [{ type: "text", text: "queued" }] },
+			})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession({
+								...makeOpenSessionInput(sessionId),
+								model_spend_limit_micro_usd: 100,
+							})
+							yield* controller.applyAction({ type: "start_turn", runId: "stopped" })
+							if (sent === "during") {
+								yield* send
+							}
+							if (stopReason !== "refusal") {
+								const spent =
+									stopReason === "budget_reached"
+										? "$.spend.settledMicroUsd"
+										: "$.spend.unpricedRequests"
+								db.prepare("UPDATE session_meta SET state_json = json_set(state_json, ?, 100)").run(
+									spent,
+								)
+							}
+							yield* controller.applyAction({ type: "complete_turn", stopReason })
+							yield* controller.appendEvent({
+								eventId: "evt_stopped",
+								turn: 1,
+								type: "session.status_idle",
+								payload: { type: "session.status_idle", stop_reason: { type: stopReason } },
+							})
+							if (sent === "after") {
+								yield* send
+							}
+							yield* controller.awaitAdmission(clockMs + ADMISSION_WAIT_MS)
+							clockMs += ADMISSION_WAIT_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							expect(yield* controller.countPendingInputs()).toBe(1)
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							const { turn, lastStopReason } = yield* runner
+								.waitForTurnSettlement(sessionId, ends === null ? 1 : 2, "2 seconds")
+								.pipe(Effect.andThen(controller.getState()))
+							expect({ turn, lastStopReason }).toEqual(
+								ends === null
+									? { turn: 1, lastStopReason: stopReason }
+									: { turn: 2, lastStopReason: ends },
+							)
+							// A budget that still blocks ends the new turn before it asks a model.
+							expect(asked).toEqual(ends === "end_turn" ? [["queued"]] : [])
+							expect(yield* controller.countPendingInputs()).toBe(ends === null ? 1 : 0)
 						} finally {
 							yield* Scope.close(scope, Exit.void)
 						}
