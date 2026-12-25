@@ -53,7 +53,9 @@ const SharedFlags = {
 	rawOutput: Flag.Boolean("raw-output").pipe(
 		Flag.withAlias("r"),
 		Flag.withDefault(false),
-		Flag.withDescription("Write string results directly without JSON quotes"),
+		Flag.withDescription(
+			"Write string results directly without JSON quotes, and nothing for a missing value",
+		),
 	),
 } as const
 
