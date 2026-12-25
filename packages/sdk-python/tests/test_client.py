@@ -6,6 +6,7 @@ import json
 import pickle
 import unittest
 from functools import partial
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -21,6 +22,7 @@ from checkfu import (
     verify_webhook,
 )
 
+LOCAL_TOOLS_CASES = Path(__file__).parents[2] / "sdk/test/local-tools-cases.json"
 BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
 KEY = b"fixture-signing-key"
 SECRET = "whsec_" + base64.b64encode(KEY).decode()
@@ -599,19 +601,29 @@ class LocalTools(BothClients):
             results.append((result, [json.loads(r.content)["events"][0] for r in requests[3:]]))
         return results
 
-    async def test_answers_the_calls_of_its_own_turn(self):
-        history = [
-            custom_call("other"), idle(1, "requires_action", "other"), says("Before."), idle(1),
-            running(2), custom_call("closed"), custom_call("mine"), idle(2, "requires_action", "mine"),
-            idle(2, "requires_action", "mine"), running(2), says("It is 3."), idle(2),
-        ]
-        for result, sent in await self.follow(history, {"add": lambda value: value["a"] + value["b"]}, 1):
-            self.assertEqual((result.text, result.stop_reason, result.pending_ids), ("It is 3.", "end_turn", ()))
-            self.assertEqual([(run.call_id, run.output) for run in result.tool_runs], [("mine", "3")])
-            self.assertEqual(sent, [{
-                "type": "user.custom_tool_result", "custom_tool_use_id": "mine", "is_error": False,
-                "content": [{"type": "text", "text": "3"}],
-            }])
+    async def test_ends_the_shared_cases_as_the_typescript_sdk_does(self):
+        def fail(_):
+            raise ValueError("No such order")
+
+        tools = {"add": lambda value: value["a"] + value["b"], "fail": fail}
+        for case in json.loads(LOCAL_TOOLS_CASES.read_text()):
+            expected = case.get("result")
+            calls = expected["tool_runs"] if expected else []
+            for result, sent in await self.follow(case["events"], tools, len(calls)):
+                with self.subTest(case["name"]):
+                    if expected is None:
+                        self.assertIsInstance(result, RuntimeError)
+                        self.assertIn(case["error"], str(result))
+                        continue
+                    runs = [dict(call_id=run.call_id, is_error=run.is_error, output=run.output) for run in result.tool_runs]
+                    self.assertEqual(
+                        dict(text=result.text, stop_reason=result.stop_reason, pending_ids=[*result.pending_ids], tool_runs=runs),
+                        expected,
+                    )
+                    self.assertEqual(sent, [{
+                        "type": "user.custom_tool_result", "custom_tool_use_id": run["call_id"],
+                        "is_error": run["is_error"], "content": [{"type": "text", "text": run["output"]}],
+                    } for run in calls])
 
     async def test_sends_an_error_and_cuts_a_long_result(self):
         def fail(_):
@@ -639,12 +651,6 @@ class LocalTools(BothClients):
             self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
             self.assertEqual((result.stop_reason, result.pending_ids), ("requires_action", ("approval", "form", "lost")))
 
-    async def test_skips_a_call_another_client_answered(self):
-        answered = {"type": "user.custom_tool_result", "custom_tool_use_id": "mine", "content": []}
-        history = [running(2), custom_call("mine"), answered, idle(2, "requires_action", "mine"), running(2), idle(2)]
-        for result, sent in await self.follow(history, {"add": lambda _: "ok"}):
-            self.assertEqual((result.stop_reason, result.tool_runs, sent), ("end_turn", (), []))
-
     async def test_goes_on_when_another_client_answered_first(self):
         history = [
             running(2), custom_call("mine"), idle(2, "requires_action", "mine"),
@@ -664,21 +670,6 @@ class LocalTools(BothClients):
             prompt, first, second = (requests[at].headers["Idempotency-Key"] for at in (1, 3, 4))
             self.assertEqual(first, second)
             self.assertNotEqual(prompt, first)
-
-    async def test_says_why_the_message_got_no_turn(self):
-        taken_back = {"type": "user.message_cancelled", "cancelled_event_id": "msg_2"}
-        for result, _ in await self.follow([taken_back], {}):
-            self.assertIn("taken back", str(result))
-        dropped = {"type": "session.error", "error": {"type": "admission_timeout", "message": "Dropped."}}
-        for result, _ in await self.follow([dropped], {}):
-            self.assertIn("waited too long", str(result))
-        for result, _ in await self.follow([running(1), says("Busy."), {"type": "session.archived"}], {}):
-            self.assertEqual((result.text, result.stop_reason), ("", "archived"))
-
-    async def test_follows_a_message_handed_to_the_running_turn(self):
-        steered = {"type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1}
-        for result, _ in await self.follow([running(1), steered, says("Both done."), idle(1)], {}):
-            self.assertEqual((result.text, result.stop_reason), ("Both done.", "end_turn"))
 
     def test_refuses_an_async_function_on_the_sync_client(self):
         async def add(value):
