@@ -13439,6 +13439,7 @@ export interface PromiseOperationTypes {
 				readonly create_without_credential: boolean
 				readonly actions: boolean
 				readonly typing: boolean
+				readonly pairing_codes: boolean
 				readonly steps: ReadonlyArray<string>
 			}
 		}
