@@ -75,6 +75,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as References from "effect/References"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -963,6 +964,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const { getSession: readSnapshot, getQueuedMessages, finishDeletion } = sessionReads(sessions)
 
+	/** Never yields: a turn that closes on another fiber writes the context too, and must not land between the read and the write. */
 	const updateExtendedContext = (
 		sessionId: string,
 		update: (current: SessionExtendedContext) => SessionExtendedContext,
@@ -973,7 +975,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const next = update(decodeSessionExtendedContext(details.system_context_json))
 			yield* stub.patchDetails({ system_context_json: JSON.stringify(next) })
 			return next
-		})
+		}).pipe(Effect.provideService(References.PreventSchedulerYield, true))
 
 	const cancelPendingConfirmations = (stub: ReturnType<typeof sessions.forSession>, turn: number) =>
 		Effect.gen(function* () {
