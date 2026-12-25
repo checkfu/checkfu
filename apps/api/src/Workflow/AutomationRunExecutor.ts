@@ -680,7 +680,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			[],
 		)
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
-		recordRunListing(...row).pipe(Effect.ignore)
+		recordRunListing(...row).pipe(Effect.ignoreCause)
 
 	const makeOutputStorage = (
 		workspaceId: WorkspaceId,
@@ -1074,7 +1074,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			yield* sessionRunner
 				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
-				.pipe(Effect.ignore)
+				.pipe(Effect.ignoreCause)
 			return {
 				exit: "error" as const,
 				session_id: sessionId,
