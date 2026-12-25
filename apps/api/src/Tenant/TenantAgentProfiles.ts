@@ -8,6 +8,21 @@ const profile = (row: SqlRow) => ({
 	...(rowNumber(row, "follow_latest") === 1 ? { follow: "latest" as const } : {}),
 })
 
+/** Moves the profiles that follow the latest version. A candidate is not the latest until its experiment promotes it. */
+export const moveFollowingProfiles = (
+	sql: DoSql,
+	workspace: string,
+	agent: string,
+	version: number,
+) =>
+	sql.exec(
+		"UPDATE agent_profiles SET version=?,generation=generation+1 WHERE workspace_id=? AND agent_id=? AND follow_latest=1 AND version<>?",
+		version,
+		workspace,
+		agent,
+		version,
+	)
+
 /** Named pins change atomically with an explicit move or a followed publication. */
 export const makeAgentProfiles = (sql: DoSql) => ({
 	agentProfiles: (workspace: string, agent: string, name: string | null) =>
@@ -29,7 +44,7 @@ export const makeAgentProfiles = (sql: DoSql) => ({
 		sql.transaction(() => {
 			const head = sqlOne(
 				sql,
-				"SELECT version FROM agents_v2 WHERE workspace_id=? AND id=? AND status='active'",
+				"SELECT COALESCE((SELECT baseline FROM agent_experiments WHERE agent_id=agents_v2.id AND state='running'),version) AS version FROM agents_v2 WHERE workspace_id=? AND id=? AND status='active'",
 				workspace,
 				agent,
 			)

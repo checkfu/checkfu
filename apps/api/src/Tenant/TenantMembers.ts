@@ -49,6 +49,7 @@ export const makeMembership = (
 			"id" | "name" | "secret_hash" | "hint" | "workspace_id" | "member_id"
 		>,
 	) => TenantNamedApiKeyRecord,
+	archiveKeysOf: (workspace: string, memberId: string) => void,
 ) => {
 	const activeMember = (workspace: string, id: string) => {
 		const row = sqlOne(
@@ -103,13 +104,15 @@ export const makeMembership = (
 				ts,
 			)
 		}
-		const revoke = (id: string) =>
+		const revoke = (id: string) => {
+			archiveKeysOf(workspace, id)
 			sql.exec(
 				"UPDATE workspace_members SET revoked_at=? WHERE workspace_id=? AND id=? AND revoked_at IS NULL",
 				ts,
 				workspace,
 				id,
 			)
+		}
 		let watermark = current.watermark
 		switch (change.type) {
 			case "create": {
