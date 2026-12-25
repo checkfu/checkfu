@@ -337,6 +337,7 @@ export const dockerMachines = (options: {
 		const settled = new Set<string>()
 		/** Sessions whose last start was given up, so a container Docker made after all is replaced. */
 		const abandoned = new Set<string>()
+		let toldOfUnknown = false
 		const starts = new Map<string, Semaphore.Semaphore>()
 		const ownLabels = [
 			`checkfu.runner=${options.runnerId}`,
@@ -585,6 +586,12 @@ export const dockerMachines = (options: {
 							return ran
 						}
 						const reason = UNREACHABLE.exec(text.decode(state.stderr))?.[0]
+						if (reason === undefined && !settled.has(session) && !toldOfUnknown) {
+							toldOfUnknown = true
+							yield* waiting.log(
+								`This machine has no container for session ${session}. An earlier runner may have ended with it, or another machine runs a runner with the same name (${options.runnerId}): give each machine its own --runner-id.`,
+							)
+						}
 						return yield* new MachineFailed({
 							message:
 								reason === undefined

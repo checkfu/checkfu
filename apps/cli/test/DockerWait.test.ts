@@ -43,6 +43,8 @@ run)
 		trap '' TERM
 		while :; do sleep 0.1; done
 	fi ;;
+exec)
+	[ -e "made-$2" ] || { echo "Error response from daemon: No such container: $2" >&2; exit 1; } ;;
 rm)
 	[ -e "stuck-$last" ] && exit 1
 	rm -f "made-$last" ;;
@@ -259,6 +261,22 @@ describe("a Docker command that does not return", () => {
 				machines.exec("ses_a", { argv: ["true"], cwd: null, env: {}, stdin: undefined }),
 			)
 			expect(failure.message).toBe(`Docker does not answer on the runner's machine: ${said}`)
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live("says once when it is asked for a session whose container it never had", () =>
+		Effect.gen(function* () {
+			const machines = yield* makeMachines
+			const command = { argv: ["true"], cwd: null, env: {}, stdin: undefined }
+			yield* machines.start("ses_own")
+			rmSync(file("made-checkfu-env_1-ses_own"))
+			yield* Effect.flip(machines.exec("ses_own", command))
+			expect(logged).toEqual([])
+			yield* Effect.flip(machines.exec("ses_a", command))
+			yield* Effect.flip(machines.exec("ses_b", command))
+			expect(logged).toEqual([
+				"This machine has no container for session ses_a. An earlier runner may have ended with it, or another machine runs a runner with the same name (r1): give each machine its own --runner-id.",
+			])
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 
