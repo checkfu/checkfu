@@ -7,6 +7,6 @@
 - `--prune` archives a budget and deletes a webhook whose file is gone.
 - Export leaves out budgets that cover one Session. A paused webhook or budget is exported without its pause.
 
-`checkfu apply .` now reads files under folders named `webhooks` and `budgets`, and files whose names start with `webhook-` or `budget-`.
+Breaking: `checkfu apply .` now reads files under folders named `webhooks` and `budgets`, and files whose names start with `webhook-` or `budget-`. Rename a file of yours that is something else.
 
 Config changes: none.

@@ -17,6 +17,7 @@ import {
 	Navigate,
 	RetryDiscardedNavigation,
 } from "../effect-ui/Navigation.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SignIn = Component.lazy("SkillAuthoringSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -197,7 +198,7 @@ export const NewSkill = Html.component({
 							description: "Sign in again to finish saving your skill draft.",
 						},
 						onEmit: { Authenticated: () => Message.Authenticated() },
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 					discard,
 				)

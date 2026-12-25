@@ -23,6 +23,7 @@ import {
 	describeWorkflow,
 	workflowGraph,
 } from "../workflow-overview.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const WorkflowMap = Component.lazy("AutomationWorkflowPreviewMap", () =>
 	import("./AutomationWorkflowMap.ts").then(
@@ -274,7 +275,7 @@ export const AutomationVersion = Html.component({
 													source: version.revision,
 													draftHref: links.draft(filter, page),
 												},
-												fallback: () => h.p.attr("role", "status").children("Checking draft…"),
+												fallback: (result) => loadingPart(h, result, "draft check"),
 											})
 										: Button(h, { size: "sm", variant: "outline" })
 												.on("click", Message.Restore())
@@ -309,8 +310,7 @@ export const AutomationVersion = Html.component({
 															agent: version.defaultAgent,
 														},
 														onEmit: { Selected: ({ node }) => Message.Select({ node }) },
-														fallback: () =>
-															h.p.attr("role", "status").children("Loading workflow map…"),
+														fallback: (result) => loadingPart(h, result, "workflow map"),
 													})
 												: null,
 										),
@@ -321,8 +321,7 @@ export const AutomationVersion = Html.component({
 											yaml
 												? WorkflowYaml(h, {
 														props: version.definition,
-														fallback: () =>
-															h.p.attr("role", "status").children("Loading workflow YAML…"),
+														fallback: (result) => loadingPart(h, result, "workflow YAML"),
 													})
 												: null,
 										),

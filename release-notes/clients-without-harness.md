@@ -2,6 +2,6 @@
 
 The app, `checkfu apply`, `checkfu run` and exported agent files leave `harness` out. Lock files keep their hashes, so an unchanged agent still shows as unchanged.
 
-Breaking: `harness` may be missing from an agent and from a session's runtime in API responses and SDK types. Do not require it; its value was always `pi`.
+Breaking: agents, a session's `agent` and a session's `runtime` have no `harness` in API responses and SDK types. Its value was always `pi`; remove the code that reads it.
 
 Config changes: none.

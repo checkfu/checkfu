@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
-import { AutomationNode } from "../src/Schemas.ts"
+import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
 
 it("lists the fields when no single correction fits, without exposing the value", () => {
 	const decode = Schema.decodeUnknownEffect(
@@ -59,6 +59,24 @@ it("lists the values that select a union member when none matches", () => {
 		)
 	}
 	expect(message({ type: "rubric" })).toBe('Missing field "prompt".\n  at graders[0].prompt')
+})
+
+it("describes only the union member that has every field that was sent", () => {
+	const decode = Schema.decodeUnknownEffect(ArtifactFilesInput, {
+		onExcessProperty: "error",
+		errors: "all",
+	})
+	const message = (file: unknown) =>
+		requestSchemaMessage(Effect.runSync(Effect.flip(decode([file]))))
+	expect(message({ path: "../up.txt", content: "x" })).toBe(
+		"Expected a relative path without a leading /, empty segments, . or ..\n  at [0].path",
+	)
+	expect(message({ path: "a.txt", content: "x", encoding: "hex" })).toBe(
+		'Expected "utf8" | "base64"\n  at [0].encoding',
+	)
+	const both = message({ path: "a.txt", content: "x", file_id: "file_1" })
+	expect(both).toContain("[0].content")
+	expect(both).toContain("[0].file_id")
 })
 
 it("lists each step type once when a workflow action has none of them", () => {

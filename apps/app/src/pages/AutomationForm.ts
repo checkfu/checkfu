@@ -61,6 +61,7 @@ import {
 	AttachmentSignIn,
 	finishAttachmentSignIn,
 } from "./attachment-recovery.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/PreviewSchedule", {
 	args: Schema.Struct({ expression: Schema.String, timezone: Schema.String }),
@@ -848,7 +849,7 @@ export const AutomationForm = Html.component({
 								: event._tag === "Cancelled"
 									? Message.CloseSetup({})
 									: undefined,
-						fallback: () => h.p.attr("role", "status").children("Loading setup…"),
+						fallback: (result) => loadingPart(h, result, "setup"),
 					}),
 				)
 			}
@@ -997,7 +998,7 @@ export const AutomationForm = Html.component({
 								canConfirm: state.canSubmit,
 							},
 							onEmit: (message) => message,
-							fallback: () => h.p.attr("role", "status").children("Loading the update…"),
+							fallback: (result) => loadingPart(h, result, "update"),
 						})
 			// Recovery has its own sign-in form. Keep it outside the draft form while signing in.
 			const form = h.form
@@ -1017,7 +1018,7 @@ export const AutomationForm = Html.component({
 								Authenticated: () => Message.AttachmentAuthenticated(),
 								Dismissed: () => Message.DismissAttachmentSignIn(),
 							},
-							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+							fallback: (result) => loadingPart(h, result, "sign-in"),
 						})
 					: null,
 				form.children(
@@ -1258,8 +1259,7 @@ export const AutomationForm = Html.component({
 															},
 														},
 														onEmit: (message) => message,
-														fallback: () =>
-															h.p.attr("role", "status").children("Loading workspace resources…"),
+														fallback: (result) => loadingPart(h, result, "workspace resources"),
 													}),
 												)
 										: h.div.children(

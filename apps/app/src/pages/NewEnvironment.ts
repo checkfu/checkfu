@@ -29,6 +29,7 @@ import {
 } from "../environment-draft.ts"
 import { EnvironmentHostFields } from "./EnvironmentHostFields.ts"
 import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SignIn = Component.lazy("NewEnvironmentSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -305,7 +306,7 @@ export const NewEnvironment = Html.component({
 							description: "Your Environment draft is still here. Sign in to continue.",
 						},
 						onEmit: () => NewEnvironmentMessage.Authenticated(),
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 				)
 			}

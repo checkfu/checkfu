@@ -4,4 +4,6 @@
 
 A waiting session that is deleted gives up its place in line, and a place past its hour no longer holds a slot.
 
-Config changes: none. Tenant storage gains a column on `workspaces` (migration 68).
+Tenant storage gains a column on `workspaces` (migration 68).
+
+Config changes: none

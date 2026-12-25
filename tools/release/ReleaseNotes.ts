@@ -23,6 +23,8 @@ export interface Note {
 	readonly body: string
 	// Settings a deployment has to add, change or remove; undefined when there are none.
 	readonly config: string | undefined
+	/** Read before everything else, such as the order of an upgrade: the file's name starts with "0-". */
+	readonly leads?: true
 }
 
 export const parseNote = (name: string, text: string): Note => {
@@ -49,9 +51,13 @@ export const parseNote = (name: string, text: string): Note => {
 	return {
 		title: first.slice(2).trim(),
 		body,
-		config: config.toLowerCase() === "none" ? undefined : config,
+		config: /^none\.?$/iu.test(config) ? undefined : config,
+		...(name.startsWith("0-") ? { leads: true } : {}),
 	}
 }
+
+const breakingLines = (note: Note): ReadonlyArray<string> =>
+	note.body.split("\n").filter((line) => line.startsWith(BREAKING))
 
 export const gather = (notes: ReadonlyArray<Note>): string => {
 	if (notes.length === 0) {
@@ -60,9 +66,16 @@ export const gather = (notes: ReadonlyArray<Note>): string => {
 	const config = notes.flatMap((note) =>
 		note.config === undefined ? [] : [`- **${note.title}**: ${note.config}`],
 	)
+	const breaking = notes.flatMap((note) =>
+		breakingLines(note).map((line) => `- **${note.title}**: ${line.slice(BREAKING.length).trim()}`),
+	)
+	const section = (note: Note) => `### ${note.title}\n\n${note.body}`
+	const leading = notes.filter((note) => note.leads === true)
 	return [
+		...(leading.length === 0 ? [] : ["## Read first", ...leading.map(section)]),
+		...(breaking.length === 0 ? [] : ["## Breaking changes", breaking.join("\n")]),
 		"## Changes",
-		...notes.map((note) => `### ${note.title}\n\n${note.body}`),
+		...notes.flatMap((note) => (note.leads === true ? [] : [section(note)])),
 		"## Config changes",
 		config.length === 0 ? "None." : config.join("\n"),
 	]
@@ -100,7 +113,7 @@ const readDocument = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonO
 
 /** Whether one of the notes tells a caller what to change. */
 export const saysBreaking = (notes: ReadonlyArray<Note>): boolean =>
-	notes.some((note) => note.body.split("\n").some((line) => line.startsWith(BREAKING)))
+	notes.some((note) => breakingLines(note).length > 0)
 
 const git = (root: string, args: ReadonlyArray<string>): string =>
 	execFileSync("git", args, {
