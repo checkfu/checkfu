@@ -22,7 +22,6 @@ import {
 	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 	WorkflowModel,
 	WorkflowModelRefused,
-	WorkflowOutputRefused,
 	WorkflowOutputs,
 	WorkflowResourceRefused,
 	WorkflowResources,
@@ -53,7 +52,6 @@ import type {
 	AutomationDelivery,
 	AutomationBatchResult,
 	AutomationGraph,
-	AutomationGuardSnapshot,
 	AutomationSessionPosition,
 	WorkflowParked,
 } from "@checkfu/domain/Automation"
@@ -70,7 +68,6 @@ import {
 	MAX_AUTOMATION_BATCH_CONCURRENCY,
 	MAX_BATCH_ITEM_JSON_LENGTH,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
-	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_RUN_STEPS,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	PositiveInt,
@@ -103,6 +100,8 @@ import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
+import { makeOpenDrive } from "./AutomationRunDrive.ts"
+import type { ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { makeRunUsage } from "./AutomationRunUsage.ts"
 import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
 import { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
@@ -282,8 +281,6 @@ const makeDeploymentRunListingRow = (input: {
 	session_status_seq: null,
 	session_requires_action: null,
 })
-
-type WaitResolution = "approved" | "declined" | "elapsed" | "received" | "timed_out" | "cancelled"
 
 const WAIT_RESOLUTIONS = new Set<string>([
 	"approved",
@@ -693,60 +690,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
 		recordRunListing(...row).pipe(Effect.ignoreCause)
 
-	const makeOutputStorage = (
-		workspaceId: WorkspaceId,
-		automationId: AutomationId,
-		rootRunId: string,
-		namespace?: string,
-	) => {
-		const outputs = Option.getOrUndefined(outputsOpt)
-		if (outputs === undefined) {
-			return undefined
-		}
-		const owner = { workspace_id: workspaceId, automation_id: automationId, run_id: rootRunId }
-		const scoped = (step: string) => (namespace === undefined ? step : `${namespace}/${step}`)
-		type CompactOutput =
-			| { readonly output: Schema.Json }
-			| { readonly stored_output: NonNullable<AutomationRunStep["stored_output"]> }
-		return {
-			compact: (
-				step: string,
-				output: Schema.Json,
-			): Effect.Effect<CompactOutput, WorkflowOutputRefused> =>
-				utf8.encode(JSON.stringify(output)).byteLength <= MAX_AUTOMATION_INLINE_OUTPUT_BYTES
-					? Effect.succeed<CompactOutput>({ output })
-					: withRuntime(outputs.put({ ...owner, step: scoped(step), output })).pipe(
-							Effect.map((stored_output): CompactOutput => ({ stored_output })),
-						),
-			restore: (
-				value: CompactOutput,
-			): Effect.Effect<
-				{
-					readonly output: Schema.Json
-					readonly stored_output?: NonNullable<AutomationRunStep["stored_output"]>
-				},
-				WorkflowOutputRefused
-			> => {
-				if ("output" in value) {
-					return Effect.succeed(value)
-				}
-				return withRuntime(outputs.get({ ...owner, reference: value.stored_output })).pipe(
-					Effect.flatMap(({ stored }) =>
-						stored === null
-							? Effect.fail(
-									WorkflowOutputRefused.make({
-										error_type: "workflow_output_unavailable",
-										message: "The stored workflow output is unavailable.",
-										unrecoverable: false,
-									}),
-								)
-							: Effect.succeed({ ...stored, stored_output: value.stored_output }),
-					),
-				)
-			},
-		}
-	}
-
+	const openDrive = makeOpenDrive({ withRuntime, outputsOpt })
 	const { refusedByRunBudget, usageOfRun } = makeRunUsage({
 		automations,
 		tenants,
@@ -1308,79 +1252,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			)
 		})
 
-	interface ExecuteGraphRunParams {
-		readonly runId: string
-		readonly rootRunId: string
-		readonly automationId: AutomationId
-		readonly workspaceId: WorkspaceId
-		readonly config: AutomationConfigRecord
-		readonly details: AutomationDetailsRecord
-		/** The run's own details, when the piece that starts this drive has just read them. */
-		readonly runDetails?: AutomationRunDetailsRecord
-		readonly trigger: StoredRunTrigger
-		readonly graphJson: string
-		readonly createdAt: number
-		readonly isInlineBranch: boolean
-		/** Every step of the run is recorded, and only its outcome is left to settle. */
-		readonly ended?: boolean
-		readonly branchStart?: string
-		readonly inheritedInputs?: ReadonlyArray<AutomationRunStep>
-		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
-		readonly recoverySourceRunId?: string
-		readonly recoveryBranchLeaf?: NonNullable<StoredRunRecoverySource["branch"]>
-		readonly resumedWait?: {
-			readonly waitId: string
-			readonly node: string
-			readonly visit: number
-			readonly resolution: WaitResolution
-			readonly startedAt?: number
-			readonly guard?: AutomationGuardSnapshot
-		}
-		readonly resumedChild?: {
-			readonly waitId: string
-			readonly node: string
-			readonly visit: number
-			readonly startedAt: number
-			readonly result: Result.Result<
-				Schema.Json,
-				{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
-			>
-		}
-		readonly resumedEachChild?: {
-			readonly waitId: string
-			readonly node: string
-			readonly visit: number
-			readonly startedAt: number
-			readonly itemIndex: number
-			readonly priorItems: ReadonlyArray<
-				Result.Result<
-					{ readonly output: Schema.Json },
-					{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
-				>
-			>
-			readonly currentResult?: Result.Result<
-				{ readonly output: Schema.Json },
-				{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
-			>
-		}
-		readonly resumedParallel?: {
-			readonly waitId: string
-			readonly node: string
-			readonly visit: number
-			readonly startedAt: number
-			readonly reusedBranches?: Readonly<Record<string, Schema.Json>>
-			readonly branches: ReadonlyArray<{
-				readonly name: string
-				readonly result: Result.Result<
-					Schema.Json,
-					{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
-				>
-				readonly branch_id?: string
-			}>
-		}
-		readonly resumedBranchSteps?: Readonly<Record<string, ReadonlyArray<AutomationRunStep>>>
-	}
-
 	const executeGraphRun = (params: ExecuteGraphRunParams): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(params.runId)
@@ -1446,129 +1317,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				})
 			}
 
-			const existingProgress = parseRunProgress(existingDetails.progress_json)
-			const recordedSteps: Array<AutomationRunStep> = [...existingProgress.steps]
-			const persistedInheritedSteps = params.inheritedInputs ?? existingProgress.inherited_steps
-			const recordedBranchSteps = new Map<string, ReadonlyArray<AutomationRunStep>>([
-				...Object.entries(existingProgress.branch_steps ?? {}),
-				...Object.entries(params.resumedBranchSteps ?? {}),
-			])
-			const outputStorage = makeOutputStorage(
-				params.workspaceId,
-				params.automationId,
-				params.rootRunId,
-				params.isInlineBranch ? params.runId : undefined,
-			)
-			// A recovery run carries the steps before its recovery point, whose outputs the source run stored.
-			const recoverySource =
-				params.trigger.recovery === undefined
-					? undefined
-					: makeOutputStorage(
-							params.workspaceId,
-							params.automationId,
-							params.trigger.recovery.run_id,
-						)
-			const hydrateSteps = (
-				stepsToHydrate: ReadonlyArray<AutomationRunStep>,
-			): Effect.Effect<ReadonlyArray<AutomationRunStep>> => {
-				if (outputStorage === undefined || stepsToHydrate.length === 0) {
-					return Effect.succeed(stepsToHydrate)
-				}
-				return Effect.forEach(stepsToHydrate, (step) => {
-					const stored = step.stored_output
-					if (stored === undefined || step.output !== undefined) {
-						return Effect.succeed(step)
-					}
-					const own = outputStorage.restore({ stored_output: stored })
-					return (
-						recoverySource === undefined
-							? own
-							: own.pipe(Effect.catch(() => recoverySource.restore({ stored_output: stored })))
-					).pipe(
-						Effect.map((restored): AutomationRunStep => ({ ...step, output: restored.output })),
-						Effect.orElseSucceed(() => step),
-					)
-				})
-			}
-			const hydratedRecordedSteps = yield* hydrateSteps(recordedSteps)
-			const hydratedInheritedSteps =
-				persistedInheritedSteps === undefined
-					? undefined
-					: yield* hydrateSteps(persistedInheritedSteps)
-			const effectivePriorSteps =
-				recordedSteps.length > 0
-					? hydratedRecordedSteps
-					: params.priorSteps === undefined
-						? undefined
-						: yield* hydrateSteps(params.priorSteps)
-			const stepPositionOffset = recordedSteps.length
-			let totalStepsBudget = Math.max(recordedSteps.length, params.priorSteps?.length ?? 0)
-			let anyStoredOutputs = recordedSteps.some((step) => step.stored_output !== undefined)
-			let parkedForWait = false
-			let consumedResumedWait = false
-			let consumedResumedChild = false
-			let consumedResumedEach = false
-			let consumedResumedParallel = false
-
-			const checkStopStatus = () =>
-				Effect.gen(function* () {
-					const at = yield* Clock.currentTimeMillis
-					const d = yield* runStub.getDetails()
-					if (d.cancel_requested) {
-						return { at, stop: "cancelled" as const }
-					}
-					if (at >= executionDeadline) {
-						return { at, stop: "timed_out" as const }
-					}
-					if (d.spend_stopped) {
-						return { at, stop: "budget_exceeded" as const }
-					}
-					return { at, stop: null }
-				})
-
-			const patchPosition = (update: (cur: StoredRunPosition) => StoredRunPosition) =>
-				Effect.gen(function* () {
-					const d = yield* runStub.getDetails()
-					const next = update(parseRunPosition(d.position_json))
-					yield* runStub.patchDetails({ position_json: JSON.stringify(next) })
-					return next
-				})
-
-			// walkGraph asks resumeStepStartedAt once per node, just before the node runs its action.
-			let currentStep: { readonly node: string; readonly visit: number } | undefined
-			let recordedInFlight: { readonly node: string; readonly visit: number } | undefined
-			// Records the running node before its action is sent. A run re-driven after a Worker crash
-			// resumes at that node, where a claimed write reports its outcome as unconfirmed.
-			const markInFlight = Effect.suspend(() => {
-				const step = currentStep
-				if (
-					step === undefined ||
-					(recordedInFlight?.node === step.node && recordedInFlight.visit === step.visit)
-				) {
-					return Effect.void
-				}
-				recordedInFlight = step
-				return Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					patchPosition((cur) => ({
-						...cur,
-						// a drive that takes the node up again keeps when it was first marked
-						in_flight:
-							cur.in_flight?.node === step.node &&
-							cur.in_flight.visit === step.visit &&
-							cur.in_flight.since !== undefined
-								? cur.in_flight
-								: { ...step, since: nowMs },
-					})),
-				)
-			})
-			const dispatchOnce = <A, E>(
-				marker: string,
-				effect: Effect.Effect<A, E>,
-				unconfirmed: E,
-			): Effect.Effect<A, E> =>
-				Effect.flatMap(runStub.claimDispatch(`${params.runId}/${marker}`), (claimed) =>
-					claimed ? effect : Effect.fail(unconfirmed),
-				)
+			const {
+				recordedSteps,
+				persistedInheritedSteps,
+				recordedBranchSteps,
+				outputStorage,
+				hydrateSteps,
+				hydratedInheritedSteps,
+				effectivePriorSteps,
+				stepPositionOffset,
+				progress,
+				checkStopStatus,
+				patchPosition,
+				markInFlight,
+				dispatchOnce,
+			} = yield* openDrive({ params, runStub, existingDetails, executionDeadline })
 
 			const decodedGraph = decodeGraph(params.graphJson || undefined)
 			const nearestBudget = Option.exists(
@@ -1733,9 +1496,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					...(params.ended === true ? { ended: true } : {}),
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
-						currentStep = { node: id, visit }
+						progress.currentStep = { node: id, visit }
 						if (
-							!consumedResumedWait &&
+							!progress.consumedResumedWait &&
 							params.resumedWait !== undefined &&
 							params.resumedWait.node === id &&
 							params.resumedWait.visit === visit
@@ -1743,7 +1506,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							return params.resumedWait.startedAt
 						}
 						if (
-							!consumedResumedChild &&
+							!progress.consumedResumedChild &&
 							params.resumedChild !== undefined &&
 							params.resumedChild.node === id &&
 							params.resumedChild.visit === visit
@@ -1751,7 +1514,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							return params.resumedChild.startedAt
 						}
 						if (
-							!consumedResumedEach &&
+							!progress.consumedResumedEach &&
 							params.resumedEachChild !== undefined &&
 							params.resumedEachChild.node === id &&
 							params.resumedEachChild.visit === visit
@@ -1759,7 +1522,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							return params.resumedEachChild.startedAt
 						}
 						if (
-							!consumedResumedParallel &&
+							!progress.consumedResumedParallel &&
 							params.resumedParallel !== undefined &&
 							params.resumedParallel.node === id &&
 							params.resumedParallel.visit === visit
@@ -1788,13 +1551,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					},
 					resumeGuard: (id, visit) => {
 						if (
-							!consumedResumedWait &&
+							!progress.consumedResumedWait &&
 							params.resumedWait !== undefined &&
 							params.resumedWait.node === id &&
 							params.resumedWait.visit === visit &&
 							params.resumedWait.guard !== undefined
 						) {
-							consumedResumedWait = true
+							progress.consumedResumedWait = true
 							return {
 								guard: params.resumedWait.guard,
 								resolution: params.resumedWait.resolution,
@@ -1804,12 +1567,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					},
 					resumedEachChild: (nodeId, visit) => {
 						if (
-							!consumedResumedEach &&
+							!progress.consumedResumedEach &&
 							params.resumedEachChild !== undefined &&
 							params.resumedEachChild.node === nodeId &&
 							params.resumedEachChild.visit === visit
 						) {
-							consumedResumedEach = true
+							progress.consumedResumedEach = true
 							return {
 								itemIndex: params.resumedEachChild.itemIndex,
 								priorItems: params.resumedEachChild.priorItems,
@@ -1822,10 +1585,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					},
 					reserveSteps: (_activity, count) =>
 						Effect.sync(() => {
-							if (totalStepsBudget + count > MAX_AUTOMATION_RUN_STEPS) {
+							if (progress.totalStepsBudget + count > MAX_AUTOMATION_RUN_STEPS) {
 								return false
 							}
-							totalStepsBudget += count
+							progress.totalStepsBudget += count
 							return true
 						}),
 					...(outputStorage === undefined
@@ -1835,7 +1598,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									outputStorage.compact(id, output).pipe(
 										Effect.map((val) => {
 											if ("stored_output" in val) {
-												anyStoredOutputs = true
+												progress.anyStoredOutputs = true
 												return val.stored_output
 											}
 											return undefined
@@ -1852,7 +1615,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								finished_at: Math.max(startedAt, nowMs),
 							}
 							if (completed.stored_output !== undefined) {
-								anyStoredOutputs = true
+								progress.anyStoredOutputs = true
 							}
 							recordedSteps.push(completed)
 							const row = {
@@ -2080,7 +1843,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								if (pieced && (oldest !== undefined || limited)) {
 									const nowMs = yield* Clock.currentTimeMillis
 									yield* runStub.armDrive(agentTurnRingMs(nowMs - (oldest ?? nowMs)))
-									parkedForWait = true
+									progress.parkedForWait = true
 									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 								}
 								if (limited && oldest === undefined) {
@@ -2171,7 +1934,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								)
 								if (reply === undefined) {
 									yield* runStub.armDrive(agentTurnRingMs(nowMs - since))
-									parkedForWait = true
+									progress.parkedForWait = true
 									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 								}
 								if (reply.exit !== "done" || criteria === undefined) {
@@ -2479,7 +2242,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const compacted = yield* outputStorage.compact(step, completed.output)
 							const restored = yield* outputStorage.restore(compacted)
 							if ("stored_output" in compacted) {
-								anyStoredOutputs = true
+								progress.anyStoredOutputs = true
 							}
 							return {
 								...restored,
@@ -2542,7 +2305,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const compacted = yield* outputStorage.compact(id, result.output)
 							const restored = yield* outputStorage.restore(compacted)
 							if ("stored_output" in compacted) {
-								anyStoredOutputs = true
+								progress.anyStoredOutputs = true
 							}
 							return { ...result, ...restored }
 						}),
@@ -2587,7 +2350,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const compacted = yield* outputStorage.compact(id, result.output)
 							const restored = yield* outputStorage.restore(compacted)
 							if ("stored_output" in compacted) {
-								anyStoredOutputs = true
+								progress.anyStoredOutputs = true
 							}
 							return { ...result, ...restored }
 						}),
@@ -2686,7 +2449,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							if (outputStorage === undefined || stored_output === undefined) {
 								return { ...result, output }
 							}
-							anyStoredOutputs = true
+							progress.anyStoredOutputs = true
 							return { ...result, ...(yield* outputStorage.restore({ stored_output })) }
 						}),
 					resource: (nodeId, step, request) =>
@@ -2772,19 +2535,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const compacted = yield* outputStorage.compact(step, res.output)
 							const restored = yield* outputStorage.restore(compacted)
 							if ("stored_output" in compacted) {
-								anyStoredOutputs = true
+								progress.anyStoredOutputs = true
 							}
 							return { exit: res.exit, ...restored }
 						}),
 					wait: (id, request, visit, waitCtx) =>
 						Effect.gen(function* () {
 							if (
-								!consumedResumedWait &&
+								!progress.consumedResumedWait &&
 								params.resumedWait !== undefined &&
 								params.resumedWait.node === id &&
 								params.resumedWait.visit === visit
 							) {
-								consumedResumedWait = true
+								progress.consumedResumedWait = true
 								return params.resumedWait.resolution
 							}
 							const nowMs = yield* Clock.currentTimeMillis
@@ -2833,7 +2596,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									automation_id: params.automationId,
 								})
 							}
-							parkedForWait = true
+							progress.parkedForWait = true
 							return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 						}),
 					child: (id, request, _position, mode, childCtx) =>
@@ -2842,12 +2605,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const visitNum = childCtx?.visit ?? 1
 							if (
 								mode === undefined &&
-								!consumedResumedChild &&
+								!progress.consumedResumedChild &&
 								params.resumedChild !== undefined &&
 								params.resumedChild.node === nodeName &&
 								params.resumedChild.visit === visitNum
 							) {
-								consumedResumedChild = true
+								progress.consumedResumedChild = true
 								return { join: Effect.fromResult(params.resumedChild.result) }
 							}
 							yield* markInFlight
@@ -2939,18 +2702,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								deadlineAt: childDeadlineAt,
 							})
 							yield* prepared.forkWork()
-							parkedForWait = true
+							progress.parkedForWait = true
 							return { join: Effect.succeed({ [WORKFLOW_PARKED]: true } satisfies WorkflowParked) }
 						}),
 					parallelFork: (forkInput) =>
 						Effect.gen(function* () {
 							if (
-								!consumedResumedParallel &&
+								!progress.consumedResumedParallel &&
 								params.resumedParallel !== undefined &&
 								params.resumedParallel.node === forkInput.node &&
 								params.resumedParallel.visit === forkInput.visit
 							) {
-								consumedResumedParallel = true
+								progress.consumedResumedParallel = true
 								return params.resumedParallel.branches
 							}
 							yield* markInFlight
@@ -3271,7 +3034,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							for (const startBranch of deferredForks) {
 								yield* startBranch()
 							}
-							parkedForWait = true
+							progress.parkedForWait = true
 							return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 						}),
 				},
@@ -3280,13 +3043,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				hydratedInheritedSteps === undefined ? undefined : { inputs: hydratedInheritedSteps },
 			)
 
-			if (parkedForWait && outcome.kind === "waiting") {
+			if (progress.parkedForWait && outcome.kind === "waiting") {
 				return
 			}
 
 			const joinedBranchSteps = yield* readInlineBranchSteps(recordedSteps, recordedBranchSteps)
 			if (joinedBranchSteps.some((step) => step.stored_output !== undefined)) {
-				anyStoredOutputs = true
+				progress.anyStoredOutputs = true
 			}
 			const meteredSteps = [...recordedSteps, ...joinedBranchSteps]
 			const latestDetails = yield* runStub.getDetails()
@@ -3297,7 +3060,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					"cancelled",
 					{
 						public_status: "cancelled",
-						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
 					{ details: latestDetails },
@@ -3333,7 +3096,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						{
 							public_status: "failed",
 							error: { type: opened.error_type, message: opened.message },
-							...(anyStoredOutputs ? { stored_outputs: true } : {}),
+							...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
 						},
 						opened.message,
 						{
@@ -3351,7 +3114,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						public_status: "started",
 						session_id: opened.session_id,
 						agent: opened.agent,
-						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
 					{ steps: meteredSteps },
@@ -3367,7 +3130,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					{
 						public_status: "succeeded",
 						...(outcome.result === undefined ? {} : { result: outcome.result }),
-						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
 					{ steps: meteredSteps, details: latestDetails },
@@ -3382,7 +3145,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					"skipped",
 					{
 						public_status: "skipped",
-						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
 					{ steps: meteredSteps },
@@ -3404,7 +3167,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				{
 					public_status: "failed",
 					error: failureError,
-					...(anyStoredOutputs ? { stored_outputs: true } : {}),
+					...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
 				},
 				failureError.message,
 				{
