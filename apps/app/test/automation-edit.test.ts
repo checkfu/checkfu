@@ -107,6 +107,42 @@ it("links a follow-up Automation to its creating Session", async () => {
 	}
 })
 
+it("leads from the list to the last run of an Automation when it failed", async () => {
+	const lastRun = (outcome: string) => ({
+		id: "arun_auto_1_7",
+		run: 7,
+		outcome,
+		ended_at: "2026-01-06T09:00:00.000Z",
+	})
+	stubApi(({ path }) =>
+		path.startsWith("/v1/automations?")
+			? {
+					body: {
+						data: [
+							{ ...automation, last_run: lastRun("failed") },
+							{
+								...automation,
+								id: "auto_2",
+								name: "Weekly review",
+								last_run: lastRun("succeeded"),
+							},
+							{ ...automation, id: "auto_3", name: "Never run" },
+						],
+						next_page: null,
+					},
+				}
+			: scopeFixture,
+	)
+	const page = await mountInventory("/automations")
+	try {
+		const failed = await page.findByRole("link", { name: "Last run failed" })
+		expect(failed.getAttribute("href")).toBe("/automations/auto_1/runs/7")
+		expect(failed.closest("tr")?.textContent).toContain("Morning report")
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("continues through sparse Automation inventory pages to the scheduled row", async () => {
 	const next = "cursor with /+"
 	const last = "older cursor"

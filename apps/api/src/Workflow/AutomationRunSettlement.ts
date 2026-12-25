@@ -1,17 +1,22 @@
 import {
+	INTERNAL_STATS_CURSOR_KEY,
+	branchesOf,
 	nodeVisitKey,
-	patchAutomationStats,
+	parseAutomationStats,
 	parseRunTrigger,
 	parseRunOutcome,
 	parseRunPosition,
+	parseRunProgress,
+	withEndedRun,
 } from "./AutomationRunRecords.ts"
-import { AutomationId, addRunUsage } from "@checkfu/domain/Automation"
+import { AutomationId } from "@checkfu/domain/Automation"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import { isObjectUpdating } from "../Placement.ts"
 import type { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type {
@@ -43,6 +48,12 @@ interface EndedRun {
 	readonly isInlineBranch: boolean
 	readonly status: AutomationRunFinish["status"]
 	readonly outcome: StoredRunOutcome
+}
+
+// Reads no other object: a path out of reach must not keep a run from ending.
+const stepsKnown = (progressJson: string): ReadonlyArray<AutomationRunStep> => {
+	const { steps, branch_steps = {} } = parseRunProgress(progressJson)
+	return [...steps, ...branchesOf(steps).flatMap((id) => branch_steps[id] ?? [])]
 }
 
 /** Ends a run, and tells everything that follows its end. */
@@ -110,7 +121,9 @@ export const makeRunSettlement = ({
 					yield* autoStub.setSessionCursor(cursorKey, JSON.stringify(position))
 				}
 			}
-			const meteredSteps = metaOptions?.steps
+			const meteredSteps = params.isInlineBranch
+				? undefined
+				: (metaOptions?.steps ?? stepsKnown(details.progress_json))
 			const settlement: AutomationRunSettlement = {
 				public_status: publicStatus,
 				...(meteredSteps === undefined
@@ -163,27 +176,31 @@ export const makeRunSettlement = ({
 			),
 		)
 
+	// An object of v0.0.9 has marked the run finished by now, and its upgrade marks finished runs
+	// counted, so a settlement repeated after the upgrade does not count this one again.
+	const countRunV009 = (run: EndedRun, settlement: AutomationRunSettlement) =>
+		Effect.gen(function* () {
+			const automation = automations.forAutomation(run.automationId)
+			const stats = parseAutomationStats(
+				yield* automation.getPollingCursor(INTERNAL_STATS_CURSOR_KEY),
+			)
+			yield* automation.setPollingCursor(
+				INTERNAL_STATS_CURSOR_KEY,
+				JSON.stringify({
+					...withEndedRun(stats, settlement),
+					last_run_at: Math.max(stats.last_run_at ?? 0, run.createdAt),
+				}),
+			)
+		})
+
 	// Each step can be repeated: a slot is released once, and events and joins are named by the run.
 	const deliverSettlement = (run: EndedRun, settlement: AutomationRunSettlement) =>
 		Effect.gen(function* () {
-			const { public_status: publicStatus, pause_reason: pauseReason, usage } = settlement
+			const { public_status: publicStatus, pause_reason: pauseReason } = settlement
 			const { outcome } = run
 			if (!run.isInlineBranch) {
 				const autoStub = automations.forAutomation(run.automationId)
-				// An object still on the release before this one answers nothing. A run that pauses it is
-				// settled again until it is new, so its steps are left out instead of counted each time.
-				const released: boolean | undefined = yield* autoStub.releaseRun(run.runId, run.status)
-				const counts = publicStatus === "started" || publicStatus === "skipped"
-				if ((released ?? pauseReason === undefined) && (usage !== undefined || counts)) {
-					yield* patchAutomationStats(autoStub, (cur) => ({
-						...cur,
-						started_count: cur.started_count + (publicStatus === "started" ? 1 : 0),
-						skipped_count: cur.skipped_count + (publicStatus === "skipped" ? 1 : 0),
-						...(usage === undefined
-							? {}
-							: { workflow_usage: addRunUsage(cur.workflow_usage, usage) }),
-					}))
-				}
+				yield* autoStub.releaseRun(run.runId, run.status)
 				// A run that ended by opening its last session ends as that session's first turn does.
 				if (publicStatus !== "started" && publicStatus !== "skipped") {
 					yield* autoStub.recordRunEnd(run.runId, publicStatus)
@@ -248,6 +265,14 @@ export const makeRunSettlement = ({
 					occurredAt: yield* Clock.currentTimeMillis,
 					automationId: run.automationId,
 				})
+				yield* automations
+					.forAutomation(run.automationId)
+					.countRun(run.runId, settlement)
+					.pipe(
+						Effect.catchDefect((defect) =>
+							isObjectUpdating(defect) ? countRunV009(run, settlement) : Effect.die(defect),
+						),
+					)
 			}
 		})
 

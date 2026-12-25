@@ -399,14 +399,14 @@ const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
 
 const DISK_FULL_NOTICE =
-	"Note: the machine's disk has no room left, so the workspace cannot be saved. Delete files that are not needed, such as build output, caches or downloads. The workspace is saved again once there is room."
+	"Note: the machine cannot write to /tmp, usually because its disk has no room left, and the workspace cannot be saved until it can. Delete files that are not needed, such as build output, caches or downloads."
 
 const HISTORY_FAILING_NOTICE = (count: number): string =>
 	`Note: the last ${count} saves of this workspace could not be committed to its history, so its files, restores and forks show an older save. Tell the user if their changes need to be kept.`
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const MACHINE_UNREACHABLE =
-	"The session's machine stopped answering during this call and could not be reached again. Try the call again; the workspace is restored from its last save if the machine was replaced."
+	"The session's machine stopped answering during this call and could not be reached again. The call may or may not have run: check the files before you run it again. The workspace is restored from its last save if the machine was replaced."
 // How long a call whose machine went away waits before each new look for it, such as while its host restarts. The
 // looks stop once the time spent looking reaches what these add up to, so a look that itself waits long is made once.
 const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
@@ -1429,7 +1429,7 @@ export const makeWorkspaceMachine = (options: {
 			) {
 				await commitCommand(ranIn)
 			}
-			const { timedOut, cut, killed, diskFull } = commandReport(exitCode, stderr)
+			const { timedOut, cut, killed, diskFull, problem } = commandReport(exitCode, stderr)
 			const text = [
 				...(stdout.trimEnd() === "" ? [] : [stdout.trimEnd()]),
 				...(interrupted()
@@ -1439,8 +1439,12 @@ export const makeWorkspaceMachine = (options: {
 						: exitCode === 0
 							? []
 							: killed
-								? ["[Exit code 137: killed, usually because the machine ran out of memory.]"]
-								: [`[Exit code ${exitCode}.]`]),
+								? [
+										diskFull
+											? "[Exit code 137: killed.]"
+											: "[Exit code 137: killed, usually because the machine ran out of memory.]",
+									]
+								: [...(problem === "" ? [] : [problem]), `[Exit code ${exitCode}.]`]),
 			].join("\n")
 			const notice =
 				settings.internal === true || interrupted()

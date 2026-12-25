@@ -17,7 +17,7 @@ import { serve } from "../src/SelfHosted/Serve.ts"
  * A docker whose containers are files. `docker run` of a name with a `stuck-` file makes the
  * container and never returns, also not on SIGTERM; `docker rm` of it fails. With a `conflict`
  * file, Docker holds a name that `docker inspect` does not show yet. With a `down` file, every
- * command fails with the text in it, as when Docker does not run.
+ * command fails with the text in it, as when Docker does not run; with a `lost` file, only `exec` does.
  */
 const FAKE_DOCKER = `#!/bin/sh
 cd "$(dirname "$0")" || exit 1
@@ -44,6 +44,7 @@ run)
 		while :; do sleep 0.1; done
 	fi ;;
 exec)
+	[ -e lost ] && echo "$(cat lost)" >&2 && exit 1
 	[ -e "made-$2" ] || { echo "Error response from daemon: No such container: $2" >&2; exit 1; } ;;
 rm)
 	[ -e "stuck-$last" ] && exit 1
@@ -261,6 +262,24 @@ describe("a Docker command that does not return", () => {
 				machines.exec("ses_a", { argv: ["true"], cwd: null, env: {}, stdin: undefined }),
 			)
 			expect(failure.message).toBe(`Docker does not answer on the runner's machine: ${said}`)
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live("says that a command may have run when Docker went away only while it ran", () =>
+		Effect.gen(function* () {
+			writeFileSync(file("lost"), "error during connect: EOF")
+			const machines = yield* makeMachines
+			yield* machines.start("ses_a")
+			const ran = yield* machines.exec("ses_a", {
+				argv: ["true"],
+				cwd: null,
+				env: {},
+				stdin: undefined,
+			})
+			expect(ran.exitCode).toBe(1)
+			expect(new TextDecoder().decode(ran.stderr)).toBe(
+				"error during connect: EOF\n\nThe command may or may not have run.\n",
+			)
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 

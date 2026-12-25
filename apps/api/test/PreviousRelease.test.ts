@@ -2,7 +2,9 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AutomationId, automationRunId } from "@checkfu/domain/Automation"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RpcCallError } from "alchemy/Rpc"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { describe, expect, it } from "vitest"
@@ -33,6 +35,8 @@ const answers = <A>(value: unknown) => value as A
 
 const without = <A extends object>(value: A, ...keys: ReadonlyArray<string>): A =>
 	answers(Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key))))
+
+const WORKSPACE_SETTINGS = ["queue_when_full", "default_model", "default_fast_model"]
 
 const CACHED = ["cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens"]
 
@@ -91,6 +95,7 @@ const liveAutomations = (
 					...lacking([
 						"archive",
 						"changeDraft",
+						"countRun",
 						"dispatchPlatform",
 						"dispatchProduced",
 						"forgetRunInput",
@@ -179,6 +184,28 @@ const liveAutomations = (
 
 const previousTenants = (client: TenantClient["Service"]): TenantClient["Service"] => ({
 	...client,
+	directory: {
+		...client.directory,
+		ensureDefaultWorkspace: () =>
+			Effect.map(client.directory.ensureDefaultWorkspace(), (row) =>
+				without(row, ...WORKSPACE_SETTINGS),
+			),
+		getWorkspace: (id) =>
+			Effect.map(client.directory.getWorkspace(id), (row) =>
+				row === null ? null : without(row, ...WORKSPACE_SETTINGS),
+			),
+		updateWorkspace: ({ limits, ...input }) =>
+			Effect.map(
+				client.directory.updateWorkspace({
+					...without(input, ...WORKSPACE_SETTINGS),
+					...(limits === undefined ? {} : { limits: without(limits, "when_full") }),
+				}),
+				(update) =>
+					update.ok
+						? { ...update, workspace: without(update.workspace, ...WORKSPACE_SETTINGS) }
+						: update,
+			),
+	},
 	forTenant: (id) => {
 		const object = client.forTenant(id)
 		return {
@@ -202,6 +229,10 @@ const previousSessions = (client: SessionClient["Service"]): SessionClient["Serv
 		const object = client.forSession(id)
 		return {
 			...object,
+			listScheduledInputs: () =>
+				Effect.map(object.listScheduledInputs(), (rows) =>
+					rows.map((row) => without(row, "repeat")),
+				),
 			getUsageSummary: () =>
 				Effect.map(object.getUsageSummary(), (usage) => without(usage, ...CACHED)),
 			listModelRequests: (input) =>
@@ -244,6 +275,8 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			readonly startRun: (
 				automationId: string,
 			) => ReturnType<AutomationRunExecutor["Service"]["startRun"]>
+			/** rings a run object's alarm as if it were this time */
+			readonly ring: (run: string, at: number) => Effect.Effect<void>
 			/** puts these objects, and no others, on the previous release when that is the one tested */
 			readonly lag: (objects: Lagging) => void
 		}) => Effect.Effect<void, never, never>,
@@ -297,6 +330,8 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 								workspace_id: DEFAULT_WORKSPACE_ID,
 								trigger_type: "manual",
 							}),
+						ring: (run, at) =>
+							Effect.promise(() => automationClient.fireRunAlarm(run, at).catch(() => undefined)),
 						lag: (objects) => {
 							lagging = previous ? objects : {}
 						},
@@ -565,6 +600,62 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		)
 	})
 
+	it("counts a run once and tells of its end once, before and after its Automation updates", async () => {
+		await withApi(({ send, stored, startRun, ring, lag }) =>
+			Effect.gen(function* () {
+				const hook = yield* send("POST", "/v1/webhooks", {
+					url: "https://hooks.example.com/runs",
+					event_types: ["automation_run.succeeded"],
+				})
+				const child = yield* send("POST", "/v1/automations", {
+					name: "Child",
+					start: "done",
+					nodes: { done: { type: "end", result: "Done" } },
+				})
+				const parent = yield* send("POST", "/v1/automations", {
+					name: "Parent",
+					start: "sub",
+					nodes: {
+						sub: {
+							type: "run",
+							automation_id: child.body.id,
+							timeout: 3600,
+							then: { out: "after", error: null },
+						},
+						after: { type: "end", result: "Child ended" },
+					},
+				})
+				lag({ automations: true })
+				expect((yield* startRun(parent.body.id)).status).toBe("started")
+				const runs = [parent.body.id, child.body.id].map((id) =>
+					automationRunId(AutomationId.make(id), 1),
+				)
+				for (const run of runs) {
+					yield* until(statusOf(stored, run), (now) => now === "completed")
+				}
+				const counted = Effect.forEach([parent.body.id, child.body.id], (id) =>
+					Effect.map(
+						readAutomationStats(stored.forAutomation(id)),
+						({ workflow_usage }) => workflow_usage?.metered_runs,
+					),
+				)
+				yield* until(counted, (runs) => runs.every((count) => count === 1))
+				lag({})
+				const now = yield* Clock.currentTimeMillis
+				for (const hours of [1, 2]) {
+					for (const run of runs) {
+						yield* ring(run, now + hours * 3_600_000)
+					}
+				}
+				expect(yield* counted).toEqual([1, 1])
+				const { last_run_at } = yield* readAutomationStats(stored.forAutomation(parent.body.id))
+				expect(last_run_at).not.toBeNull()
+				const deliveries = yield* send("GET", `/v1/webhooks/${hook.body.id}/deliveries`)
+				expect(deliveries.body.data).toHaveLength(2)
+			}),
+		)
+	})
+
 	it("counts the steps of a run that ended", async () => {
 		await withApi(({ send, stored, startRun, lag }) =>
 			Effect.gen(function* () {
@@ -630,6 +721,53 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				const session = yield* createIdleSession(fetch)
 				const usage = yield* send("GET", `/v1/sessions/${session.id}/usage`)
 				expect([usage.status, usage.body.recorded_usage.cache_read_input_tokens]).toEqual([200, 0])
+			}),
+		)
+	})
+
+	it("lists a message that a session holds for later", async () => {
+		await withApi(({ fetch, send }) =>
+			Effect.gen(function* () {
+				const session = yield* createIdleSession(fetch)
+				const later = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 }))
+				const sent = yield* send("POST", `/v1/sessions/${session.id}/events`, {
+					events: [
+						{
+							type: "user.message",
+							content: [{ type: "text", text: "Plan the day." }],
+							scheduled_for: later,
+						},
+					],
+				})
+				expect(sent.status).toBe(200)
+				const listed = yield* send("GET", `/v1/sessions/${session.id}/inputs`)
+				expect(listed.status).toBe(200)
+				expect(listed.body.data).toMatchObject([{ turn: null, scheduled_for: later }])
+				expect(listed.body.data[0]).not.toHaveProperty("repeat")
+			}),
+		)
+	})
+
+	it.each([
+		{ default_model: { id: "openai/gpt-4o-mini" } },
+		{ default_fast_model: { id: "openai/gpt-4o-mini" } },
+		{ default_model: null },
+		{ limits: { when_full: "queue" } },
+	])("saves a workspace's %o, or asks to try again", async (setting) => {
+		await withApi(({ send }) =>
+			Effect.gen(function* () {
+				const path = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+				const saved = yield* send("POST", path, setting)
+				if (release === "the previous") {
+					expect([saved.status, saved.retry]).toEqual([503, "true"])
+				} else {
+					expect(saved.status).toBe(200)
+					expect(saved.body).toMatchObject(setting)
+				}
+				const known = { name: "Main", limits: { max_running_sessions: 3 } }
+				const other = yield* send("POST", path, known)
+				expect(other.status).toBe(200)
+				expect(other.body).toMatchObject(known)
 			}),
 		)
 	})
