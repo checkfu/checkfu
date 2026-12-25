@@ -38,7 +38,10 @@ const SetRow = Schema.Struct({
 })
 export type EvalSetRow = typeof SetRow.Type
 
-const Grader = Schema.Struct({ type: Schema.String })
+const Grader = Schema.Struct({
+	type: Schema.String,
+	rubric: Schema.optionalKey(Schema.String),
+})
 const EvalSet = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
@@ -52,6 +55,7 @@ const EvalSet = Schema.Struct({
 	),
 	graders: Schema.Array(Grader),
 })
+export type EvalSet = typeof EvalSet.Type
 
 const Version = {
 	agent_version: Schema.Finite,

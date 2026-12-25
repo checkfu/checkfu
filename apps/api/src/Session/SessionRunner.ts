@@ -7,7 +7,6 @@ import {
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { ADMISSION_WAIT_MS, MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -45,6 +44,7 @@ import {
 } from "@checkfu/pi/session-protocol"
 import type {
 	ContextChange,
+	PublishedTurn,
 	RunVerification,
 	RunVerifyStep,
 	TurnOutput,
@@ -133,10 +133,11 @@ import {
 	decodeSessionExtendedContext,
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
+	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
-import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
+import { MAX_EVENT_PAGE_LIMIT, queuedInputEventId } from "./SessionStore.ts"
 import type {
 	EndTurnSegmentInput,
 	SessionEventRow,
@@ -468,8 +469,12 @@ export interface SessionRunnerService {
 	) => Effect.Effect<void>
 	/** Starts the turn of a session waiting for a running slot once the workspace has one for it; true when it no longer waits. */
 	readonly admitQueued: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<boolean>
-	/** Drops the messages of a session whose wait in the admission queue ran out. */
-	readonly expireAdmission: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<void>
+	/** Drops the messages whose hour in the admission queue ended; the session keeps its place for the others. */
+	readonly expireAdmission: (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+		nowMs: number,
+	) => Effect.Effect<void>
 	/** Answers every call of the waiting turn whose answer is overdue as unanswered. */
 	readonly expireUnansweredActions: (
 		sessionId: SessionId,
@@ -1193,17 +1198,111 @@ export const makeSessionRunner = Effect.gen(function* () {
 				).pipe(Effect.asVoid)
 	}
 
+	const StoredUserMessagePayload = Schema.fromJsonString(
+		Schema.Struct({
+			content: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						type: Schema.String,
+						text: Schema.optionalKey(Schema.String),
+					}),
+				),
+			),
+			images: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						file_id: Schema.String,
+						media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
+					}),
+				),
+			),
+		}),
+	)
+	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
+	const decodeStoredActor = Schema.decodeUnknownOption(
+		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
+	)
+
+	const readTurnMessages = (
+		stub: ReturnType<typeof sessions.forSession>,
+		turn: number,
+	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
+		Effect.gen(function* () {
+			const page = yield* stub
+				.readTurnEvents(turn, ["user.message"])
+				.pipe(Effect.catchDefect(() => Effect.succeed([])))
+			const messages: Array<QueuedTurnMessage> = []
+			for (const row of page) {
+				if (row.type !== "user.message") {
+					continue
+				}
+				const decoded = decodeStoredUserMessagePayload(row.payloadJson)
+				if (Option.isNone(decoded)) {
+					continue
+				}
+				const text = (decoded.value.content ?? [])
+					.filter((block) => block.type === "text" && block.text !== undefined)
+					.map((block) => block.text ?? "")
+					.join("\n")
+				messages.push({
+					event_id: row.eventId,
+					text,
+					images: decoded.value.images ?? [],
+				})
+			}
+			return messages
+		})
+
+	/** The turn's messages. Only the object that started the turn has them in memory; a later one reads its log. */
+	const turnInputs = (
+		sessionId: SessionId,
+		turn: number,
+	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
+		Effect.gen(function* () {
+			const key = `${sessionId}:${turn}`
+			const known = activeTurnInputs.get(key)
+			if (known !== undefined && known.length > 0) {
+				return known
+			}
+			const stored = yield* readTurnMessages(sessions.forSession(sessionId), turn)
+			activeTurnInputs.set(key, stored)
+			return stored
+		})
+
+	/** Turns stored without what the user asked read it from the log, within what a session retains. */
+	const withUserText = (
+		sessionId: SessionId,
+		published: ReadonlyArray<PublishedTurn>,
+	): Effect.Effect<ReadonlyArray<PublishedTurn>> =>
+		published.every(({ user }) => user !== "")
+			? Effect.succeed(published)
+			: Effect.reduce(
+					published,
+					(): ReadonlyArray<PublishedTurn> => [],
+					(kept, { turn, user, assistant }) =>
+						Effect.gen(function* () {
+							const asked =
+								user === ""
+									? (yield* readTurnMessages(sessions.forSession(sessionId), turn)).map(
+											({ text }) => text,
+										)
+									: [user]
+							return retainPublishedTurn(kept, turn, asked, assistant)
+						}),
+				)
+
 	const executeTurn = (
 		sessionId: SessionId,
 		turn: number,
 		segment: number,
-		batch: ReadonlyArray<QueuedTurnMessage>,
+		started: ReadonlyArray<QueuedTurnMessage> | null,
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
 		freshDispatch = false,
 		openedBy?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
+			const batch = started ?? (yield* turnInputs(sessionId, turn))
 			const setup = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
@@ -1366,7 +1465,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(runtime === undefined ? {} : { runtime }),
 				...(runtime === undefined && ext.seed_published !== true
 					? {}
-					: { published: ext.published ?? [] }),
+					: { published: yield* withUserText(sessionId, ext.published ?? []) }),
 				...(isFreshDispatch ? { fresh_dispatch: true as const } : {}),
 				...(ext.output_contracts?.[String(turn)] === undefined
 					? {}
@@ -1614,6 +1713,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					})
 					const steerPrefix = `${turnOperationId(turn)}:steer:`
+					const lateInputs = reply.late_steers?.map((steer) =>
+						steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
+					)
 					const end = yield* endSegment(sessionId, workspaceId, {
 						turn,
 						segment,
@@ -1625,15 +1727,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 								reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
 									? reply.stop_reason.type
 									: "end_turn",
-							input: (activeTurnInputs.get(`${sessionId}:${turn}`) ?? []).map((m) => m.text),
+							input: (yield* turnInputs(sessionId, turn))
+								.filter(({ event_id }) => lateInputs?.includes(event_id) !== true)
+								.map((m) => m.text),
 							text: reply.text,
-							...(reply.late_steers === undefined
-								? {}
-								: {
-										lateInputs: reply.late_steers.map((steer) =>
-											steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
-										),
-									}),
+							...(lateInputs === undefined ? {} : { lateInputs }),
 							...(reply.output === undefined ? {} : { output: reply.output }),
 							...(reply.verification === undefined ? {} : { verification: reply.verification }),
 							...(reply.timing === undefined ? {} : { timing: reply.timing }),
@@ -1657,15 +1755,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 		sessionId: SessionId,
 		turn: number,
 		segment: number,
-		batch: ReadonlyArray<QueuedTurnMessage>,
+		started: ReadonlyArray<QueuedTurnMessage> | null,
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
 		freshDispatch = false,
 		openedBy?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			if (batch.length > 0) {
-				activeTurnInputs.set(`${sessionId}:${turn}`, batch)
+			if (started !== null) {
+				activeTurnInputs.set(`${sessionId}:${turn}`, started)
 			}
 			const startedAt = yield* Clock.currentTimeMillis
 			const holder: TurnFiberHolder = { fiber: undefined }
@@ -1673,7 +1771,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				turn,
 				segment,
-				batch,
+				started,
 				existingRequestId,
 				preloadedReads,
 				freshDispatch,
@@ -1690,61 +1788,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const fiber = yield* forkBackground(work, scope)
 			holder.fiber = fiber
 			activeTurnEntries.set(sessionId, { fiber, startedAt })
-		})
-
-	const StoredUserMessagePayload = Schema.fromJsonString(
-		Schema.Struct({
-			content: Schema.optionalKey(
-				Schema.Array(
-					Schema.Struct({
-						type: Schema.String,
-						text: Schema.optionalKey(Schema.String),
-					}),
-				),
-			),
-			images: Schema.optionalKey(
-				Schema.Array(
-					Schema.Struct({
-						file_id: Schema.String,
-						media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
-					}),
-				),
-			),
-		}),
-	)
-	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
-	const decodeStoredActor = Schema.decodeUnknownOption(
-		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
-	)
-
-	const readTurnMessages = (
-		stub: ReturnType<typeof sessions.forSession>,
-		turn: number,
-	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
-		Effect.gen(function* () {
-			const page = yield* stub
-				.readTurnEvents(turn, ["user.message"])
-				.pipe(Effect.catchDefect(() => Effect.succeed([])))
-			const messages: Array<QueuedTurnMessage> = []
-			for (const row of page) {
-				if (row.type !== "user.message") {
-					continue
-				}
-				const decoded = decodeStoredUserMessagePayload(row.payloadJson)
-				if (Option.isNone(decoded)) {
-					continue
-				}
-				const text = (decoded.value.content ?? [])
-					.filter((block) => block.type === "text" && block.text !== undefined)
-					.map((block) => block.text ?? "")
-					.join("\n")
-				messages.push({
-					event_id: row.eventId,
-					text,
-					images: decoded.value.images ?? [],
-				})
-			}
-			return messages
 		})
 
 	const recoverSessionFromAlarm: SessionRunnerService["recoverSessionFromAlarm"] = (
@@ -1792,16 +1835,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 								segment = next
 							}
 						}
-						const cachedBatch = activeTurnInputs.get(`${sessionId}:${state.turn}`)
-						const batch =
-							cachedBatch !== undefined && cachedBatch.length > 0
-								? cachedBatch
-								: yield* readTurnMessages(stub, state.turn)
 						return {
 							kind: "resume" as const,
 							turn: state.turn,
 							segment,
-							batch,
 							existingRequestId: details.open_model_request_id,
 							stopped: details.interrupted ? runningTurnOf(snapshot) : stopped,
 						}
@@ -1824,7 +1861,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					sessionId,
 					action.turn,
 					action.segment,
-					action.batch,
+					null,
 					action.existingRequestId,
 				)
 				// The reply it left behind, if any, still ends the turn; nothing new is admitted into it.
@@ -1886,36 +1923,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return yield* drainPendingIntoTurn(sessionId, workspaceId, true)
 		})
 
-	const expireAdmission: SessionRunnerService["expireAdmission"] = (sessionId, workspaceId) =>
+	const expireAdmission: SessionRunnerService["expireAdmission"] = (
+		sessionId,
+		workspaceId,
+		nowMs,
+	) =>
 		withSessionLock(
 			sessionId,
 			Effect.gen(function* () {
-				const stub = sessions.forSession(sessionId)
-				const left = yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
-				const snapshot = yield* stub.getSnapshot()
-				if (!left || snapshot === null || snapshot.state.status !== "idle") {
-					return
+				if (!(yield* sessions.forSession(sessionId).dropLateInputs(nowMs))) {
+					yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
 				}
-				const dropped = yield* stub.clearPendingInputs()
-				const first = dropped[0]
-				if (first === undefined) {
-					return
-				}
-				const turn = snapshot.state.turn
-				yield* appendAndPublish(sessionId, {
-					eventId: submittedSessionEventId(sessionId, `admission-timeout:${first}`),
-					turn,
-					type: "session.error",
-					payload: {
-						type: "session.error",
-						turn,
-						error: {
-							type: ERROR_CODES.admissionTimeout,
-							message: `${dropped.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${dropped.join(", ")}.`,
-							retry_status: { type: "exhausted" },
-						},
-					},
-				})
 			}),
 		)
 
@@ -2421,6 +2439,28 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const nowMs = yield* Clock.currentTimeMillis
 					const eventId =
 						input.event_id ?? sessionEventId(input.session_id, `${nowMs}_${yield* nextUuid()}`)
+					// Asked ahead of every refusal, and of what a steer or a turn would do with the message again.
+					const taken = input.event_id === undefined ? null : yield* stub.findInput(eventId)
+					const alreadyTaken = (event: SessionEventRow, started: boolean) =>
+						Effect.gen(function* () {
+							if (runnerKey !== undefined && input.event_id !== undefined) {
+								yield* stub.claimIdempotency({
+									key_hash: runnerKey,
+									fingerprint: input.event_id,
+									result_json: JSON.stringify({ event, turn: event.turn, started }),
+								})
+							}
+							return {
+								result: { status: "ok" as const, event, turn: event.turn, started },
+								fork: null,
+							}
+						})
+					if (taken?.status === "dropped") {
+						return { result: { status: "terminated" as const }, fork: null }
+					}
+					if (taken?.status === "taken") {
+						return yield* alreadyTaken(taken.event, taken.event.turn <= snapshot.state.turn)
+					}
 					const eventPayload = {
 						type: "user.message",
 						content: input.blocks ?? [{ type: "text", text: input.text }],
@@ -2447,6 +2487,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 							true,
 							input.admission,
 						)
+						if (
+							taken !== null &&
+							(turnCtx.paused || (turnCtx.limited !== null && turnCtx.admission === null))
+						) {
+							return yield* alreadyTaken(taken.event, false)
+						}
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }
 						}
@@ -2464,12 +2510,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 							runningClaimSeq = turnCtx.runningClaimSeq
 						}
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
-						return { result: { status: "workspace_paused" as const }, fork: null }
+						return taken === null
+							? { result: { status: "workspace_paused" as const }, fork: null }
+							: yield* alreadyTaken(taken.event, false)
 					}
 					// A text message told to steer reaches the model before the running turn's next call, instead of
 					// waiting for the turn to end. Steered only once the harness admits it, so a refusal or failure queues it.
 					let steeredTurn: number | undefined
 					if (
+						taken === null &&
 						input.while_running === "steer" &&
 						input.output === undefined &&
 						input.verify === undefined &&
@@ -2518,26 +2567,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { result: refusalOf(submitted), fork: null }
 					}
 					if (submitted.status === "duplicate") {
-						if (runnerKey !== undefined && input.event_id !== undefined) {
-							yield* stub.claimIdempotency({
-								key_hash: runnerKey,
-								fingerprint: input.event_id,
-								result_json: JSON.stringify({
-									event: submitted.event,
-									turn: submitted.turn,
-									started: submitted.started,
-								}),
-							})
-						}
-						return {
-							result: {
-								status: "ok" as const,
-								event: submitted.event,
-								turn: submitted.turn,
-								started: submitted.started,
-							},
-							fork: null,
-						}
+						return yield* alreadyTaken(submitted.event, submitted.started)
 					}
 					const event = submitted.event
 					if (event === null) {
@@ -2560,7 +2590,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 									: { reason: "running_session_limit", position: admission.position }
 						if (queue?.reason === "running_session_limit") {
 							yield* appendAndPublish(input.session_id, {
-								eventId: submittedSessionEventId(input.session_id, `status-queued:${eventId}`),
+								eventId: queuedInputEventId(input.session_id, eventId),
 								// The turn it waits for has no events yet; a dropped message must not leave it one.
 								turn: snapshot.state.turn,
 								type: "session.status_queued",
@@ -2924,12 +2954,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}),
 			)
 			if (fork !== null) {
-				yield* forkTurnExecution(
-					sessionId,
-					fork.turn,
-					fork.segment,
-					activeTurnInputs.get(`${sessionId}:${fork.turn}`) ?? [],
-				)
+				yield* forkTurnExecution(sessionId, fork.turn, fork.segment, null)
 			}
 		})
 
@@ -3023,12 +3048,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}),
 			)
 			if (outcome.fork !== null) {
-				yield* forkTurnExecution(
-					input.session_id,
-					outcome.fork.turn,
-					outcome.fork.segment,
-					activeTurnInputs.get(`${input.session_id}:${outcome.fork.turn}`) ?? [],
-				)
+				yield* forkTurnExecution(input.session_id, outcome.fork.turn, outcome.fork.segment, null)
 			}
 			return outcome.result
 		})
@@ -3122,12 +3142,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}),
 			)
 			if (outcome.fork !== null) {
-				yield* forkTurnExecution(
-					input.session_id,
-					outcome.fork.turn,
-					outcome.fork.segment,
-					activeTurnInputs.get(`${input.session_id}:${outcome.fork.turn}`) ?? [],
-				)
+				yield* forkTurnExecution(input.session_id, outcome.fork.turn, outcome.fork.segment, null)
 			}
 			return outcome.result
 		})

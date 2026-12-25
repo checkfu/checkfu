@@ -338,9 +338,11 @@ const lateAdmissionRunner = () => {
 				Effect.suspend(() =>
 					runner === undefined ? Effect.succeed(false) : runner.admitQueued(sessionId, workspaceId),
 				),
-			expireAdmission: (sessionId, workspaceId) =>
+			expireAdmission: (sessionId, workspaceId, nowMs) =>
 				Effect.suspend(() =>
-					runner === undefined ? Effect.void : runner.expireAdmission(sessionId, workspaceId),
+					runner === undefined
+						? Effect.void
+						: runner.expireAdmission(sessionId, workspaceId, nowMs),
 				),
 		} satisfies Pick<SessionRunner["Service"], "admitQueued" | "expireAdmission">,
 		capture: <E, R>(layer: Layer.Layer<SessionRunner, E, R>) =>

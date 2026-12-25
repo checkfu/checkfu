@@ -2075,6 +2075,7 @@ ORDER BY 1 LIMIT ?`,
 		}
 	}
 
+	/** A session has one place, which lasts until its last message has waited its hour. */
 	const joinAdmissionQueue = (
 		workspaceId: string,
 		sessionId: string,
@@ -2082,7 +2083,7 @@ ORDER BY 1 LIMIT ?`,
 		expiresAt: number,
 	): TenantAdmissionPlace => {
 		sql.exec(
-			"INSERT OR IGNORE INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?)",
+			"INSERT INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)",
 			workspaceId,
 			sessionId,
 			nowMs,
