@@ -20,7 +20,12 @@ const secret = "signing-secret-of-attachments"
 const image = { id: "F1", name: "chart.png", mimetype: "image/png", filetype: "png", size: 100 }
 const report = { ...image, name: "report.pdf", mimetype: "application/pdf", filetype: "pdf" }
 
-const withFile = (ts: string, text: string, file: typeof image, subtype?: string) => {
+const withFile = (
+	ts: string,
+	text: string,
+	file: typeof image,
+	more: { readonly subtype?: string; readonly thread_ts?: string } = {},
+) => {
 	const delivery = JSON.parse(message(ts, "UONE", text))
 	delivery.event.files = [
 		{
@@ -30,9 +35,7 @@ const withFile = (ts: string, text: string, file: typeof image, subtype?: string
 			url_private_download: `https://files.slack.com/files-pri/${file.id}/${file.name}`,
 		},
 	]
-	return JSON.stringify(
-		subtype === undefined ? delivery : { ...delivery, event: { ...delivery.event, subtype } },
-	)
+	return JSON.stringify({ ...delivery, event: { ...delivery.event, ...more } })
 }
 
 const openChannel = (world: World) =>
@@ -78,6 +81,11 @@ const openChannel = (world: World) =>
 afterEach(() => vi.restoreAllMocks())
 
 const unread = "It could not be read from the channel.]"
+const late = "It could not be prepared in time.]"
+const forward = (ms: number) => {
+	const now = Date.now
+	vi.spyOn(Date, "now").mockImplementation(() => now() + ms)
+}
 
 it(
 	"tells the agent of an image it cannot read, with or without a text beside it",
@@ -98,19 +106,23 @@ it(
 )
 
 it.each([
-	{ kind: "image", file: image, facts: "chart.png, image/png" },
-	{ kind: "document", file: report, facts: "report.pdf, application/pdf" },
+	{ kind: "image", fails: "is not ready", file: image, facts: "chart.png, image/png" },
+	{ kind: "document", fails: "is not ready", file: report, facts: "report.pdf, application/pdf" },
+	{ kind: "image", fails: "breaks", file: image, facts: "chart.png, image/png" },
+	{ kind: "document", fails: "breaks", file: report, facts: "report.pdf, application/pdf" },
 ])(
-	"delivers a message without its $kind once that could not be read for two minutes",
+	"delivers a message without its $kind once reading that $fails for two minutes",
 	{ timeout: 90_000 },
-	({ file, facts }) =>
+	({ file, facts, fails }) =>
 		inWorld((world) =>
 			Effect.gen(function* () {
 				const { heard, replied, deliver } = yield* openChannel(world)
 				let reads = 0
-				world.attachments.read = Effect.sync(() => {
+				world.attachments.read = Effect.suspend(() => {
 					reads += 1
-					return { status: "retry" }
+					return fails === "breaks"
+						? Effect.die(new Error("The object restarted."))
+						: Effect.succeed({ status: "retry" as const })
 				})
 				yield* deliver(withFile("1760000001.000001", "Please read this", file))
 				yield* world.host.fire.pipe(
@@ -122,11 +134,74 @@ it.each([
 				)
 				expect(reads).toBeGreaterThan(1)
 				expect(yield* heard).toEqual([])
-				const now = Date.now
-				vi.spyOn(Date, "now").mockImplementation(() => now() + 2 * 60_000)
+				forward(2 * 60_000)
 				yield* replied(1)
 				expect(yield* heard).toEqual([
-					`Please read this\n[Attachment not delivered: ${facts}, 100 B. ${unread}`,
+					`Please read this\n[Attachment not delivered: ${facts}, 100 B. ${late}`,
+				])
+			}),
+		),
+)
+
+it.each([
+	{ kind: "image", file: image, attached: "Second" },
+	{
+		kind: "document",
+		file: report,
+		attached: "Second\n[Attachment: /mnt/session/uploads/report.pdf, application/pdf, 100 B]",
+	},
+])(
+	"reads the $kind of a message again after one failure, however long that message waited in line",
+	{ timeout: 90_000 },
+	({ file, attached }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				let reads = 0
+				let failures = Infinity
+				world.attachments.read = Effect.sync(() => {
+					reads += 1
+					failures -= 1
+					return failures >= 0
+						? { status: "retry" as const }
+						: { status: "downloaded" as const, bytes: new Uint8Array(100) }
+				})
+				yield* deliver(withFile("1760000001.000001", "First", image))
+				yield* deliver(
+					withFile("1760000001.000002", "Second", file, { thread_ts: "1760000001.000001" }),
+				)
+				yield* world.host.fire.pipe(
+					Effect.repeat({
+						times: 100,
+						schedule: Schedule.spaced("100 millis"),
+						until: () => reads > 1,
+					}),
+				)
+				// The last read of the first message, then the first of the second.
+				failures = 2
+				forward(3 * 60_000)
+				yield* replied(2)
+				expect(yield* heard).toEqual([
+					`First\n[Attachment not delivered: chart.png, image/png, 100 B. ${late}`,
+					attached,
+				])
+			}),
+		),
+)
+
+it(
+	"delivers a message without its image when the message itself is about to expire",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				world.attachments.read = Effect.succeed({ status: "retry" })
+				yield* deliver(withFile("1760000001.000001", "Waited", image))
+				forward(9.5 * 60_000)
+				yield* replied(1)
+				expect(yield* heard).toEqual([
+					`Waited\n[Attachment not delivered: chart.png, image/png, 100 B. ${late}`,
 				])
 			}),
 		),
@@ -136,7 +211,7 @@ it("skips an upload that Slack marks file_share", { timeout: 90_000 }, () =>
 	inWorld((world) =>
 		Effect.gen(function* () {
 			const { heard, replied, deliver } = yield* openChannel(world)
-			yield* deliver(withFile("1760000001.000001", "Uploaded", image, "file_share"))
+			yield* deliver(withFile("1760000001.000001", "Uploaded", image, { subtype: "file_share" }))
 			yield* deliver(withFile("1760000001.000002", "Attached", image))
 			yield* replied(1)
 			expect(yield* heard).toEqual([expect.stringContaining("Attached")])
