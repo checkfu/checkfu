@@ -553,12 +553,8 @@ const errorResponse = (
 		),
 	)
 
-const unauthorizedResponse = errorResponse(
-	401,
-	"authentication_error",
-	"Invalid or missing API key.",
-	{ "www-authenticate": "Bearer" },
-)
+const unauthorizedResponse = (message: string) =>
+	errorResponse(401, "authentication_error", message, { "www-authenticate": "Bearer" })
 
 const MCP_ENVELOPE_BYTES = 64 * 1024
 
@@ -666,13 +662,17 @@ const admission = <E, R>(
 			return yield* app
 		}
 		const api = yield* ApiBinding
+		if (!hasCredential(request.headers)) {
+			return yield* unauthorizedResponse(
+				"No API key was sent. Send it as Authorization: Bearer <key> or in the x-api-key header.",
+			)
+		}
 		if (
-			!hasCredential(request.headers) ||
 			Object.values(credentialHeaders(request.headers)).some((value) =>
 				/^(?:Bearer\s+)?cfoa_[rw]_/iu.test(value),
 			)
 		) {
-			return yield* unauthorizedResponse
+			return yield* unauthorizedResponse("Invalid or missing API key.")
 		}
 		const verdict = yield* Effect.tryPromise({
 			try: async (signal): Promise<CredentialVerdict> => {
@@ -704,7 +704,7 @@ const admission = <E, R>(
 			Effect.interruptible,
 		)
 		if (verdict.kind === "rejected") {
-			return yield* unauthorizedResponse
+			return yield* unauthorizedResponse("Invalid or missing API key.")
 		}
 		if (verdict.kind === "client_error") {
 			return yield* errorResponse(
