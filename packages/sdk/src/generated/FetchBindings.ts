@@ -3183,7 +3183,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
+	/** Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
 	update(
 		channelId: PromiseOperationTypes["inboundChannels.update"]["path"]["channel_id"],
 		params: PromiseOperationTypes["inboundChannels.update"]["body"],
@@ -14379,6 +14379,8 @@ export interface PromiseOperationTypes {
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 				| { readonly type: "linked" }
 				| undefined
+			readonly sender_vaults?: { readonly type: "create" } | null | undefined
+			readonly connection_requests?: { readonly type: "reply" } | null | undefined
 			readonly credential?:
 				| { readonly vault_id: string; readonly credential_id: string }
 				| undefined

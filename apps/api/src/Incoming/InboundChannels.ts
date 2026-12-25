@@ -77,6 +77,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
+import * as Struct from "effect/Struct"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
@@ -722,15 +723,33 @@ const channelSource = (binding: Binding) =>
 
 const boundedId = (value: string) => value.length > 0 && value.length <= 512
 
-const channelSenders = ({
-	senders,
-	sender_vaults,
-	connection_requests,
-}: Pick<ChannelInput, "senders" | "sender_vaults" | "connection_requests">) => ({
+type SenderSettings = Pick<ChannelInput, "senders" | "sender_vaults" | "connection_requests">
+
+const channelSenders = ({ senders, sender_vaults, connection_requests }: SenderSettings) => ({
 	...(senders === undefined ? {} : { senders }),
 	...(sender_vaults === undefined ? {} : { sender_vaults }),
 	...(connection_requests === undefined ? {} : { connection_requests }),
 })
+
+/** The channel's settings for its senders after a change; null when two of them exclude each other. */
+const changedSenders = (current: SenderSettings, patch: ChannelPatch) => {
+	const senders = patch.senders ?? current.senders
+	const vaults = patch.sender_vaults === undefined ? current.sender_vaults : patch.sender_vaults
+	const requests =
+		patch.connection_requests === undefined
+			? current.connection_requests
+			: patch.connection_requests
+	return vaults && senders?.type === "linked"
+		? null
+		: channelSenders({
+				...(senders === undefined ? {} : { senders }),
+				...(vaults ? { sender_vaults: vaults } : {}),
+				...(requests ? { connection_requests: requests } : {}),
+			})
+}
+
+const withoutSenders = <A extends SenderSettings>(of: A) =>
+	Struct.omit(of, ["senders", "sender_vaults", "connection_requests"])
 
 function deliveryRoute(
 	channel: BoundChannel,
@@ -4153,26 +4172,26 @@ const channelObject = Effect.gen(function* () {
 				if (finishing && (credential === undefined || signing_secret === undefined)) {
 					return "invalid_finish"
 				}
-				const senders = patch.senders ?? pending.channel.senders
-				if (pending.channel.sender_vaults !== undefined && senders?.type === "linked") {
+				const senders = changedSenders(pending.channel, patch)
+				if (senders === null) {
 					return "invalid_senders"
 				}
 				const input: PendingInput = {
-					...pending.input,
+					...withoutSenders(pending.input),
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
-					...(senders === undefined ? {} : { senders }),
+					...senders,
 				}
 				if (credential === undefined || signing_secret === undefined) {
 					if ((yield* target(input, workspace)) === null) {
 						return "invalid_target"
 					}
 					const channel: InboundChannel = {
-						...pending.channel,
+						...withoutSenders(pending.channel),
 						credential: null,
 						agent_id: input.agent_id,
 						environment_id: input.environment_id,
-						...(senders === undefined ? {} : { senders }),
+						...senders,
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
@@ -4233,16 +4252,16 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return "not_pending"
 				}
-				const senders = patch.senders ?? owned.channel.senders
-				if (owned.channel.sender_vaults !== undefined && senders?.type === "linked") {
+				const senders = changedSenders(owned.channel, patch)
+				if (senders === null) {
 					return "invalid_senders"
 				}
 				const channel: BoundChannel = {
-					...owned.channel,
+					...withoutSenders(owned.channel),
 					credential: owned.credential,
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
-					...(senders === undefined ? {} : { senders }),
+					...senders,
 				}
 				if (
 					(channel.agent_id !== owned.channel.agent_id ||
@@ -4257,10 +4276,15 @@ const channelObject = Effect.gen(function* () {
 						if (current?.workspaceId !== workspace) {
 							return null
 						}
+						const { connectOrigin, ...rest } = current
+						const linksFrom = connectOrigin ?? patch.api_origin ?? current.apiOrigin
 						yield* storage.put(BINDING, {
-							...current,
+							...rest,
 							channel,
 							...(patch.api_origin === undefined ? {} : { apiOrigin: patch.api_origin }),
+							...(channel.connection_requests === undefined || linksFrom === undefined
+								? {}
+								: { connectOrigin: linksFrom }),
 						} satisfies Binding)
 						return channel
 					}),

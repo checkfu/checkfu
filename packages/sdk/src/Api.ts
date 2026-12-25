@@ -6687,6 +6687,18 @@ export const UpdateInboundChannel = Schema.Struct({
 		}),
 	),
 	senders: inboundChannelTarget.senders,
+	sender_vaults: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("create") })).annotate({
+			description:
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay.",
+		}),
+	),
+	connection_requests: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("reply") })).annotate({
+			description:
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending.",
@@ -6934,7 +6946,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Update a bound incoming channel")
 			.annotate(
 				OpenApi.Description,
-				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",

@@ -16267,14 +16267,16 @@
 					"fields": [
 						"agent_id",
 						"application_id",
+						"connection_requests",
 						"credential",
 						"environment_id",
+						"sender_vaults",
 						"senders",
 						"signing_secret",
 						"team_id"
 					],
 					"requiredFields": [],
-					"schemaHash": "2395a84a8fb83980479fba8127ed8f040bec0c2cd6adcb2b5010fa21c8e9828f"
+					"schemaHash": "c1fe0adbaa704d71f25864163d6d017b1a497b837a4f28443a6a48383d9d4974"
 				},
 				"responses": {
 					"200": {
@@ -33581,6 +33583,12 @@
 					"type": "ID"
 				},
 				{
+					"name": "connection-requests",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "credential",
 					"aliases": [],
 					"required": false,
@@ -33591,6 +33599,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
+				},
+				{
+					"name": "sender-vaults",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "senders",
