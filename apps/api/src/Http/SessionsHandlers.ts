@@ -6136,6 +6136,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												return deltas
 											}
 											const { payload } = frame
+											if (payload.type === "agent.message" || payload.type === "agent.thinking") {
+												previewOrder.committed(payload.id)
+											}
 											return [
 												Sse.encoder.write({
 													_tag: "Event",
