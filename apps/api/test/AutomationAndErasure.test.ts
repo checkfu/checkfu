@@ -561,7 +561,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 		}
 
 		const executorSource = readFileSync(join(workflowDir, "AutomationRunExecutor.ts"), "utf8")
-		expect(executorSource).toContain("sessionRunner.openSession")
+		expect(executorSource).toMatch(/sessionRunner\s*\.openSession\(/u)
 		expect(executorSource).toContain("sessionRunner.sendUserMessage")
 		expect(violations).toEqual([])
 	})
