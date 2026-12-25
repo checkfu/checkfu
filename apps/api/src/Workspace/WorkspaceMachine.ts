@@ -316,6 +316,7 @@ const AGENT_ABSENT = "machine-agent-absent"
 const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
+const SLEEP_RETRY_MAX_MS = 6 * 60 * 60_000
 
 interface StoredSetup {
 	readonly incarnation: string
@@ -343,6 +344,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.machine.started"
 		| "workspace.machine.restored"
 		| "workspace.machine.replaced"
+		| "workspace.machine.gone"
 		| "workspace.machine.set_up"
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
@@ -878,7 +880,7 @@ export const makeWorkspaceMachine = (options: {
 		mode: "sleep" | "checkpoint",
 		signal?: AbortSignal,
 		message = `workspace ${mode}`,
-	): Promise<void> => {
+	): Promise<Sandbox> => {
 		attached = undefined
 		const enteredAt = clock()
 		await Promise.allSettled(calls)
@@ -951,6 +953,19 @@ export const makeWorkspaceMachine = (options: {
 				throw error
 			}
 		}
+		return sandbox
+	}
+
+	/** Whether the machine stopped by itself. One that cannot be asked is taken to run. */
+	const gone = async (): Promise<boolean> => {
+		const { phase, incarnation } = record()
+		return (
+			phase === "awake" &&
+			options.sandboxes.gone !== undefined &&
+			(await run(
+				options.sandboxes.gone(options.key, incarnation).pipe(Effect.timeout(PROBE_MS)),
+			).catch(() => false))
+		)
 	}
 
 	const rest = async (): Promise<void> => {
@@ -962,8 +977,30 @@ export const makeWorkspaceMachine = (options: {
 		if (now.incarnation === "") {
 			return
 		}
+		if (await gone()) {
+			attached = undefined
+			// One that still lives would be the next machine, with its files under the restored ones.
+			const removed = await run(options.sandboxes.remove(options.key)).then(
+				() => true,
+				() => false,
+			)
+			options.store.delete(SLEEP_FAILURES)
+			write({ ...machineSlept(now), notice: true })
+			emit({
+				level: "warning",
+				event: "workspace.machine.gone",
+				fields: {
+					session_id: options.key,
+					incarnation: now.incarnation,
+					last_saved_at: storedSave()?.lastSavedAt ?? null,
+					removed,
+				},
+			})
+			return
+		}
+		let sandbox: Sandbox
 		try {
-			await saveWorkspace("sleep")
+			sandbox = await saveWorkspace("sleep")
 		} catch (error) {
 			// A machine whose save keeps failing is not kept running for ever: it is let go, and
 			// the next call is told that it works from the last save that succeeded.
@@ -989,7 +1026,6 @@ export const makeWorkspaceMachine = (options: {
 			})
 			return
 		}
-		const { sandbox } = await settle()
 		await options.stopping?.((call) => run(call(sandbox)))
 		await run(options.sandboxes.remove(options.key))
 		write(machineSlept(record()))
@@ -1272,7 +1308,7 @@ export const makeWorkspaceMachine = (options: {
 				return true
 			}
 			const before = record()
-			if (before.phase !== "awake" || before.incarnation === "") {
+			if (before.phase !== "awake" || before.incarnation === "" || (await gone())) {
 				return false
 			}
 			const { PROCESS_TIMES_SCRIPT, readProcessTimes } = await import("./ProcessTools.ts")
@@ -1325,12 +1361,9 @@ export const makeWorkspaceMachine = (options: {
 			await setupTurn
 		},
 		engaged: (): boolean => record().phase !== "local",
-		/** Asleep with every change saved, so what it held when it stopped is what the next one starts with. */
-		asleep: (): boolean => {
-			const { phase, notice } = record()
-			return phase === "asleep" && notice !== true
-		},
+		asleep: (): boolean => record().phase === "asleep",
 		busy,
+		gone,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (
 			argv: ReadonlyArray<string>,
@@ -1509,10 +1542,21 @@ export const makeWorkspaceMachine = (options: {
 				await then?.(awake)
 				return awake
 			}),
-		/** How long to wait before the next try at sleep after one failed, at most the idle time. */
+		/**
+		 * How long to wait before the next try at sleep after one failed: at most the idle time, and longer
+		 * each time once the machine could not even be let go, as when its runner stopped.
+		 */
 		sleepRetryMs: (idleMs: number): number => {
 			const failures = options.store.get<number>(SLEEP_FAILURES) ?? 0
-			return failures === 0 ? idleMs : Math.min(idleMs, SLEEP_RETRY_MS * 2 ** (failures - 1))
+			if (failures === 0) {
+				return idleMs
+			}
+			return failures < SLEEP_SAVE_ATTEMPTS
+				? Math.min(idleMs, SLEEP_RETRY_MS * 2 ** (failures - 1))
+				: Math.max(
+						idleMs,
+						Math.min(SLEEP_RETRY_MAX_MS, idleMs * 2 ** (failures - SLEEP_SAVE_ATTEMPTS)),
+					)
 		},
 		/** Removes the machine, unless `before` says to leave it. No save is in progress while `before` runs. */
 		remove: (before?: () => Promise<boolean>): Promise<boolean> =>

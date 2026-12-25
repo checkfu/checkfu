@@ -32,6 +32,9 @@ export interface MountStateStore {
 
 type MemorySaved = Pick<MemorySyncReport, "notSaved" | "unanswered">
 
+const writable = (snapshot: SandboxMountSnapshot | undefined) =>
+	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
+
 /**
  * The session's mounts as files of its machine. Commands that run side by side share one copy: it
  * is written afresh only while no command uses it, and never while memory is being saved from it.
@@ -83,10 +86,7 @@ export const makeMachineMounts = (options: {
 
 	const saveMemory = async (signal: AbortSignal | undefined): Promise<MemorySaved> => {
 		const { snapshot, machine } = state()
-		if (
-			snapshot?.memoryStores.some((store) => store.access === "read_write") !== true ||
-			!options.engaged()
-		) {
+		if (snapshot === undefined || !writable(snapshot) || !options.engaged()) {
 			return { notSaved: [], unanswered: false }
 		}
 		const report = await options.inMachine(
@@ -172,6 +172,11 @@ export const makeMachineMounts = (options: {
 
 	return {
 		save,
+		/** What a save would have kept, had the machine not gone before it. */
+		lost: (): MemorySaved => ({
+			notSaved: writable(state().snapshot) ? [REPLACED] : [],
+			unanswered: false,
+		}),
 		/** Saves after a command whose result tells the answer, so the next command does not repeat it. */
 		saveAndTell: async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
 			told = (await save(signal)).notSaved

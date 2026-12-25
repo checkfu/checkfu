@@ -6,6 +6,6 @@ The time filters of the audit log, activity, runs, automation runs, session even
 
 Breaking: a request that creates or renames a resource with a control character in its name answers 400, and so does an update that sends such a stored name again, as saving the agent form in the dashboard does. Rename the resource first.
 
-Breaking: a number such as `1.5`, a time without a time zone and a day that does not exist answer 400 in every time filter; before, they were read as some date. In Python, `datetime.now(timezone.utc).isoformat()` has the time zone that `datetime.utcnow().isoformat()` lacks.
+Breaking: a number such as `1.5`, a time without a time zone and a day that does not exist answer 400 in every time filter; before, they were read as some date. In Python, `datetime.now(timezone.utc).isoformat(timespec="seconds")` works in every filter; `datetime.utcnow().isoformat()` has no time zone.
 
 Config changes: none.

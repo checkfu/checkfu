@@ -51,6 +51,7 @@ import type {
 	PendingInputRow,
 	SubagentSessionRow,
 	SessionPendingInputPayload,
+	SessionArchiving,
 	ScheduleUserMessageResult,
 	AgentVersionMove,
 	AgentVersionMoveResult,
@@ -326,6 +327,8 @@ export type SessionObjectShape = {
 	readonly endTurnSegment: (
 		input: EndTurnSegmentInput,
 	) => Effect.Effect<EndTurnSegmentResult | null>
+	/** Archives the session, ends its turn and stores its clean-up in one write, and publishes its events. */
+	readonly archive: () => Effect.Effect<SessionArchiving | null>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
@@ -375,6 +378,8 @@ export type SessionObjectShape = {
 		/** On a settle event: what the run's verify step found, kept on its run. */
 		readonly runVerification?: RunVerification
 		readonly runTiming?: HarnessTurnTiming
+		/** On a `system.message`: what it adds to the session's context, once however often it is appended. */
+		readonly systemMessage?: { readonly text: string; readonly length: number }
 	}) => Effect.Effect<SessionEventRow>
 	readonly listEvents: (options?: {
 		readonly afterSeq?: number

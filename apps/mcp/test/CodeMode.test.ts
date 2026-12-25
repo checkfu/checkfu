@@ -263,6 +263,26 @@ describe("Code Mode MCP", () => {
 		expect(result.structuredContent).toMatchObject({ endpoints: [{ name }] })
 	})
 
+	it.each([
+		["repeat a message every day", "sessions_sendSessionEvents"],
+		["send a recurring message to a session", "sessions_sendSessionEvents"],
+		["see scheduled messages", "sessions_listInputs"],
+		["cancel a scheduled message", "sessions_cancelInput"],
+		["stop a repeating message", "sessions_cancelInput"],
+		["hand a waiting message to the running turn", "sessions_steerInput"],
+		["unpause with a new time", "automations_unpauseAutomation"],
+		["pause a workspace", "workspaces_updateWorkspace"],
+		["stop everything in a workspace", "workspaces_updateWorkspace"],
+		["set the default model of a workspace", "workspaces_updateWorkspace"],
+		["move a session to another agent version", "sessions_updateSession"],
+		["run a prompt for each item in a list", "runs_batch"],
+	])("lists the endpoint for %s among the first three", async (query, name) => {
+		const { result } = await callServedTool("search", { query, limit: 3 })
+		expect(result.structuredContent).toMatchObject({
+			endpoints: expect.arrayContaining([expect.objectContaining({ name })]),
+		})
+	})
+
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {
 		const names = async (query: string, path_prefix = "") => {
 			const { result } = await callServedTool("search", { query, path_prefix, limit: 10 })
