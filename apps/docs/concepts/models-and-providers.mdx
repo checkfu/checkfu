@@ -116,6 +116,15 @@ await client.workspaces.update("ws_default", {
 await client.agents.create({ name: "Support", model: "workspace-default" })
 ```
 
+From a shell:
+
+```sh
+checkfu workspaces update --workspace-id ws_default \
+  --default-model '{"id":"anthropic/claude-sonnet-5-5"}'
+```
+
+In the Dashboard, both are under **Default models** on the **Vaults** page.
+
 Only the root key can change `default_model` and `default_fast_model`, and each change is in the audit log. Both take a model `id` and, for a saved key, its `provider_credential_id`.
 
 - A Session takes the model when it opens and keeps it, and so do its forks. One fork does not: a fork or replay at an event from before the Session moved to another Agent version takes the setting as it is at the fork. `agent.model.id` on the Session shows the model it runs on. A changed setting counts for new Sessions, and for a Session that you [move to another Agent version](/concepts/sessions#move-to-another-agent-version).
