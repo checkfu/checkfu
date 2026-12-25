@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
-import type { HarnessTurnTiming } from "@checkfu/domain/Session"
+import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
 import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
@@ -409,6 +409,9 @@ export type PendingInputCancellation =
 	| { readonly type: "taken_back"; readonly mark: SessionEventRow }
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
+
+/** What a Session did with a request for another model: took it, or why it did not. */
+export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
 
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
@@ -3141,6 +3144,39 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
+	/**
+	 * Moves the Session to another model unless it has ended, runs a turn or waits on an answer.
+	 * The check and the write are one step, so no turn starts between them.
+	 */
+	const selectRuntime = (next: Pick<SessionRuntime, "harness" | "model">): RuntimeSelection => {
+		const snapshot = getSnapshot()
+		if (
+			snapshot === null ||
+			snapshot.details.deleted ||
+			snapshot.details.archived ||
+			snapshot.state.status === "terminated"
+		) {
+			return "terminated"
+		}
+		const { state, details } = snapshot
+		if (state.status === "running") {
+			return "running"
+		}
+		if (state.status === "paused" || state.pendingActionCallIds.length > 0) {
+			return "requires_action"
+		}
+		const current = decodeSessionRuntimeJson(details.runtime_json)
+		if (current?.model.id !== next.model.id) {
+			const runtime: SessionRuntime = {
+				harness: next.harness,
+				model: next.model,
+				generation: (current?.generation ?? 0) + 1,
+			}
+			runtimeStore.patchDetails({ runtime_json: JSON.stringify(runtime) })
+		}
+		return "selected"
+	}
+
 	const commitToolAnswer = async (input: {
 		readonly turn: number
 		readonly decision: Parameters<typeof runtimeStore.resolveToolConfirmation>[0]
@@ -4137,6 +4173,7 @@ FROM session_meta WHERE id=1`,
 		getMeta,
 		getState,
 		getSnapshot,
+		selectRuntime,
 		applyAction,
 		admitModelRequest,
 		submitUserInput,

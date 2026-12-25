@@ -318,7 +318,7 @@ const world = async <A>(
 		make,
 	options?: Pick<
 		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
-		"interruptTimeout" | "builtinTools"
+		"interruptTimeout" | "builtinTools" | "wrapSessionClient"
 	>,
 ): Promise<A> => {
 	ran.length = 0
@@ -895,6 +895,48 @@ describe("tool calls that wait on an answer", () => {
 					body: { runtime: { model: { id: "gpt-4o" } } },
 				})
 			}),
+		)
+	}, 30_000)
+
+	it("refuses another model when a turn starts after the Session was read, and the turn keeps its waiting call", async () => {
+		let between: Effect.Effect<unknown> | undefined
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const path = `/v1/sessions/${id}`
+					const before = (yield* call("GET", path)).body.runtime
+					between = Effect.andThen(
+						send(call, id, [message("deploy")]),
+						until(call, id, waiting(1), "no pause"),
+					)
+
+					expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).status).toBe(409)
+					expect(between).toBeUndefined()
+					expect((yield* call("GET", path)).body.runtime).toEqual(before)
+
+					const use = find(yield* events(call, id), "agent.mcp_tool_use")
+					expect((yield* send(call, id, [confirm(use.id, "allow", null)])).status).toBe(200)
+					expect(lastMessage(yield* until(call, id, ended, "turn did not end"))).toBe(
+						"saw ok:deployed prod",
+					)
+				}),
+			undefined,
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							selectRuntime: (next) => {
+								const first = between ?? Effect.void
+								between = undefined
+								return Effect.andThen(first, stub.selectRuntime(next))
+							},
+						}
+					},
+				}),
+			},
 		)
 	}, 30_000)
 

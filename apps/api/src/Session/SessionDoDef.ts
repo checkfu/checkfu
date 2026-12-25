@@ -7,6 +7,7 @@ import type {
 	HarnessTurnTiming,
 	MessageImage,
 	SessionId,
+	SessionRuntime,
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
@@ -49,6 +50,7 @@ import type {
 	SessionPendingInputPayload,
 	ScheduleUserMessageResult,
 	PendingInputCancellation,
+	RuntimeSelection,
 	ScheduledInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
@@ -389,6 +391,9 @@ export type SessionObjectShape = {
 	readonly patchDetails: (
 		patch: Partial<SessionDetailsRecord>,
 	) => Effect.Effect<SessionDetailsRecord>
+	readonly selectRuntime: (
+		next: Pick<SessionRuntime, "harness" | "model">,
+	) => Effect.Effect<RuntimeSelection>
 	readonly putToolConfirmation: (input: {
 		readonly id: string
 		readonly turn: number
