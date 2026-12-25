@@ -174,6 +174,12 @@ export const isNotBlank = (label: string) =>
 		toJsonSchema: () => [{}, true],
 	})
 
+const NAME_CHARACTERS = new RegExp(String.raw`^[^\u0000-\u001f\u007f-\u009f]*$`, "u")
+/** The check of a new or changed name. Responses do without it, so a stored name always reads. */
+export const hasNoControlCharacters = Schema.isPattern(NAME_CHARACTERS, {
+	expected: "a name without line breaks or other control characters",
+})
+
 export const AgentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_AGENT_NAME_LENGTH),
@@ -2111,6 +2117,16 @@ export const SessionEventFields = {
 		}),
 		error_type: Schema.String.annotate({
 			description: "What the provider answered, such as model_overloaded_error.",
+		}),
+	},
+	"session.status_queued": {
+		turn: PositiveInt.annotate({ description: "The turn the message starts once a slot frees." }),
+		reason: Schema.Literal("running_session_limit").annotate({
+			description: "The workspace already runs max_running_sessions sessions.",
+		}),
+		position: PositiveInt.annotate({
+			description:
+				"The session's place in the workspace's line when the message was sent; 1 is next.",
 		}),
 	},
 	"session.status_terminated": {},

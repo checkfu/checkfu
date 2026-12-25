@@ -1222,7 +1222,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				}
 			>
 			readonly components?: { readonly schemas?: Record<string, JsonSchemaNode> }
-		}>()
+		}>(["SessionEvent", "SessionEventPreview"])
 		const schemas = spec.components?.schemas ?? {}
 		const resolve = (node: JsonSchemaNode | undefined): JsonSchemaNode | undefined => {
 			if (node?.$ref === undefined) {
@@ -1343,6 +1343,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 			"session.model_fallback": ["error_type", "from", "to"],
+			"session.status_queued": ["position", "reason", "turn"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),

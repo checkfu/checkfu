@@ -10545,6 +10545,16 @@ export type JsonSessionModelFallbackEvent = {
 	readonly to: string
 	readonly error_type: string
 }
+export type JsonSessionStatusQueuedEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.status_queued"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly turn: number
+	readonly reason: "running_session_limit"
+	readonly position: number
+}
 export type JsonSessionStatusTerminatedEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10605,6 +10615,7 @@ export type JsonSessionEvent =
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
+	| JsonSessionStatusQueuedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -10643,6 +10654,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
+	| JsonSessionStatusQueuedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -16550,6 +16562,7 @@ export interface PromiseOperationTypes {
 						| "session.status_idle"
 						| "session.error"
 						| "session.model_fallback"
+						| "session.status_queued"
 						| "session.status_terminated"
 						| "session.archived"
 						| "session.subagent_idle"
@@ -16820,6 +16833,16 @@ export interface PromiseOperationTypes {
 				| {
 						readonly id: string
 						readonly seq: number
+						readonly type: "session.status_queued"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly turn: number
+						readonly reason: "running_session_limit"
+						readonly position: number
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
 						readonly type: "session.status_terminated"
 						readonly created_at: string
 						readonly processed_at: string | null
@@ -16883,6 +16906,8 @@ export interface PromiseOperationTypes {
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly scheduled_for: string | null
+						readonly queue_reason?: "running_turn" | "running_session_limit" | null
+						readonly queue_position?: number | null
 				  }
 				| {
 						readonly actor?: string
@@ -16938,6 +16963,8 @@ export interface PromiseOperationTypes {
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
 				readonly scheduled_for: string | null
+				readonly queue_reason?: "running_turn" | "running_session_limit" | "held" | null
+				readonly queue_position?: number | null
 			}>
 			readonly next_page: string | null
 		}

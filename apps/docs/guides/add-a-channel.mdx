@@ -82,21 +82,21 @@ token_env: TELEGRAM_BOT_TOKEN
 TELEGRAM_BOT_TOKEN=... checkfu apply
 ```
 
-| Field                                                                        | Value                                                                                                                       |
-| :--------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| `channel`                                                                    | Catalog channel ID, such as `telegram` or `slack`.                                                                          |
-| `agent`                                                                      | Relative path to the Agent file, or Agent ID.                                                                               |
-| `environment`                                                                | Relative path to the Environment file, or ID. Omit when the project has exactly one.                                        |
-| `token_env`                                                                  | Environment variable holding the bot token.                                                                                 |
-| `signing_secret_env`, `verification_token_env`                               | Environment variables for additional vendor secrets where required.                                                         |
-| `senders`                                                                    | Optional [sender admission rule](/concepts/channels#sender-access-control-senders).                                         |
-| `application_id`, `team_id`, `identity_id`, `space`, `recipient`, `settings` | Channel-specific non-secret inputs, such as Slack's `application_id`.                                                       |
-| `sender_vaults`, `connection_requests`                                       | Optional [per-sender Vaults and sign-in links](/guides/build-on-your-users-accounts). Changing either replaces the channel. |
+| Field                                                                        | Value                                                                                                                                                                 |
+| :--------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channel`                                                                    | Catalog channel ID, such as `telegram` or `slack`.                                                                                                                    |
+| `agent`                                                                      | Relative path to the Agent file, or Agent ID.                                                                                                                         |
+| `environment`                                                                | Relative path to the Environment file, or ID. Omit when the project has exactly one.                                                                                  |
+| `token_env`                                                                  | Environment variable holding the bot token.                                                                                                                           |
+| `signing_secret_env`, `verification_token_env`                               | Environment variables for additional vendor secrets where required.                                                                                                   |
+| `senders`                                                                    | Optional [sender admission rule](/concepts/channels#sender-access-control-senders).                                                                                   |
+| `application_id`, `team_id`, `identity_id`, `space`, `recipient`, `settings` | Channel-specific non-secret inputs, such as Slack's `application_id`.                                                                                                 |
+| `sender_vaults`, `connection_requests`                                       | Optional [per-sender Vaults and sign-in links](/guides/build-on-your-users-accounts). Changing either updates the channel in place, and leaving one out turns it off. |
 
 Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels declared in project files must reference an existing app (`application_id` + `signing_secret_env`).
 
 - Re-applying an unchanged file is a no-op and does not re-read the token.
-- Updating `agent`, `environment`, or `senders` patches the channel in place.
+- Updating `agent`, `environment`, `senders`, `sender_vaults`, or `connection_requests` patches the channel in place.
 - Changing `channel`, a non-secret binding input, or a secret's variable name replaces the channel.
 - `--rotate-secrets` re-reads every channel's secrets and replaces each channel; `--prune` revokes removed files.
 - Tracking a channel upgrades `checkfu-lock.json` to version 2 (storing the channel ID, Vault credential reference, and variable names—never secret values). Older CLIs refuse v2 lockfiles.

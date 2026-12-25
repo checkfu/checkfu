@@ -2029,6 +2029,7 @@ ORDER BY 1 LIMIT ?`,
 		return row === undefined ? 0 : rowNumber(row, "n")
 	}
 
+	/** Where a session waits for a running slot; null when it does not. */
 	const admissionPlace = (sessionId: string, nowMs: number): TenantAdmissionPlace | null => {
 		const row = sqlOne(
 			sql,
@@ -2219,6 +2220,7 @@ ORDER BY 1 LIMIT ?`,
 		...evals,
 		readTurnContext,
 		releaseRunningClaim,
+		admissionPlace: (sessionId: string) => admissionPlace(sessionId, now()),
 		leaveAdmissionQueue,
 		migrationReport,
 		createApiKey,

@@ -1,4 +1,4 @@
-import { channelCreateInputs } from "@checkfu/authoring/channel"
+import { channelCreateInputs, channelSenderSettings } from "@checkfu/authoring/channel"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import type { LockEntry } from "@checkfu/authoring/lockfile"
 import { resourceKinds } from "@checkfu/authoring/project"
@@ -449,8 +449,8 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					agent: files.get(agent_id)?.reference ?? agent_id,
 					environment: files.get(environment_id)?.reference ?? environment_id,
 					...Object.fromEntries(
-						[...channelCreateInputs, "senders" as const].flatMap((field) =>
-							channel[field] === undefined ? [] : [[field, channel[field]] as const],
+						["senders" as const, ...channelSenderSettings, ...channelCreateInputs].flatMap(
+							(field) => (channel[field] === undefined ? [] : [[field, channel[field]] as const]),
 						),
 					),
 					...sources,
