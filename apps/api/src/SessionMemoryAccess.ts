@@ -81,10 +81,13 @@ type MemoryRejection =
 	| "MemoryStoreFull"
 	| "MemoryPlacedElsewhere"
 	| "MemoryPathConflict"
+	| "MemoryPathReserved"
 	| "MemoryNotFound"
 	| "MemoryAlreadyExists"
 	| "MemoryLayoutChanged"
 	| "MemoryPreconditionFailed"
+
+const unusablePath = (path: string) => refused("EINVAL", `${path} is not a path a memory can have.`)
 
 const rejection = (tag: MemoryRejection, name: string, path: string): MemoryOutcome => {
 	switch (tag) {
@@ -97,6 +100,8 @@ const rejection = (tag: MemoryRejection, name: string, path: string): MemoryOutc
 		case "MemoryPlacedElsewhere":
 		case "MemoryPathConflict":
 			return refused("EISDIR", `${path} cannot be both a memory and a directory of memories.`)
+		case "MemoryPathReserved":
+			return unusablePath(path)
 		case "MemoryNotFound":
 			return refused("ENOENT", `No memory at ${path}.`)
 		case "MemoryAlreadyExists":
@@ -173,7 +178,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 				return storeId
 			}
 			if (!isMemoryPath(path)) {
-				return refused("EINVAL", `${path} is not a path a memory can have.`)
+				return unusablePath(path)
 			}
 			if (
 				precondition.type === "content_sha256" &&

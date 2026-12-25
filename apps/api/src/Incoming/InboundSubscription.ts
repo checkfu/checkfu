@@ -83,6 +83,7 @@ interface SubscriptionVault {
 
 const refused = { status: "refused" } as const
 const uncertain = { status: "uncertain" } as const
+const unavailable = { status: "unavailable" } as const
 
 const convert = async (request: Request): Promise<ApiRequest> => ({
 	url: request.url,
@@ -132,6 +133,24 @@ export const makeInboundSubscription = ({
 		}
 		const answer = Option.getOrNull(decodeAnswer(result.value))
 		return answer?.ok === true && answer.status >= 200 && answer.status < 300 ? answer : uncertain
+	})
+
+	const authorizationAccess = Effect.fnUntraced(function* (
+		{ workspaceId, credential }: SubscriptionScope,
+		expected: string,
+	) {
+		const revision = yield* harnessCall(
+			Effect.gen(function* () {
+				return (yield* hasCredential(workspaceId, credential))
+					? yield* authorization(credential.vault_id, credential.credential_id)
+					: null
+			}),
+		).pipe(Effect.option)
+		return Option.isNone(revision)
+			? ("unavailable" as const)
+			: revision.value === expected
+				? ("allowed" as const)
+				: ("denied" as const)
 	})
 
 	const activeAuthorization = Effect.fnUntraced(function* ({
@@ -260,20 +279,21 @@ export const makeInboundSubscription = ({
 			try: () => renewRequest(source, binding),
 			catch: () => refused,
 		}).pipe(Effect.option)
-		if (
-			Option.isNone(prepared) ||
-			prepared.value === null ||
-			(yield* activeAuthorization(scope)) !== binding.authorization
-		) {
+		if (Option.isNone(prepared) || prepared.value === null) {
 			return refused
 		}
-		const answer = yield* dispatch(
-			scope,
-			prepared.value,
-			callId,
-			binding.authorization,
-			stillCurrent,
-		)
+		const access = yield* authorizationAccess(scope, binding.authorization)
+		if (access !== "allowed") {
+			return access === "unavailable" ? unavailable : refused
+		}
+		// `dispatch` turns a failed send into `uncertain`, so what fails here failed before the send.
+		const reached = yield* harnessCall(
+			dispatch(scope, prepared.value, callId, binding.authorization, stillCurrent),
+		).pipe(Effect.option)
+		if (Option.isNone(reached)) {
+			return unavailable
+		}
+		const answer = reached.value
 		if (!("ok" in answer)) {
 			return answer
 		}
@@ -471,18 +491,7 @@ export const makeInboundSubscription = ({
 		scope: SubscriptionScope,
 		expected: string,
 	) {
-		if (poll === undefined || !(yield* hasCredential(scope.workspaceId, scope.credential))) {
-			return "denied" as const
-		}
-		const { vault_id, credential_id } = scope.credential
-		const revision = yield* harnessCall(
-			Effect.suspend(() => authorization(vault_id, credential_id)),
-		).pipe(Effect.option)
-		return Option.isNone(revision)
-			? ("unavailable" as const)
-			: revision.value === expected
-				? ("allowed" as const)
-				: ("denied" as const)
+		return poll === undefined ? ("denied" as const) : yield* authorizationAccess(scope, expected)
 	})
 
 	const readPoll = Effect.fnUntraced(function* (

@@ -13,7 +13,8 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { LIFECYCLE_KILL_URL_ENV, lifecycleKillWorkerEnv } from "../../src/LifecycleBoundary.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
-import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
@@ -24,7 +25,8 @@ import {
 	sessionDepCachePrefix,
 	sessionSpilloverPrefix,
 } from "../../src/Session/SessionStore.ts"
-import { TenantDO, TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 import { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 

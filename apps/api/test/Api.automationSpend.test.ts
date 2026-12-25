@@ -1,6 +1,7 @@
 import { TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -9,6 +10,7 @@ import * as Schedule from "effect/Schedule"
 import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { makeAutomationRunObjectController } from "../src/Workflow/AutomationRun.do.ts"
 import {
 	AUTH_HEADERS,
@@ -185,6 +187,37 @@ it.each([
 						expect(yield* runOnce(single.body.id)).toMatchObject({ result: "answered" })
 						expect(yield* spent(cap.body.id)).toBe(5000)
 						expect(prompts).toHaveLength(2)
+
+						const child = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+							name: "Ask once",
+							start: "ask",
+							run_budget_micro_usd: 100_000,
+							nodes: { ask: model("Ask once.", "done"), ...ends },
+						})
+						const parent = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+							name: "Ask, then ask again",
+							start: "delegate",
+							run_budget_micro_usd: 2500,
+							nodes: {
+								delegate: {
+									type: "run",
+									automation_id: child.body.id,
+									then: { out: "again", error: "refused" },
+								},
+								again: model("Ask again.", "done"),
+								...ends,
+							},
+						})
+						expect(parent.status).toBe(201)
+						expect(yield* runOnce(parent.body.id)).toMatchObject({
+							result: "refused",
+							steps: [
+								{ node: "delegate", exit: "out" },
+								{ node: "again", exit: "error", error: { type: "budget_reached" } },
+								{},
+							],
+						})
+						expect(prompts).toHaveLength(3)
 						return
 					}
 					const hook = yield* call("POST", "/v1/webhooks", {
@@ -606,3 +639,119 @@ it(
 		}
 	},
 )
+
+it("holds the Sessions of a run to one budget, and opens no further one once it is spent", async () => {
+	const held = Promise.withResolvers<void>()
+	let turns = 0
+	const world = makePiDurableTestLayer(async (model) => {
+		turns += 1
+		await held.promise
+		return makeAssistantReply(model, null, "ok", 1, 1)
+	})
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const runner = yield* SessionRunner
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, { method, path, headers: AUTH_HEADERS, body }),
+						(response) => Effect.promise(async () => (await response.json()) as A),
+					)
+				const until = <A>(read: Effect.Effect<A>, done: (value: A) => boolean) =>
+					read.pipe(
+						Effect.repeat({
+							until: done,
+							schedule: Schedule.spaced("50 millis"),
+							times: 200,
+						}),
+					)
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Classifier",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
+					name: "Classify",
+				})
+				const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+					name: "Classify",
+					agent: agent.id,
+					environment_id: environment.id,
+					run_budget_micro_usd: 1000,
+					start: "classify",
+					nodes: {
+						classify: {
+							type: "batch",
+							items: "{{trigger.body.items}}",
+							prompt: "Classify {{trigger.item}}.",
+							concurrency: 2,
+							then: { out: "done", error: null },
+						},
+						done: { type: "end", result: "{{nodes.classify.output.failed}} failed" },
+					},
+				})
+				const queued = yield* call<{ readonly id: string; readonly run: number }>(
+					"POST",
+					`/v1/automations/${automation.id}/run_with_input`,
+					{ input: { items: ["a", "b", "c"] } },
+				)
+				yield* until(
+					Effect.sync(() => turns),
+					(count) => count === 2,
+				)
+				const item = (index: number) =>
+					SessionId.make(`sess_${automation.id}_${queued.run}_classify_${index}`)
+				const begin = (index: number, request_id: string) =>
+					runner.beginModelUsage({
+						session_id: item(index),
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id,
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+					})
+				const settle = (index: number, request_id: string, cost_micro_usd: number) =>
+					runner.settleModelUsage({
+						session_id: item(index),
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: agent.id,
+						request_id,
+						model: "gpt-4o-mini",
+						status: "settled",
+						input_tokens: 0,
+						output_tokens: 0,
+						total_tokens: 0,
+						cost_micro_usd,
+						priced: true,
+					})
+				expect(yield* begin(0, "a1")).toEqual({ allowed: true })
+				expect(yield* begin(1, "b1")).toEqual({ allowed: true })
+				yield* settle(0, "a1", 600)
+				expect(yield* begin(1, "b2")).toEqual({ allowed: true })
+				yield* settle(1, "b1", 300)
+				yield* settle(1, "b2", 100)
+				const refused = { allowed: false, reason: "budget_reached" }
+				expect(yield* begin(0, "a2")).toEqual(refused)
+				expect(yield* begin(1, "b3")).toEqual(refused)
+				held.resolve()
+				const run = yield* until(
+					call<RunBody>("GET", `/v1/automation_runs/${queued.id}`),
+					({ status }) => status !== "queued" && status !== "running",
+				)
+				expect(run.result).toBe("3 failed")
+				expect(turns).toBe(2)
+				expect(
+					yield* call("GET", `/v1/automation_runs/${queued.id}/steps/classify/batch_items`),
+				).toMatchObject({
+					data: [{}, {}, { index: 2, session_id: null, error: { type: "budget_reached" } }],
+				})
+				expect(
+					yield* call("POST", `/v1/automations/${automation.id}`, { run_budget_micro_usd: null }),
+				).not.toHaveProperty("run_budget_micro_usd")
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		held.resolve()
+		await world.closeAll()
+	}
+}, 60_000)

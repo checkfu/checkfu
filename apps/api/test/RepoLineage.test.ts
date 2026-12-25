@@ -451,6 +451,33 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("keeps the files of every change that is applied side by side", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			store.ensureLineage("t_acme", "lin_beside")
+			const refName = "refs/heads/main"
+			const change = (path: string, deletes: ReadonlyArray<string> = []) =>
+				store.applyFileChanges({
+					refName,
+					author: "agent",
+					message: path,
+					writes: [{ path, bytes: new TextEncoder().encode(path) }],
+					deletes,
+				})
+			await change("old.txt")
+			await Promise.all([change("a.txt"), change("b.txt", ["old.txt"]), change("c.txt")])
+			expect(store.entriesOfRef(refName).map(({ path }) => path)).toEqual([
+				"a.txt",
+				"b.txt",
+				"c.txt",
+			])
+			expect(store.listCommitHistory(refName, 10)).toHaveLength(4)
+		} finally {
+			close()
+		}
+	})
+
 	it("runs 0-VM file tools (read/write/delete/diff/restore) and bounded 0-VM grep with wake hint", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
