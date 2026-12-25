@@ -1,4 +1,4 @@
-import { agentsSuggestInstructions, evalSetsList } from "@checkfu/sdk/fetch"
+import { agentsSuggestInstructions, evalRunsRetrieve, evalSetsList } from "@checkfu/sdk/fetch"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -11,6 +11,8 @@ const RunTotals = Schema.Struct({
 	eval_run_id: Schema.String,
 	status: Schema.Literals(["running", "completed"]),
 	summary: Schema.Struct({ cases: Schema.Finite, passed: Schema.Finite, settled: Schema.Finite }),
+	/** False when the run stopped and no case of it finished, so it says nothing about the instructions. */
+	answered: Schema.Boolean,
 })
 export type RunTotals = typeof RunTotals.Type
 
@@ -41,6 +43,22 @@ const InstructionArgs = Schema.Struct({
 	evalSet: Schema.NullOr(Schema.String),
 })
 
+const withAnswered = <T extends Omit<RunTotals, "answered">>(run: T | null) =>
+	run === null
+		? Effect.succeed(null)
+		: run.status === "running" || run.summary.passed > 0
+			? Effect.succeed({ ...run, answered: true })
+			: Effect.tryPromise({
+					try: (signal) =>
+						apiRequest(evalRunsRetrieve, { path: { eval_run_id: run.eval_run_id }, signal }),
+					catch: collectionError,
+				}).pipe(
+					Effect.map(({ results }) => results.some(({ run_status }) => run_status === "completed")),
+					// A run that cannot be read is shown by its totals.
+					Effect.orElseSucceed(() => true),
+					Effect.map((answered) => ({ ...run, answered })),
+				)
+
 export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 	"dashboard/SuggestInstructions",
 	{
@@ -52,14 +70,25 @@ export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 	},
 ) {
 	static readonly layer = this.toLayer(({ agent, evalSet }) =>
-		Effect.tryPromise({
-			try: (signal) =>
-				apiRequest(agentsSuggestInstructions, {
-					path: { agent_id: agent },
-					...(evalSet === null ? {} : { query: { eval_set_id: evalSet } }),
-					signal,
-				}),
-			catch: collectionError,
+		Effect.gen(function* () {
+			const { agent_version, baseline, data } = yield* Effect.tryPromise({
+				try: (signal) =>
+					apiRequest(agentsSuggestInstructions, {
+						path: { agent_id: agent },
+						...(evalSet === null ? {} : { query: { eval_set_id: evalSet } }),
+						signal,
+					}),
+				catch: collectionError,
+			})
+			return {
+				agent_version,
+				baseline: yield* withAnswered(baseline),
+				data: yield* Effect.forEach(
+					data,
+					(change) => Effect.map(withAnswered(change.test), (test) => ({ ...change, test })),
+					{ concurrency: 4 },
+				),
+			}
 		}),
 	)
 }

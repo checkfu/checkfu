@@ -4,6 +4,7 @@ import {
 	Judgment,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	WorkflowCode,
+	absentReferences,
 	automationTriggerType,
 	renderStartingMessage,
 	renderTemplate,
@@ -181,8 +182,21 @@ export const testAutomation = Effect.fnUntraced(function* (
 						}),
 				},
 	)
+	const absent = absentReferences(
+		graph,
+		context,
+		step === undefined
+			? outcome.steps.map(({ node }, index) => ({ node, steps: outcome.steps.slice(0, index) }))
+			: [{ node: step.node, steps: inputs }],
+		{
+			...(text === undefined ? {} : { startingMessage: text }),
+			...(step?.item === undefined ? {} : { item: step.item }),
+		},
+	)
+	const references = absent.length === 0 ? {} : { absent_references: absent }
 	if (outcome.kind === "failed") {
 		return {
+			...references,
 			verdict: "failed" as const,
 			steps: outcome.steps,
 			...(outcome.action === undefined ? {} : { action: outcome.action }),
@@ -200,6 +214,7 @@ export const testAutomation = Effect.fnUntraced(function* (
 		const problem = workflowModelPromptProblem(prompt)
 		if (problem === undefined) {
 			return {
+				...references,
 				verdict: outcome.kind,
 				steps: outcome.steps,
 				text: null,
@@ -209,11 +224,12 @@ export const testAutomation = Effect.fnUntraced(function* (
 		}
 		const error = { type: problem.error_type, message: problem.message }
 		const previewStep: AutomationRunStep = { node: step.node, type: "model", exit: "error", error }
-		return { verdict: "failed" as const, steps: [previewStep], text: null, error }
+		return { ...references, verdict: "failed" as const, steps: [previewStep], text: null, error }
 	}
 	const promptText = (lastNode?.type === "agent" ? lastNode.prompt : undefined) ?? text
 	if (outcome.kind !== "agent" || promptText === undefined) {
 		return {
+			...references,
 			verdict: outcome.kind,
 			steps: outcome.steps,
 			...(outcome.action === undefined ? {} : { action: outcome.action }),
@@ -231,8 +247,9 @@ export const testAutomation = Effect.fnUntraced(function* (
 		step === undefined ? outcome.steps : inputs,
 	)
 	return prompt.ok
-		? { verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
+		? { ...references, verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
 		: {
+				...references,
 				verdict: "failed" as const,
 				steps: outcome.steps,
 				text: null,

@@ -298,7 +298,7 @@ import type {
 	EvalSetSummaryRow,
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
-import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_GROUPS } from "../Tenant/TenantStore.ts"
+import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_SESSIONS } from "../Tenant/TenantStore.ts"
 import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
@@ -1741,6 +1741,9 @@ const rejectRefusedMessage = Effect.fnUntraced(function* (
 	}
 })
 
+const DROPPED_MESSAGE =
+	"The message waited too long for a running slot and was dropped. Send it again as a new message."
+
 /** Sends a prompt to a session and reads its run, held until the run settles when a wait is given. */
 export const runSessionPrompt = Effect.fnUntraced(function* (
 	runner: SessionRunner["Service"],
@@ -1849,11 +1852,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		if (logged?.eventId !== eventId || logged.turn !== 0) {
 			return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
 		}
-		return yield* reject(
-			409,
-			"The message waited too long for a running slot and was dropped. Send it again as a new message.",
-			{ code: ERROR_CODES.admissionTimeout },
-		)
+		return yield* reject(409, DROPPED_MESSAGE, { code: ERROR_CODES.admissionTimeout })
 	}
 	return serializeSessionRun(
 		sessionId,
@@ -3156,6 +3155,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
+				// Before the session exists: a repeat of a create that was cut short only finds the session.
+				if (given.experimentId !== undefined) {
+					yield* tenants
+						.forTenant(workspaceId)
+						.recordExperimentSession(given.experimentId, id, given.agent_version)
+				}
 				const opened = yield* runner
 					.openSession({
 						...baseline,
@@ -3205,11 +3210,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					)
 
-				if (given.experimentId !== undefined) {
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, given.agent_version)
-				}
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
@@ -3486,7 +3486,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		// Reads the usage of the cases' own sessions, each request for no more sessions than one answer holds.
+		// Reads the usage of the cases' own sessions, each request for as many sessions as one may name.
 		const caseSpends = (
 			workspaceId: WorkspaceId,
 			from: number,
@@ -3495,7 +3495,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const ids = [...new Set(results.flatMap(({ session_id }) => session_id ?? []))]
 				const groups = yield* Effect.forEach(
-					Arr.chunksOf(ids, MAX_USAGE_GROUPS),
+					Arr.chunksOf(ids, MAX_USAGE_SESSIONS),
 					(session_ids) =>
 						Effect.map(
 							usageStore.list(
@@ -3562,7 +3562,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								launch.session_id === null ? null : SessionId.make(launch.session_id)
 							const refused = (refusal: Extract<EvalCaseLaunch, { _tag: "Refused" }>) => ({
 								launch: refusal,
-								settledAt: null,
+								settledAt: refusal.refused_at ?? null,
 								unanswered: false,
 								result: caseResult({
 									evalCase,
@@ -3699,12 +3699,63 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return (yield* gradeEvalRun(workspaceId, row)).run
 			})
 
+		// A dropped message has no run to index, so its case is stored as one that never ran.
+		const refuseDroppedCase = (
+			workspaceId: WorkspaceId,
+			local: SettledCase,
+			dropped: ReadonlyArray<string>,
+		) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const row = yield* tenant.getEvalRun(workspaceId, local.evalRunId)
+				// Also completed, with nothing left of its cases, once its set is deleted.
+				if (row === null || row.completed_at !== null) {
+					return
+				}
+				const now = yield* Clock.currentTimeMillis
+				const launches = yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.orDie)
+				const next = launches.map((launch): EvalCaseLaunch =>
+					launch._tag === "Started" &&
+					launch.session_id === local.sessionId &&
+					dropped.includes(launch.event_id)
+						? {
+								_tag: "Refused",
+								case_id: launch.case_id,
+								session_id: launch.session_id,
+								reason: DROPPED_MESSAGE,
+								refused_at: now,
+							}
+						: launch,
+				)
+				if (next.every((launch, index) => launch === launches[index])) {
+					return
+				}
+				// A write between a reader's questions would lose the answers it already paid for.
+				const grading = launches.some(
+					(launch) => launch._tag === "Started" && (launch.grading_until ?? 0) > now,
+				)
+				const kept =
+					!grading &&
+					(yield* tenant.keepEvalCaseGrades({
+						workspace_id: workspaceId,
+						id: row.id,
+						before: row.cases_json,
+						after: encodeEvalCaseLaunches(next),
+					}))
+				if (!kept) {
+					return yield* Effect.die(new Error("Eval grading is in progress."))
+				}
+			})
+
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
 			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
 				Effect.gen(function* () {
 					const workspaceId = WorkspaceId.make(local.workspaceId)
+					if (local.dropped !== undefined) {
+						yield* refuseDroppedCase(workspaceId, local, local.dropped)
+					}
 					const row = yield* tenants
 						.forTenant(workspaceId)
 						.getEvalRun(workspaceId, local.evalRunId, local.sessionId)
@@ -4147,15 +4198,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					yield* existing(id)
-					const subagents = yield* sessions.forSession(id).listSubagentSessions()
+					// Deletion erases the list of subagent sessions, which a request sent again still needs.
+					if ((yield* sessions.forSession(id).listSubagentSessions()).length > 0) {
+						yield* archiveWithSubagents(id, workspaceId)
+					}
 					if (!(yield* runner.deleteSession(id, workspaceId))) {
 						return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 					}
-					yield* Effect.forEach(
-						subagents,
-						({ sessionId }) => archiveWithSubagents(SessionId.make(sessionId), workspaceId),
-						{ discard: true },
-					)
 					return { id, type: "session_deleted" as const }
 				}).pipe(handled),
 			)
@@ -4638,6 +4687,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										`Session ${id} system context exceeds ${MAX_AGENT_SYSTEM_LENGTH} characters.`,
 									)
 								}
+								if (res.event.type !== "system.message") {
+									return yield* eventConflict
+								}
 								return yield* persistReceipt({
 									type: "system.message" as const,
 									id: eventId,
@@ -4764,6 +4816,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								if (held.status === "archived") {
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
+								if (held.status === "conflict") {
+									return yield* eventConflict
+								}
 								if (held.status === "full") {
 									return yield* reject(
 										429,
@@ -4814,6 +4869,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									})
 								}
 								return yield* rejectQueueFull(id, res.queue_length)
+							}
+							if (res.event.type !== "user.message") {
+								return yield* eventConflict
+							}
+							// A dropped message stays in the log at turn 0, which no run has.
+							if (res.turn === 0) {
+								return yield* reject(409, DROPPED_MESSAGE, {
+									code: ERROR_CODES.admissionTimeout,
+								})
 							}
 							return yield* persistReceipt({
 								type: "user.message" as const,

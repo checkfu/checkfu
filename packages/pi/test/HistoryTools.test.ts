@@ -82,8 +82,23 @@ describe("history tools", () => {
 		expect(textOf(result)).toBe(
 			[
 				"[turn 3, event 41, user] …the launch code is PAPAYA-7",
-				"2 message(s) here are too large to search; read their turns with read_history.",
+				"2 message(s) or tool result(s) here could not be searched: they are too large, or were archived with an older turn.",
 				'Earlier history is not searched yet: call search_history with the same query and cursor "41".',
+			].join("\n"),
+		)
+	})
+
+	it("does not say that the whole history was searched when a part could not be", async () => {
+		const [search] =
+			historyExtension({
+				search: async () => ({ matches: [], unavailable: 1, nextBeforeSeq: null }),
+				read: () => Promise.reject(new Error("unused")),
+			}).tools ?? []
+		expect(textOf(await search?.execute({ query: "kiwi" }, {} as never, {} as never))).toBe(
+			[
+				"No matches in this part of the session's history.",
+				"1 message(s) or tool result(s) here could not be searched: they are too large, or were archived with an older turn.",
+				"Everything else in the history has been searched.",
 			].join("\n"),
 		)
 	})
@@ -104,7 +119,7 @@ describe("history tools", () => {
 		expect(textOf(result)).toBe(
 			[
 				"[turn 3, event 40, user]\nWhat is the launch code?",
-				"[turn 3, event 44, agent]\n(This message is too large to read here.)",
+				"[turn 3, event 44, agent]\n(This entry cannot be read here: it is too large, or was archived with its turn.)",
 				"[turn 3, event 45, agent, from character 120]\nIt is PAPAYA-7.",
 				'Turn 3 continues: call read_history with turn 3 and cursor "45:200".',
 			].join("\n\n"),

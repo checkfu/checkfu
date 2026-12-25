@@ -22,6 +22,7 @@ const rows = (result: CliRunResult) => {
 		readonly file: string
 		readonly action?: string
 		readonly kind?: string
+		readonly reason?: string
 		readonly id: string
 	}>
 }
@@ -209,6 +210,52 @@ describe("checkfu export (KIR-876)", () => {
 					expect(fresh.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
 						exported.map(({ file }) => `create ${file}`).sort(),
 					)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("advises a lockfile for a second workspace that works as printed", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const fileSystem = NodeFileSystem.layer
+					yield* cli.run(["environments", "create", "--name", "Office"])
+					const above = yield* fs.makeTempDirectoryScoped()
+					const project = path.relative(path.resolve(), path.join(above, "project"))
+					rows(yield* cli.run(["export", project, "--include", "environments"], { fileSystem }))
+					const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+					const inSecond = {
+						fileSystem,
+						env: {
+							CHECKFU_API_KEY: TEST_API_KEY,
+							CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+						},
+					}
+					const printedLock = (text: string) =>
+						JSON.parse(/--lock-file ("[^"]+")/u.exec(text)?.[1] ?? '""') as string
+					const [blocked] = rows(yield* cli.run(["apply", project, "--dry-run"], inSecond))
+					const advised = printedLock(blocked?.reason ?? "")
+					expect(advised).toBe(path.join(project, "checkfu-lock.second.json"))
+					const misplaced = yield* cli.run(
+						[
+							"apply",
+							project,
+							"--lock-file",
+							path.join(above, "checkfu-lock.second.json"),
+							"--dry-run",
+						],
+						inSecond,
+					)
+					expect(misplaced.stderr).toContain("nested project")
+					for (const lock of [advised, printedLock(misplaced.stderr)]) {
+						const plan = rows(
+							yield* cli.run(["apply", project, "--lock-file", lock, "--dry-run"], inSecond),
+						)
+						expect(new Set(plan.map(({ action }) => action))).toEqual(new Set(["create"]))
+					}
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

@@ -11,7 +11,7 @@ import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { valueOf } from "./query-result.ts"
 
-const EvalsChanged = Query.Tag("dashboard/EvalsChanged")
+export const EvalsChanged = Query.Tag("dashboard/EvalsChanged")
 
 const UnpricedRequests = Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)))
 const Summary = Schema.Struct({
@@ -38,7 +38,10 @@ const SetRow = Schema.Struct({
 })
 export type EvalSetRow = typeof SetRow.Type
 
-const Grader = Schema.Struct({ type: Schema.String })
+const Grader = Schema.Struct({
+	type: Schema.String,
+	rubric: Schema.optionalKey(Schema.String),
+})
 const EvalSet = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
@@ -52,6 +55,7 @@ const EvalSet = Schema.Struct({
 	),
 	graders: Schema.Array(Grader),
 })
+export type EvalSet = typeof EvalSet.Type
 
 const Version = {
 	agent_version: Schema.Finite,

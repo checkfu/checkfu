@@ -13,7 +13,11 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { computeBudgetPeriodKey, MAX_USAGE_GROUPS } from "../Tenant/TenantStore.ts"
+import {
+	computeBudgetPeriodKey,
+	limitUsageGroups,
+	MAX_USAGE_GROUPS,
+} from "../Tenant/TenantStore.ts"
 import type { TenantUsageListOptions, WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
@@ -62,6 +66,7 @@ export interface UsageListResult {
 	readonly storage: UsageStorageCount | null
 	readonly entries: ReadonlyArray<UsageLedgerRow>
 	readonly groups?: ReadonlyArray<UsageGroup>
+	readonly groups_truncated?: true
 	readonly next_page: string | null
 }
 
@@ -188,7 +193,6 @@ const buildGroups = (
 				b.total_tokens - a.total_tokens ||
 				a.key.localeCompare(b.key),
 		)
-		.slice(0, MAX_USAGE_GROUPS)
 }
 
 const formatUsageCursor = (row: UsageLedgerRow): string => `${row.occurred_at_ms}:${row.id}`
@@ -242,7 +246,10 @@ export const makeUsageStoreMemory = () => {
 					entries,
 					...(options?.group_by === undefined
 						? {}
-						: { groups: buildGroups(matching, options.group_by) }),
+						: limitUsageGroups(
+								buildGroups(matching, options.group_by),
+								filter.session_ids?.length ?? MAX_USAGE_GROUPS,
+							)),
 					next_page: after.length > limit && last !== undefined ? formatUsageCursor(last) : null,
 				}
 			}),
