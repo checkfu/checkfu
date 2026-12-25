@@ -41,6 +41,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import {
 	NOT_FOUND_EXIT_CODE,
+	aboutServer,
 	configError,
 	failure,
 	formatApiErrorEnvelope,
@@ -146,7 +147,7 @@ export const serverHint = (
 	switch (failure.server) {
 		case undefined:
 			return undefined
-		case "unreachable":
+		case "address":
 			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
 				from === "flag" || from === "env"
 					? "Correct the address and run the command again."
@@ -283,15 +284,21 @@ export const verifyApiKey = (
 	Effect.gen(function* () {
 		const notCheckfu = (status: number) => {
 			const message = `${baseUrl} did not answer like a Checkfu API (HTTP ${status}). Check the URL, including its path.`
-			return status === 404 || (status >= 200 && status < 300)
-				? configError(message)
-				: httpFailure(status, message)
+			return aboutServer(
+				status === 404 || (status >= 200 && status < 300)
+					? configError(message)
+					: httpFailure(status, message),
+				"address",
+			)
 		}
 		const anonymous = yield* probeProtectedRoute(baseUrl, Option.none())
 		if (anonymous.workerNotFound) {
-			return yield* httpFailure(
-				404,
-				`${baseUrl} returned ${CLOUDFLARE_WORKER_NOT_FOUND_PHRASE}. That deployment no longer exists in Cloudflare.`,
+			return yield* aboutServer(
+				httpFailure(
+					404,
+					`${baseUrl} returned ${CLOUDFLARE_WORKER_NOT_FOUND_PHRASE}. That deployment no longer exists in Cloudflare.`,
+				),
+				"address",
 			)
 		}
 		if (anonymous.status !== 401 || anonymous.error?.type !== "authentication_error") {
@@ -307,10 +314,11 @@ export const verifyApiKey = (
 			return
 		}
 		if (authed.error !== undefined) {
-			return yield* httpFailure(
+			const refusal = httpFailure(
 				authed.status,
 				`${baseUrl} rejected the API key (HTTP ${authed.status}): ${authed.error.message}`,
 			)
+			return yield* authed.status === 401 ? aboutServer(refusal, "refused_key") : refusal
 		}
 		return yield* authed.status >= 200 && authed.status < 300
 			? notCheckfu(authed.status)

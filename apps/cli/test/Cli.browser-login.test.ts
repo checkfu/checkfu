@@ -249,7 +249,7 @@ describe("a saved browser grant", () => {
 			})
 			expect(unreachable.exitCode).toBe(USAGE_EXIT_CODE)
 			expect(unreachable.errorMessage).toContain(
-				`Could not reach the dashboard at ${DASHBOARD}. Check the URL and your connection, then run the command again.`,
+				`Could not reach the dashboard at ${DASHBOARD}. Check your connection and run the command again. If the dashboard moved, run `,
 			)
 			expect(offline.keys).toEqual([])
 			expect(files[CONFIG_FILE]).toBe(expiredGrant())

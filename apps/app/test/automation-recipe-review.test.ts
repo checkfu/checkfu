@@ -89,3 +89,32 @@ it("keeps the agent, environment and default prompt for a recipe with an agent s
 		await page.unmount()
 	}
 })
+
+it("sets no schedule for a new workflow, which has no steps to run yet", async () => {
+	const sent = stubApi(({ method, path }) =>
+		path.split("?")[0] === "/auth/session"
+			? { status: 204, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-owner-scope" }, body: null }
+			: method === "POST"
+				? { status: 400, body: { error: { type: "invalid_request_error", message: "Stop." } } }
+				: { body: reply(path.split("?")[0]) },
+	)
+	const page = await mountView("/automations/new", (container) =>
+		BrowserHost.mountEffect(NewAutomation, {}, container),
+	)
+	try {
+		await click(await page.findByRole("button", { name: "On a schedule" }))
+		await click(button(page.container, "Build a workflow"))
+		await page.findByText(/add its steps, then set a schedule/u)
+		expect(page.queryByRole("button", { name: "On a schedule" })).toBeNull()
+		await type(page.getByLabelText<HTMLInputElement>("Name"), "Starter")
+		await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
+		await click(button(page.container, "Create automation"))
+		await waitFor(() => expect(sent.some(({ method }) => method === "POST")).toBe(true))
+		expect(sent.find(({ method }) => method === "POST")?.body).toMatchObject({
+			start: "finish",
+			schedule: null,
+		})
+	} finally {
+		await page.unmount()
+	}
+})

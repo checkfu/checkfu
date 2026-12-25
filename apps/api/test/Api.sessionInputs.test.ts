@@ -4,6 +4,7 @@ import { extractLastUserText } from "@checkfu/pi/testing/pi"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -762,6 +763,138 @@ it(
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"refuses a create sent again while the queue is full, and starts one turn for it when there is room",
+	{ timeout: 30_000 },
+	async () => {
+		const resume = Promise.withResolvers<void>()
+		let cut = true
+		const asked: Array<string | null> = []
+		const world = makePiDurableTestLayer(
+			async (model, context) => {
+				asked.push(extractLastUserText(context))
+				return makeAssistantReply(model, null, "Done", 1, 1)
+			},
+			{
+				beforePrepare: () => Effect.promise(() => resume.promise),
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const session = client.forSession(id)
+						return {
+							...session,
+							submitUserInput: (input) => {
+								if (cut) {
+									cut = false
+									return Effect.die(new Error("The session object was cut off"))
+								}
+								return session.submitUserInput(input)
+							},
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const request = <A>(method: string, path: string, body?: unknown, key?: string) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							headers:
+								key === undefined ? AUTH_HEADERS : { ...AUTH_HEADERS, "idempotency-key": key },
+							...(body === undefined ? {} : { body }),
+						}).pipe(
+							Effect.flatMap((res) =>
+								Effect.promise(async () => ({
+									status: res.status,
+									body: (await res.json()) as A,
+								})),
+							),
+						)
+					const message = (text: string) => ({
+						type: "user.message",
+						content: [{ type: "text", text }],
+					})
+					const agent = yield* request<{ readonly id: string }>("POST", "/v1/agents", {
+						name: "Agent",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* request<{ readonly id: string }>("POST", "/v1/environments", {
+						name: "Env",
+					})
+					const create = request<{
+						readonly id: string
+						readonly error?: { readonly code: string }
+					}>(
+						"POST",
+						"/v1/sessions",
+						{
+							agent: agent.body.id,
+							environment_id: environment.body.id,
+							initial_events: [message("First")],
+						},
+						"create-full",
+					)
+					expect((yield* create).status).toBe(500)
+					const listed = yield* request<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						"GET",
+						"/v1/sessions",
+					)
+					const id = listed.body.data[0]?.id
+					const send = (text: string) =>
+						request("POST", `/v1/sessions/${id}/events`, { events: [message(text)] })
+					expect((yield* send("Another")).status).toBe(200)
+					for (let index = 0; index < MAX_PENDING_USER_MESSAGES; index += 1) {
+						expect((yield* send(`wait ${index}`)).status).toBe(200)
+					}
+					for (let attempt = 0; attempt < 2; attempt += 1) {
+						const refused = yield* create
+						expect(refused.status).toBe(429)
+						expect(refused.body.error?.code).toBe("session_queue_full")
+					}
+
+					resume.resolve()
+					const settled = Effect.gen(function* () {
+						// The queue first: a turn that takes it starts before the queue is empty.
+						const waiting = yield* request<{ readonly data: ReadonlyArray<unknown> }>(
+							"GET",
+							`/v1/sessions/${id}/inputs`,
+						)
+						const session = yield* request<{ readonly status: string; readonly turn: number }>(
+							"GET",
+							`/v1/sessions/${id}`,
+						)
+						return session.body.status === "idle" && waiting.body.data.length === 0
+							? session.body.turn
+							: null
+					}).pipe(
+						Effect.repeat({
+							until: (turn) => turn !== null,
+							times: 1000,
+							schedule: Schedule.spaced("10 millis"),
+						}),
+					)
+					const before = (yield* settled) ?? 0
+					expect(before).toBeGreaterThan(1)
+					expect(asked).not.toContain("First")
+					const created = yield* create
+					expect(created.status).toBe(201)
+					expect(created.body.id).toBe(id)
+					expect(yield* settled).toBe(before + 1)
+					expect(yield* create).toEqual(created)
+					expect(yield* settled).toBe(before + 1)
+					expect(asked.filter((text) => text === "First")).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			resume.resolve()
 			await world.closeAll()
 		}
 	},

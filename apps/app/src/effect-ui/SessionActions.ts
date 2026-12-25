@@ -1,5 +1,6 @@
 import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
+import { CONNECTION_LOST } from "../dashboard-fetch.ts"
 import { ReadSession, SessionKey } from "./SessionData.ts"
 import { SessionImageDraft } from "./SessionImages.ts"
 import { SessionsChanged } from "./SessionCache.ts"
@@ -57,7 +58,9 @@ export class WriteSession extends Command.Service<WriteSession>()("dashboard/Wri
 			const outcome =
 				actions === null
 					? WriteOutcome.Refused({
-							error: "Could not load Session actions. Retry the request.",
+							error: navigator.onLine
+								? "Could not load Session actions. Retry the request."
+								: CONNECTION_LOST,
 							signedOut: false,
 							settled: false,
 						})
