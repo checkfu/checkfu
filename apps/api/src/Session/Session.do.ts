@@ -106,7 +106,6 @@ import type {
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
-	StoredIdleWebhook,
 } from "./SessionStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
 
@@ -1395,11 +1394,9 @@ export const makeSessionObjectController = (
 		}
 	}
 
-	/** Sends a stored webhook without holding the turn. If this fails, the outbox alarm sends the same event id. */
-	const sendIdleWebhook = (webhook: StoredIdleWebhook) => {
-		const sending = publishIdleWebhook(webhook)
-			.then(() => store().deleteOutboxRow(webhook.outboxSeq))
-			.catch(() => undefined)
+	/** Sends a stored webhook without holding its caller. If this fails, the outbox alarm sends the same event id. */
+	const sendStoredWebhook = (publishing: Promise<void>, outboxSeq: number) => {
+		const sending = publishing.then(() => store().deleteOutboxRow(outboxSeq)).catch(() => undefined)
 		options.waitUntil?.(sending)
 	}
 
@@ -1997,7 +1994,7 @@ export const makeSessionObjectController = (
 						syncRecoveryAlarm(nowMs, result.state),
 					])
 					if (result.webhook !== null) {
-						sendIdleWebhook(result.webhook)
+						sendStoredWebhook(publishIdleWebhook(result.webhook), result.webhook.outboxSeq)
 					}
 					const sessionId = localSessionId ?? currentStore.getMeta().sessionId
 					for (const row of result.events) {
@@ -2095,6 +2092,15 @@ export const makeSessionObjectController = (
 				}
 				return cancelled
 			}),
+		moveAgentVersion: (move) =>
+			Effect.promise(async () => {
+				const moved = store().moveAgentVersion(move)
+				if (moved.type === "moved") {
+					await publishEventIfBus(store().getMeta().sessionId, moved.event)
+				}
+				return moved
+			}),
+		agentVersionAt: (seq) => Effect.sync(() => store().agentVersionAt(seq)),
 		steerPendingInput: (inputId, turn) =>
 			Effect.promise(async () => {
 				const mark = store().steerPendingInput(inputId, turn)
@@ -2303,10 +2309,8 @@ export const makeSessionObjectController = (
 					const { record, webhook } = currentStore.putSessionOutputs(input)
 					// Nothing may be awaited between the commit and this alarm: together they are one write.
 					await scheduleOutboxFlush(nowMs)
-					// The save that asked is already off the turn, so it waits for this send. The alarm sends what fails.
-					await publishOutputsWebhook(webhook)
-						.then(() => currentStore.deleteOutboxRow(webhook.outboxSeq))
-						.catch(() => undefined)
+					// The runner waits for the save before it starts the next queued message, so the save does not wait here.
+					sendStoredWebhook(publishOutputsWebhook(webhook), webhook.outboxSeq)
 					return record
 				}),
 			),
@@ -2765,6 +2769,8 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
+					moveAgentVersion: controller.moveAgentVersion,
+					agentVersionAt: controller.agentVersionAt,
 					steerPendingInput: controller.steerPendingInput,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,

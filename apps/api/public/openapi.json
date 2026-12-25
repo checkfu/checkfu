@@ -19141,6 +19141,9 @@
 											"items": {
 												"$ref": "#/components/schemas/SessionResourceItem"
 											}
+										},
+										"removed_resources": {
+											"$ref": "#/components/schemas/SessionRemovedResources"
 										}
 									},
 									"required": [
@@ -19195,7 +19198,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed.",
+				"description": "Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed.",
 				"summary": "Update a session",
 				"requestBody": {
 					"content": {
@@ -25751,6 +25754,7 @@
 									"session.status_idle",
 									"session.error",
 									"session.model_fallback",
+									"session.agent_updated",
 									"session.status_queued",
 									"session.status_terminated",
 									"session.archived",
@@ -56924,6 +56928,9 @@
 						"$ref": "#/components/schemas/SessionModelFallbackEvent"
 					},
 					{
+						"$ref": "#/components/schemas/SessionAgentUpdatedEvent"
+					},
+					{
 						"$ref": "#/components/schemas/SessionStatusQueuedEvent"
 					},
 					{
@@ -69767,6 +69774,63 @@
 				"required": ["events"],
 				"additionalProperties": false
 			},
+			"SessionAgentUpdatedEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session.agent_updated"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"from_version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The Agent version the session's turns ran on until now."
+					},
+					"to_version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The Agent version the session's later turns run on."
+					},
+					"removed_resources": {
+						"$ref": "#/components/schemas/SessionRemovedResources"
+					}
+				},
+				"required": [
+					"id",
+					"seq",
+					"type",
+					"created_at",
+					"processed_at",
+					"from_version",
+					"to_version",
+					"removed_resources"
+				],
+				"additionalProperties": false,
+				"description": "The session moved to another version of its Agent. Turns before this event ran on from_version, turns after it run on to_version."
+			},
 			"SessionArchivedEvent": {
 				"type": "object",
 				"properties": {
@@ -70099,6 +70163,76 @@
 				},
 				"required": ["type", "id", "turn", "queued_at", "content"],
 				"additionalProperties": false
+			},
+			"SessionRemovedResource": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["skill"]
+							},
+							"id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"artifact_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"name": {
+								"type": "string"
+							}
+						},
+						"required": ["type", "id", "artifact_id", "version", "name"],
+						"additionalProperties": false,
+						"title": "SessionRemovedSkill"
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory_store"]
+							},
+							"id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"access": {
+								"type": "string",
+								"enum": ["read_write", "read_only"]
+							},
+							"name": {
+								"type": "string"
+							}
+						},
+						"required": ["type", "id", "memory_store_id", "access", "name"],
+						"additionalProperties": false,
+						"title": "SessionRemovedMemoryStore"
+					}
+				]
+			},
+			"SessionRemovedResources": {
+				"type": "array",
+				"items": {
+					"$ref": "#/components/schemas/SessionRemovedResource"
+				},
+				"description": "The Skills and memory stores that left the session because the old Agent version lists them and the new one does not. One the session was given itself is among them when it is the same Skill version, or the same store with the same access and instructions. Moving back to the old version mounts them again. A memory store keeps its files."
 			},
 			"SessionResourceItem": {
 				"anyOf": [
@@ -71991,6 +72125,12 @@
 			"UpdateSessionBody": {
 				"type": "object",
 				"properties": {
+					"agent_version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Version of the session's Agent to run from the next turn on, newer or older. The Agent version's own Skills and memory stores change with it; what the session was given itself stays."
+					},
 					"title": {
 						"anyOf": [
 							{

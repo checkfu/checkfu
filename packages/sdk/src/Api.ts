@@ -259,6 +259,7 @@ import {
 	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
+	SessionRemovedResources,
 	TurnContext,
 	TurnCost,
 	SessionId,
@@ -3129,6 +3130,12 @@ export type ReplaySessionTurnBody = typeof ReplaySessionTurnBody.Type
 
 /** Request body schema for updating a session's configuration, metadata, or spend limit. */
 export const UpdateSessionBody = Schema.Struct({
+	agent_version: Schema.optionalKey(
+		PositiveInt.annotate({
+			description:
+				"Version of the session's Agent to run from the next turn on, newer or older. The Agent version's own Skills and memory stores change with it; what the session was given itself stays.",
+		}),
+	),
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle.check(isNotBlank("Session title"))).annotate({
 			description: "New session title, or null to clear it",
@@ -4217,6 +4224,12 @@ export const SessionResource = Schema.Struct({
 /** Decoded API resource type for a session. */
 export type Session = typeof SessionResource.Type
 
+/** Response schema for a session update: the session, and what a move to another Agent version took from it. */
+export const UpdatedSessionResource = Schema.Struct({
+	...SessionResource.fields,
+	removed_resources: Schema.optionalKey(SessionRemovedResources),
+})
+
 /** Response schema for an automation resource returned by the API. */
 export const AutomationResource = Schema.Struct({
 	...Struct.omit(AutomationSnapshot.fields, [
@@ -5240,6 +5253,14 @@ export const SessionErrorSessionEvent = wireSessionEvent(
 	description:
 		"An error occurred while processing a turn. Includes the error and its retry status.",
 })
+/** Wire schema for a `session.agent_updated` session event. */
+export const SessionAgentUpdatedEvent = wireSessionEvent(
+	"session.agent_updated",
+	SessionEventFields["session.agent_updated"],
+).annotate({
+	description:
+		"The session moved to another version of its Agent. Turns before this event ran on from_version, turns after it run on to_version.",
+})
 /** Wire schema for a `session.model_fallback` session event. */
 export const SessionModelFallbackEvent = wireSessionEvent(
 	"session.model_fallback",
@@ -5309,6 +5330,7 @@ export const SessionEvent = Schema.Union([
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
 	SessionModelFallbackEvent,
+	SessionAgentUpdatedEvent,
 	SessionStatusQueuedEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
@@ -9192,13 +9214,13 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("update", "/v1/sessions/:session_id", {
 			params: sessionParams,
 			payload: UpdateSessionBody,
-			success: SessionResource,
+			success: UpdatedSessionResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a session")
 			.annotate(
 				OpenApi.Description,
-				"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed.",
+				"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
