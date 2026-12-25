@@ -6,6 +6,7 @@ import { makeTenantHistoryStores } from "./TenantHistoryStores.ts"
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import {
+	containsText,
 	rowNullableNumber,
 	rowNullableString,
 	rowNumber,
@@ -488,8 +489,6 @@ export interface TenantUsageListResult {
 	readonly groups?: ReadonlyArray<TenantUsageGroup>
 	readonly next_page: string | null
 }
-
-const escapeLikeContains = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
 
 const formatUsageLedgerCursor = (row: TenantUsageLedgerRow): string =>
 	`${row.occurred_at_ms}:${row.id}`
@@ -1158,16 +1157,16 @@ ORDER BY 1 LIMIT ?`,
 			bindings.push(filter.agent_version)
 		}
 		if (filter.name_contains !== undefined) {
-			clauses.push("resource_name_search LIKE ? ESCAPE '!'")
-			bindings.push(escapeLikeContains(filter.name_contains))
+			clauses.push(containsText("resource_name_search"))
+			bindings.push(filter.name_contains)
 		}
 		if (filter.title_contains !== undefined) {
-			clauses.push("session_title_search LIKE ? ESCAPE '!'")
-			bindings.push(escapeLikeContains(filter.title_contains))
+			clauses.push(containsText("session_title_search"))
+			bindings.push(filter.title_contains)
 		}
 		if (filter.filename_contains !== undefined) {
-			clauses.push("file_name_search LIKE ? ESCAPE '!'")
-			bindings.push(escapeLikeContains(filter.filename_contains))
+			clauses.push(containsText("file_name_search"))
+			bindings.push(filter.filename_contains)
 		}
 		if (filter.deployment_id !== undefined) {
 			clauses.push("deployment_id = ?")
@@ -2107,9 +2106,9 @@ ORDER BY 1 LIMIT ?`,
 		const rows = sqlAll(
 			sql,
 			`SELECT id, session_status, session_status_seq FROM listing INDEXED BY listing_sessions_by_status WHERE kind = 'session' AND status <= 1 AND session_status = 'running' AND workspace_id = ?
-			UNION ALL SELECT id, session_status, session_status_seq FROM listing WHERE kind = 'session' AND status <= 1 AND id IN (${ids.map(() => "?").join(", ")})`,
+			UNION ALL SELECT id, session_status, session_status_seq FROM listing WHERE kind = 'session' AND status <= 1 AND id IN (SELECT value FROM json_each(?))`,
 			workspaceId,
-			...ids,
+			JSON.stringify(ids),
 		)
 		const listed = new Map(
 			rows.map((row) => [

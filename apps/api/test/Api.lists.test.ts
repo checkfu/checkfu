@@ -57,8 +57,14 @@ const call = <A>(
 		const response = yield* sendRequest(apiFetch, {
 			method,
 			path,
-			headers: { ...AUTH_HEADERS, ...headers },
-			...(body === undefined ? {} : { body }),
+			headers: {
+				...AUTH_HEADERS,
+				...(typeof body === "string"
+					? { "content-type": "text/plain", "content-length": `${body.length}` }
+					: {}),
+				...headers,
+			},
+			...(typeof body === "string" ? { rawBody: body } : body === undefined ? {} : { body }),
 		})
 		return {
 			status: response.status,
@@ -357,6 +363,69 @@ describe("List endpoints", () => {
 				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/environments/${ids[0]}`)
 				const page = yield* call<ListBody>(apiFetch, "GET", "/v1/environments")
 				expect(page.body.data).toEqual([fetched.body])
+			}),
+		))
+
+	it.each([
+		["agents", "name", { model: "gpt-4o-mini" }],
+		["environments", "name", {}],
+		["automations", "name", { start: "first", nodes: { first: { type: "end" } } }],
+		["artifacts", "name", { files: [{ path: "a.txt", content: "a" }] }],
+		["workspaces", "name", {}],
+		["sessions", "title", {}],
+		["files", "filename", {}],
+	] as const)(
+		"finds %s by a long part of their %s in any case, reading wildcards and escapes as plain text",
+		(collection, parameter, fields) =>
+			run((apiFetch) =>
+				Effect.gen(function* () {
+					const session =
+						collection === "sessions"
+							? {
+									agent: yield* create(apiFetch, "/v1/agents", { name: "A", model: "gpt-4o-mini" }),
+									environment_id: yield* create(apiFetch, "/v1/environments", { name: "E" }),
+								}
+							: undefined
+					const make = (name: string) =>
+						collection === "files"
+							? create(apiFetch, `/v1/files?filename=${encodeURIComponent(name)}`, "text")
+							: create(apiFetch, `/v1/${collection}`, { ...fields, ...session, [parameter]: name })
+					const long = "x".repeat(200)
+					// A file name may not hold a backslash.
+					const escapes = collection === "files" ? "!" : "!\\"
+					const found = yield* make(`Report 50%_${escapes} OFF ${long} End`)
+					yield* make(`Report 50AB${escapes} OFF ${long} End`)
+					yield* make(`Report 50%_ OFF ${long} End`)
+					if (session !== undefined) {
+						yield* create(apiFetch, "/v1/sessions", session)
+					}
+					const search = (text: string) =>
+						`/v1/${collection}?${parameter}=${encodeURIComponent(text)}`
+					expect(
+						idsOf(yield* listed(apiFetch, search(` rEPORT 50%_${escapes} off ${long} eND `), 1)),
+					).toEqual([found])
+					expect(idsOf(yield* call<ListBody>(apiFetch, "GET", search(`0%_${escapes} o`)))).toEqual([
+						found,
+					])
+					expect(idsOf(yield* call<ListBody>(apiFetch, "GET", search(`${long}y`)))).toEqual([])
+				}),
+			),
+	)
+
+	it("filters a session's events by types repeated more often than one statement can bind", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", { name: "A", model: "gpt-4o-mini" })
+				const environment_id = yield* create(apiFetch, "/v1/environments", { name: "E" })
+				const session = yield* create(apiFetch, "/v1/sessions", {
+					agent,
+					environment_id,
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: "Hello" }] }],
+				})
+				const types = "types%5B%5D=user.message&".repeat(101)
+				const page = yield* listed(apiFetch, `/v1/sessions/${session}/events?${types}`, 1)
+				expect(page.status).toBe(200)
+				expect(page.body.data).toMatchObject([{ type: "user.message" }])
 			}),
 		))
 

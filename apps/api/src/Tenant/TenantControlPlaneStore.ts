@@ -10,6 +10,7 @@ import { WorkspaceModel } from "@checkfu/sdk/WorkspaceModel"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
+	containsText,
 	rowNullableNumber,
 	rowNullableString,
 	rowNumber,
@@ -373,8 +374,6 @@ export type TenantWebhookRotateResult =
 
 const normalizeSearchKey = (text: string): string =>
 	text.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
-
-const escapeLike = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
 
 const formatPositionCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
 
@@ -1067,8 +1066,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		]
 		const bindings: Array<SqlBinding> = []
 		if (options?.name_contains !== undefined && options.name_contains.length > 0) {
-			clauses.push("name_search LIKE ? ESCAPE '!'")
-			bindings.push(escapeLike(normalizeSearchKey(options.name_contains)))
+			clauses.push(containsText("name_search"))
+			bindings.push(normalizeSearchKey(options.name_contains))
 		}
 		if (cur !== null) {
 			const op = order === "asc" ? ">" : "<"
