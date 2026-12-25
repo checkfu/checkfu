@@ -1977,9 +1977,8 @@ describe("Automation run recovery after its driver goes silent", () => {
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 		const automationId = AutomationId.make("auto_cut_resume")
 		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut resume", {
-			start: "seed",
+			start: "fork",
 			nodes: {
-				seed: fetchPath("seed", "fork"),
 				fork: {
 					type: "parallel",
 					branches: { only: { type: "inline", start: "first" } },
@@ -1996,7 +1995,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 			send: ({ request }) =>
 				Effect.suspend(() => {
 					sent.push(request.url.slice("https://example.com/".length))
-					return sent.length === 3
+					return sent.length === 2
 						? Effect.fail(
 								WorkflowHttpRefused.make({
 									error_type: "http_unavailable",
@@ -2024,7 +2023,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 					const { run_id } = yield* startByHand(executor, automationId)
 					const { controller } = cluster.getRunEntry(run_id)
 					void controller.fireAlarm(clockMs)
-					yield* waitUntil(() => sent.length === 3, "the branch to fail")
+					yield* waitUntil(() => sent.length === 2, "the branch to fail")
 					expect(yield* takeUpFork(cluster, run_id, tick)).toMatchObject({
 						public_status: "failed",
 					})
@@ -2042,7 +2041,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						public_status: "succeeded",
 						result: "branch",
 					})
-					expect(sent).toEqual(["seed", "first", "second", "second"])
+					expect(sent).toEqual(["first", "second", "second"])
 				}),
 			{ client: cut.client, http },
 		)
