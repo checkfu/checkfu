@@ -27,6 +27,7 @@ const sections = [
 	["/members", "Members", "Members"],
 	["/traces", "Traces", "Traces"],
 	["/webhooks", "Webhooks", "Webhooks"],
+	["/budgets", "Budgets", "Budgets"],
 	["/usage", "Usage", "Usage"],
 ] as const
 
