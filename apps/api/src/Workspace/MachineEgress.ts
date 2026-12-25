@@ -60,7 +60,7 @@ export const createMachineEgress =
 		}
 		if (allowed === null && isLocalOrPrivateHost(hostname)) {
 			return new Response(
-				`The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts to permit it.`,
+				`The workspace cannot reach ${host}: it is a local or private address. To permit it, set the environment's networking to limited and list in allowed_hosts every host it needs.`,
 				{ status: 403 },
 			)
 		}
