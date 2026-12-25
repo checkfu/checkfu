@@ -42,6 +42,14 @@ export const ui = stylex.create({
 	},
 	preserveLines: { whiteSpace: "pre-wrap" },
 	breakAnywhere: { overflowWrap: "anywhere" },
+	/** A long text in a table wraps in its own column and leaves the other columns in view. */
+	cellText: {
+		display: "inline-block",
+		minWidth: "8rem",
+		maxWidth: "24rem",
+		whiteSpace: "normal",
+		overflowWrap: "anywhere",
+	},
 	shrinkable: { minWidth: "0" },
 	fullWidth: { width: "100%" },
 	rightAligned: { textAlign: "right" },

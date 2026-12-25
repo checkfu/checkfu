@@ -5053,6 +5053,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						yield* Effect.logError("Session token signing is not configured.")
 						return yield* reject(500, "Session token signing is not configured.")
 					}
+					const memberId = yield* ActingMember
 					const token = yield* Effect.promise(() =>
 						mintSessionToken(
 							{
@@ -5060,6 +5061,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								sessionId: params.session_id,
 								scopes,
 								...(payload.actor === undefined ? {} : { actor: payload.actor }),
+								...(memberId === null ? {} : { memberId }),
 								iat,
 								exp,
 							},

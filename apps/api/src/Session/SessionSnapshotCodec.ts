@@ -56,6 +56,8 @@ export interface SessionExtendedContext {
 	}
 	/** The Automation run whose budget holds this Session, a subagent's too. */
 	readonly budget_run_id?: string
+	/** The Automation run that ends as this Session's first turn does. */
+	readonly ends_run_id?: string
 	readonly key?: string
 	readonly channel_conversation?: string
 	/** The workspace model the session took when it opened, when its agent runs on one. */
@@ -164,6 +166,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
 	budget_run_id: Schema.optionalKey(Schema.String),
+	ends_run_id: Schema.optionalKey(Schema.String),
 	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
 	workspace_model: Schema.optionalKey(WorkspaceModel),
@@ -232,6 +235,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		vault_ids: record.vault_ids ?? [],
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
 		...(record.budget_run_id === undefined ? {} : { budget_run_id: record.budget_run_id }),
+		...(record.ends_run_id === undefined ? {} : { ends_run_id: record.ends_run_id }),
 		...(record.key === undefined ? {} : { key: record.key }),
 		...(record.channel_conversation === undefined
 			? {}

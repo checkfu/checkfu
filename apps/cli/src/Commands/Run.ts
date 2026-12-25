@@ -17,6 +17,7 @@ import {
 	CliFailure,
 	FAILURE_EXIT_CODE,
 	actionRequired,
+	failure,
 	formatClientError,
 	isApiErrorEnvelope,
 	isGatewayError,
@@ -80,16 +81,17 @@ const runFlags = {
 	),
 }
 
-/** How a settled run ends the command: a reply, a wait for an answer, or a turn that did not finish. */
+/** How a settled run ends the command: a reply, a refusal, a wait for an answer, or a turn that did not finish. */
 type RunEnding =
 	| { readonly _tag: "Replied" }
+	| { readonly _tag: "Refused" }
 	| { readonly _tag: "Paused" }
 	| { readonly _tag: "Failed"; readonly message: string; readonly exitCode: number }
 
 const runEnding = (run: SessionRunResource): RunEnding => {
 	switch (run.status) {
 		case "completed":
-			return { _tag: "Replied" }
+			return { _tag: run.stop_reason?.type === "refusal" ? "Refused" : "Replied" }
 		case "requires_action":
 			return { _tag: "Paused" }
 		default: {
@@ -131,6 +133,10 @@ export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) 
 	switch (ending._tag) {
 		case "Replied":
 			return
+		case "Refused":
+			return yield* failure(
+				`Session ${run.session_id} run ${run.id} ended in a refusal: the model declined, or it repeated one tool call as often as the agent's max_identical_tool_calls allows.`,
+			)
 		case "Paused":
 			return yield* actionRequired(
 				`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
