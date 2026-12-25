@@ -16,6 +16,7 @@ import type {
 	RepoStore,
 } from "../Repo/RepoStore.ts"
 import { readTreeChanges } from "../Repo/TreeChunks.ts"
+import { sessionDepCacheArchiveKey } from "../Session/SessionDepCache.ts"
 import { parseContentLength, readRequestBodyBounded } from "./BoundedBody.ts"
 
 const SHA256_RE = /^[0-9a-f]{64}$/u
@@ -168,10 +169,6 @@ export const requireMachineToken = (
 	return { admitted: new Request(request, { headers }) }
 }
 
-/** Compute the canonical R2 key for a session's private dependency-cache archive. */
-export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
-	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
-
 /** Adapt an in-process `RepoStore`, and a reader of the objects it stores, to `WorkspaceStorageRepoPort`. */
 export const makeRepoStoragePortFromStore = (
 	repo: RepoStore,
@@ -252,7 +249,7 @@ export const makeWorkspaceStorageProxy = (options: {
 		const pathname = url.pathname.replace(/\/+$/u, "") || "/"
 
 		if (pathname === "/dep-cache/session") {
-			const sessionKey = sessionDepCacheKey(scope.tenantId, scope.sessionId)
+			const sessionKey = sessionDepCacheArchiveKey(scope.tenantId, scope.sessionId)
 			if (request.method === "GET") {
 				const body = await options.depCache.get(sessionKey)
 				if (body === null) {

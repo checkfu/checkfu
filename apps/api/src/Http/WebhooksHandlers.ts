@@ -95,9 +95,15 @@ const storedDelivery = <A, E extends { readonly _tag: string }, R>(
 		),
 	)
 
+/** The address an audit record names: without its query or a login, which can hold a secret. */
+const auditedUrl = (url: string) => {
+	const { origin, pathname } = new URL(url)
+	return `${origin}${pathname}`
+}
+
 /** What a webhook sends and where: what an audit record names, never its secret. */
 const webhookTarget = (state: TenantWebhookEndpointRecord) => ({
-	url: state.url,
+	url: auditedUrl(state.url),
 	event_types: [...decodeWebhookEventTypes(state.event_types)],
 	...(state.filters === "" ? {} : { filters: decodeWebhookFilters(state.filters) }),
 	status: state.status,
@@ -201,7 +207,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 		) {
 			const from = webhookTarget(before)
 			const to = webhookTarget(after)
-			if (canonicalJson(from) !== canonicalJson(to)) {
+			if (before.url !== after.url || canonicalJson(from) !== canonicalJson(to)) {
 				yield* appendWorkspaceAudit({
 					workspace_id: yield* CurrentWorkspace,
 					action: "webhook.updated",
@@ -557,7 +563,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								workspace_id: workspaceId,
 								action: "webhook.deleted",
 								resource_id: params.webhook_id,
-								detail: { url: state.url },
+								detail: { url: auditedUrl(state.url) },
 							})
 						}
 						yield* storedDelivery(deliveries.purge(params.webhook_id))
