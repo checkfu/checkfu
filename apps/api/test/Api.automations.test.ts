@@ -1087,6 +1087,62 @@ it("previews only the selected workflow step using sample outputs", { timeout: 3
 				step: { node: "removed" },
 			})
 			expect(absent.status).toBe(400)
+
+			const absentIn = Effect.fnUntraced(function* (body: unknown) {
+				const { status, body: preview } = yield* call<{
+					readonly absent_references?: ReadonlyArray<unknown>
+				}>(apiFetch, "POST", "/v1/automations/test", body)
+				expect(status, JSON.stringify(preview)).toBe(200)
+				return preview.absent_references
+			})
+			expect(selected.body).not.toHaveProperty("absent_references")
+			expect(yield* absentIn({ ...graph, trigger, step: { node: "check" } })).toEqual([
+				{ node: "check", path: "nodes.source.output.ready" },
+			])
+			expect(
+				yield* absentIn({
+					start: "pick",
+					nodes: {
+						pick: {
+							type: "transform",
+							items: "{{trigger.body.rows}}",
+							operation: {
+								type: "map",
+								fields: { some: "{{trigger.item.note}}", none: "{{trigger.item.nmae}}" },
+							},
+							then: { out: "route", error: null },
+						},
+						route: {
+							type: "if",
+							cases: [
+								{ when: { all: [{ value: "{{trigger.body.vip}}", op: "exists" }] }, then: null },
+							],
+							else: "done",
+						},
+						done: {
+							type: "end",
+							result:
+								"{{ trigger.body.ordr }} {{trigger.body.ordr}} {{trigger#/body/a~1b}} {{trigger.body.empty}} {{trigger.body.nothing}} {{trigger.body.rows.0.note}} {{trigger.body.rows.5}} {{nodes.pick.output.0.none}}",
+						},
+					},
+					trigger: {
+						body: { order: 7, empty: "", nothing: null, rows: [{ note: "a" }, { name: "b" }] },
+					},
+				}),
+			).toEqual([
+				{ node: "pick", path: "trigger.item.nmae" },
+				{ node: "done", path: "trigger.body.ordr" },
+				{ node: "done", path: "trigger#/body/a~1b" },
+				{ node: "done", path: "trigger.body.rows.5" },
+			])
+			expect(
+				yield* absentIn({
+					start: "ask",
+					nodes: { ask: { type: "agent" } },
+					text: "Look at {{trigger.body.tilte}}",
+					trigger,
+				}),
+			).toEqual([{ node: "ask", path: "trigger.body.tilte" }])
 		}),
 	),
 )

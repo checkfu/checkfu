@@ -52900,6 +52900,25 @@
 						"type": "string",
 						"maxLength": 65536
 					},
+					"absent_references": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"node": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								"path": {
+									"type": "string"
+								}
+							},
+							"required": ["node", "path"],
+							"additionalProperties": false
+						},
+						"description": "References in the previewed steps that name no field of the sample, such as a misspelled one, with the step and the path as written. Each renders as empty text. A field that is present with null or an empty value is not listed, nor is one that an exists condition asks about. A field of trigger.item is listed when no item has it. Left out when there are none."
+					},
 					"error": {
 						"anyOf": [
 							{
