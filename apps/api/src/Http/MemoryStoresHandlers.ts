@@ -157,6 +157,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							MemoryAlreadyExists: () => reject(409, "A memory already exists at this path."),
 							MemoryNotFound: () => reject(404, "Memory does not exist."),
 							MemoryPreconditionFailed: () => reject(409, "The memory changed since it was read."),
+							MemoryPathReserved: () =>
+								reject(
+									409,
+									"No memory can be at /.checkfu or under it: the store keeps that folder.",
+								),
 							MemoryPathConflict: ({ conflicts_with }) =>
 								reject(
 									409,
