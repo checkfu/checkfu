@@ -1,6 +1,5 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import type { TenantAutomationResourceClaimResult } from "../Tenant/TenantResourceStore.ts"
-import { collectAutomationResourceRefs } from "../Workflow/PlatformDispatch.ts"
 import {
 	AutomationId,
 	DEFAULT_DECIDE_MODEL,
@@ -423,27 +422,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* rejectUnavailableReference(404, "Environment does not exist.")
 				case "environment_archived":
 					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
-			}
-		})
-
-		const claimAutomationResources = Effect.fnUntraced(function* (
-			workspaceId: WorkspaceId,
-			automationId: AutomationId,
-			agentId: string | null,
-			environmentId: string | null,
-			graph: AutomationGraph,
-			allowArchived: boolean = false,
-		) {
-			const refs = collectAutomationResourceRefs(agentId, environmentId, graph)
-			const claimed = yield* tenants.forTenant(workspaceId).claimAutomationResourceRefs({
-				automation_id: automationId,
-				workspace_id: workspaceId,
-				agent_ids: refs.agent_ids,
-				environment_ids: refs.environment_ids,
-				allow_archived: allowArchived,
-			})
-			if (claimed.status !== "ok") {
-				return yield* checkClaim(claimed)
 			}
 		})
 
@@ -1665,7 +1643,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				payload.metadata === undefined
 					? EMPTY_RESOURCE_METADATA
 					: encodeResourceMetadata(payload.metadata)
-			yield* claimAutomationResources(workspaceId, id, agent_id, environment_id, graph, false)
 			const created = yield* autoStub.create({
 				automationId: id,
 				workspace: workspaceId,
@@ -1693,6 +1670,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			if (created.kind === "erasing") {
 				return yield* rejectWorkspaceErasing(workspaceId)
+			}
+			if (created.kind === "unavailable") {
+				return yield* checkClaim(created.claimed)
 			}
 			yield* publishAutomationEvent("automation.created", id, workspaceId, "created")
 			const stats = yield* readAutomationStats(autoStub)
