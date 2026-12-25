@@ -51,7 +51,7 @@ Subscribe to specific event types or `["*"]` (wildcard also receives newly added
 
 `workspace.checkpoint` is sent when a Session's workspace is saved at the end or pause of a turn (`data.turn`). `workspace.restored` is sent when a restore puts the workspace back to an earlier commit (`data.commit_id` is the new commit, `data.restored_from` the one asked for). `session.forked` is sent for the new Session when a fork makes it (`data.forked_from_session_id`, and `data.at_seq` when given). All three name the Session in `id`.
 
-`model.retiring` is sent about 30 days and again about 7 days before a provider stops serving a model, once for each Agent whose current version names it, as its model or as a backup. The Agent is in `id`, with `data.model`, `data.retires_on` and `data.replaced_by`.
+`model.retiring` is sent about 30 days and again about 7 days before a provider stops serving a model, once for each Agent whose current version names it, as its model or as a backup. An Agent on a [Workspace default model](/concepts/models-and-providers#workspace-default-models) counts with the model its Workspace names. The Agent is in `id`, with `data.model`, `data.retires_on` and `data.replaced_by`.
 
 ### Limit a webhook to some agents, sessions or automations
 
