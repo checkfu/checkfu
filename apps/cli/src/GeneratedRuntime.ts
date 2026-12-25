@@ -195,6 +195,20 @@ const flagIssue = (
 	}
 }
 
+const namesEntry = (issue: SchemaIssue.Issue): boolean => {
+	switch (issue._tag) {
+		case "Pointer":
+			return typeof issue.path[0] === "number" || namesEntry(issue.issue)
+		case "Encoding":
+			return namesEntry(issue.issue)
+		case "Composite":
+		case "AnyOf":
+			return issue.issues.some(namesEntry)
+		default:
+			return false
+	}
+}
+
 /** How to write a flag that takes a list and got one entry of it, or undefined when a list would not help. */
 const listForm = (
 	decode: (body: StructuredRecord) => Effect.Effect<unknown, Schema.SchemaError>,
@@ -219,7 +233,15 @@ const listForm = (
 	return decode({ ...flags, ...list }).pipe(
 		Effect.match({
 			onSuccess: () => message,
-			onFailure: ({ issue }) => (flagIssue(issue, list) === undefined ? message : undefined),
+			onFailure: ({ issue }) => {
+				const inList = flagIssue(issue, list)
+				if (inList === undefined) {
+					return message
+				}
+				return namesEntry(inList)
+					? `${message} An entry is wrong too. ${requestSchemaMessage(new Schema.SchemaError(inList), list)}`
+					: undefined
+			},
 		}),
 	)
 }

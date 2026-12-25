@@ -267,3 +267,74 @@ it("finishes a budget create whose answer was lost without making a second one",
 			])
 		}),
 	))
+
+it("names what a first apply would create a second time, and still applies", () =>
+	provided(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const { root, write, lock } = yield* declare
+			yield* write("environments/cloud.yaml", { name: "Cloud" })
+			yield* write("memory_stores/notes.yaml", { name: "Notes" })
+			yield* write("vaults/keys.yaml", { display_name: "Keys" })
+			yield* write("automations/report.yaml", {
+				name: "Report",
+				agent: "../agents/triage.yaml",
+				environment_id: "../environments/cloud.yaml",
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
+			})
+			yield* write("agents/old.yaml", { name: "Old", model: "fixture-model" })
+			const server = onServer(yield* testServer)
+			const apply = (...flags: Array<string>) =>
+				server.run("apply", "--lock-file", lock, ...flags, root)
+			const first = yield* apply("--yes")
+			expect(first.exitCode, first.stderr).toBe(0)
+			expect(first.stderr).not.toContain("already exists")
+			const created = JSON.parse(first.stdout) as ReadonlyArray<Row>
+			const old = created.find(({ file }) => file === "./agents/old.yaml")?.id ?? ""
+			yield* server.read(["agents", "archive", "--agent-id", old])
+
+			const tracked = yield* apply("--dry-run", "--force")
+			expect(tracked.stderr).toBe("")
+
+			yield* fs.remove(lock)
+			const preview = yield* apply("--dry-run")
+			expect(preview.exitCode, preview.stderr).toBe(0)
+			const [advice, ...found] = preview.stderr.trimEnd().split("\n").toReversed()
+			expect(found.map((line) => line.replace(/"[^"]*"/u, "NAME")).toSorted()).toEqual(
+				created
+					.filter(({ id }) => id !== old)
+					.map(({ file, id }) => `${file}: NAME already exists as ${id}.`)
+					.toSorted(),
+			)
+			expect(preview.stderr).toContain('"https://hooks.example.com/checkfu" already exists as wh')
+			expect(advice).toContain("There is no checkfu-lock.json")
+			expect(advice).toContain("checkfu export <new folder>")
+			expect(
+				new Set((JSON.parse(preview.stdout) as ReadonlyArray<Row>).map((r) => r.action)),
+			).toEqual(new Set(["create"]))
+
+			const second = yield* apply("--yes")
+			expect(second.exitCode, second.stderr).toBe(0)
+			expect(second.stderr).toContain('./agents/triage.yaml: "Triage" already exists as ')
+			expect(yield* server.webhooks).toHaveLength(2)
+		}),
+	))
+
+it("applies although the existing resources cannot be listed", () =>
+	provided(
+		Effect.gen(function* () {
+			const { root, write, lock } = yield* project
+			yield* write("agents/triage.yaml", { name: "Triage", model: "fixture-model" })
+			const cli = yield* testServer
+			const result = yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
+				fileSystem: NodeFileSystem.layer,
+				interceptFetch: (next, request) =>
+					request.method === "GET" && new URL(request.url).pathname === "/v1/agents"
+						? Promise.resolve(new Response("", { status: 503 }))
+						: next(request),
+			})
+			expect(result.exitCode, result.stderr).toBe(0)
+			expect(result.stderr).toContain("Could not check agents for the same names: ")
+			expect(result.stderr).not.toContain("There is no checkfu-lock.json")
+		}),
+	))

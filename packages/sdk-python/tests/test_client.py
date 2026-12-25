@@ -23,7 +23,13 @@ from checkfu import (
 )
 
 LOCAL_TOOLS_CASES = Path(__file__).parents[2] / "sdk/test/local-tools-cases.json"
-BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
+EVENT = {
+    "type": "event",
+    "id": "evt_test",
+    "created_at": "2026-12-25T00:00:00.000Z",
+    "data": {"type": "future.test", "id": "sess_test"},
+}
+BODY = json.dumps(EVENT).encode()
 KEY = b"fixture-signing-key"
 SECRET = "whsec_" + base64.b64encode(KEY).decode()
 
@@ -69,6 +75,20 @@ class Webhooks(unittest.TestCase):
     def test_rejects_a_signed_body_that_is_not_an_event(self, _):
         for body in (b"", b"{", b"\xff", b"[]", b'{"type":"other"}'):
             with self.subTest(body), self.assertRaises(WebhookVerificationError):
+                verify_webhook(body, headers(body=body), SECRET)
+
+    def test_rejects_a_signed_event_without_what_every_event_has(self, _):
+        data = EVENT["data"]
+        for changed in (
+            {"id": ""},
+            {"created_at": None},
+            {"data": None},
+            {"data": []},
+            {"data": {**data, "type": ""}},
+            {"data": {"type": "future.test"}},
+        ):
+            body = json.dumps({**EVENT, **changed}).encode()
+            with self.subTest(changed), self.assertRaises(WebhookVerificationError):
                 verify_webhook(body, headers(body=body), SECRET)
 
 

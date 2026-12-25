@@ -6,7 +6,9 @@ import {
 	answerFailure,
 	NOT_WAITING,
 	sendFailure,
+	startFailureMessage,
 	WAITING_REFUSES_MESSAGES,
+	WORKSPACE_FULL,
 } from "../src/session-errors.ts"
 import { allowEvent, customResultEvent, denyEvent } from "../src/tool-answers.ts"
 import { sessionCallsOf, toolCallsOf } from "../src/tool-calls.ts"
@@ -432,5 +434,18 @@ describe("tool calls", () => {
 		expect(sendFailure(waiting)).toEqual(new Error(WAITING_REFUSES_MESSAGES))
 		const archived = new ApiError(409, null, "Session sesn_1 is terminated.")
 		expect(sendFailure(archived)).toBe(archived)
+	})
+
+	it("tells a person whose workspace is full to start the session again, not to call the API", () => {
+		const full = new ApiError(
+			429,
+			null,
+			"Session sess_1 was created, but its first turn did not start. Retry with the same Idempotency-Key.",
+			{ code: "workspace_concurrency_limited" },
+		)
+		expect(startFailureMessage(full)).toBe(WORKSPACE_FULL)
+		expect(startFailureMessage(new ApiError(409, null, "Workspace ws_1 is paused."))).toBe(
+			"Workspace ws_1 is paused.",
+		)
 	})
 })

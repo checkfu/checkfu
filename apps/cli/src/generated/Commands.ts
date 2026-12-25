@@ -3740,7 +3740,7 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsResolveApprovalCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
+		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -11025,7 +11025,7 @@ const memoryStoresMemoriesCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a memory at a path. A store holds at most 1000 memories: to make room in a full one, delete a memory first. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13803,7 +13803,7 @@ const sessionsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
+		"List sessions in creation order, newest first by default. requires_action=true lists those waiting for an approval or a tool result. Archived sessions are left out unless include_archived is true.",
 	),
 )
 
@@ -14335,7 +14335,7 @@ const sessionsEventsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List persisted events for a session. Large events can make a page shorter than the requested limit. Continue with next_page until it is null.",
+		"List persisted events for a session. types=session.error lists what went wrong, such as a model provider that failed or a credential that a tool server refused; a run can complete in spite of a refused credential. Large events can make a page shorter than the requested limit. Continue with next_page until it is null.",
 	),
 )
 
@@ -14397,7 +14397,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To approve or deny a tool call that waits, send user.tool_confirmation; a user.message instead ends the wait and the call does not run. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -17652,7 +17652,7 @@ const webhooksListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(webhooksListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear.",
+		"List webhook endpoints in creation order, newest first by default, each with its status and recent failures. An endpoint that failed for a day, or answered with a redirect, is turned off and stops sending until you resume it. Deleted endpoints never appear.",
 	),
 )
 
@@ -17712,7 +17712,7 @@ const webhooksResumeCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(webhooksResumeCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Resume a paused or auto-disabled webhook endpoint and clear its failure window.",
+		"Turn a paused or auto-disabled webhook endpoint back on and clear its failure window.",
 	),
 )
 

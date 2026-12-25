@@ -28,3 +28,25 @@ it("places a new step on the only route, and waits for a choice between several"
 	expect(stepPosition(several, "entry")?.value).toBe("entry")
 	expect(stepPosition(several, "")).toBeUndefined()
 })
+
+it("says that a run fails where an error is not handled, for a step that reads or saves an Artifact too", () => {
+	const reading: typeof AutomationGraph.Encoded = {
+		start: "read",
+		nodes: {
+			read: {
+				type: "artifact",
+				action: "read",
+				artifact_id: "art_report",
+				path: "report.md",
+				then: { out: "done", error: null, missing: null },
+			},
+			done: { type: "end" },
+		},
+	}
+	expect(stepPlacements(reading, "read", true, "if").map(({ label }) => label)).toEqual([
+		"Before the first step · read",
+		"read · On success → done",
+		"read · On resource error → Fail run",
+		"read · When the path is missing → End workflow",
+	])
+})
