@@ -120,6 +120,7 @@ import { LocalAutomationRun } from "./AutomationRun.do.ts"
 import { AutomationRunExecutor, startEventRun } from "./AutomationRunExecutorService.ts"
 import type {
 	AutomationRunExecutorService,
+	PlatformEventInput,
 	RecoverableStepCandidate,
 	StartAutomationRunInput,
 	StartAutomationRunResult,
@@ -451,6 +452,9 @@ const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floo
 
 const sourceUnavailable = new Error("Platform source unavailable")
 const unavailableSource = () => Effect.die(sourceUnavailable)
+
+const runEventType = (status: AutomationRunSettlement["public_status"]) =>
+	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
@@ -3657,10 +3661,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					publicStatus,
 					publicStatus === "failed",
 				)
-				const eventType =
-					publicStatus === "started"
-						? "automation_run.succeeded"
-						: (`automation_run.${publicStatus}` as const)
+				const eventType = runEventType(publicStatus)
 				yield* publishWebhook({
 					event_id: `evt_${run.runId}_${eventType.slice("automation_run.".length)}`,
 					event_type: eventType,
@@ -3669,20 +3670,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					workspace_id: run.workspaceId,
 					automation_id: run.automationId,
 				})
-				const occurredAt = yield* Clock.currentTimeMillis
-				// Other Automations that follow this run's outcome start in the background.
-				yield* forkBackground(
-					dispatchPlatformEvent({
-						workspaceId: run.workspaceId,
-						eventId: `evt_${run.runId}_${eventType}`,
-						eventType,
-						resourceId: run.runId,
-						resourceType: "automation_run",
-						occurredAt,
-						automationId: run.automationId,
-					}).pipe(Effect.catchCause((cause) => Effect.logError("Run event not dispatched", cause))),
-					scope,
-				)
 			}
 			yield* notifyParentOfSettlement(run.runId, run.trigger, {
 				status: publicStatus,
@@ -3712,6 +3699,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			if (publicStatus === "cancelled") {
 				yield* cancelChildren(run.runId)
+			}
+			if (!run.isInlineBranch) {
+				const eventType = runEventType(publicStatus)
+				// Starts the Automations that follow this run's outcome, each once per event id.
+				yield* sendPlatformEvent({
+					workspaceId: run.workspaceId,
+					eventId: `evt_${run.runId}_${eventType}`,
+					eventType,
+					resourceId: run.runId,
+					resourceType: "automation_run",
+					occurredAt: yield* Clock.currentTimeMillis,
+					automationId: run.automationId,
+				})
 			}
 		})
 
@@ -5174,7 +5174,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				)
 			}
 		})
-	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+	const sendPlatformEvent = (event: PlatformEventInput): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (!isPlatformEvent(event.eventType)) {
 				return
@@ -5187,7 +5187,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			const page = { event, attempt: yield* nextUuid(), after: "", first }
 			yield* (remoteAutomations.dispatchPlatform ?? inlinePage)(page)
-		}).pipe(Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)))
+		})
+	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+		sendPlatformEvent(event).pipe(
+			Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)),
+		)
 
 	return {
 		startRun,
