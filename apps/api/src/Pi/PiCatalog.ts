@@ -285,12 +285,15 @@ export const retirementOf = (modelId: string) =>
 		if (found === undefined) {
 			return undefined
 		}
-		// The provider names a day and no hour, so its own answer passes through until that day has ended in UTC.
+		// The provider names a day and no hour or time zone. Twelve hours past midnight UTC the day has ended everywhere.
 		const day = DateTime.makeUnsafe(`${found.retiresOn}T00:00:00Z`)
 		return {
 			replaced_by: found.replacedBy,
 			retires_on: found.retiresOn,
-			retired: DateTime.isLessThanOrEqualTo(DateTime.add(day, { days: 1 }), yield* DateTime.now),
+			retired: DateTime.isLessThanOrEqualTo(
+				DateTime.add(day, { days: 1, hours: 12 }),
+				yield* DateTime.now,
+			),
 		}
 	})
 

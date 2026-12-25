@@ -5719,7 +5719,7 @@ const ModelResource = Schema.Struct({
 		Schema.String.annotate({
 			format: "date",
 			description:
-				"The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in UTC. Absent when the provider published no fixed day.",
+				"The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
 		}),
 	),
 	context_window: Schema.optionalKey(

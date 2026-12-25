@@ -48285,7 +48285,7 @@
 													},
 													"retires_on": {
 														"type": "string",
-														"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in UTC. Absent when the provider published no fixed day.",
+														"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
 														"format": "date"
 													},
 													"context_window": {
@@ -48968,7 +48968,7 @@
 										},
 										"retires_on": {
 											"type": "string",
-											"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in UTC. Absent when the provider published no fixed day.",
+											"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
 											"format": "date"
 										},
 										"context_window": {
