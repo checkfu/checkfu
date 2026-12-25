@@ -2,6 +2,7 @@ import { EnvironmentServiceStatus } from "@checkfu/sdk/Schemas"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { AGENT_PACKAGE_ENV } from "./MachineSetup.ts"
@@ -167,11 +168,8 @@ export const startServices = (
 		if (!same && services.length === 0) {
 			return
 		}
-		const bytes = new TextEncoder().encode(JSON.stringify([plan, services, config?.env]))
-		const signature = yield* Effect.promise(async () =>
-			Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) =>
-				byte.toString(16).padStart(2, "0"),
-			).join(""),
+		const signature = yield* Effect.promise(() =>
+			sha256Hex(JSON.stringify([plan, services, config?.env])),
 		)
 		if (same && current.value.signature === signature) {
 			return
