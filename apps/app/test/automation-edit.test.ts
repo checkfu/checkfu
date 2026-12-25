@@ -1001,6 +1001,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 			["agent_unavailable", "The selected agent or version is unavailable"],
 			["environment_unavailable", "The selected environment is unavailable"],
 			["resource_unavailable", "An input required to start the session is unavailable"],
+			["graph_unusable", "A step of the workflow leads to a step that does not exist"],
 			["unrecognized_reason", "This automation is paused (unrecognized_reason)"],
 			[null, "This automation is paused. Check its latest run"],
 		] as const) {
