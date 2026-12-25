@@ -56,7 +56,7 @@ const INSTRUCTIONS = [
 	"Talk to an agent with message.",
 	"Discover Checkfu API endpoints and what each accepts with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
-	"Hand off a change in a GitHub repository with delegate_task, then collect it with task_status.",
+	"Hand off a change in a public GitHub repository with delegate_task, then collect it with task_status.",
 ].join(" ")
 
 const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
@@ -491,7 +491,7 @@ const makeCodeMode = (
 			delegate_task: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
 					yield* requireWrite
-					const { idempotency_key, ...body } = yield* decodeDelegateTaskInput(input, {
+					const { idempotency_key, ...task } = yield* decodeDelegateTaskInput(input, {
 						onExcessProperty: "error",
 					}).pipe(Effect.mapError(invalidArguments))
 					const invalid =
@@ -506,7 +506,13 @@ const makeCodeMode = (
 					return yield* bodyOf(
 						executeOneCall(
 							client,
-							{ operation, method: "POST", path, body, idempotencyKey: idempotency_key },
+							{
+								operation,
+								method: "POST",
+								path,
+								body: { ...task, mode: "patch" },
+								idempotencyKey: idempotency_key,
+							},
 							false,
 						),
 					)

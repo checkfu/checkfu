@@ -1,6 +1,7 @@
-import { MessageAgentBody } from "@checkfu/sdk/Api"
-import { MessageText } from "@checkfu/sdk/Schemas"
+import { CodingTaskInput, MessageAgentBody } from "@checkfu/sdk/Api"
+import { MessageText, MicroUsd } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
 const MCP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const
@@ -70,16 +71,12 @@ export const inputs = {
 		timeout_ms: MessageAgentBody.fields.timeout_ms,
 	}),
 	delegate_task: Schema.Struct({
-		agent: Schema.String,
-		repository: Schema.String.annotate({ description: "https://github.com/owner/name" }),
-		task: Schema.String,
-		mode: Schema.Literals(["patch", "pr"]).annotate({
-			description: "pr pushes a branch and opens a pull request",
-		}),
-		budget_micro_usd: Schema.Finite,
-		credential: Schema.optionalKey(
-			Schema.String.annotate({ description: "Token for a private repository or pr mode" }),
-		),
+		// Tool arguments are kept by clients and model providers, so no tool takes a repository token.
+		...Struct.pick(CodingTaskInput.fields, ["agent", "repository", "task"]),
+		// The field's own text on how a limit is counted is longer than the other arguments together.
+		budget_micro_usd: MicroUsd.annotate({
+			description: "The most to spend on models, in millionths of a US dollar",
+		}).check(Schema.isGreaterThan(0)),
 		idempotency_key: Schema.optionalKey(Schema.String),
 	}),
 	task_status: Schema.Struct({
@@ -107,7 +104,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "search",
 		title: "Search the API",
 		description:
-			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, query parameters and bodies before calling execute_read or execute_write. In a body, ? marks a field you may leave out, and {...} an object cut short: search for the endpoint's name to see it whole. An operation it does not list, such as adding a provider key, is not available over MCP; use the dashboard, CLI or HTTP API.",
+			"Find API endpoints by keyword, HTTP method or path prefix, with their exact paths, query parameters and bodies, before calling execute_read or execute_write. In a body, ? marks a field you may leave out, and {...} an object cut short: search for the endpoint's name to see it whole. What it does not list, such as adding a provider key, needs the dashboard, CLI or HTTP API.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -132,9 +129,9 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 	},
 	{
 		name: "message",
-		title: "Message a Checkfu agent",
+		title: "Message an agent",
 		description:
-			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation, and name the person each message is from with actor when several people share it. requires_action means the agent waits for a confirmation or tool result.",
+			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation. requires_action means the agent waits for a confirmation or tool result.",
 		readOnly: false,
 		idempotent: false,
 		destructive: false,
@@ -143,16 +140,16 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "delegate_task",
 		title: "Delegate a coding task",
 		description:
-			"Hand one change in a GitHub repository to an agent, on its own branch. Returns at once; follow the id with task_status.",
+			"Hand one change in a public GitHub repository to an agent. Returns at once; follow the id with task_status. Pull requests and private repositories need the API, CLI or SDK.",
 		readOnly: false,
 		idempotent: false,
-		destructive: true,
+		destructive: false,
 	},
 	{
 		name: "task_status",
 		title: "Read a coding task",
 		description:
-			"Read a delegated task's status, summary and pull request, and its change once artifacts is available.",
+			"Read a delegated task's status and summary, and its change once artifacts is available.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,

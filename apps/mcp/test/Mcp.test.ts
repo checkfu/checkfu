@@ -392,7 +392,7 @@ describe("Checkfu Code Mode MCP server", () => {
 						expect(hints("execute_read")).toMatchObject({ readOnly: true })
 						expect(hints("execute_write")).toEqual({ readOnly: false, destructive: true })
 						expect(hints("message")).toEqual({ readOnly: false, destructive: false })
-						expect(hints("delegate_task")).toEqual({ readOnly: false, destructive: true })
+						expect(hints("delegate_task")).toEqual({ readOnly: false, destructive: false })
 						expect(hints("task_status")).toMatchObject({ readOnly: true })
 					} finally {
 						await client.close()

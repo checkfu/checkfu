@@ -41,15 +41,22 @@ describe("Code Mode MCP", () => {
 			agent: "agent_1",
 			repository: "https://github.com/acme/api",
 			task: "Fix the typo.",
-			mode: "patch",
 			budget_micro_usd: 500_000,
 		}
 		const delegated = await callServedTool("delegate_task", args, () => ({
 			status: 201,
 			body: { ...task, status: "queued", artifacts: "pending" },
 		}))
-		expect(delegated.calls).toEqual([{ method: "POST", path: "/v1/coding_tasks", body: args }])
+		expect(delegated.calls).toEqual([
+			{ method: "POST", path: "/v1/coding_tasks", body: { ...args, mode: "patch" } },
+		])
 		expect(delegated.result.structuredContent).toMatchObject({ id: "sess_task", status: "queued" })
+
+		for (const refused of [{ mode: "pr" }, { credential: "ghp_secret" }]) {
+			const { result, calls } = await callServedTool("delegate_task", { ...args, ...refused })
+			expect(result.isError).toBe(true)
+			expect(calls).toEqual([])
+		}
 
 		const change = "diff --git a/README.md b/README.md\n"
 		const collected = await callServedTool(

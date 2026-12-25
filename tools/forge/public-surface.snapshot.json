@@ -37553,8 +37553,8 @@
 			"delegate_task": {
 				"readOnly": false,
 				"idempotent": false,
-				"destructive": true,
-				"schemaHash": "5645963d5a07af62dda8b2e4471b3f774ecb553bb8bddf47b421794552ff679c"
+				"destructive": false,
+				"schemaHash": "65b2db8059dff4e84e2c0fa4462ae62e5bfdd53af5c7d45e2b899728e09d496c"
 			},
 			"execute_read": {
 				"readOnly": true,
