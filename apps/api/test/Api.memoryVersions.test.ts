@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { DEFAULT_WORKSPACE_ID, MemoryId, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeVersionedMemoryStoreFromStub } from "../src/Memory/VersionedMemoryStore.ts"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -287,6 +288,90 @@ it("refuses a write under the store's own folder, and deletes an old memory ther
 	}
 })
 
+it.each(["{}", "# not a record", null])(
+	"rebuilds the store's record of redactions from its history when the record holds %s",
+	async (held) => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) => Effect.promise(() => response.json() as Promise<A>),
+						)
+					const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+						name: "Rebuilt",
+					})
+					const base = `/v1/memory_stores/${store.id}/memories`
+					const { id } = yield* call<Memory>("POST", base, { path: "/a.md", content: "one" })
+					yield* call("POST", `${base}/${id}`, { content: "two" })
+					yield* call("POST", `${base}/${id}`, { content: "three" })
+
+					const main = "refs/heads/main"
+					const record = yield* (yield* TenantClient).getMemoryStoreById(store.id)
+					const repo = (yield* RepoClient).forLineage(record?.lineage_id ?? "")
+					const [three, two, one] = yield* repo.listCommitHistory(main)
+					const redact = (commitId: string | undefined, reason: string) =>
+						makeVersionedMemoryStoreFromStub(repo).redactVersion({
+							commitId: commitId ?? "",
+							reason,
+							author: "api",
+						})
+					yield* redact(one?.commitId, "a name")
+					const path = ".checkfu/memory-redactions.json"
+					const overwrite = repo.applyFileChanges({
+						refName: main,
+						author: "api",
+						message: "not a redaction",
+						...(held === null
+							? { deletes: [path] }
+							: { writes: [{ path, bytes: new TextEncoder().encode(held) }] }),
+					})
+					yield* overwrite
+					yield* redact(two?.commitId, "a password")
+					const written = yield* repo.readFileAtRef(main, path)
+					expect(Object.keys(JSON.parse(new TextDecoder().decode(written?.bytes)))).toEqual([
+						one?.commitId,
+						two?.commitId,
+					])
+					yield* overwrite
+
+					const versions = Effect.map(
+						call<VersionPage>("GET", `${base}/${id}/versions`),
+						({ data }) => data.map((version) => [version.id, version.redaction_reason]),
+					)
+					const expected = [
+						[three?.commitId, null],
+						[two?.commitId, "a password"],
+						[one?.commitId, "a name"],
+					]
+					expect(yield* versions).toEqual(expected)
+					const head = yield* repo.getRef(main)
+					expect(yield* versions).toEqual(expected)
+					expect(yield* repo.getRef(main)).toEqual(head)
+					expect(
+						yield* call<Version>("GET", `${base}/${id}/versions/${one?.commitId}`),
+					).toMatchObject({ redacted: true, content: null })
+					expect(
+						yield* call<Version>("GET", `${base}/${id}/versions/${three?.commitId}`),
+					).toMatchObject({ redacted: false, content: "three" })
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
 it("answers 409 to a redaction when other changes to the store come first each time", async () => {
 	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 	try {
@@ -301,15 +386,17 @@ it("answers 409 to a redaction when other changes to the store come first each t
 							return {
 								...versions,
 								commitRef: (input) =>
-									Effect.andThen(
-										versions.applyFileChanges({
-											refName: input.refName,
-											author: "beside",
-											message: "beside",
-											writes: [{ path: "beside.md", bytes: new Uint8Array([(tries += 1)]) }],
-										}),
-										versions.commitRef(input),
-									),
+									input.refName === "refs/heads/main"
+										? Effect.andThen(
+												versions.applyFileChanges({
+													refName: input.refName,
+													author: "beside",
+													message: "beside",
+													writes: [{ path: "beside.md", bytes: new Uint8Array([(tries += 1)]) }],
+												}),
+												versions.commitRef(input),
+											)
+										: versions.commitRef(input),
 							}
 						},
 					}),

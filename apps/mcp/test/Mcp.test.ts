@@ -414,7 +414,7 @@ describe("Checkfu Code Mode MCP server", () => {
 	}
 
 	it.live(
-		"exposes its 4 tools (search, execute_read, execute_write, message) under 6 KB total",
+		"exposes its 6 tools (search, execute_read, execute_write, message, delegate_task, task_status) under 6 KB total",
 		() =>
 			Effect.gen(function* () {
 				const { fetchWeb } = yield* makeTestServer
@@ -423,10 +423,12 @@ describe("Checkfu Code Mode MCP server", () => {
 					try {
 						const { tools } = await client.listTools()
 						expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+							"delegate_task",
 							"execute_read",
 							"execute_write",
 							"message",
 							"search",
+							"task_status",
 						])
 						const payloadBytes = new TextEncoder().encode(JSON.stringify(tools)).byteLength
 						expect(payloadBytes).toBeLessThan(6 * 1024)
@@ -459,6 +461,8 @@ describe("Checkfu Code Mode MCP server", () => {
 						expect(hints("execute_read")).toMatchObject({ readOnly: true })
 						expect(hints("execute_write")).toEqual({ readOnly: false, destructive: true })
 						expect(hints("message")).toEqual({ readOnly: false, destructive: false })
+						expect(hints("delegate_task")).toEqual({ readOnly: false, destructive: false })
+						expect(hints("task_status")).toMatchObject({ readOnly: true })
 					} finally {
 						await client.close()
 					}
@@ -496,7 +500,7 @@ describe("Checkfu Code Mode MCP server", () => {
 							}),
 						)
 						const { tools } = await client.listTools()
-						expect(tools).toHaveLength(4)
+						expect(tools).toHaveLength(6)
 						const inputs = new Map(
 							tools.map((tool) => {
 								const schema = SchemaRepresentation.fromJsonSchemaDocument(

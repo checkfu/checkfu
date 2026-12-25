@@ -98,7 +98,7 @@ export const makeInboundSubscription = ({
 	send,
 	poll,
 }: SubscriptionVault) => {
-	const dispatch = Effect.fnUntraced(function* (
+	const exchange = Effect.fnUntraced(function* (
 		{ workspaceId, credential }: SubscriptionScope,
 		prepared: Request | null,
 		callId: string,
@@ -132,8 +132,17 @@ export const makeInboundSubscription = ({
 			return uncertain
 		}
 		const answer = Option.getOrNull(decodeAnswer(result.value))
-		return answer?.ok === true && answer.status >= 200 && answer.status < 300 ? answer : uncertain
+		if (answer?.ok === true) {
+			return answer.status >= 200 && answer.status < 300 ? answer : uncertain
+		}
+		// Refused before anything was sent, and not for want of a new sign-in: the same call can be made again.
+		return answer?.no_effect === true && answer.reconnect !== true ? unavailable : uncertain
 	})
+	// Only a renewal is tried again by a timer; every other call reports one that was not sent as unknown.
+	const dispatch = (...call: Parameters<typeof exchange>) =>
+		Effect.map(exchange(...call), (answer) =>
+			answer.status === "unavailable" ? uncertain : answer,
+		)
 
 	const authorizationAccess = Effect.fnUntraced(function* (
 		{ workspaceId, credential }: SubscriptionScope,
@@ -286,9 +295,9 @@ export const makeInboundSubscription = ({
 		if (access !== "allowed") {
 			return access === "unavailable" ? unavailable : refused
 		}
-		// `dispatch` turns a failed send into `uncertain`, so what fails here failed before the send.
+		// `exchange` turns a failed send into `uncertain`, so what fails here failed before the send.
 		const reached = yield* harnessCall(
-			dispatch(scope, prepared.value, callId, binding.authorization, stillCurrent),
+			exchange(scope, prepared.value, callId, binding.authorization, stillCurrent),
 		).pipe(Effect.option)
 		if (Option.isNone(reached)) {
 			return unavailable

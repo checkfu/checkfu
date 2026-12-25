@@ -88,6 +88,7 @@ interface RunnerSendInitialMessagesInput {
 		readonly actor?: string
 		readonly traceparent?: string
 	}>
+	readonly output?: TurnOutputContract
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendInitialMessages`. */

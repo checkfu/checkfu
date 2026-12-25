@@ -81,7 +81,7 @@ const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
 		reason === "limit_reached"
 			? `${named} reached its hard limit.`
 			: `${named} stopped it: a request of unknown price settled under it this window.`
-	} Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.`
+	} Raise its limit or pause it on the Budgets page, then send a message to continue.`
 }
 
 const textOf = (
