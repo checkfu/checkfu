@@ -83,7 +83,7 @@ export const patchAutomationDetails = (
 	})
 
 /** Agents and Environments whose archive must wait for this Automation. */
-export const collectAutomationResourceRefs = (
+const collectAutomationResourceRefs = (
 	agentId: string | null,
 	environmentId: string | null,
 	graph: AutomationGraph,
