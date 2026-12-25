@@ -1550,9 +1550,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Agent version does not match.")
 					}
-					if (version !== undefined) {
-						yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
-					}
+					yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
 					const archived = yield* tenant.archiveAgentV2({
 						id,
 						expected_version: version ?? null,

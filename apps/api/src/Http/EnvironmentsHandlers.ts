@@ -527,13 +527,11 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Environment version does not match.")
 					}
-					if (version !== undefined) {
-						yield* checkAutomationArchiveConflict(
-							tenants,
-							{ field: "environment_id", id },
-							workspaceId,
-						)
-					}
+					yield* checkAutomationArchiveConflict(
+						tenants,
+						{ field: "environment_id", id },
+						workspaceId,
+					)
 					const archived = yield* tenant.archiveEnvironmentV2({
 						id,
 						expected_version: version ?? null,
