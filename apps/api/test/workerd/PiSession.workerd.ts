@@ -130,6 +130,9 @@ const largePng = () => {
 }
 // Longer than a turn waits for a provider, so the first failure ends the turn.
 const AN_HOUR = 3600
+const bash = (command: string) =>
+	({ kind: "tool_call", name: "bash", arguments: { command } }) as const
+
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -3032,11 +3035,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			}
 			const child = startedSubagent(req.toolOutputs[1])
 			const undo = /commit_id (\w+)\./u.exec(req.toolOutputs[4] ?? "")?.[1] ?? ""
-			const look = {
-				kind: "tool_call",
-				name: "bash",
-				arguments: { command: "cd /workspace; cat parent.txt; cat child.txt" },
-			} as const
+			const look = bash("cd /workspace; cat parent.txt; cat child.txt")
 			const steps: ReadonlyArray<FakeOpenAIAction> = [
 				{
 					kind: "tool_call",
@@ -3050,6 +3049,10 @@ describe("PiSession real Durable Object under workerd", () => {
 				look,
 				{ kind: "tool_call", name: "workspace_restore", arguments: { commit_id: undo } },
 				look,
+				// A file too large for a commit is saved in an archive only, which a restore would lose.
+				bash("echo late > /workspace/late.txt; truncate -s 600M /workspace/big.bin"),
+				{ kind: "tool_call", name: "workspace_restore", arguments: { commit_id: undo } },
+				bash("cat /workspace/late.txt; rm /workspace/big.bin"),
 			]
 			return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Merged." }
 		})
@@ -3071,7 +3074,9 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[5]).toContain("from the child")
 		expect(outputs[7]).toContain("from the parent")
 		expect(outputs[7]).not.toContain("from the child")
-	}, 240_000)
+		expect(outputs[9]).toContain("could not be saved as a commit, so nothing was restored")
+		expect(outputs[10]).toContain("late")
+	}, 300_000)
 
 	it("starts a server in the background, keeps working, and is told when it prints listening", async () => {
 		fakeOpenAI.setHandler((req) => {

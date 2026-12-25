@@ -1133,6 +1133,7 @@ export const makePiDurableTestLayer = (
 							workspaceCalls.push(`sleep ${sessionId}`)
 							return true
 						},
+						committed: () => true,
 						restore: () =>
 							repoClient.storeFor(meta.lineageId).restoreCommit({
 								refName: meta.refName,

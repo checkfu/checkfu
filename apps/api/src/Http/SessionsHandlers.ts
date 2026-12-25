@@ -5730,10 +5730,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									409,
 									`The machine of session ${params.session_id} is running a command. Restore its workspace once the command ends.`,
 								)
-							: reject(
-									404,
-									`Commit ${payload.commit_id} is not in the workspace history of session ${params.session_id}.`,
-								)
+							: outcome.status === "not_committed"
+								? reject(
+										409,
+										`The workspace of session ${params.session_id} could not be saved as a commit, so nothing was restored. A file over 512 MiB is the usual cause: move it out of the workspace, then restore again.`,
+									)
+								: reject(
+										404,
+										`Commit ${payload.commit_id} is not in the workspace history of session ${params.session_id}.`,
+									)
 					}
 					yield* publishSessionEvent(yield* CurrentWorkspace, {
 						event_id: `evt_workspace_restored_${session.id}_${outcome.commit.id}`,
