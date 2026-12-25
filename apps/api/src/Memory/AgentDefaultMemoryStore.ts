@@ -35,12 +35,17 @@ export const makeAgentDefaultMemoryStore = Effect.gen(function* () {
 				]),
 			)
 			const tenant = tenants.forTenant(workspaceId)
-			const existing = yield* tenant.getMemoryStoreV2(id)
+			// Registered again for a store that exists: v0.0.9 could be cut between the two.
+			const [existing] = yield* Effect.all(
+				[
+					tenant.getMemoryStoreV2(id),
+					tenants.directory.registerMemoryStoreDirectory(id, workspaceId),
+				],
+				{ concurrency: "unbounded" },
+			)
 			if (existing !== null) {
 				return existing.status === "active" ? id : null
 			}
-			// A cut after the create leaves a store that the next session finds, so its row comes first.
-			yield* tenants.directory.registerMemoryStoreDirectory(id, workspaceId)
 			const created = yield* tenant.createMemoryStoreV2({
 				id,
 				workspace_id: workspaceId,

@@ -125,7 +125,7 @@ import type {
 	WorkspacePreparation,
 	WorkspaceRestore,
 } from "./WorkspaceShapes.ts"
-import { makeMachineMounts } from "./MachineMounts.ts"
+import { MEMORY_UNREAD, makeMachineMounts } from "./MachineMounts.ts"
 import {
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
@@ -221,6 +221,8 @@ const AWAKE_MACHINE = "awake-machine"
 const UNUSED_PREWARM_MS = 30_000
 /** How soon a machine that was busy at its check is looked at again. */
 const RECHECK_MS = 60_000
+/** How many sleeps in a row wait for a failing save of the memory folders before one goes on without it. */
+const MEMORY_SAVE_ATTEMPTS = 3
 const FINISH_SAVE = "finish-save"
 const CHECK_WAKES = "check-wakes"
 const REPORT_MACHINE_USES = "report-machine-uses"
@@ -1474,7 +1476,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
 						turnWorkEnded,
 						busy: machine.busy,
-						sleep: () => sleepNow(),
+						sleep: () => sleepNow(false),
 						restore: async () => {
 							const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
 							return scope === null
@@ -1702,18 +1704,39 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						yield* sleepAfter(Duration.millis(machineSize().idleMs))
 					}
 				}).pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
-				const retrySleep = Effect.suspend(() =>
-					sleepAfter(Duration.millis(machine.sleepRetryMs(machineSize().idleMs))),
-				)
-				const sleepNow = async (): Promise<boolean> => {
-					await machineMounts.save().catch((error: unknown) => {
+				let failedMemorySaves = 0
+				const retrySleep = Effect.suspend(() => {
+					const { idleMs } = machineSize()
+					return sleepAfter(
+						Duration.millis(
+							failedMemorySaves > 0 ? Math.min(idleMs, RECHECK_MS) : machine.sleepRetryMs(idleMs),
+						),
+					)
+				})
+				/**
+				 * Stops the machine. With `holdForMemory` a save of its memory folders that fails keeps it up,
+				 * for one try less than MEMORY_SAVE_ATTEMPTS.
+				 */
+				const sleepNow = async (holdForMemory: boolean): Promise<boolean> => {
+					const { notSaved, unanswered } = await machineMounts.save().catch((error: unknown) => {
 						void runPromise(
 							Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
 						)
+						return { notSaved: [MEMORY_UNREAD], unanswered: true }
 					})
+					if (unanswered && holdForMemory) {
+						failedMemorySaves += 1
+						if (failedMemorySaves < MEMORY_SAVE_ATTEMPTS) {
+							throw new Error("The memory folders could not be saved before sleep.")
+						}
+					}
+					failedMemorySaves = 0
 					const slept = await machine.sleep()
 					if (slept) {
-						machineMounts.forget()
+						if (unanswered) {
+							void runPromise(Effect.logError("Machine stopped with memory not saved", sessionId))
+						}
+						machineMounts.forget(notSaved)
 						storage.kv.delete(AWAKE_MACHINE)
 						if (waking().length > 0) {
 							await runPromise(checkWakesAfter(0))
@@ -1747,7 +1770,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (pending?._tag !== "Pending" || storage.kv.get(DISCARDED) === true) {
 						return
 					}
-					const step = await fence.run({ turn: pending.turn }, (signal) =>
+					const step = await fence.save({ turn: pending.turn }, (signal) =>
 						finishPendingSave(saves, (bounded) => saveTurn(pending.turn, bounded), signal),
 					)
 					if (step?._tag === "RetryLater") {
@@ -1768,7 +1791,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						.schedule(FINISH_SAVE, { after: Duration.millis(PENDING_SAVE_RETRY_MS), payload: null })
 						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 				)
-				const putToSleep = Effect.promise(sleepNow).pipe(
+				const putToSleep = Effect.promise(() => sleepNow(true)).pipe(
 					Effect.flatMap((slept) =>
 						slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
 					),

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
+import { setTimeout } from "node:timers/promises"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { vi } from "vitest"
+import { afterEach, vi } from "vitest"
 import type { Sandboxes } from "../src/Sandbox/Sandboxes.ts"
 import type { MemoryOutcome } from "../src/Workspace/SessionMemory.ts"
 import { makeWorkspaceHarness } from "./SessionWorkspaceHarness.ts"
@@ -31,6 +32,9 @@ const sessionWithMemory = async (sessionId: string) => {
 		failsWrite: false,
 		/** How many of the next looks at the memory folder fail. */
 		failsScans: 0,
+		/** Whether the next look at the memory folder never answers. */
+		hangs: false,
+		up: true,
 		/** What each command does, by its text. */
 		commands: new Map<string, () => Promise<void>>(),
 	}
@@ -57,6 +61,10 @@ const sessionWithMemory = async (sessionId: string) => {
 			}
 		}
 		if (argv[0] === "/usr/bin/python3") {
+			if (machine.hangs) {
+				machine.hangs = false
+				return Promise.withResolvers<never>().promise
+			}
 			if (machine.failsScans > 0) {
 				machine.failsScans -= 1
 				return { exitCode: 1, stdout: "", stderr: "Permission denied" }
@@ -90,7 +98,11 @@ const sessionWithMemory = async (sessionId: string) => {
 				readTextFile: () => Effect.succeed(""),
 				writeFile: () => Effect.void,
 			}),
-		remove: () => Effect.void,
+		remove: () =>
+			Effect.sync(() => {
+				machine.up = false
+				folder.clear()
+			}),
 	}
 	const write = (path: string, content: string, admitted: boolean): MemoryOutcome => {
 		if (busy.changes > 0) {
@@ -157,10 +169,22 @@ const sessionWithMemory = async (sessionId: string) => {
 		restart: async () => {
 			workspace = await harness.boot()
 		},
+		/** Moves the clock to the next planned look at the machine, and runs it. */
+		nextCheck: async () => {
+			await setTimeout(2)
+			vi.setSystemTime(Math.max(Date.now(), harness.nextAlarmAt() ?? 0))
+			await harness.runAlarms()
+			await setTimeout(2)
+		},
+		interrupt: () => Effect.runPromise(workspace.interrupt(TURN)),
 		endTurn: () => Effect.runPromise(workspace.checkpoint(TURN)),
 		[Symbol.dispose]: () => harness[Symbol.dispose](),
 	}
 }
+
+afterEach(() => {
+	vi.useRealTimers()
+})
 
 describe("the memory folders of a session's machine", { timeout: 30_000 }, () => {
 	it("keep the store's memories when writing the folders stops half way", async () => {
@@ -256,5 +280,63 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		await session.bash("true")
 		expect(session.folder.get(`${FOLDER}a.md`)).toBe("a")
 		expect(session.store.get("/a.md")).toBe("a")
+	})
+
+	it.each([
+		{ failsScans: 1, changes: 0, saved: "written later" },
+		{ failsScans: 0, changes: 1, saved: "written later" },
+		{ failsScans: 3, changes: 0, saved: "a" },
+	])(
+		"keep the machine up for up to two retries of a save that fails before sleep ($failsScans, $changes)",
+		async ({ failsScans, changes, saved }) => {
+			vi.useFakeTimers({ toFake: ["Date"] })
+			using session = await sessionWithMemory(`sess_memory_sleep_${failsScans}_${changes}`)
+			await session.bash("true")
+			session.folder.set(`${FOLDER}a.md`, "written later")
+			session.machine.failsScans = failsScans
+			session.busy.changes = changes
+			await session.nextCheck()
+			expect(session.machine.up).toBe(true)
+			for (let check = 1; check < 4 && session.machine.up; check += 1) {
+				await session.nextCheck()
+			}
+			expect(session.machine.up).toBe(false)
+			expect(session.store.get("/a.md")).toBe(saved)
+		},
+	)
+
+	it.each([
+		{ why: "the store refused", failsScans: 0, named: "notes/a.md" },
+		{ why: "could not be read", failsScans: 3, named: "could not be read" },
+	])(
+		"name a change that $why before the machine slept in the next command's result",
+		async ({ failsScans, named }) => {
+			vi.useFakeTimers({ toFake: ["Date"] })
+			using session = await sessionWithMemory(`sess_memory_lost_${failsScans}`)
+			await session.bash("true")
+			session.folder.set(`${FOLDER}a.md`, "mine")
+			session.store.set("/a.md", "theirs")
+			session.machine.failsScans = failsScans
+			for (let check = 0; check < 4 && session.machine.up; check += 1) {
+				await session.nextCheck()
+			}
+			expect(session.machine.up).toBe(false)
+			await session.restart()
+			expect(JSON.stringify((await session.bash("true")).content)).toContain(named)
+			expect(JSON.stringify((await session.bash("true")).content)).not.toContain(named)
+		},
+	)
+
+	it("are saved after an interrupted turn whose own save ran out of time", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		using session = await sessionWithMemory("sess_memory_interrupted")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "written later")
+		session.machine.hangs = true
+		await session.interrupt()
+		await session.endTurn()
+		expect(session.store.get("/a.md")).toBe("a")
+		await session.nextCheck()
+		expect(session.store.get("/a.md")).toBe("written later")
 	})
 })
