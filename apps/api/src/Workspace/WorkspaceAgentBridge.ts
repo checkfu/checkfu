@@ -2,13 +2,11 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 
-export const WORKSPACE_AGENT_UNIX_USER = "workspace-agent"
-export const WORKSPACE_AGENT_UID = 1002
-export const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
+const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
 export const WORKSPACE_AGENT_SOCKET_PATH = `${WORKSPACE_AGENT_CONTROL_DIR}/control.sock`
 
 /** Request payload sent to hosted container `POST /hydrate` (no endpoints, credentials, or signed URLs). */
-export const HostedHydrateRequestSchema = Schema.Struct({
+const HostedHydrateRequestSchema = Schema.Struct({
 	ref: Schema.optionalKey(Schema.String),
 	commit_id: Schema.optionalKey(Schema.String),
 	target_dir: Schema.optionalKey(Schema.String),
@@ -18,7 +16,7 @@ export const HostedHydrateRequestSchema = Schema.Struct({
 })
 
 /** Request payload sent to hosted container `POST /commit` (no endpoints, credentials, or signed URLs). */
-export const HostedCommitRequestSchema = Schema.Struct({
+const HostedCommitRequestSchema = Schema.Struct({
 	ref: Schema.optionalKey(Schema.String),
 	parent_commit_id: Schema.optionalKey(Schema.String),
 	message: Schema.optionalKey(Schema.String),
@@ -28,12 +26,12 @@ export const HostedCommitRequestSchema = Schema.Struct({
 })
 
 /** Request payload sent to hosted container `POST /dep-cache/restore` (no signed URLs). */
-export const HostedDepCacheRestoreRequestSchema = Schema.Struct({
+const HostedDepCacheRestoreRequestSchema = Schema.Struct({
 	target_dir: Schema.optionalKey(Schema.String),
 })
 
 /** Request payload sent to hosted container `POST /dep-cache/save` (no signed URLs). */
-export const HostedDepCacheSaveRequestSchema = Schema.Struct({
+const HostedDepCacheSaveRequestSchema = Schema.Struct({
 	target_dir: Schema.optionalKey(Schema.String),
 	dep_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
 })
@@ -46,10 +44,10 @@ export const HOSTED_CONTAINER_REQUEST_SCHEMAS = {
 	saveDepCache: HostedDepCacheSaveRequestSchema,
 } as const
 
-export type HostedHydrateRequest = typeof HostedHydrateRequestSchema.Type
-export type HostedCommitRequest = typeof HostedCommitRequestSchema.Type
-export type HostedDepCacheRestoreRequest = typeof HostedDepCacheRestoreRequestSchema.Type
-export type HostedDepCacheSaveRequest = typeof HostedDepCacheSaveRequestSchema.Type
+type HostedHydrateRequest = typeof HostedHydrateRequestSchema.Type
+type HostedCommitRequest = typeof HostedCommitRequestSchema.Type
+type HostedDepCacheRestoreRequest = typeof HostedDepCacheRestoreRequestSchema.Type
+type HostedDepCacheSaveRequest = typeof HostedDepCacheSaveRequestSchema.Type
 
 const HealthResponseSchema = Schema.Struct({
 	ok: Schema.Boolean,
@@ -110,11 +108,11 @@ const decodeDepRestore = Schema.decodeUnknownSync(
 )
 const decodeDepSave = Schema.decodeUnknownSync(Schema.fromJsonString(DepCacheSaveResponseSchema))
 
-export type WorkspaceAgentHealth = typeof HealthResponseSchema.Type
-export type WorkspaceAgentHydrateResult = typeof HydrateResponseSchema.Type
-export type WorkspaceAgentCommitResult = typeof CommitResponseSchema.Type
-export type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
-export type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
+type WorkspaceAgentHealth = typeof HealthResponseSchema.Type
+type WorkspaceAgentHydrateResult = typeof HydrateResponseSchema.Type
+type WorkspaceAgentCommitResult = typeof CommitResponseSchema.Type
+type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
+type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
 
 export interface WorkspaceAgentTransport {
 	readonly request: (input: {

@@ -6,6 +6,7 @@ export const MCP_DOMAIN_ENV = "CHECKFU_MCP_DOMAIN"
 
 export const DETACH_ALL = "none"
 
+/** @public */
 export const Hostname = Schema.String.check(
 	Schema.isMaxLength(253),
 	Schema.isPattern(

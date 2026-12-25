@@ -7,6 +7,7 @@ export const VAULT_ENCRYPTION_KEY_MISSING_MESSAGE =
 	"Cannot store credential because no vault encryption key is configured."
 export const VAULT_ENCRYPTION_KEYS_ENV = "CHECKFU_VAULT_ENCRYPTION_KEYS"
 
+/** @public */
 export type CustodyOpenResult =
 	| {
 			readonly ok: true

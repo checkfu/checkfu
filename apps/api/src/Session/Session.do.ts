@@ -99,9 +99,11 @@ import type {
 	SessionEventRow,
 	SessionOutboxItem,
 	SessionRunSummaryOutboxPayload,
+	SessionSnapshot,
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
+	StoredIdleWebhook,
 } from "./SessionStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
 
@@ -117,9 +119,9 @@ export const DELETION_CLEANUP_JOB_ID = "session:deletion-cleanup"
 /** Stable `alarm_jobs.kind` for a session's durable deletion cleanup alarm. */
 export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 /** Stable `alarm_jobs.job_id` for stopping an archived session's turn and discarding its workspace. */
-export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
+const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 /** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
-export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
 const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
@@ -138,9 +140,9 @@ const TOOL_URL_UNAVAILABLE = "This deployment cannot call a custom tool's URL."
 const callbackToken = (): string =>
 	`tcb_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 /** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
-export const CREATION_JOB_ID = "session:creation"
+const CREATION_JOB_ID = "session:creation"
 /** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
-export const CREATION_JOB_KIND = "session_creation"
+const CREATION_JOB_KIND = "session_creation"
 // An operation still running in this isolate finishes its own teardown; its alarm job waits this
 // long before taking over, and takes over at once in an isolate that never saw the operation.
 const INLINE_TEARDOWN_HOLD_MS = 120_000
@@ -153,6 +155,8 @@ const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
+/** Well inside the outbox claim, so a send that hangs is over before another one starts. */
+const IDLE_WEBHOOK_TIMEOUT = "10 seconds"
 
 const outboxJob = (dueAt: number) => ({
 	jobId: OUTBOX_FLUSH_JOB_ID,
@@ -1030,6 +1034,26 @@ export const makeSessionObjectController = (
 		await cancelRecoveryAlarm()
 	}
 
+	/** Written with the archive itself, so a crash after it still stops the turn and frees the workspace. */
+	const scheduleArchiveTeardown = async (
+		{ state: { status, turn }, details }: SessionSnapshot,
+		nowMs: number,
+	) => {
+		holdForInline(ARCHIVE_TEARDOWN_JOB_ID, nowMs)
+		await alarms().schedule({
+			jobId: ARCHIVE_TEARDOWN_JOB_ID,
+			kind: ARCHIVE_TEARDOWN_JOB_KIND,
+			dueAt: nowMs,
+			payload: {
+				turn,
+				interrupt: status === "running" || status === "paused",
+				runtime_json: details.runtime_json,
+				webhook_pending: true,
+			},
+			policy: "retry",
+		})
+	}
+
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -1306,6 +1330,26 @@ export const makeSessionObjectController = (
 			})
 		})
 
+	const publishIdleWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
+		if (options.webhookEvents !== undefined) {
+			await runEffect(
+				options.webhookEvents
+					.publish(
+						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
+					)
+					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
+			)
+		}
+	}
+
+	/** Sends a stored webhook without holding the turn. If this fails, the outbox alarm sends the same event id. */
+	const sendIdleWebhook = (webhook: StoredIdleWebhook) => {
+		const sending = publishIdleWebhook(webhook)
+			.then(() => store().deleteOutboxRow(webhook.outboxSeq))
+			.catch(() => undefined)
+		options.waitUntil?.(sending)
+	}
+
 	const deliverOutboxItem = async (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
@@ -1316,14 +1360,7 @@ export const makeSessionObjectController = (
 			)
 		}
 		if (item.kind === "idle_webhook") {
-			if (options.webhookEvents !== undefined) {
-				const event = decodeIdleWebhook(item.payloadJson)
-				await runEffect(
-					options.webhookEvents.publish(
-						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
-					),
-				)
-			}
+			await publishIdleWebhook(decodeIdleWebhook(item.payloadJson))
 			return
 		}
 		if (item.kind === "trace_export") {
@@ -1818,6 +1855,38 @@ export const makeSessionObjectController = (
 					return true
 				}),
 			),
+		endTurnSegment: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const archiving =
+						input.ending.type === "failed" && input.ending.terminal
+							? currentStore.getSnapshot()
+							: null
+					const result = currentStore.endTurnSegment(input, nowMs)
+					if (result === null || result.type === "needs_budget_stop") {
+						return result
+					}
+					const expedite = expediteTurnEnd && result.type !== "continues"
+					if (expedite) {
+						expediteTurnEnd = false
+					}
+					// Nothing may be awaited between the commit and these alarms: together they are one write.
+					await Promise.all([
+						scheduleOutboxFlush(nowMs, expedite ? "immediate" : "enqueue"),
+						archiving === null ? undefined : scheduleArchiveTeardown(archiving, nowMs),
+						syncRecoveryAlarm(nowMs, result.state),
+					])
+					if (result.webhook !== null) {
+						sendIdleWebhook(result.webhook)
+					}
+					const sessionId = localSessionId ?? currentStore.getMeta().sessionId
+					for (const row of result.events) {
+						await publishEventIfBus(sessionId, row)
+					}
+					return result
+				}),
+			),
 		applyAction: (action) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -1826,21 +1895,7 @@ export const makeSessionObjectController = (
 					const wasRunning = currentStore.getState().status === "running"
 					const result = currentStore.applyAction(action, nowMs)
 					if (archiving !== null) {
-						// Written with the archive itself, so a crash after it still stops the turn and frees the workspace.
-						const { status, turn } = archiving.state
-						holdForInline(ARCHIVE_TEARDOWN_JOB_ID, nowMs)
-						await alarms().schedule({
-							jobId: ARCHIVE_TEARDOWN_JOB_ID,
-							kind: ARCHIVE_TEARDOWN_JOB_KIND,
-							dueAt: nowMs,
-							payload: {
-								turn,
-								interrupt: status === "running" || status === "paused",
-								runtime_json: archiving.details.runtime_json,
-								webhook_pending: true,
-							},
-							policy: "retry",
-						})
+						await scheduleArchiveTeardown(archiving, nowMs)
 					}
 					if (
 						result.turnStarted ||
@@ -2017,6 +2072,7 @@ export const makeSessionObjectController = (
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
 			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
 		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
@@ -2555,6 +2611,7 @@ export const SessionDOLive = SessionDO.make(
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
+					endTurnSegment: controller.endTurnSegment,
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
@@ -2577,6 +2634,7 @@ export const SessionDOLive = SessionDO.make(
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
 					getTurnActor: controller.getTurnActor,
+					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,
 					listRuns: controller.listRuns,

@@ -65,6 +65,7 @@ export const inputs = {
 		),
 		input: MessageText.check(Schema.isPattern(/\S/u, { expected: "a message that is not blank" })),
 		key: MessageAgentBody.fields.key,
+		actor: MessageAgentBody.fields.actor,
 		timeout_ms: MessageAgentBody.fields.timeout_ms,
 	}),
 }
@@ -111,7 +112,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "message",
 		title: "Message a Checkfu agent",
 		description:
-			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation. A status of requires_action means the agent waits for a confirmation or tool result instead of answering.",
+			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation, and name the person each message is from with actor when several people share it. A status of requires_action means the agent waits for a confirmation or tool result instead of answering.",
 		readOnly: false,
 		idempotent: false,
 		destructive: false,

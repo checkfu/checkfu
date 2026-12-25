@@ -160,7 +160,7 @@ import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
+const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AutomationReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
@@ -554,8 +554,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const page = yield* sessions
 				.forSession(id)
 				.listEvents({
+					turn: 1,
 					order: "desc",
-					limit: 32,
+					limit: 1,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(
