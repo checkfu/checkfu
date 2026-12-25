@@ -1076,7 +1076,7 @@ export const sessionsConnectCommand = Command.make(
 			const initiallyEnded = session.status === "terminated" || session.archived_at !== null
 
 			yield* writeStderrLine(
-				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`,
+				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty && !rawStructuredMode ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`,
 			)
 			const printed = rawStructuredMode
 				? new Map<string, ShownCall>()
