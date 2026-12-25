@@ -11,13 +11,15 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
-import { AnswerKind } from "../effect-ui/SessionActions.ts"
+import { AnswerEdit, AnswerKind } from "../effect-ui/SessionActions.ts"
 import { quoteServerText, showArguments, showScript } from "../approval-text.ts"
-import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { asksForInput, fieldHint, serverForms, serverReply } from "../mcp-elicitation.ts"
 import { sessionPath } from "../session-navigation.ts"
-import { askUserQuestion, takesText, TOOL_REJECTIONS } from "../tool-calls.ts"
-import type { AskUserQuestion, ToolCall, ToolCallStatus } from "../tool-calls.ts"
+import { denialLengthError, MAX_RESULT_LENGTH } from "../text-limits.ts"
+import { askUserQuestion, pickedSelection, takesText } from "../tool-answers.ts"
+import type { AskUserQuestion } from "../tool-answers.ts"
+import { TOOL_REJECTIONS } from "../tool-calls.ts"
+import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import type { AnswerView } from "./SessionTranscript.ts"
 
 const styles = stylex.create({
@@ -141,7 +143,11 @@ function questionForm<M>(
 							.attr("name", "ask-user-option")
 							.checked(answer.selection.includes(option.value))
 							.disabled(answer.disabled)
-							.on("change", ({ checked }) => answer.picked(option.value, checked)),
+							.on("change", ({ checked }) =>
+								answer.edited({
+									selection: pickedSelection(question, answer.selection, option.value, checked),
+								}),
+							),
 						quoteServerText(option.label).text,
 					),
 			),
@@ -152,7 +158,7 @@ function questionForm<M>(
 							placeholder: options.length === 0 ? "Your answer" : "Or answer in your own words",
 						})
 						.value(answer.draft)
-						.on("input", ({ value }) => answer.changed(value))
+						.on("input", ({ value }) => answer.edited({ draft: value }))
 				: null,
 			tooLong
 				? h.p
@@ -206,12 +212,12 @@ function serverForm<M>(
 														.attrs({ "aria-label": label, autocomplete: "off" })
 														.disabled(answer.disabled)
 														.value(value)
-														.on("input", ({ value }) => answer.editedField(id, value))
+														.on("input", ({ value }) => answer.edited({ fields: { [id]: value } }))
 												: Select(h)
 														.attr("aria-label", label)
 														.disabled(answer.disabled)
 														.value(value)
-														.on("change", ({ value }) => answer.editedField(id, value))
+														.on("change", ({ value }) => answer.edited({ fields: { [id]: value } }))
 														.children(
 															h.option.attr("value", "").children("Choose…"),
 															options.map((option) =>
@@ -272,12 +278,12 @@ function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): Vie
 				Textarea(h)
 					.attrs({ "aria-label": "Result", placeholder: "What the tool returned" })
 					.value(answer.draft)
-					.on("input", ({ value }) => answer.changed(value)),
+					.on("input", ({ value }) => answer.edited({ draft: value })),
 				h.label.attrs(sx(styles.answerOption)).children(
 					h.input
 						.attr("type", "checkbox")
 						.checked(answer.failed)
-						.on("change", ({ checked }) => answer.markedFailed(checked)),
+						.on("change", ({ checked }) => answer.edited({ failed: checked })),
 					"The tool failed",
 				),
 				tooLong
@@ -302,7 +308,7 @@ function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): Vie
 				placeholder: "Reason for denying (optional; the agent reads it)",
 			})
 			.value(answer.draft)
-			.on("input", ({ value }) => answer.changed(value)),
+			.on("input", ({ value }) => answer.edited({ draft: value })),
 		denialError === undefined
 			? null
 			: h.p.attrs({ id: denialErrorId, ...sx(ui.controlError) }).children(denialError),
@@ -517,10 +523,7 @@ const Answer = Schema.Struct({
 })
 
 const Interaction = UiSchema.TaggedEnum({
-	EditedField: { field: Schema.String, value: Schema.String },
-	Edited: { value: Schema.String },
-	Marked: { checked: Schema.Boolean },
-	Picked: { value: Schema.String, picked: Schema.Boolean },
+	Edited: { edit: AnswerEdit },
 	Requested: { kind: AnswerKind, reply: Schema.optionalKey(Schema.String) },
 })
 
@@ -564,10 +567,7 @@ export const SessionToolCall = Html.component({
 				? undefined
 				: {
 						...h.props.answer,
-						editedField: (field, value) => Interaction.EditedField({ field, value }),
-						changed: (value) => Interaction.Edited({ value }),
-						markedFailed: (checked) => Interaction.Marked({ checked }),
-						picked: (value, picked) => Interaction.Picked({ value, picked }),
+						edited: (edit) => Interaction.Edited({ edit }),
 						send: (kind, reply) =>
 							Interaction.Requested({ kind, ...(reply === undefined ? {} : { reply }) }),
 					},

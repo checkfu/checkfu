@@ -8,13 +8,8 @@ import {
 	sendFailure,
 	WAITING_REFUSES_MESSAGES,
 } from "../src/session-errors.ts"
-import {
-	allowEvent,
-	customResultEvent,
-	denyEvent,
-	sessionCallsOf,
-	toolCallsOf,
-} from "../src/tool-calls.ts"
+import { allowEvent, customResultEvent, denyEvent } from "../src/tool-answers.ts"
+import { sessionCallsOf, toolCallsOf } from "../src/tool-calls.ts"
 
 const at = "2026-11-24T00:00:00.000Z"
 type Of<T extends JsonSessionEvent["type"]> = Extract<JsonSessionEvent, { readonly type: T }>

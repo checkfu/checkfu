@@ -8,7 +8,7 @@ import { Command, Component, Query, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import { sessionDetails } from "../session-details-api.ts"
+import { sessionPanels } from "../session-panel-api.ts"
 import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
 import { collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -43,7 +43,7 @@ const styles = stylex.create({
 	},
 	row: { display: "flex", flexWrap: "wrap", gap: space.sm },
 })
-type Usage = Awaited<ReturnType<typeof sessionDetails.usage>>
+type Usage = Awaited<ReturnType<typeof sessionPanels.usage>>
 const Usage = Schema.declare<Usage>(
 	(value): value is Usage =>
 		typeof value === "object" && value !== null && "requests_started" in value,
@@ -57,7 +57,7 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadSessionUsage",
 }) {
 	static readonly layer = this.toLayer(({ sessionId }) =>
 		Effect.tryPromise({
-			try: (signal) => sessionDetails.usage(sessionId, signal),
+			try: (signal) => sessionPanels.usage(sessionId, signal),
 			catch: collectionError,
 		}),
 	)
