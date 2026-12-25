@@ -71,11 +71,11 @@ export const MAX_EVENT_PAGE_LIMIT = 200
 /** The step kind that records the commit saving a session's workspace at a turn, for its forks. */
 export const WORKSPACE_COMMIT_STEP = "workspace_commit"
 /** Maximum serialized byte budget returned in a single paginated `listEvents` response. */
-export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
+const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 /** Maximum number of pending outbox rows flushed to `TenantDO` in one batch. */
 export const MAX_OUTBOX_FLUSH_BATCH = 100
 /** Maximum concurrent R2 requests permitted per `SessionDO` invocation (Architecture Invariant #4). */
-export const MAX_SESSION_R2_CONCURRENCY = 6
+const MAX_SESSION_R2_CONCURRENCY = 6
 
 /** Canonical R2 prefix for oversized event and step spillover objects belonging to a session. */
 export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): string =>
@@ -125,12 +125,12 @@ export const SessionDeletionMarkerPayload = Schema.Struct({
 export type SessionDeletionMarker = typeof SessionDeletionMarkerPayload.Type
 
 /** Strict JSON decoder for durable deletion markers stored in `SessionDO.session_deletion`. */
-export const decodeSessionDeletionMarker = Schema.decodeUnknownSync(
+const decodeSessionDeletionMarker = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionDeletionMarkerPayload),
 )
 
 /** Strict JSON encoder for durable deletion markers stored in `SessionDO.session_deletion`. */
-export const encodeSessionDeletionMarker = Schema.encodeSync(
+const encodeSessionDeletionMarker = Schema.encodeSync(
 	Schema.fromJsonString(SessionDeletionMarkerPayload),
 )
 
@@ -182,7 +182,7 @@ export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementO
  * Payload of a `time_usage` row, keyed by the event that ended the time: a tool result's machine
  * time, or a turn's running stretch that a status_idle or status_terminated event closed.
  */
-export const SessionTimeUsageOutboxPayload = Schema.Struct({
+const SessionTimeUsageOutboxPayload = Schema.Struct({
 	eventId: Schema.String,
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
@@ -195,7 +195,7 @@ export const SessionTimeUsageOutboxPayload = Schema.Struct({
 	occurredAt: Schema.Int,
 })
 /** Decoded outbox payload of a tool call's machine time or a turn's running time. */
-export type SessionTimeUsageOutboxPayload = typeof SessionTimeUsageOutboxPayload.Type
+type SessionTimeUsageOutboxPayload = typeof SessionTimeUsageOutboxPayload.Type
 
 /** Decodes a stored time usage outbox payload. */
 export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
@@ -357,7 +357,7 @@ export const decodeSessionUsageSettlementOutboxPayload = Schema.decodeUnknownSyn
 )
 
 /** Strict zero-default schema for an image attachment inside a queued `pending_inputs` payload. */
-export const SessionPendingInputImageSchema = Schema.Struct({
+const SessionPendingInputImageSchema = Schema.Struct({
 	file_id: Schema.String,
 	media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
 })
@@ -374,12 +374,12 @@ export const SessionPendingInputPayload = Schema.Struct({
 export type SessionPendingInputPayload = typeof SessionPendingInputPayload.Type
 
 /** Strict JSON decoder for queued user input rows stored in `SessionDO.pending_inputs`. */
-export const decodeSessionPendingInputPayload = Schema.decodeUnknownSync(
+const decodeSessionPendingInputPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionPendingInputPayload),
 )
 
 /** Strict JSON encoder for queued user input rows stored in `SessionDO.pending_inputs`. */
-export const encodeSessionPendingInputPayload = Schema.encodeSync(
+const encodeSessionPendingInputPayload = Schema.encodeSync(
 	Schema.fromJsonString(SessionPendingInputPayload),
 )
 
@@ -626,7 +626,7 @@ export type SessionRunRecord = typeof SessionRunRecordSchema.Type & {
 const MAX_SESSION_RUN_FILTER_SCAN = 1000
 
 /** The tool whose successful call was the last of a turn that ended idle: a handoff when the agent lists it. */
-export const runHandoffCandidate = (run: SessionRunRecord): string | undefined =>
+const runHandoffCandidate = (run: SessionRunRecord): string | undefined =>
 	run.status === "settled" && run.settledBy?.type === "session.status_idle"
 		? (run.lastSucceeded?.name ?? undefined)
 		: undefined
@@ -907,7 +907,7 @@ const rewriteSpilloverPayloadJson = (payloadJson: string, newSpilloverKey: strin
  * stored record reads again. Messages stay inline for history search, session events for how turns
  * ended, and user events for retried inputs.
  */
-export const ARCHIVED_EVENT_TYPES = [
+const ARCHIVED_EVENT_TYPES = [
 	"agent.thinking",
 	"agent.tool_use",
 	"agent.tool_result",
@@ -922,7 +922,7 @@ export const ARCHIVED_PAYLOAD_JSON = '{"archived":true}'
 const ARCHIVED_TYPES_SQL = ARCHIVED_EVENT_TYPES.map((type) => `'${type}'`).join(", ")
 
 /** The most turns one call to `archiveTurns` moves, so a long backlog is worked off in steps. */
-export const MAX_ARCHIVED_TURNS_PER_CALL = 8
+const MAX_ARCHIVED_TURNS_PER_CALL = 8
 
 const ArchivedTurn = Schema.fromJsonString(
 	Schema.Struct({

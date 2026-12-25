@@ -61,7 +61,7 @@ class MemoryPreconditionFailedError extends Schema.TaggedError<
 	content_sha256: Schema.String,
 }) {}
 
-export const holdsOrIsHeldBy = (a: string, b: string): boolean =>
+const holdsOrIsHeldBy = (a: string, b: string): boolean =>
 	a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 
 export type MemoryWritePrecondition =

@@ -2,7 +2,7 @@ import { dashboardSessionData } from "./DashboardSessionData.ts"
 import type { ApiCalls } from "../ApiCalls.ts"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Base64Url from "effect/encoding/Base64Url"
-import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
+import type { TenantNamedApiKeyRecord, TenantStore } from "../Tenant/TenantStore.ts"
 import { ApiKeyId, DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import * as Clock from "effect/Clock"
@@ -65,15 +65,14 @@ const keepUnlessRefused = (check: Effect.Effect<boolean>) =>
 	check.pipe(Effect.catchDefect(() => Effect.succeed(true)))
 
 /** The scopes the authenticated caller's key is limited to; `null` when it may use every one. */
-export const CallerScopes = Context.Reference<ReadonlyArray<string> | null>(
-	"@checkfu/api/CallerScopes",
-	{ defaultValue: () => null },
-)
+const CallerScopes = Context.Reference<ReadonlyArray<string> | null>("@checkfu/api/CallerScopes", {
+	defaultValue: () => null,
+})
 
 export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
 	defaultValue: () => null,
 })
-export const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
+const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
 	switch (role) {
 		case "owner":
 		case "admin":
@@ -103,7 +102,7 @@ type NamedAuthResult =
 const NO_CALLER: NamedAuthResult = { caller: "none" }
 
 /** A named key's last use is written once in this long, so a request seldom writes. */
-export const NAMED_KEY_USE_INTERVAL_MS = 60 * 60 * 1000
+const NAMED_KEY_USE_INTERVAL_MS = 60 * 60 * 1000
 
 const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 
@@ -111,7 +110,11 @@ export const NamedApiKeysEnabled = Context.Reference<boolean>("@checkfu/api/Name
 	defaultValue: () => true,
 })
 
-const currentKey = (client: TenantClient["Service"], state: TenantNamedApiKeyRecord) =>
+const currentKey = (
+	client: TenantClient["Service"],
+	state: TenantNamedApiKeyRecord,
+	readMember?: ReturnType<TenantStore["activeMember"]>,
+) =>
 	Effect.gen(function* (): Effect.fn.Return<NamedAuthResult> {
 		const now = yield* Clock.currentTimeMillis
 		if (state.expires_at !== null && state.expires_at <= now) {
@@ -119,7 +122,8 @@ const currentKey = (client: TenantClient["Service"], state: TenantNamedApiKeyRec
 		}
 		let scopes = state.scopes
 		if (state.member_id !== undefined && state.member_id !== null) {
-			const member = yield* client.directory.activeMember(state.workspace_id, state.member_id)
+			const member =
+				readMember ?? (yield* client.directory.activeMember(state.workspace_id, state.member_id))
 			if (!member) {
 				return NO_CALLER
 			}
@@ -188,7 +192,9 @@ const makeDashboardAccess = Effect.gen(function* () {
 			if (!enabled || session.member === null) {
 				return null
 			}
-			const key = yield* client.directory.getNamedApiKey(session.principal)
+			// A directory still on code from before it answered `access` is asked for each part.
+			const { access } = session
+			const key = access ? access.key : yield* client.directory.getNamedApiKey(session.principal)
 			if (
 				!key ||
 				key.status !== "active" ||
@@ -197,7 +203,7 @@ const makeDashboardAccess = Effect.gen(function* () {
 			) {
 				return null
 			}
-			const auth = yield* currentKey(client, key)
+			const auth = yield* currentKey(client, key, access?.member)
 			return auth.caller === "named"
 				? {
 						session,

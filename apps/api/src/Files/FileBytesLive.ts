@@ -3,12 +3,12 @@ import * as Effect from "effect/Effect"
 import { FileStore } from "./FileStore.ts"
 import type { FileStoreError, FileStoreService } from "./FileStore.ts"
 
-export const purgeFileBytes = (
+const purgeFileBytes = (
 	store: Pick<FileStoreService, "purge">,
 	fileId: string,
 ): Effect.Effect<void, FileStoreError> => store.purge(fileId)
 
-export const releaseFileBytes = (
+const releaseFileBytes = (
 	store: Pick<FileStoreService, "release">,
 	fileId: string,
 	reservation: number,

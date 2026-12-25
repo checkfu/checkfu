@@ -604,7 +604,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 export type AutomationStore = ReturnType<typeof makeAutomationStore>
 
-export type AutomationRunStatus = "running" | "waiting" | "completed" | "failed" | "cancelled"
+type AutomationRunStatus = "running" | "waiting" | "completed" | "failed" | "cancelled"
 
 export interface AutomationRunMeta {
 	readonly runId: string
