@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
-import type { HarnessTurnTiming } from "@checkfu/domain/Session"
+import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
 import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
@@ -239,6 +239,16 @@ export const decodeSessionRunSummaryOutboxPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionRunSummaryOutboxPayload),
 )
 
+const EvalSettlementOutboxPayload = Schema.Struct({
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	evalRunId: Schema.String,
+})
+/** Decodes a stored settlement of an eval run's case. */
+export const decodeEvalSettlementOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(EvalSettlementOutboxPayload),
+)
+
 const ErrorTypeOf = Schema.fromJsonString(
 	Schema.Struct({ error: Schema.Struct({ type: Schema.String }) }),
 )
@@ -338,6 +348,7 @@ const OUTBOX_KINDS = [
 	"usage_settlement",
 	"time_usage",
 	"run_summary",
+	"eval_settlement",
 	"trace_export",
 ] as const
 // machine_usage rows were written before time_usage carried a meter; their payload decodes as machine time.
@@ -409,6 +420,9 @@ export type PendingInputCancellation =
 	| { readonly type: "taken_back"; readonly mark: SessionEventRow }
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
+
+/** What a Session did with a request for another model: took it, or why it did not. */
+export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
 
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
@@ -719,6 +733,7 @@ export interface SessionOutboxItem {
 		| "usage_settlement"
 		| "time_usage"
 		| "run_summary"
+		| "eval_settlement"
 		| "trace_export"
 		| "newer_release"
 	readonly payloadJson: string
@@ -1226,6 +1241,15 @@ export const makeSessionStore = (
 			throw new Error("SessionDO has not been initialized")
 		}
 		return decodeMeta(row)
+	}
+
+	/** The model spend settled so far, 0 for a session that was never opened. */
+	const getSettledSpend = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
+		)
+		return row === undefined ? 0 : rowNumber(row, "settled")
 	}
 
 	const getState = (): SessionCoreState => {
@@ -3005,12 +3029,12 @@ FROM session_meta WHERE id=1`,
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	// Trace export is optional. Every other kind, including one from a newer release,
-	// requires acknowledgement before the only copy can be erased.
+	// Trace export is optional, and an eval settlement tried once only asks a busy grader again. Every
+	// other kind, including one from a newer release, requires acknowledgement before the only copy can be erased.
 	const blocksErasure = () =>
 		sqlOne(
 			sql,
-			"SELECT 1 FROM tenant_outbox WHERE kind != 'trace_export' OR attempts < ? LIMIT 1",
+			"SELECT 1 FROM tenant_outbox WHERE kind NOT IN ('trace_export', 'eval_settlement') OR attempts < CASE kind WHEN 'trace_export' THEN ? ELSE 1 END LIMIT 1",
 			TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE,
 		) !== undefined
 
@@ -3139,6 +3163,39 @@ FROM session_meta WHERE id=1`,
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			details: decodeJoinedDetails(row),
 		}
+	}
+
+	/**
+	 * Moves the Session to another model unless it has ended, runs a turn or waits on an answer.
+	 * The check and the write are one step, so no turn starts between them.
+	 */
+	const selectRuntime = (next: Pick<SessionRuntime, "harness" | "model">): RuntimeSelection => {
+		const snapshot = getSnapshot()
+		if (
+			snapshot === null ||
+			snapshot.details.deleted ||
+			snapshot.details.archived ||
+			snapshot.state.status === "terminated"
+		) {
+			return "terminated"
+		}
+		const { state, details } = snapshot
+		if (state.status === "running") {
+			return "running"
+		}
+		if (state.status === "paused" || state.pendingActionCallIds.length > 0) {
+			return "requires_action"
+		}
+		const current = decodeSessionRuntimeJson(details.runtime_json)
+		if (current?.model.id !== next.model.id) {
+			const runtime: SessionRuntime = {
+				harness: next.harness,
+				model: next.model,
+				generation: (current?.generation ?? 0) + 1,
+			}
+			runtimeStore.patchDetails({ runtime_json: JSON.stringify(runtime) })
+		}
+		return "selected"
 	}
 
 	const commitToolAnswer = async (input: {
@@ -4136,7 +4193,9 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
+		getSettledSpend,
 		getSnapshot,
+		selectRuntime,
 		applyAction,
 		admitModelRequest,
 		submitUserInput,
@@ -4195,6 +4254,8 @@ FROM session_meta WHERE id=1`,
 		countPendingOutbox,
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
+		enqueueEvalSettlement: (settlement: typeof EvalSettlementOutboxPayload.Type, atMs: number) =>
+			enqueueOutbox("eval_settlement", settlement, atMs),
 		sampleTenantOutbox,
 		flushTenantOutbox,
 		blocksErasure,

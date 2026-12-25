@@ -15,6 +15,12 @@ const INITIAL_RETRY_DELAY_MS = 500
 const MAX_RETRY_DELAY_MS = 8000
 const MAX_RETRY_AFTER_MS = 60_000
 
+/** Why a key function's answer is not an API key. It names the answer's type and never holds the answer, which may contain the key. */
+export const keyFunctionAnswerError = (answer: unknown): TypeError =>
+	new TypeError(
+		`The apiKey function returned ${typeof answer === "string" ? "an empty string" : `a value of type ${typeof answer}`}. Return the API key as a non-empty string.`,
+	)
+
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"])
 
 export type HeaderMap = Readonly<Record<string, string | null | undefined>>

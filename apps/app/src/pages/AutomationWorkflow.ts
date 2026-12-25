@@ -118,6 +118,7 @@ import {
 	WorkflowStepKind,
 	workflowStepLabels,
 	stepPlacements,
+	stepPosition,
 	addParallelPath,
 	insertStep,
 	removeEmptyParallelPath,
@@ -786,11 +787,6 @@ class PlanRemoval extends Command.Service<PlanRemoval>()("dashboard/PlanWorkflow
 const withoutStep = <T>(drafts: Readonly<Record<string, T>>, id: string) => {
 	const { [id]: _discarded, ...other } = drafts
 	return other
-}
-
-const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string | null) => {
-	const selected = value ?? (options[0]?.kind === "agent" ? "agent" : "")
-	return options.find((option) => option.value === selected)
 }
 
 const mapsEarlierStepOutputs = (kind: typeof WorkflowStepKind.Type) =>

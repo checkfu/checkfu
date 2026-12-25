@@ -20,7 +20,7 @@ export const sweepCustody = (client: CheckfuClient, { direction, cursor }: Rewra
 							message:
 								resume === undefined
 									? message
-									: `${message}\nThe sweep stopped after ${totals.updated} updated, ${totals.skipped} skipped and ${totals.locked} locked. Continue it with --cursor '${resume}'. Keep the old key until a whole sweep reports 0 locked.`,
+									: `${message}\nThe sweep stopped after ${totals.updated} updated, ${totals.skipped} skipped and ${totals.locked} locked. Continue it with --cursor '${resume}'. Keep the old key until a whole sweep reports 0 updated and 0 locked.`,
 							exitCode,
 						})
 					}),
@@ -33,7 +33,7 @@ export const sweepCustody = (client: CheckfuClient, { direction, cursor }: Rewra
 		yield* renderOutput({ type: "custody_rewrap", ...totals, next_cursor: null })
 		if (totals.locked > 0) {
 			return yield* failure(
-				`${totals.locked} stored secret(s) are locked: no key in CHECKFU_VAULT_ENCRYPTION_KEYS opens them. Do not remove a key. Add the one that sealed them, deploy and sweep again.`,
+				`${totals.locked} stored secret(s) are locked. Do not remove a key. For up to 24 hours after a deploy, parts of the stage still run the previous one and count as locked: sweep again later. If they stay locked, no key in CHECKFU_VAULT_ENCRYPTION_KEYS opens them: add the one that sealed them, deploy and sweep again.`,
 			)
 		}
 	})
