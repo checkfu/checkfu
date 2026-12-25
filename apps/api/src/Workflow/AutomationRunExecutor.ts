@@ -154,6 +154,7 @@ import type {
 	DomainTriggerType,
 	StoredRunRecoverySource,
 	StoredRunTrigger,
+	StoredDecision,
 	StoredRunOutcome,
 	StoredActiveWait,
 	StoredPendingJoin,
@@ -1807,17 +1808,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const judgmentService = Option.getOrUndefined(judgmentOpt)
 			// A decision service reports the tokens it read and no price. Its calls are counted in
 			// tokens and are held to the budgets, and are not what makes a later call's price unknown.
-			const judged = <A extends { readonly input_tokens?: number }>(
+			// An answer is kept under its key before anything rests on it, so a step taken up again
+			// finds it, asks nothing and counts the same request.
+			const judged = (
+				key: string,
 				model: string,
-				ask: Effect.Effect<A, JudgmentRefused>,
-			): Effect.Effect<A, JudgmentRefused> =>
+				ask: Effect.Effect<Omit<StoredDecision, "key">, JudgmentRefused>,
+			) =>
 				Effect.gen(function* () {
-					const admission = yield* Effect.mapError(admitModelCall, (refused) =>
-						JudgmentRefused.make({ ...refused, unrecoverable: false }),
-					)
-					const answer = yield* ask
+					const kept = existingPos.decision?.key === key ? existingPos.decision : undefined
+					const admission =
+						kept === undefined
+							? yield* Effect.mapError(admitModelCall, (refused) =>
+									JudgmentRefused.make({ ...refused, unrecoverable: false }),
+								)
+							: "guarded"
+					const answer = kept ?? (yield* ask)
+					if (kept === undefined) {
+						yield* patchPosition((cur) => ({ ...cur, decision: { ...answer, key } }))
+					}
 					yield* recordModelRequest(
-						`${params.runId}/${yield* nextUuid()}`,
+						`${params.runId}/${key}`,
 						model,
 						answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens },
 						true,
@@ -1825,12 +1836,26 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					)
 					return answer
 				})
-			const judgment: Judgment["Service"] | undefined =
+			const judgment =
 				judgmentService === undefined
 					? undefined
 					: {
-							ask: (args) => judged(args.model, judgmentService.ask(args)),
-							askMany: (args) => judged(args.model, judgmentService.askMany(args)),
+							ask: (key: string, args: Parameters<typeof judgmentService.ask>[0]) =>
+								judged(
+									key,
+									args.model,
+									Effect.map(judgmentService.ask(args), ({ probabilities, ...answer }) => ({
+										...answer,
+										probabilities: { [args.node]: probabilities },
+									})),
+								).pipe(
+									Effect.map(({ probabilities, input_tokens }) => ({
+										probabilities: probabilities[args.node] ?? [],
+										...(input_tokens === undefined ? {} : { input_tokens }),
+									})),
+								),
+							askMany: (key: string, args: Parameters<typeof judgmentService.askMany>[0]) =>
+								judged(key, args.model, judgmentService.askMany(args)),
 						}
 
 			if (Option.isNone(decodedGraph)) {
@@ -1879,6 +1904,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					readonly provider_credential_id?: string
 				},
 				state: string,
+				visit: number,
 			) => {
 				if (judgment === undefined) {
 					return Effect.fail({
@@ -1888,7 +1914,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					})
 				}
 				return withRuntime(
-					judgment.ask({
+					judgment.ask(`${nodeVisitKey(node, visit)}/decision`, {
 						automation_id: params.automationId,
 						run: params.trigger.run,
 						node,
@@ -2523,9 +2549,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										version: readRes.success.output.version,
 									}
 								}
+								// another version of the Artifact is another question
+								const criteriaKey = [
+									nodeVisitKey(id, visit),
+									"criteria",
+									attempt,
+									...(artifactMeta === undefined ? [] : [artifactMeta.version]),
+								].join("/")
 								const answer = yield* Effect.result(
 									withRuntime(
-										judgment.askMany({
+										judgment.askMany(criteriaKey, {
 											automation_id: params.automationId,
 											run: params.trigger.run,
 											node: id,
@@ -3889,6 +3922,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				session_cursors: _settled,
 				session_cursor_starts: _starts,
 				script_result: _applied,
+				decision: _decided,
 				...settledPos
 			} = pos
 			const ended = yield* runStub.endRun({
