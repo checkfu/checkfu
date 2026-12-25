@@ -1076,15 +1076,18 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
-/** The highest turn number after a turn that a message left when it was handed to that turn; one row, null when none did. */
-const HANDED_OVER_TURN =
-	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message_steered')"
+/** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
+const LEFT_TURN =
+	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled'))"
 
-/** The turn number after the last one. One that a handed-over message left is not given again: its caller holds it as a run id. */
-const nextTurn = (lastTurn: number, handedOver: SqlRow | undefined): number =>
+/**
+ * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
+ * Turn 1 is the exception until it runs, because a session's setup belongs to it.
+ */
+const nextTurn = (currentTurn: number, lastTurn: number, left: SqlRow | undefined): number =>
 	Math.max(
 		lastTurn,
-		(handedOver === undefined ? null : rowNullableNumber(handedOver, "handed_over")) ?? 0,
+		(currentTurn === 0 || left === undefined ? null : rowNullableNumber(left, "left_turn")) ?? 0,
 	) + 1
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
@@ -1397,13 +1400,13 @@ export const makeSessionStore = (
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
-			`SELECT h.turn AS handed_over, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${HANDED_OVER_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
+			`SELECT h.turn AS left_turn, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
 			currentTurn,
 		)
 		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
 		return last !== undefined && lastTurn !== null && rowNullableString(last, "actor") === actor
 			? lastTurn
-			: nextTurn(lastTurn ?? currentTurn, last)
+			: nextTurn(currentTurn, lastTurn ?? currentTurn, last)
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
@@ -3973,7 +3976,7 @@ FROM session_meta WHERE id=1`,
 					// One statement reads both, because every turn starts here.
 					const rows = sqlAll(
 						sql,
-						`SELECT p.seq, p.payload_json, h.turn AS handed_over FROM ${HANDED_OVER_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
+						`SELECT p.seq, p.payload_json, h.turn AS left_turn FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
 						before.turn,
 					)
 					const priorRows = rows.filter((row) => rowNullableNumber(row, "seq") !== null)
@@ -3982,7 +3985,7 @@ FROM session_meta WHERE id=1`,
 					)
 					const turn =
 						priorRows.length === 0
-							? nextTurn(before.turn, rows[0])
+							? nextTurn(before.turn, before.turn, rows[0])
 							: turnForInput(actor, before.turn)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
