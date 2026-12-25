@@ -3,6 +3,7 @@ import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it, vi } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
@@ -454,7 +455,7 @@ it(
 	},
 )
 
-it.each(["just after it", "once its receipt is gone"] as const)(
+it.each(["just after it", "once its receipt is gone", "when it is now scheduled"] as const)(
 	"says that a repeated message was dropped from the queue, %s, and takes it under a new ID",
 	{ timeout: 60_000 },
 	async (when) => {
@@ -465,9 +466,9 @@ it.each(["just after it", "once its receipt is gone"] as const)(
 			(call, hosted) =>
 				Effect.gen(function* () {
 					const [first = "", second = ""] = yield* setUp(call, 1, 2)
-					const send = (session: string, id: string) =>
+					const send = (session: string, id: string, scheduled = {}) =>
 						call("POST", `/v1/sessions/${session}/events`, {
-							events: [{ id, ...message(id, "queue") }],
+							events: [{ id, ...message(id, "queue"), ...scheduled }],
 						})
 					expect((yield* send(first, "one")).status).toBe(200)
 					yield* waitFor(call, first, "running", 1)
@@ -481,7 +482,13 @@ it.each(["just after it", "once its receipt is gone"] as const)(
 					if (when === "once its receipt is gone") {
 						forget()
 					}
-					expect(yield* send(second, "late")).toMatchObject({
+					const scheduled =
+						when === "when it is now scheduled"
+							? {
+									scheduled_for: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 })),
+								}
+							: {}
+					expect(yield* send(second, "late", scheduled)).toMatchObject({
 						status: 409,
 						body: {
 							error: {
