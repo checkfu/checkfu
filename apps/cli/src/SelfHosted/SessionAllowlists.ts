@@ -24,7 +24,7 @@ export const describeEgress = (operator: Allowlist): string =>
 			: `egress: only ${operator.join(", ")}, narrowed by each environment's networking`
 
 /** The hosts both lists allow; null allows any public host. */
-export const stricterAllowlist = (operator: Allowlist, environment: Allowlist): Allowlist =>
+const stricterAllowlist = (operator: Allowlist, environment: Allowlist): Allowlist =>
 	environment === null
 		? operator
 		: operator === null

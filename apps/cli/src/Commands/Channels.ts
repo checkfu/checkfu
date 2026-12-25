@@ -329,7 +329,7 @@ const pendingLines = (name: string, channel: InboundChannel, manifestOut: string
 		return lines
 	})
 
-export const channelsAddCommand = Command.make("add", flags, (input) =>
+const channelsAddCommand = Command.make("add", flags, (input) =>
 	Effect.gen(function* () {
 		const root = yield* RootCommand
 		const stdio = yield* Stdio.Stdio
@@ -651,7 +651,7 @@ const finishFlags = {
 	vault: vaultFlag,
 }
 
-export const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
+const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
 	Effect.gen(function* () {
 		const root = yield* RootCommand
 		const stdio = yield* Stdio.Stdio
