@@ -33,6 +33,19 @@ A value whose entire string is a single reference keeps its JSON type (number, b
 
 **Loops (`repeat`)**: On `if` or `decide`, wire an exit back to an ancestor node and set `repeat: { exit, max_attempts, exhausted }` to bound retries.
 
+### Comparisons in `when`
+
+A `when` is `{ all: [...] }`, which holds when every comparison holds, or `{ any: [...] }`, which holds when one does. Each takes 1 to 8 comparisons of the form `{ value, op, to }`: `value` is an expression, and `to` is a string, a number or a boolean.
+
+| `op`                     | Holds when                                                                                                          |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `equals`, `not_equals`   | `value` is, or is not, exactly `to`. The JSON type counts: the number `3` does not equal the string `"3"`.          |
+| `contains`               | `value` is a list with `to` among its items, or the text of `value` contains the text of `to`.                      |
+| `exists`                 | `value` resolved to something other than `null` or an empty string. It takes no `to`.                               |
+| `gt`, `gte`, `lt`, `lte` | Both sides are numbers, or strings that read as numbers, and `value` is greater or less than `to` as the name says. |
+
+Every operator but `exists` needs `to`: a comparison without it never holds.
+
 ## Execution nodes
 
 ### `agent`

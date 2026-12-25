@@ -424,7 +424,15 @@ A manual run works while the Automation is paused and leaves its schedule as con
 
 ### Platform events
 
-Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes.
+Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes. Each entry names one event, and an event appears at most once:
+
+| Resource       | Events                                                                                                    |
+| :------------- | :-------------------------------------------------------------------------------------------------------- |
+| Session        | `session.status_idled`, `session.status_terminated`                                                       |
+| Automation run | `automation_run.succeeded`, `automation_run.failed`, `automation_run.skipped`, `automation_run.cancelled` |
+| Artifact       | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                          |
+| Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
+| File           | `file.created`, `file.deleted`                                                                            |
 
 ```yaml
 platform_triggers:
