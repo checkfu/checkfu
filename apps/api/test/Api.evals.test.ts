@@ -892,6 +892,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 			/** Called when grading reads another case's session; it may throw. */
 			beforeCaseRead: () => void = () => undefined,
 			rubrics: ReadonlyArray<string> = ["Does the reply ask politely?"],
+			/** Called when a webhook event is published; it may throw. */
+			published: (event: { readonly event_type: string }) => void = () => undefined,
 		) =>
 		async () => {
 			const gate = Promise.withResolvers<void>()
@@ -915,6 +917,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 				},
 				{
 					systemOneNetwork: network,
+					webhookPublicationCompleted: (event) => published(event),
 					wrapSessionClient: (client) => ({
 						forSession: (id) => {
 							const session = client.forSession(id)
@@ -1193,6 +1196,52 @@ describe("Eval runs that settle with nobody reading them", () => {
 				}),
 		),
 	)
+
+	it("asks each question once when the budget alert it raises cannot be sent", () => {
+		let unsent = 0
+		return settling(
+			() =>
+				Response.json({
+					answers: { answer: { type: "noul", noul: 0.9 } },
+					usage: { input_tokens: 100 },
+				}),
+			({ apiFetch, run, asked, replying, settle, later }) =>
+				Effect.gen(function* () {
+					yield* eventually(() => replying() === cases.length)
+					// Over what the three replies count, so only a question can raise the alert.
+					const budget = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/budgets", {
+						name: "Token alert",
+						scope_kind: "workspace",
+						metric: "total_tokens",
+						window_kind: "lifetime",
+						soft_limit: 50,
+						hard_limit: 10_000,
+						action: "block",
+					})
+					expect(budget.status).toBe(201)
+					yield* settle()
+					yield* later(HOUR / 4)
+					const done = yield* settledRun(apiFetch, run.id)
+					expect(done.summary.passed).toBe(cases.length)
+					expect(unsent).toBe(1)
+					expect(asked.toSorted()).toEqual(cases.toSorted())
+					const counted = yield* call<{ readonly spent_units: number }>(
+						apiFetch,
+						"GET",
+						`/v1/budgets/${budget.body.id}`,
+					)
+					expect(counted.body.spent_units).toBe(cases.length * 100 + cases.length * 7)
+				}),
+			undefined,
+			undefined,
+			({ event_type }) => {
+				if (event_type === "budget.threshold_reached") {
+					unsent += 1
+					throw new Error("The alert could not be sent.")
+				}
+			},
+		)()
+	})
 
 	it("stops after an hour when a case's session cannot be read, and completes on a later read", () => {
 		let broken = false

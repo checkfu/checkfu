@@ -17,8 +17,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
-import { makeDecisionSpend } from "../Judgment/DecisionSpend.ts"
-import type { DecisionSpend } from "../Judgment/DecisionSpend.ts"
+import { budgetRefusalStatus, makeBudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { requireDecisionModels } from "./AutomationGraphValidation.ts"
@@ -30,6 +29,10 @@ const utf8 = new TextEncoder()
 
 const refusal = (index: number, refused: JudgmentRefused) =>
 	Effect.gen(function* () {
+		const budgetStatus = budgetRefusalStatus(refused)
+		if (budgetStatus !== undefined) {
+			return yield* reject(budgetStatus, refused.message)
+		}
 		if (refused.unrecoverable) {
 			return yield* reject(400, `decisions[${index}]: ${refused.message}`, {
 				code: ERROR_CODES.decisionModelUnavailable,
@@ -38,38 +41,13 @@ const refusal = (index: number, refused: JudgmentRefused) =>
 		return yield* reject(503, `decisions[${index}]: ${refused.message} Try again.`)
 	})
 
-const admitted = (spend: DecisionSpend) =>
-	Effect.gen(function* () {
-		const admission = yield* spend.admission
-		switch (admission) {
-			case "blocked":
-				return yield* reject(
-					429,
-					"A budget that applies to the workspace is spent, so the decision model was not asked.",
-				)
-			case "unavailable":
-				return yield* reject(
-					503,
-					"The workspace's budgets could not be read, so the decision model was not asked.",
-				)
-			case "unpriced":
-				return yield* reject(
-					503,
-					"A model request of unknown price is held against a budget this period, so the decision model was not asked.",
-				)
-			case "open":
-			case "guarded":
-				return admission
-		}
-	})
-
 export const DecisionsLive = HttpApiBuilder.group(CheckfuApi, "decisions", (handlers) =>
 	Effect.gen(function* () {
 		const judgment = Option.getOrElse(
 			yield* Effect.serviceOption(Judgment),
 			() => JudgmentUnresolved,
 		)
-		const spendOf = makeDecisionSpend({
+		const budgeted = makeBudgetedJudgment({
 			tenants: yield* TenantClient,
 			random: yield* SecureRandom.SecureRandom,
 			webhookEvents: Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents)),
@@ -79,7 +57,6 @@ export const DecisionsLive = HttpApiBuilder.group(CheckfuApi, "decisions", (hand
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
 				const model = payload.model ?? DEFAULT_DECIDE_MODEL
-				const spend = spendOf(workspaceId)
 				for (const [index, { input }] of payload.decisions.entries()) {
 					if (utf8.encode(input).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
 						return yield* reject(
@@ -102,8 +79,7 @@ export const DecisionsLive = HttpApiBuilder.group(CheckfuApi, "decisions", (hand
 					payload.decisions,
 					({ input, question }, index) =>
 						Effect.gen(function* () {
-							yield* admitted(spend)
-							const asked = yield* judgment
+							const asked = yield* budgeted(judgment, workspaceId)
 								.ask({
 									node: DECISION_NODE,
 									model,
@@ -114,7 +90,6 @@ export const DecisionsLive = HttpApiBuilder.group(CheckfuApi, "decisions", (hand
 										: { provider_credential_id: payload.provider_credential_id }),
 								})
 								.pipe(Effect.catch((error) => refusal(index, error)))
-							yield* spend.record(model, asked.input_tokens ?? 0)
 							if (asked.probabilities.length !== answerCount(question)) {
 								return yield* reject(
 									503,

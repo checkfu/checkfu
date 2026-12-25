@@ -183,7 +183,7 @@ import {
 	suggestEvalCases,
 	turnExchange,
 } from "../Evals/EvalSuggestions.ts"
-import { makeDecisionSpend } from "../Judgment/DecisionSpend.ts"
+import { makeBudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import {
 	decodeEvalCaseLaunches,
@@ -1832,7 +1832,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const decisionSpend = makeDecisionSpend({ tenants, random, webhookEvents })
+		const budgeted = makeBudgetedJudgment({ tenants, random, webhookEvents })
 		const usageStore = yield* UsageStore
 		const intake = {
 			digest,
@@ -3334,7 +3334,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ group_by: "session", limit: 1 },
 				)
 				const spendOf = (sessionId: string | null) => caseSpend(usage.groups, sessionId)
-				const judgesFor = yield* makeEvalJudges
+				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
 						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))
@@ -3416,9 +3416,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											body.graders,
 											evalCase,
 											run,
-											claim.judges(
-												judgesFor(workspaceId, `${id}/${evalCase.id}`, decisionSpend(workspaceId)),
-											),
+											claim.judges(judgesFor(workspaceId, `${id}/${evalCase.id}`)),
 										)
 							if (needsClaim && judged?._tag === "Graded") {
 								yield* claim.keep(launch.case_id, judged.grades)

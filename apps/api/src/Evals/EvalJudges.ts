@@ -2,10 +2,9 @@ import { DEFAULT_DECIDE_MODEL, Judgment, WorkflowCode } from "@checkfu/domain/Au
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { JsonReplyGrader } from "../Http/ToolSchemas.ts"
-import type { DecisionSpend } from "../Judgment/DecisionSpend.ts"
+import type { BudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { JUDGMENT_REQUEST_REFUSED } from "../Judgment/SystemOne.ts"
 import type { EvalJudges, GradedReply, Judged } from "./EvalGrading.ts"
 
@@ -35,43 +34,39 @@ const later: Judged = { _tag: "Later" }
  * The judges of one case of an eval run: the decision model answers a rubric, the workflow sandbox runs a
  * code grader, and the session host Worker checks a reply against a JSON Schema. A refusal that may pass is asked again on the next read; one that will not fails the grader.
  */
-export const makeEvalJudges = Effect.gen(function* () {
+export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJudgment) {
 	const judgment = yield* Judgment
 	const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 	const checkJson = yield* JsonReplyGrader
-	return (workspaceId: WorkspaceId, callId: string, spend: DecisionSpend): EvalJudges => ({
+	return (workspaceId: WorkspaceId, callId: string): EvalJudges => ({
 		rubric: (grader, reply: GradedReply) =>
-			Effect.gen(function* () {
-				const admission = yield* spend.admission
-				if (admission !== "open" && admission !== "guarded") {
-					return later
-				}
-				const model = grader.model ?? DEFAULT_DECIDE_MODEL
-				const asked = yield* Effect.result(
-					judgment.ask({
-						node: "rubric",
-						model,
-						state: JSON.stringify(reply),
-						question: { type: "yes_no", ask: grader.rubric },
-						...(grader.provider_credential_id === undefined
-							? {}
-							: { provider_credential_id: grader.provider_credential_id }),
+			budgeted(judgment, workspaceId)
+				.ask({
+					node: "rubric",
+					model: grader.model ?? DEFAULT_DECIDE_MODEL,
+					state: JSON.stringify(reply),
+					question: { type: "yes_no", ask: grader.rubric },
+					...(grader.provider_credential_id === undefined
+						? {}
+						: { provider_credential_id: grader.provider_credential_id }),
+				})
+				.pipe(
+					Effect.map(({ probabilities }) => {
+						const yes = probabilities[0] ?? 0
+						return graded(
+							"rubric",
+							yes >= RUBRIC_PASS_AT,
+							`The decision model answered no (yes at ${yes.toFixed(2)}).`,
+						)
 					}),
-				)
-				if (Result.isFailure(asked)) {
-					const error = asked.failure
-					return error.unrecoverable || error.error_type === JUDGMENT_REQUEST_REFUSED
-						? graded("rubric", false, error.message)
-						: later
-				}
-				yield* spend.record(model, asked.success.input_tokens ?? 0)
-				const yes = asked.success.probabilities[0] ?? 0
-				return graded(
-					"rubric",
-					yes >= RUBRIC_PASS_AT,
-					`The decision model answered no (yes at ${yes.toFixed(2)}).`,
-				)
-			}),
+					Effect.catch((error) =>
+						Effect.succeed(
+							error.unrecoverable || error.error_type === JUDGMENT_REQUEST_REFUSED
+								? graded("rubric", false, error.message)
+								: later,
+						),
+					),
+				),
 		json: (grader, reply: GradedReply) =>
 			checkJson(reply.reply, grader.schema).pipe(
 				Effect.map((grade) =>
