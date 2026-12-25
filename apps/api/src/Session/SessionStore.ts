@@ -41,6 +41,7 @@ import {
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { MAX_PROCESS_WAKES } from "./ProcessWakeLimit.ts"
 import type { ResultTaker } from "./ProcessWakeLimit.ts"
+import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "./SessionDepCache.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
@@ -98,14 +99,6 @@ const MAX_SESSION_R2_CONCURRENCY = 6
 /** Canonical R2 prefix for oversized event and step spillover objects belonging to a session. */
 export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): string =>
 	`session-spillover/${tenantId}/${sessionId}/`
-
-/** Canonical R2 object key for a session's private dependency-cache archive. */
-export const sessionDepCacheArchiveKey = (tenantId: string, sessionId: string): string =>
-	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
-
-/** Canonical R2 prefix for any per-session dependency-cache sub-objects. */
-export const sessionDepCachePrefix = (tenantId: string, sessionId: string): string =>
-	`dep-cache/${tenantId}/sessions/${sessionId}/`
 
 /** The `session.status_terminated` event a terminated session's webhook announces. */
 export const SessionTerminatedEvent = Schema.Struct({ seq: Schema.Int, occurred_at: Schema.Int })
