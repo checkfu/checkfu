@@ -11,6 +11,14 @@ export const sendFailure = (error: unknown): Error =>
 			? error
 			: new Error(errorMessage(error))
 
+export const WORKSPACE_FULL =
+	"The workspace already runs as many sessions as it may. Your session is saved: start it again when another one goes idle."
+
+export const startFailureMessage = (error: unknown): string =>
+	error instanceof ApiError && error.code === ERROR_CODES.workspaceConcurrencyLimited
+		? WORKSPACE_FULL
+		: errorMessage(error)
+
 export const NOT_WAITING =
 	"This call is no longer waiting: it was already answered, or the turn ended."
 
