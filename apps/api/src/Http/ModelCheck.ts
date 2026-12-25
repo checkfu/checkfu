@@ -71,7 +71,7 @@ export const makeModelCheck = Effect.gen(function* () {
 		options?: {
 			readonly emptyCreate?: boolean
 			readonly autoResolveCredential?: boolean
-			/** The models the agent already names. It keeps one that only new agents are refused. */
+			/** The models the agent or workspace already names. It keeps one that only new agents are refused. */
 			readonly named?: ReadonlyArray<string>
 		},
 	) =>

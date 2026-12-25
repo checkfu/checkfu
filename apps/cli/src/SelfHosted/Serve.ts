@@ -228,7 +228,16 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 
 		const cleanup = Effect.gen(function* () {
 			stopping = true
-			yield* stopItems([...running.keys()])
+			const held = [...running.keys()]
+			// The lease request this runner leaves behind still waits at Checkfu, and would take work.
+			const leave = work.heartbeat(held, true).pipe(
+				Effect.timeoutOrElse({
+					duration: Duration.seconds(2),
+					orElse: () => Effect.fail(networkFailure("Request timed out.")),
+				}),
+				Effect.catch((error) => log(`Could not tell Checkfu of the stop: ${error.message}`)),
+			)
+			yield* Effect.all([leave, stopItems(held)], { concurrency: "unbounded", discard: true })
 			yield* machines.removeAll.pipe(
 				Effect.mapError((error) =>
 					failure(`Could not remove this runner's machines: ${error.message}`),

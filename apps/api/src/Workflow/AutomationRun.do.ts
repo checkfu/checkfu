@@ -56,7 +56,7 @@ export const RUN_SETTLE_JOB_ID = "automation-run:settle"
 const RUN_SETTLE_JOB_KIND = "automation_run_settle"
 
 /** Stable `alarm_jobs.job_id` for the alarm that announces a wait nobody was told of. */
-export const RUN_ANNOUNCE_JOB_ID = "automation-run:announce"
+const RUN_ANNOUNCE_JOB_ID = "automation-run:announce"
 const RUN_ANNOUNCE_JOB_KIND = "automation_run_announce"
 
 const RUN_USAGE_JOB_ID = "automation-run:usage"

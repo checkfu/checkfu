@@ -726,7 +726,9 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					const statePath = `/v1/automations/${automation_id}/state`
 					const automations = yield* AutomationClient
 					const autoStub = automations.forAutomation(automation_id)
-					const committed = yield* commitAutomationUserState(autoStub, 0, { n: 42 })
+					const committed = yield* commitAutomationUserState(autoStub, "run/step", 0, {
+						n: 42,
+					})
 					expect(committed).toEqual({ ok: true, revision: 1 })
 					expect(yield* call("GET", statePath, undefined, wsAHeaders)).toMatchObject({
 						status: 200,

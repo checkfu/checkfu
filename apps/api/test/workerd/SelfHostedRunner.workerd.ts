@@ -152,7 +152,8 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 
 	afterEach(async () => {
 		if (runner !== undefined) {
-			runner.kill("SIGKILL")
+			// Stopped rather than killed: the next test's runner is then the only one that takes work.
+			runner.kill("SIGINT")
 			await exited(runner)
 		}
 		const left = containers()

@@ -21,6 +21,8 @@ import {
 	placement,
 } from "../Placement.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
+import { planStateReplacement } from "./AutomationRuntimeStore.ts"
+import type { ReplaceStateInput, ReplacedState } from "./AutomationRuntimeStore.ts"
 import { AutomationDO } from "./Automation.do.ts"
 import type { AutomationObjectShape } from "./Automation.do.ts"
 import { AutomationRunDO } from "./AutomationRun.do.ts"
@@ -45,6 +47,26 @@ interface AutomationRunObjectV009 {
 		error: string | null,
 	) => Effect.Effect<void>
 }
+
+/** v0.0.9 takes the state key by key: the revision goes last, so a cut write is made again. */
+const replaceStateV009 = (
+	stub: Pick<AutomationStub, "getStateValues" | "setStateValue" | "resetStateValues">,
+	input: ReplaceStateInput,
+): Effect.Effect<ReplacedState> =>
+	Effect.gen(function* () {
+		const stored = yield* stub.getStateValues()
+		const { answer, rows } = planStateReplacement(stored, input)
+		if (rows === null) {
+			return answer
+		}
+		if (Object.keys(stored).some((key) => !Object.hasOwn(rows, key))) {
+			yield* stub.resetStateValues()
+		}
+		for (const [key, valueJson] of Object.entries(rows)) {
+			yield* stub.setStateValue(key, valueJson)
+		}
+		return answer
+	})
 
 const whenUpdating = <A>(other: Effect.Effect<A>) =>
 	Effect.catchDefect((defect) => (isObjectUpdating(defect) ? other : Effect.die(defect)))
@@ -139,6 +161,20 @@ export const AutomationClientLive = Layer.effect(
 				setStateValue: (key, valueJson) =>
 					call("setStateValue", (s) => s.setStateValue(key, valueJson)),
 				resetStateValues: () => call("resetStateValues", (s) => s.resetStateValues()),
+				replaceState: (input) =>
+					call("replaceState", (s) => s.replaceState(input)).pipe(
+						whenUpdating(
+							replaceStateV009(
+								{
+									getStateValues: () => call("getStateValues", (s) => s.getStateValues()),
+									setStateValue: (key, valueJson) =>
+										call("setStateValue", (s) => s.setStateValue(key, valueJson)),
+									resetStateValues: () => call("resetStateValues", (s) => s.resetStateValues()),
+								},
+								input,
+							),
+						),
+					),
 				getSamplePin: () => call("getSamplePin", (s) => s.getSamplePin()),
 				setSamplePin: (sampleJson) => call("setSamplePin", (s) => s.setSamplePin(sampleJson)),
 				getDecisionFeedback: (decisionKey) =>
@@ -322,6 +358,7 @@ export const makeAutomationClientFromStores = (
 			getStateValues: () => runSync(() => s().getStateValues()),
 			setStateValue: (key, valueJson) => runSync(() => s().setStateValue(key, valueJson)),
 			resetStateValues: () => runSync(() => s().resetStateValues()),
+			replaceState: (input) => runSync(() => s().replaceState(input)),
 			getSamplePin: () => runSync(() => s().getSamplePin()),
 			setSamplePin: (sampleJson) => runSync(() => s().setSamplePin(sampleJson)),
 			getDecisionFeedback: (decisionKey) => runSync(() => s().getDecisionFeedback(decisionKey)),
