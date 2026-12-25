@@ -3,7 +3,12 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import type * as Terminal from "effect/Terminal"
-import { ACTION_REQUIRED_EXIT_CODE, CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import {
+	ACTION_REQUIRED_EXIT_CODE,
+	CONFLICT_EXIT_CODE,
+	FAILURE_EXIT_CODE,
+	USAGE_EXIT_CODE,
+} from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -48,6 +53,7 @@ interface FakeChannelsOptions {
 	readonly refuseToken?: string
 	readonly refuseCreate?: string
 	readonly refuseFinish?: string
+	readonly failRegistration?: string
 	readonly withoutCreateUrl?: boolean
 	readonly conversationAfterPolls?: number
 }
@@ -152,7 +158,10 @@ const fakeChannels = (options: FakeChannelsOptions = {}) => {
 				bot_user_id: "B0123",
 				path,
 				receiver_url: `${ORIGIN}${path}`,
-				registration: { status: manual ? "manual" : "registered" },
+				registration:
+					options.failRegistration === undefined
+						? { status: manual ? "manual" : "registered" }
+						: { status: "failed", detail: options.failRegistration },
 				setup: manual ? manualSetup(path) : { steps: [], values: {} },
 			}
 			channels.push(channel)
@@ -427,6 +436,26 @@ describe("checkfu channels add", () => {
 				expect(half.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(half.stderr).toContain("Pass --token-env and --signing-secret-env together")
 
+				const setting = yield* cli.run(
+					[
+						"channels",
+						"add",
+						"telegram",
+						"--agent",
+						"Support",
+						"--environment",
+						"Cloud",
+						"--token-env",
+						"BOT_TOKEN",
+						"--setting",
+						"domian=example.com",
+						"--no-wait",
+					],
+					{ ...options, env: env({ BOT_TOKEN: TOKEN }) },
+				)
+				expect(setting.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(setting.stderr).toContain("Telegram has no setting domian.")
+
 				expect(fake.calls("POST", /./u)).toEqual([])
 			}),
 		),
@@ -558,6 +587,39 @@ describe("checkfu channels add", () => {
 				expect(result.stderr).toContain("Provide a signing secret for this channel.")
 				expect(result.stderr).toContain("--signing-secret-env NAME")
 				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
+			}),
+		),
+	)
+
+	it.live("fails without waiting when the channel's webhook was not registered", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const detail = "The deployment has no public API origin."
+				const fake = fakeChannels({ failRegistration: detail })
+				const options = { env: env({ BOT_TOKEN: TOKEN }), interceptFetch: fake.intercept }
+				const result = yield* cli.run(
+					["channels", "add", "telegram", "--token-env", "BOT_TOKEN", "--timeout", "30"],
+					options,
+				)
+				expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+				expectNoSecrets(result)
+				const output = JSON.parse(result.stdout) as { channel: { id: string } }
+				expect(output).toMatchObject({
+					created: true,
+					channel: { registration: { status: "failed", detail } },
+					conversation: null,
+				})
+				expect(result.stderr).toContain(`Registration: failed (${detail})`)
+				expect(result.stderr).toContain(
+					`cannot receive messages: its webhook was not registered. ${detail} Revoke the channel with`,
+				)
+				expect(result.stderr).toContain(`inbound-channels revoke --channel-id ${output.channel.id}`)
+				expect(fake.polls).toBe(0)
+
+				const again = yield* cli.run(["channels", "add", "telegram", "--no-wait"], options)
+				expect(again.exitCode).toBe(FAILURE_EXIT_CODE)
+				expect(again.stderr).toContain("Already added:")
 			}),
 		),
 	)

@@ -28,7 +28,7 @@ import {
 	McpEventProfiles,
 	validateMcpEventSubscriptionArgs,
 } from "../src/Incoming/McpEventProfile.ts"
-import { McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
+import { McpEventRunner, McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
@@ -345,6 +345,10 @@ it.effect(
 		let now = 1000
 		const discoverCalls: Array<string> = []
 		const subscribeCalls: Array<{ readonly subscription_id: string; readonly attempt: number }> = []
+		const removeCalls: Array<string> = []
+		let directoryDown = false
+		let startLost = false
+		let cleanupLost = false
 		const profiles = makeMcpEventProfileLookup([
 			compileMcpEventProfileYaml(reconcilableYaml),
 			compileMcpEventProfileYaml(customUncertainYaml),
@@ -355,13 +359,33 @@ it.effect(
 					lease: ({ subscription_id, attempt }) =>
 						Effect.sync(() => {
 							subscribeCalls.push({ subscription_id, attempt })
-							return { lease: null }
+							return {
+								lease:
+									subscription_id === "inb_leased"
+										? { remote_id: "remote_leased", refresh_before: now + 86_400_000 }
+										: null,
+							}
 						}),
-					remove: () => Effect.succeed({ removed: true }),
+					remove: ({ remote_id }) =>
+						Effect.sync(() => {
+							removeCalls.push(remote_id)
+							return { removed: true }
+						}),
 				}),
 			),
 		)
 		const tenantClient = makeTenantClientMemory(() => now)
+		// The directory is another object than the workspace's, and the runner starts work after both.
+		const tenantLayer = Layer.succeed(TenantClient, {
+			...tenantClient.service,
+			directory: {
+				...tenantClient.service.directory,
+				registerMcpEventSubscriptionDirectory: (id, workspaceId) =>
+					directoryDown
+						? Effect.die(new Error("The directory object was reset."))
+						: tenantClient.service.directory.registerMcpEventSubscriptionDirectory(id, workspaceId),
+			},
+		})
 		const automationClient = makeAutomationClientMemory(() => now)
 		const sessionClient = makeSessionClientMemory(() => now)
 		const repoClient = makeRepoClientMemory()
@@ -388,11 +412,31 @@ it.effect(
 				SecureRandom.layerWebCrypto,
 			]),
 		)
-		const runnerLayer = McpEventRunnerLive.pipe(
-			Layer.provide([tenantClient.layer, automationClient.layer, registration]),
+		const runnerLayer = Layer.effect(
+			McpEventRunner,
+			Effect.gen(function* () {
+				const runner = yield* McpEventRunner
+				return {
+					...runner,
+					onConfigured: (...target: Parameters<typeof runner.onConfigured>) =>
+						startLost
+							? Effect.die(new Error("The Worker stopped before the lease started."))
+							: runner.onConfigured(...target),
+					onRevoked: (...target: Parameters<typeof runner.onRevoked>) =>
+						cleanupLost
+							? Effect.die(new Error("The Worker stopped before the cleanup started."))
+							: runner.onRevoked(...target),
+				}
+			}),
+		).pipe(
+			Layer.provide(
+				McpEventRunnerLive.pipe(
+					Layer.provide([tenantClient.layer, automationClient.layer, registration]),
+				),
+			),
 		)
 		const baseLayer = Layer.mergeAll(
-			tenantClient.layer,
+			tenantLayer,
 			automationClient.layer,
 			executorLayer,
 			runnerLayer,
@@ -539,6 +583,54 @@ it.effect(
 			expect((yield* tenant.getMcpEventSubscription("inb_uncertain_only"))?.status).toBe(
 				"uncertain",
 			)
+
+			// 5. A create that stored its row and then failed is finished by the same call repeated
+			const retried = {
+				automation_id: automationId,
+				mcp_server_url: "https://custom.example.com/mcp",
+				credential,
+				event: "record.changed",
+				arguments: { table: "returns" },
+			}
+			directoryDown = true
+			const noDirectory = yield* Effect.exit(
+				ingress.create(workspace, "inb_first_try", retried, "retried-create"),
+			)
+			expect(noDirectory._tag).toBe("Failure")
+			directoryDown = false
+			startLost = true
+			const noLease = yield* Effect.exit(
+				ingress.create(workspace, "inb_second_try", retried, "retried-create"),
+			)
+			expect(noLease._tag).toBe("Failure")
+			startLost = false
+			const finished = yield* ingress.create(workspace, "inb_third_try", retried, "retried-create")
+			if (finished === null || typeof finished === "string") {
+				throw new Error(`The repeated create answered ${String(finished)}`)
+			}
+			expect(yield* tenants.getMcpEventSubscriptionById(finished.id)).toMatchObject({
+				id: finished.id,
+			})
+			yield* TestClock.adjust("1 millis")
+			yield* Effect.yieldNow
+			expect(subscribeCalls.filter((call) => call.subscription_id === finished.id)).toHaveLength(1)
+
+			// 6. A revoke that stored its row and then failed has its lease removed by the same call repeated
+			yield* ingress.create(workspace, "inb_leased", {
+				...retried,
+				arguments: { table: "leased" },
+			})
+			yield* TestClock.adjust("1 millis")
+			yield* Effect.yieldNow
+			expect((yield* tenant.getMcpEventSubscription("inb_leased"))?.status).toBe("active")
+			cleanupLost = true
+			expect((yield* Effect.exit(ingress.revoke(workspace, "inb_leased")))._tag).toBe("Failure")
+			cleanupLost = false
+			expect(yield* ingress.revoke(workspace, "inb_leased")).toMatchObject({ status: "revoked" })
+			yield* TestClock.adjust("1 millis")
+			yield* Effect.yieldNow
+			expect(removeCalls).toEqual(["remote_leased"])
+			expect((yield* tenant.getMcpEventSubscription("inb_leased"))?.cleanup).toBe("removed")
 		}).pipe(
 			Effect.ensuring(
 				Effect.sync(() => {

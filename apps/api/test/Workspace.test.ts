@@ -3,12 +3,6 @@ import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
 import * as Harnesses from "@checkfu/pi/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp"
-import {
-	clearPersistedMountState,
-	readPersistedMountState,
-	writePersistedMountState,
-} from "../src/Workspace/SessionWorkspace.do.ts"
-import type { WorkspaceKvStore } from "../src/Workspace/SessionWorkspace.do.ts"
 import { allowedHostsOf, createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
 import type { FencedTurn, TurnToken } from "../src/Workspace/WorkspaceFence.ts"
@@ -19,6 +13,7 @@ import {
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
 	filePathRefusal,
+	inHostFolder,
 	grepPatternRefusal,
 	workspaceExtension,
 	workspaceToolDeclarations,
@@ -236,38 +231,6 @@ describe("session workspace", () => {
 		expect(await running).toBe("stopped")
 	})
 
-	it("persists mount state in KV across simulated DO eviction", () => {
-		const map = new Map<string, unknown>()
-		const kv: WorkspaceKvStore = {
-			get: <A>(key: string) => map.get(key) as A | undefined,
-			put: (key: string, value: unknown) => {
-				map.set(key, structuredClone(value))
-			},
-			delete: (key: string) => map.delete(key),
-		}
-
-		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
-		const snapshot = {
-			writtenFiles: 2,
-			memoryStores: [
-				{ name: "notes", access: "read_write" as const, hashes: new Map([["a.md", "h1"]]) },
-				{ name: "handbook", access: "read_only" as const, hashes: new Map([["r.md", "h2"]]) },
-			],
-		}
-		writePersistedMountState(kv, true, snapshot)
-		const restored = readPersistedMountState(kv)
-		expect(restored.materialized).toBe(true)
-		expect(
-			restored.snapshot?.memoryStores.find((s) => s.name === "notes")?.hashes.get("a.md"),
-		).toBe("h1")
-		expect(restored.snapshot?.memoryStores.find((s) => s.name === "handbook")?.access).toBe(
-			"read_only",
-		)
-
-		clearPersistedMountState(kv)
-		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
-	})
-
 	it("lets Pi run again only the bounded reads, never a pattern search that can run until a reset", () => {
 		const tool = (name: string): WorkspaceTool => ({
 			name,
@@ -374,6 +337,8 @@ describe("session workspace", () => {
 			"subagent_read",
 			"subagent_message",
 			"subagent_wait",
+			"subagent_diff",
+			"subagent_merge",
 			"subagent_stop",
 			"subagent_list",
 		])
@@ -517,6 +482,19 @@ describe("session workspace", () => {
 		] as const) {
 			expect(filePathRefusal(call(name, path)), `${name} ${path}`).toBeUndefined()
 		}
+	})
+
+	it("lets the file tools into the folders a runner gives the session, and no other", () => {
+		const folders = ["/mnt/host/docs"]
+		const call = (path: string) => ({ id: "f", name: "read", arguments: { path } })
+		expect(filePathRefusal(call("/mnt/host/docs/a.md"), folders)).toBeUndefined()
+		expect(inHostFolder(call("/mnt/host/docs/a.md"), folders)).toBe(true)
+		expect(inHostFolder(call("../mnt/host/docs/a.md"), folders)).toBe(true)
+		expect(inHostFolder(call("/workspace/a.md"), folders)).toBe(false)
+		for (const path of ["/mnt/host/docs/../other/a", "/mnt/host/docsx/a", "/mnt/host/a"]) {
+			expect(filePathRefusal(call(path), folders), path).toContain("/mnt/memory, /mnt/host/docs)")
+		}
+		expect(filePathRefusal(call("/mnt/host/docs/a.md"))).toContain("Use bash for other paths")
 	})
 
 	it("sends nothing to the workspace for a call whose turn was interrupted", async () => {

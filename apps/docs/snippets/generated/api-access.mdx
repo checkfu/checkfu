@@ -5,6 +5,7 @@
 | `POST`   | `/connect/{token}`                                                               | `connect_link`                           |                              |                                   |
 | `GET`    | `/connect/callback/{issuer}`                                                     | `connect_link`                           |                              |                                   |
 | `GET`    | `/health`                                                                        | `anyone`                                 |                              |                                   |
+| `GET`    | `/v1/activity`                                                                   | `root_key`, `named_key`                  | `activity:read`              |                                   |
 | `POST`   | `/v1/agents/{agent_id}/archive`                                                  | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `GET`    | `/v1/agents/{agent_id}/eval_suggestions`                                         | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/agents/{agent_id}/experiment`                                               | `root_key`, `named_key`                  | `agents:read`                |                                   |
@@ -166,6 +167,7 @@
 | `GET`    | `/v1/inbound_channels/{channel_id}/identities/{identity_id}`                     | `root_key`, `named_key`                  | `inbound_channels:read`      |                                   |
 | `GET`    | `/v1/inbound_channels/{channel_id}/identities`                                   | `root_key`, `named_key`                  | `inbound_channels:read`      |                                   |
 | `POST`   | `/v1/inbound_channels/{channel_id}/identities`                                   | `root_key`, `named_key`                  | `inbound_channels:write`     |                                   |
+| `POST`   | `/v1/inbound_channels/{channel_id}/pairing_codes`                                | `root_key`, `named_key`                  | `inbound_channels:write`     |                                   |
 | `POST`   | `/v1/inbound_channels/{channel_id}/test`                                         | `root_key`, `named_key`                  | `inbound_channels:write`     |                                   |
 | `DELETE` | `/v1/inbound_channels/{channel_id}`                                              | `root_key`, `named_key`                  | `inbound_channels:write`     |                                   |
 | `GET`    | `/v1/inbound_channels/{channel_id}`                                              | `root_key`, `named_key`                  | `inbound_channels:read`      |                                   |
@@ -212,6 +214,7 @@
 | `POST`   | `/v1/provider_credentials/{credential_id}`                                       | `root_key`, `named_key`                  | `provider_credentials:write` |                                   |
 | `GET`    | `/v1/provider_credentials`                                                       | `root_key`, `named_key`                  | `provider_credentials:read`  |                                   |
 | `POST`   | `/v1/provider_credentials`                                                       | `root_key`, `named_key`                  | `provider_credentials:write` |                                   |
+| `POST`   | `/v1/runs/batch`                                                                 | `root_key`, `named_key`                  | `automations:write`          |                                   |
 | `GET`    | `/v1/runs`                                                                       | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/runs`                                                                       | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/archive`                                              | `root_key`, `named_key`                  | `sessions:write`             |                                   |

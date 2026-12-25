@@ -28,11 +28,11 @@ checkfu apply . --yes
 
 Commit `checkfu-lock.json` with the project. For one API URL, each entry links a file to its remote resource kind, ID, and configuration fingerprint. By default, `apply` blocks writes when the remote resource differs from both the lock fingerprint and your file; pass `--force` to overwrite remote edits. To pin an agent version, use `agent: { type: agent, id: agent_ID, version: 3 }` or `{ path: ../agents/assistant.md, version: 3 }`.
 
-To start a project from resources made in the dashboard, `checkfu export project` writes each live agent, environment, automation, memory store, vault and channel as the file `apply` reads, plus a matching `checkfu-lock.json`. Then `checkfu apply project --dry-run` reports every one unchanged. Automations name the exported resources by file. Secrets are never written.
+To start a project from resources made in the dashboard, `checkfu export project` writes each live agent, environment, automation, memory store, vault, webhook, budget and channel as the file `apply` reads, plus a matching `checkfu-lock.json`. Then `checkfu apply project --dry-run` reports every one unchanged. Automations name the exported resources by file. Secrets are never written.
 
 Use `--format json` for scripts, `--transform id` to extract fields, and `--help` on any command to inspect its flags.
 
-The installed CLI runs on Node.js without Bun and ignores `.env` and Bun configuration files in the current directory. It saves connections in `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`). Use `checkfu logout` to remove a saved connection.
+The installed CLI runs on Node.js without Bun and ignores `.env` and Bun configuration files in the current directory. It saves connections in `CHECKFU_CONFIG_DIR` when that is set, otherwise in `checkfu` under `XDG_CONFIG_HOME`, or in `~/.config/checkfu`. Use `checkfu logout` to remove a saved connection.
 
 ## Deploying a Checkfu server
 

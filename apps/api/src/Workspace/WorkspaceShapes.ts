@@ -6,6 +6,7 @@ import {
 	RepositoryAccess,
 	RepositoryCloneDepth,
 	RepositorySparsePaths,
+	RunnerMounts,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
@@ -55,6 +56,8 @@ export const WorkspacePreparation = Schema.Union([
 		unavailable_repositories: Schema.optionalKey(
 			Schema.Array(Schema.Struct({ resource_id: Schema.String, message: Schema.String })),
 		),
+		/** Folders of the self-hosted runner's machine, at `/mnt/host/<name>`. */
+		host_folders: Schema.optionalKey(RunnerMounts),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),
@@ -73,7 +76,7 @@ export const WorkspaceRestore = Schema.Union([
 		status: Schema.Literal("restored"),
 		commit: Schema.Struct({ id: Schema.String, message: Schema.String, created_at: Schema.Finite }),
 	}),
-	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit"]) }),
+	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit", "not_committed"]) }),
 ])
 export type WorkspaceRestore = typeof WorkspaceRestore.Type
 

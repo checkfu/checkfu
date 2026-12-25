@@ -576,6 +576,13 @@ export const sameAgentAs = (meta: {
 	model: meta.model,
 })
 
+/** When a session made for one request ends by itself, in case the request does not live to end it. */
+export interface SessionEnds {
+	/** When it is archived, which stops a run still going. */
+	readonly archive_at: number
+	readonly delete_at: number
+}
+
 /** Input payload required to initialize and open a new session. */
 export interface OpenSessionInput {
 	readonly created_by_member?: string | null
@@ -603,6 +610,7 @@ export interface OpenSessionInput {
 	/** The workspace commit the session's machine starts from: a subagent's, its parent's last save. */
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
+	readonly budget_run_id?: string
 	readonly channel_conversation?: string
 	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
@@ -624,4 +632,5 @@ export interface OpenSessionInput {
 		readonly fingerprint: string
 		readonly result_json?: string
 	}
+	readonly ends?: SessionEnds
 }

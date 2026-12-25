@@ -22,7 +22,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { AuditActor, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { channelCreation, channelRegistration, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
@@ -590,6 +590,16 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
 							)
 						}
+						if (
+							rest.resources?.some(
+								(resource) => resource.type === "artifact" && resource.access === "read_write",
+							)
+						) {
+							return yield* reject(
+								400,
+								"A channel's sessions answer people who cannot save artifacts, so mount the artifact read_only.",
+							)
+						}
 						const origin = yield* publicOrigin
 						if (credential === undefined) {
 							if (channelCreation(rest.type)?.create_without_credential !== true) {
@@ -827,6 +837,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							workspaceId: workspace,
 							prompt: payload.text,
 							eventId: submittedSessionEventId(session, yield* randomId(random, "run")),
+							admission: "reject",
 							waitMs: payload.timeout_ms ?? 30_000,
 						})
 					}),
@@ -850,9 +861,73 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"This sender already has an identity on the channel. Delete it before linking the sender again.",
 							)
 						}
-						return "inactive_vault" in created
-							? yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
-							: identityResource(params.channel_id, created)
+						if ("inactive_vault" in created) {
+							return yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
+						}
+						yield* appendWorkspaceAudit({
+							workspace_id: workspace,
+							action: "channel_identity.created",
+							resource_id: created.id,
+							detail: {
+								channel_id: params.channel_id,
+								sender: created.sender,
+								vault_ids: created.vaultIds,
+							},
+						})
+						return identityResource(params.channel_id, created)
+					}),
+				)
+				.handle("create_pairing_code", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const created = yield* channels.createPairingCode(
+							params.channel_id,
+							workspace,
+							payload.vault_ids,
+							yield* AuditActor,
+							payload.expires_in_seconds,
+						)
+						if (created === null) {
+							return yield* channelNotFound(params.channel_id)
+						}
+						if (created === "unvouched") {
+							return yield* reject(
+								409,
+								"This channel's platform does not prove who wrote a direct message, so it takes no pairing codes. Link the sender with POST /v1/inbound_channels/{channel_id}/identities.",
+							)
+						}
+						if (created === "sender_vaults") {
+							return yield* reject(
+								409,
+								"This channel gives each sender a vault of their own, so there is nothing to link with a pairing code.",
+							)
+						}
+						if (created === "too_many") {
+							return yield* reject(
+								409,
+								"The channel already has 100 pairing codes nobody has used. Wait for one to expire.",
+							)
+						}
+						if ("inactive_vault" in created) {
+							return yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
+						}
+						const expiresAt = DateTime.makeUnsafe(created.expiresAt)
+						yield* appendWorkspaceAudit({
+							workspace_id: workspace,
+							action: "channel_pairing_code.created",
+							resource_id: params.channel_id,
+							detail: {
+								vault_ids: payload.vault_ids,
+								expires_at: DateTime.formatIso(expiresAt),
+							},
+						})
+						return {
+							type: "channel_pairing_code" as const,
+							channel_id: params.channel_id,
+							code: created.code,
+							expires_at: expiresAt,
+						}
 					}),
 				)
 				.handle("list_identities", ({ params, query }) =>
@@ -922,6 +997,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 										params.conversation_id,
 										text,
 										null,
+										null,
 									)
 								: ({ status: "not_found" } as const)
 						switch (sent.status) {
@@ -944,6 +1020,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								)
 							case "unavailable":
 								return yield* reject(503, "The channel's credential is unavailable.")
+							case "uncertain":
+								return yield* reject(
+									409,
+									"The channel did not answer, so the message may have been posted. Look at the conversation before sending it again.",
+								)
 							case "refused":
 								return yield* reject(
 									409,
@@ -1000,7 +1081,7 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 						Effect.option,
 					)
 					if (Option.isNone(body)) {
-						return yield* reject(413, "Body is too large.")
+						return yield* reject(413, `Request body exceeds ${MAX_INBOUND_BYTES} bytes.`)
 					}
 					const channels = yield* channelService
 					return channelResponse(

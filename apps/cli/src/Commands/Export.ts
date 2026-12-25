@@ -242,7 +242,19 @@ const withFileReferences = (
 			: body
 	}
 	if (kind === "agent") {
-		return withSubagentFiles(body, files)
+		const linked = withSubagentFiles(body, files)
+		const stores = linked["memory_stores"]
+		return isJsonArray(stores)
+			? withField(
+					linked,
+					"memory_stores",
+					stores.map((mount) =>
+						isJsonObject(mount) && mount["type"] === "memory_store"
+							? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
+							: mount,
+					),
+				)
+			: linked
 	}
 	if (kind !== "automation") {
 		return body

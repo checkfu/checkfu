@@ -4,29 +4,32 @@ sidebarTitle: "Metrics"
 description: "Operational counters written to Cloudflare Workers Analytics Engine, and SQL queries to inspect them."
 ---
 
-`ApiWorker` writes four metrics to a [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/) dataset named `checkfu_<stage>_metrics` (for example `checkfu_production_metrics`; characters outside `[A-Za-z0-9_]` become `_`). Cloudflare retains data for three months. Metric writes are best-effort and never fail requests.
+`ApiWorker`, `TenantWorker` and `RepoWorker` write eight metrics to a [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/) dataset named `checkfu_<stage>_metrics` (for example `checkfu_production_metrics`; characters outside `[A-Za-z0-9_]` become `_`). Cloudflare retains data for three months. Metric writes are best-effort and never fail requests.
 
 ## Schema
 
 Every data point shares the same columns. Tags use bounded enumerations—no IDs, workspace names, or user/model text are recorded.
 
-| Column    | Value                                                   |
-| :-------- | :------------------------------------------------------ |
-| `index1`  | Metric name.                                            |
-| `blob1`   | Metric name.                                            |
-| `blob2`   | First tag.                                              |
-| `blob3`   | Second tag.                                             |
-| `double1` | Milliseconds for the turn metrics, or `1` for counters. |
+| Column    | Value                                                     |
+| :-------- | :-------------------------------------------------------- |
+| `index1`  | Metric name.                                              |
+| `blob1`   | Metric name.                                              |
+| `blob2`   | First tag.                                                |
+| `blob3`   | Second tag.                                               |
+| `blob4`   | Third tag, on `delivery_observed` and `alarm_job_failed`. |
+| `double1` | Milliseconds for the turn metrics, or `1` for counters.   |
+| `double2` | Milliseconds since queued, on `delivery_observed`.        |
 
-| Metric                  | `blob2`     | `blob3`     | `double1`     |
-| :---------------------- | :---------- | :---------- | :------------ |
-| `turn_finished`         | `harness`   | `outcome`   | Duration (ms) |
-| `turn_first_token`      | `harness`   | `outcome`   | Time (ms)     |
-| `turn_first_tool`       | `harness`   | `outcome`   | Time (ms)     |
-| `tool_call_failed`      | `tool`      | `reason`    | `1`           |
-| `command_rejected`      | `aggregate` | `rejection` | `1`           |
-| `outbox_delivery_stuck` | `object`    | `item`      | `1`           |
-| `alarm_job_failed`      | `object`    | `job`       | Attempt       |
+| Metric                  | `blob2`   | `blob3`   | `double1`     |
+| :---------------------- | :-------- | :-------- | :------------ |
+| `turn_finished`         | `harness` | `outcome` | Duration (ms) |
+| `turn_first_token`      | `harness` | `outcome` | Time (ms)     |
+| `turn_first_tool`       | `harness` | `outcome` | Time (ms)     |
+| `tool_call_failed`      | `tool`    | `reason`  | `1`           |
+| `command_rejected`      | `type`    | `code`    | `1`           |
+| `delivery_observed`     | `kind`    | `state`   | Overdue (ms)  |
+| `outbox_delivery_stuck` | `object`  | `item`    | `1`           |
+| `alarm_job_failed`      | `object`  | `job`     | Attempt       |
 
 ### `turn_finished`
 
@@ -45,22 +48,39 @@ The tags are the same as `turn_finished`.
 
 Emitted for every tool call whose result carried `is_error: true`.
 
-- `tool`: built-in tool name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `workspace_history`, `workspace_diff`, `workspace_restore`, `send_channel_message`, `codemode`, `web_fetch`, `web_search`, `search_history`, `read_history`), `mcp` for any MCP server tool, or `custom` for all other tools.
+- `tool`: the [built-in tool's name](/concepts/tools#built-in-tools) (such as `read`, `bash` or `web_fetch`), `mcp` for any MCP server tool, or `custom` for all other tools.
 - `reason`: `blocked`, `unavailable`, or `invalid_arguments` when refused by Checkfu; `unconfirmed` when execution outcome could not be confirmed; otherwise `error`.
 
 ### `command_rejected`
 
-Emitted when a request is rejected by domain validation (for example, messaging a terminated Session).
+Emitted once for each `4xx` answer of the API that carries an [API error](/reference/errors). Replies to incoming webhooks and HTML pages carry none and are not counted.
 
-- `aggregate`: `"domain"`.
-- `rejection`: the domain error's `_tag`, such as `SessionTerminated` or `AgentArchivedError`.
+- `type`: the error's `type`, such as `conflict_error`, `not_found_error`, `invalid_request_error`, `payload_too_large` or `authentication_error`.
+- `code`: the error's `code`, or `none` when it has no code.
+
+| Request                           | `type`                 | `code`               |
+| :-------------------------------- | :--------------------- | :------------------- |
+| A message to a terminated Session | `conflict_error`       | `none`               |
+| A Session that does not exist     | `not_found_error`      | `resource_not_found` |
+| A route that does not exist       | `not_found_error`      | `route_not_found`    |
+| A body over the route's limit     | `payload_too_large`    | `none`               |
+| A wrong API key                   | `authentication_error` | `none`               |
+
+### `delivery_observed`
+
+Emitted when a Session's Durable Object sends what it owes the workspace, and for each webhook delivery attempt. One point is written per `kind`, `state` and `failure` seen.
+
+- `kind`: `webhook`, or what a Session delivers: `idle_webhook`, `status_sync`, `usage_settlement`, `time_usage`, `run_summary` or `trace_export`.
+- `state`: `due`, `delayed`, `in_flight`, `delivered`, `terminal`, `empty` or `unknown`.
+- `blob4`: where a failure lies: `none`, `recipient`, `configuration`, `persistence` or `acknowledgement`.
+- `double1` is how many milliseconds late the delivery is, `double2` how long ago it was queued.
 
 ### `outbox_delivery_stuck`
 
 Emitted whenever an outbox delivery fails after 11 prior attempts. The Durable Object keeps retrying up to once an hour, so a rising count signals a stuck delivery.
 
 - `object`: `SessionDO` or `AutomationRunDO`.
-- `item`: `usage_settlement` (usage recording / budget debit) or `status_sync` (Session status in workspace lists).
+- `item`: what was being delivered: `usage_settlement` (usage recording / budget debit), `status_sync` (Session status in workspace lists), `idle_webhook`, `time_usage`, `run_summary` or `trace_export`.
 
 ### `alarm_job_failed`
 
@@ -112,17 +132,17 @@ WHERE index1 IN ('turn_first_token', 'turn_first_tool')
 GROUP BY metric, harness
 ```
 
-Top domain rejections over the last 7 days:
+Most frequent refusals over the last 7 days:
 
 ```sql
 SELECT
-    blob2 AS aggregate,
-    blob3 AS rejection,
+    blob2 AS type,
+    blob3 AS code,
     SUM(_sample_interval) AS rejections
 FROM checkfu_production_metrics
 WHERE index1 = 'command_rejected'
   AND timestamp > NOW() - INTERVAL '7' DAY
-GROUP BY aggregate, rejection
+GROUP BY type, code
 ORDER BY rejections DESC
 ```
 

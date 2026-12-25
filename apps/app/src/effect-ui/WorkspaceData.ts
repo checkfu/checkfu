@@ -20,7 +20,12 @@ const DraftFields = {
 		mountPath: Schema.String,
 	},
 	memory_store: { memoryStoreId: Schema.String, access: Access, instructions: Schema.String },
-	artifact: { artifactId: Schema.String, version: Schema.String, mountPath: Schema.String },
+	artifact: {
+		artifactId: Schema.String,
+		version: Schema.String,
+		mountPath: Schema.String,
+		access: Schema.optionalKey(Schema.Literal("read_write")),
+	},
 	skill: { artifactId: Schema.String, version: Schema.String },
 	file: { fileId: Schema.String, mountPath: Schema.String },
 }
@@ -55,6 +60,7 @@ export const AutomationMounts = [
 		type: Schema.Literal("artifact"),
 		artifact_id: Schema.String,
 		version: Schema.optionalKey(Schema.Finite),
+		access: Schema.optionalKey(Access),
 		mount_path: Schema.optionalKey(Schema.String),
 	}),
 	Schema.Struct({

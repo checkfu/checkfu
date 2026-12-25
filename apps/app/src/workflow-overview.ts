@@ -70,6 +70,7 @@ const WorkflowDefinition = Schema.Struct({
 	start: Schema.String,
 	nodes: Schema.Record(Schema.String, Schema.JsonObject),
 	connections: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	run_budget_micro_usd: Schema.optionalKey(Schema.Finite),
 })
 export const WorkflowOverview = Schema.Struct({
 	start: Schema.String,
@@ -86,6 +87,19 @@ export const WorkflowRevision = Schema.Struct({
 	workflow: WorkflowOverview,
 })
 const decodeDefinition = Schema.decodeUnknownSync(WorkflowDefinition)
+
+/** The workflow graph of an automation, one of its versions or a draft. */
+export const workflowGraph = ({
+	start = DEFAULT_AUTOMATION_GRAPH.start,
+	nodes = DEFAULT_AUTOMATION_GRAPH.nodes,
+	connections,
+	run_budget_micro_usd,
+}: { readonly [K in keyof Graph]?: Graph[K] | undefined }): Graph => ({
+	start,
+	nodes,
+	...(connections === undefined ? {} : { connections }),
+	...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
+})
 
 export const describeWorkflow = (graph: Graph): typeof WorkflowOverview.Type => {
 	const replayAgent = defaultAutomationReplayNode(graph.nodes)
