@@ -6,7 +6,9 @@ import {
 	answerFailure,
 	NOT_WAITING,
 	sendFailure,
+	startFailureMessage,
 	WAITING_REFUSES_MESSAGES,
+	WORKSPACE_FULL,
 } from "../src/session-errors.ts"
 import { allowEvent, customResultEvent, denyEvent } from "../src/tool-answers.ts"
 import { sessionCallsOf, toolCallsOf } from "../src/tool-calls.ts"
@@ -70,6 +72,30 @@ const render = (events: ReadonlyArray<JsonSessionEvent>, answers = false) =>
 
 const noSend = true
 const count = (html: string, text: string) => html.split(text).length - 1
+
+describe("a failed turn", () => {
+	const failed = (type: string) =>
+		event<"session.error">({
+			type: "session.error",
+			error: { type, message: "The model refused.", retry_status: { type: "exhausted" } },
+		})
+	const link = 'href="/models#provider-credentials"'
+
+	it.each(["model_authentication_error", "missing_api_key_error"])(
+		"links to the model provider keys after %s",
+		async (type) => {
+			const html = await render([failed(type)])
+			expect(html).toContain("The model refused.")
+			expect(html).toContain(link)
+		},
+	)
+
+	it("does not blame the key for another failure", async () => {
+		const html = await render([failed("model_overloaded_error")])
+		expect(html).toContain("The model refused.")
+		expect(html).not.toContain(link)
+	})
+})
 
 describe("tool calls", () => {
 	it("pairs a result with its use whichever arrives first", () => {
@@ -432,5 +458,18 @@ describe("tool calls", () => {
 		expect(sendFailure(waiting)).toEqual(new Error(WAITING_REFUSES_MESSAGES))
 		const archived = new ApiError(409, null, "Session sesn_1 is terminated.")
 		expect(sendFailure(archived)).toBe(archived)
+	})
+
+	it("tells a person whose workspace is full to start the session again, not to call the API", () => {
+		const full = new ApiError(
+			429,
+			null,
+			"Session sess_1 was created, but its first turn did not start. Retry with the same Idempotency-Key.",
+			{ code: "workspace_concurrency_limited" },
+		)
+		expect(startFailureMessage(full)).toBe(WORKSPACE_FULL)
+		expect(startFailureMessage(new ApiError(409, null, "Workspace ws_1 is paused."))).toBe(
+			"Workspace ws_1 is paused.",
+		)
 	})
 })

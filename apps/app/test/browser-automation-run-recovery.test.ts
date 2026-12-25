@@ -141,7 +141,7 @@ it.skipIf(!required && !chrome).each([
 										await page.text("$0.00 of $0.25")
 										await page.click("Resume from check")
 										await page.text("Publication ready")
-										await page.text("Recovered from")
+										await page.text("Resumed from")
 										if (inline) {
 											await page.text("branch step 1 (check)")
 											await page.click("Branch outcomes", "summary")

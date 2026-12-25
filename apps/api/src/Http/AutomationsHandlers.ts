@@ -68,7 +68,7 @@ import { budgetRefusalStatus, makeBudgetedJudgment } from "../Judgment/BudgetedJ
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
 	RUN_IDEM_KEY,
@@ -507,10 +507,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			purpose?: "automation-create",
 		) {
 			const nodes = Object.entries(graph.nodes)
-			yield* requireMountScopes([
+			const resources = [
 				...inputs.resources,
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
-			])
+			]
+			yield* requireMountScopes(resources)
+			yield* Effect.forEach(
+				resources,
+				(resource) =>
+					resource.type === "file"
+						? keepFile(tenants.forTenant(workspaceId), resource.file_id)
+						: Effect.void,
+				{ discard: true },
+			)
 			if (
 				!isDefaultSessionInputs(inputs) &&
 				(defaults.agent_id === null || defaults.environment_id === null) &&
@@ -1479,6 +1488,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (draftProblem !== null) {
 				return yield* rejectUnusableSchedule(draftProblem)
 			}
+			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
+			if (
+				scheduleJson !==
+				encodeAutomationScheduleJson(parseAutomationScheduleJson(details.schedule_json))
+			) {
+				const passed = automationScheduleProblem(
+					definition.schedule,
+					definition.graph || undefined,
+					yield* Clock.currentTimeMillis,
+				)
+				if (passed !== null) {
+					return yield* rejectUnusableSchedule(
+						`${passed} Save it in the draft, or save schedule: null, then publish.`,
+					)
+				}
+			}
 			yield* validateCatalogPoll(decodeAutomationPolling(definition.polling || undefined))
 			yield* requireJudgment(graph, workspace_id)
 			yield* validateAgentAndEnvironment(
@@ -1495,7 +1520,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 			const nextRevision = details.revision + 1
 			const nextDraftRevision = draft.revision + 1
-			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
 			const graphJson = definition.graph
 			const pollingJson = definition.polling === "" ? null : definition.polling
 			const platformJson = definition.platform_triggers === "" ? null : definition.platform_triggers

@@ -90,6 +90,7 @@ import {
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type {
 	TenantAdmissionPlace,
 	TenantAgentVersionRecord,
@@ -132,7 +133,12 @@ import {
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
-import type { EndTurnSegmentInput, SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
+import type {
+	EndTurnSegmentInput,
+	SessionEventRow,
+	SessionSnapshot,
+	SubmitUserInputResult,
+} from "./SessionStore.ts"
 
 interface QueuedTurnMessage {
 	readonly text: string
@@ -681,6 +687,23 @@ const sessionReads = (sessions: SessionClientService) => {
 		getSession,
 		getQueuedMessages,
 		finishDeletion: (id: SessionId) => sessions.forSession(id).driveDeletionCleanup(),
+	}
+}
+
+/** What a sender is told when the session's store does not take a message. */
+const refusalOf = (
+	submitted: Extract<
+		SubmitUserInputResult,
+		{ readonly status: "archived" | "paused" | "queue_full" }
+	>,
+): MessageRefusal => {
+	switch (submitted.status) {
+		case "archived":
+			return { status: "terminated" }
+		case "paused":
+			return { status: "queue_full", awaiting_action: true }
+		case "queue_full":
+			return { status: "queue_full", queue_length: submitted.queue_length }
 	}
 }
 
@@ -2079,9 +2102,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 							input.session_id,
 							turnCtx.runningClaimSeq,
 						)
-						return "turn" in submitted
-							? { alreadyStarted: true as const, turn: submitted.turn }
-							: null
+						if ("turn" in submitted) {
+							return { alreadyStarted: true as const, turn: submitted.turn }
+						}
+						return submitted.status === "not_found" ? null : { refused: refusalOf(submitted) }
 					}
 					const { turn } = submitted
 					const events = [
@@ -2399,20 +2423,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (submitted.status === "not_found") {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
-					if (submitted.status === "archived") {
-						return { result: { status: "terminated" as const }, fork: null }
-					}
-					if (submitted.status === "paused") {
-						return {
-							result: { status: "queue_full" as const, awaiting_action: true as const },
-							fork: null,
-						}
-					}
-					if (submitted.status === "queue_full") {
-						return {
-							result: { status: "queue_full" as const, queue_length: submitted.queue_length },
-							fork: null,
-						}
+					if (
+						submitted.status === "archived" ||
+						submitted.status === "paused" ||
+						submitted.status === "queue_full"
+					) {
+						return { result: refusalOf(submitted), fork: null }
 					}
 					if (submitted.status === "duplicate") {
 						if (runnerKey !== undefined && input.event_id !== undefined) {
@@ -3146,6 +3162,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			executeForkSession(
 				{
 					sessions,
+					tenants,
 					repos: Option.getOrUndefined(repoClientOpt),
 					turns: turnExecutor,
 					openSession,
@@ -3413,6 +3430,7 @@ const executeChangeContext = (
 const executeForkSession = (
 	deps: {
 		readonly sessions: SessionClientService
+		readonly tenants: Pick<TenantClientService, "forTenant">
 		readonly repos: RepoClientService | undefined
 		readonly turns: Pick<TurnExecutorService, "forkConversation"> | undefined
 		readonly openSession: SessionRunnerService["openSession"]
@@ -3468,6 +3486,8 @@ const executeForkSession = (
 		) {
 			return { status: "past_last_event" as const, latest_seq: firstPage.latestSeq }
 		}
+		// Before the check below that the source is not deleted: its deletion then finds no image to take.
+		yield* deps.tenants.forTenant(input.workspace_id).keepSessionImages(input.source_session_id)
 		// Details are written before the events they go with, so read after the events they must cover.
 		const sourceDetails = (yield* sourceStub.getSnapshot())?.details
 		if (sourceDetails === undefined || sourceDetails.deleted) {
@@ -3646,6 +3666,7 @@ const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
  */
 export const makeSessionRunnerRemote = (
 	sessions: SessionClientService,
+	tenants: Pick<TenantClientService, "forTenant">,
 	repos?: RepoClientService,
 	turns?: Pick<TurnExecutorService, "forkConversation" | "changeContext">,
 ): SessionRunnerService => {
@@ -3679,7 +3700,8 @@ export const makeSessionRunnerRemote = (
 			),
 		deleteSession: (sessionId, workspaceId) =>
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
-		forkSession: (input) => executeForkSession({ sessions, repos, turns, openSession }, input),
+		forkSession: (input) =>
+			executeForkSession({ sessions, tenants, repos, turns, openSession }, input),
 		changeContext: (input) => executeChangeContext({ sessions, turns }, input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
@@ -3723,6 +3745,6 @@ export const SessionRunnerRemoteLive = Layer.effect(
 		const sessions = yield* SessionClient
 		const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 		const turns = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
-		return makeSessionRunnerRemote(sessions, repos, turns)
+		return makeSessionRunnerRemote(sessions, yield* TenantClient, repos, turns)
 	}),
 )

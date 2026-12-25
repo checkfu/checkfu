@@ -1325,6 +1325,19 @@ const completeDestroy = ({ dataRoot, finishedDestroy }: CompletedDestroy, stage:
 		yield* destroyJournal(() => clearRevisions(dataRoot))
 	}).pipe(Effect.uninterruptible)
 
+/** The end of a destroy: the stage's keys stay on this computer, because a new deploy of the stage uses them again. */
+const reportDestroyed = (message: string, dataRoot: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const envFile = (yield* Path.Path).join(dataRoot, ".env")
+		const kept = yield* fs.exists(envFile).pipe(Effect.orElseSucceed(() => false))
+		yield* writeStderrLine(
+			kept
+				? `${message} ${envFile} stays on this computer. It holds the root key and the provider keys of the stage. Delete it if the stage will not come back.`
+				: message,
+		)
+	})
+
 export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: yesFlag }, (input) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -1338,8 +1351,9 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 				return yield* configError("Select the stage whose destroy cleanup you want to finish.")
 			}
 			yield* completeDestroy(checkout, stage)
-			return yield* writeStderrLine(
+			return yield* reportDestroyed(
 				`Finished local cleanup for the previously removed "${stage}" deployment.`,
+				checkout.dataRoot,
 			)
 		}
 		if (Option.isNone(input.stage)) {
@@ -1409,7 +1423,10 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 				return yield* configError(`There is no matching successful destroy for "${stage}".`)
 			}
 			yield* completeDestroy({ dataRoot, finishedDestroy: destroy }, stage)
-			return yield* writeStderrLine(`Removed the "${stage}" deployment and all of its data.`)
+			return yield* reportDestroyed(
+				`Removed the "${stage}" deployment and all of its data.`,
+				dataRoot,
+			)
 		}
 		yield* writeStderrLine(`Removed the "${stage}" deployment and all of its data.`)
 		yield* removeIfPresent(yield* deploymentRecordPath(checkout, stage))

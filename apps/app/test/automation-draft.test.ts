@@ -1,6 +1,6 @@
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { describe, expect, it, vi } from "vitest"
-import { makeFiringLabel } from "../src/automation-firing-label.ts"
+import { automationZone, makeFiringLabel } from "../src/automation-firing-label.ts"
 import {
 	changesOf,
 	conflictsOf,
@@ -327,6 +327,14 @@ describe("firing times in other years and unknown zones", () => {
 	it("show the year only when it is not this one", () => {
 		expect(firingLabel("2026-12-01T14:00:00.000Z", "UTC", now)).not.toContain("2026")
 		expect(firingLabel("2032-02-29T23:59:00.000Z", "UTC", now)).toContain("2032")
+	})
+
+	it("shows times in the schedule's zone, and in the reader's without a schedule", () => {
+		expect(automationZone({ type: "cron", expression: "0 9 * * *", timezone: "Asia/Tokyo" })).toBe(
+			"Asia/Tokyo",
+		)
+		expect(automationZone({ type: "once", at: "2026-12-01T14:00:00.000Z" })).toBe("UTC")
+		expect(automationZone(null)).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
 	})
 
 	it("includes the year across local New Year even within one UTC year", () => {

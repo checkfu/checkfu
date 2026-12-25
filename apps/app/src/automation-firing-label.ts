@@ -1,3 +1,15 @@
+import type { Automation } from "./effect-ui/AutomationData.ts"
+
+export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/** The zone an automation's times are shown in. */
+export const automationZone = (schedule: Automation["schedule"] | undefined): string =>
+	schedule === null || schedule === undefined
+		? localTimezone()
+		: schedule.type === "cron"
+			? schedule.timezone
+			: "UTC"
+
 const firingFormat = (timeZone: string, withYear: boolean, withSeconds: boolean) =>
 	new Intl.DateTimeFormat(undefined, {
 		weekday: "short",

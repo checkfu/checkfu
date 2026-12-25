@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -449,6 +450,6 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 				})
 				yield* resume()
 				return controller satisfies RepoLineageShape & Cloudflare.DurableObjectShape
-			}),
+			}).pipe(withObjectLogs(() => ({ lineage_id: state.raw.id.name }))),
 	),
 )

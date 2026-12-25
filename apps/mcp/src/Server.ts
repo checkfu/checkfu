@@ -338,12 +338,17 @@ const QUERY_FILLER = new Set([
 	"it",
 	"me",
 	"my",
+	"not",
 	"of",
 	"on",
 	"or",
 	"the",
 	"this",
 	"to",
+	"was",
+	"what",
+	"which",
+	"why",
 	"with",
 ])
 
@@ -556,13 +561,21 @@ const makeCodeMode = (
 					yield* checkIdempotencyKey(idempotency_key)
 					const path = `/v1/agents/${agent_id}/message`
 					const operation = yield* resolveOperation("POST", path)
-					return yield* bodyOf(
+					const answer: Readonly<Record<string, Schema.Json>> = yield* bodyOf(
 						executeOneCall(
 							client,
 							{ operation, method: "POST", path, body, idempotencyKey: idempotency_key },
 							false,
 						),
 					)
+					if (answer["status"] !== "requires_action") {
+						return answer
+					}
+					const events = `/v1/sessions/${String(answer["session_id"])}/events`
+					return {
+						...answer,
+						next: `The agent waits for an answer to a tool call. Read it with GET ${events}: stop_reason.event_ids of the newest session.status_idle names it. Answer with POST ${events}: user.tool_confirmation for an approval, user.custom_tool_result for a custom tool. Another message ends the wait without running the call.`,
+					}
 				}),
 
 			delegate_task: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>

@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { FileStore } from "../Files/FileStore.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
 const unsupported = refuseWorkflowResource(
@@ -82,7 +82,7 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		const tenant = tenants.forTenant(workspace)
 		if (node.action === "read") {
 			const id = FileId.make(node.file_id)
-			const file = yield* tenant.getFile(id)
+			const file = yield* keepFile(tenant, id)
 			if (
 				file === null ||
 				file.workspace_id !== workspace ||

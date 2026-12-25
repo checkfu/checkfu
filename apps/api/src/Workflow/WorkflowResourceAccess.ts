@@ -6,7 +6,7 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 
 type WorkflowResource = AutomationResourceNode | AutomationResourceAction
 
@@ -51,7 +51,7 @@ export const makeWorkflowResourceAccess = Effect.gen(function* () {
 				if (node.action === "write") {
 					return true
 				}
-				const file = yield* tenant.getFile(node.file_id)
+				const file = yield* keepFile(tenant, node.file_id)
 				return (
 					file !== null &&
 					file.workspace_id === workspace &&

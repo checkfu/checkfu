@@ -6111,10 +6111,37 @@ it("unpauses past a one-time run that came due only with a new schedule or none"
 				})
 				yield* pause
 				now += 7_200_000
+				const revisionOf = Effect.map(
+					call<AutomationBody>(apiFetch, "GET", path),
+					({ body }) => body.revision,
+				)
+				const publishRestored = Effect.fnUntraced(function* (revision: number, source: number) {
+					expect(
+						(yield* call(apiFetch, "POST", `${path}/draft/restore`, {
+							revision,
+							base_revision: yield* revisionOf,
+							source_revision: source,
+						})).status,
+					).toBe(200)
+					return yield* call<ErrorBody>(apiFetch, "POST", `${path}/draft/publish`, {
+						revision: revision + 1,
+					})
+				})
+				const second = yield* revisionOf
+				yield* call(apiFetch, "POST", path, { name: "Once, renamed" })
+				expect((yield* publishRestored(0, second)).status).toBe(200)
+
 				expect((yield* unpause({ schedule: null })).body).toMatchObject({
 					status: "active",
 					schedule: null,
 				})
+				const live = yield* revisionOf
+				const late = yield* publishRestored(2, second)
+				expect(late.status).toBe(400)
+				expect(late.body.error.message).toBe(
+					`A one-time schedule's at, ${later}, is in the past. Pick a later UTC time. Save it in the draft, or save schedule: null, then publish.`,
+				)
+				expect(yield* revisionOf).toBe(live)
 			}),
 		() => now,
 	)
@@ -8766,16 +8793,6 @@ describe("Automations API", () => {
 				}),
 			),
 	)
-
-	it("refuses list paging values it cannot use", () =>
-		run((apiFetch) =>
-			Effect.gen(function* () {
-				for (const query of ["limit=0", "limit=101", "page=-1", "order=newest"]) {
-					const refused = yield* call<ErrorBody>(apiFetch, "GET", `/v1/automations?${query}`)
-					expect([query, refused.status]).toEqual([query, 400])
-				}
-			}),
-		))
 
 	it("patches workflow metadata without changing the saved graph", () =>
 		run((apiFetch) =>

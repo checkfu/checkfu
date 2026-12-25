@@ -182,6 +182,7 @@ const streamErrorEvent = (model: Model<Api>, error: unknown): AssistantMessageEv
  */
 export const retryTransientModelFailures = (
 	models: MutableModels,
+	sessionId: string,
 	policy: ModelRetryPolicy = MODEL_RETRY_POLICY,
 	backups?: BackupModels,
 ): MutableModels => {
@@ -277,6 +278,7 @@ export const retryTransientModelFailures = (
 					}
 					const failure = providerFailureOf(retry.failed)
 					logWarning("pi model request retry", {
+						session_id: sessionId,
 						provider: model.provider,
 						model: model.id,
 						error_type: failure.error_type,

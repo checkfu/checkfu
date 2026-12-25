@@ -74,6 +74,48 @@ it("names what a caller loses", () => {
 	expect(apiBreaks(before, { ...after, paths: {} })).toEqual(["POST /v1/things is gone"])
 })
 
+it("names an event that is no longer sent, and a value whose type changed", () => {
+	const integer = { type: "integer" }
+	const before = document({
+		request: object({ count: { type: "number" }, name: { anyOf: [text, { type: "null" }] } }),
+		answer: object({
+			event: { anyOf: [tool("started"), tool("ended")] },
+			cost: integer,
+			title: text,
+		}),
+	})
+	const after = document({
+		request: object({ count: integer, name: text }),
+		answer: object({
+			event: { anyOf: [tool("started"), tool("stopped")] },
+			cost: text,
+			title: { anyOf: [text, { type: "null" }] },
+		}),
+	})
+	expect(apiBreaks(before, after)).toEqual([
+		"POST /v1/things request.count no longer takes number",
+		"POST /v1/things request.name no longer takes null",
+		"POST /v1/things 200.event no longer sends type=ended",
+		"POST /v1/things 200.cost may now be string",
+		"POST /v1/things 200.title may now be null",
+	])
+})
+
+it("takes a wider request and a narrower answer for no break", () => {
+	const number = { type: "number" }
+	const integer = { type: "integer" }
+	const nullable = { anyOf: [text, { type: "null" }] }
+	const before = document({
+		request: object({ count: integer, name: text, any: text }),
+		answer: object({ count: number, name: nullable, any: {} }),
+	})
+	const after = document({
+		request: object({ count: number, name: nullable, any: {} }),
+		answer: object({ count: integer, name: text, any: text }),
+	})
+	expect(apiBreaks(before, after)).toEqual([])
+})
+
 it("takes additions, and a value an answer stops sending, for no break", () => {
 	const status = (values: ReadonlyArray<string>) => ({ type: "string", enum: values })
 	const before = document({
