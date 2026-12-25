@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema"
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { EvalRunClaim } from "../src/Tenant/TenantEvalStore.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -1069,6 +1070,44 @@ describe("Eval mistakes", () => {
 			}),
 		),
 	)
+
+	it("starts a run while the tenant object is still on the release that answers the stored row", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "yes", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspace) => {
+								const client = tenants.forTenant(workspace)
+								return {
+									...client,
+									createEvalRun: (input) =>
+										Effect.map(
+											client.createEvalRun(input),
+											({ ok: _, ...row }) => row as EvalRunClaim,
+										),
+								}
+							},
+						}),
+					)
+					const { start } = yield* prepare(
+						(method, path, payload) => call(fetch, method, path, payload),
+						[one("a", "yes")],
+					)
+					const run = yield* start()
+					expect(run.status).toBe(201)
+					expect((yield* settledRun(fetch, run.body.id)).summary.passed).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 
 	it.each(["before", "after"] as const)(
 		"loses no paid case when the request dies just %s the run is stored",

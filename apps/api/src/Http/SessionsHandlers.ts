@@ -3256,7 +3256,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					},
 					key,
 				)
-				if (!stored.ok) {
+				// A tenant object still on v0.0.9 answers the stored row, which has an id and no ok.
+				if ("error" in stored) {
 					return yield* reusedKey
 				}
 				return yield* readEvalRun(workspaceId, stored.id ?? runId)
