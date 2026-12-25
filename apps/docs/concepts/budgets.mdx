@@ -86,8 +86,10 @@ Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and l
 <CodeGroup>
 
 ```ts TypeScript
-const usage = await client.usage.list({ group_by: "model", from: "2026-12-01T00:00:00Z" })
-console.log(usage.totals, usage.groups)
+const usage = await client.get("/v1/usage", {
+	query: { group_by: "model", from: "2026-12-01T00:00:00Z" },
+})
+console.log(usage)
 ```
 
 ```sh curl

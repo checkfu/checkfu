@@ -9,7 +9,13 @@ Checkfu signs every [Webhook](/concepts/webhooks) delivery with HMAC-SHA256 usin
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu() // reads CHECKFU_WEBHOOK_SECRET, or pass { webhookSecret }
-const event = await client.webhooks.unwrap(rawBody, request.headers)
+
+export async function handleWebhook(request: Request): Promise<Response> {
+	const rawBody = new Uint8Array(await request.arrayBuffer())
+	const event = await client.webhooks.unwrap(rawBody, request.headers)
+	console.log(event.id, event.data.type)
+	return new Response(null, { status: 204 })
+}
 ```
 
 - `client.webhooks.verifySignature(rawBody, headers)` checks the signature without parsing JSON.
@@ -127,7 +133,7 @@ export function webhookHandler(
 ```ts server.ts
 import { createServer } from "node:http"
 import Checkfu from "@checkfu/sdk"
-import { createReceiver, normallyCompletedTurn, webhookHandler } from "./receiver"
+import { createReceiver, normallyCompletedTurn, webhookHandler } from "./receiver.ts"
 
 const secret = process.env.CHECKFU_WEBHOOK_SECRET ?? ""
 if (!secret.startsWith("whsec_")) throw new Error("Set CHECKFU_WEBHOOK_SECRET.")
@@ -151,7 +157,7 @@ const receive = createReceiver(secret, async (event, signal) => {
 			)
 		}
 	} else if (event.data.type === "automation_run.failed") {
-		const run = await client.automationRuns.retrieve(event.data.id, options)
+		const run = await client.automationRuns.retrieve(event.data.id, {}, options)
 		console.log("Automation run failed:", run.id)
 	}
 })
