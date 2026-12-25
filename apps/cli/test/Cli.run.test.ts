@@ -610,6 +610,26 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("says that the prompt may still be running when the connection drops", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const result = yield* cli.run(["run", "hello"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const answer = await next(request)
+						if (request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")) {
+							throw new TypeError("The socket connection was closed unexpectedly.")
+						}
+						return answer
+					},
+				})
+				expect(result.exitCode).toBe(7)
+				expect(result.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+			}),
+		),
+	)
+
 	it.live("aborts a stalled run request without submitting another prompt", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
