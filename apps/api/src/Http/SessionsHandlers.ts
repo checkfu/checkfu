@@ -1612,7 +1612,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 	let run = input.waitMs === undefined ? yield* readRun : null
 	if (input.waitMs !== undefined) {
 		const deadline = (yield* Clock.currentTimeMillis) + input.waitMs
-		let waited: SessionRunRecord | null = null
+		let waited = ""
 		while (true) {
 			// Read before the run, so a turn that ended and holds the run is seen on the run.
 			const state = (yield* stub.getSnapshot())?.state
@@ -1623,15 +1623,18 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 				run === null ||
 				run.heldBy !== undefined ||
 				(run.status !== "queued" && run.status !== "running") ||
-				(run.turn === waited?.turn && run.status === waited.status) ||
 				left <= 0
 			) {
+				break
+			}
+			const found = `${run.turn} ${run.status}`
+			if (found === waited) {
 				break
 			}
 			// Each turn before the run's own decides whether the next one starts by itself.
 			const turn = Math.min(run.turn, state.status === "running" ? state.turn : state.turn + 1)
 			yield* runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left))
-			waited = turn === run.turn ? run : null
+			waited = turn === run.turn ? found : ""
 		}
 	}
 	if (run === null) {
