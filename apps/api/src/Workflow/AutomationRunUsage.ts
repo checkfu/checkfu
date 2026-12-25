@@ -1,3 +1,5 @@
+import type { StoredRunPosition, StoredDecision, StoredRunTrigger } from "./AutomationRunRecords.ts"
+import type { RunDrive } from "./AutomationRunDrive.ts"
 import { JudgmentRefused, WORKFLOW_MODEL_OUTCOME_UNCONFIRMED } from "@checkfu/domain/Automation"
 import type {
 	AutomationId,
@@ -15,7 +17,6 @@ import * as Option from "effect/Option"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { runBudgetStanding } from "./AutomationClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
-import type { StoredRunTrigger } from "./AutomationRunRecords.ts"
 
 const MODEL_BUDGET_REACHED = {
 	error_type: "budget_reached",
@@ -43,12 +44,10 @@ const MODEL_PRICE_UNKNOWN = {
 export const makeRunUsage = ({
 	automations,
 	tenants,
-	nextUuid,
 	judgmentOpt,
 }: {
 	readonly automations: AutomationClientService
 	readonly tenants: TenantClientService
-	readonly nextUuid: () => Effect.Effect<string>
 	readonly judgmentOpt: Option.Option<Judgment["Service"]>
 }) => {
 	const refusedByRunBudget = (rootRunId: string) =>
@@ -81,6 +80,8 @@ export const makeRunUsage = ({
 		},
 		runStub: ReturnType<AutomationClientService["forRun"]>,
 		budgeted: boolean,
+		existingPos: StoredRunPosition,
+		patchPosition: RunDrive["patchPosition"],
 	) => {
 		const rootStub = automations.forRun(params.rootRunId)
 		const budgetAbove = params.trigger.parent_budget_run_id
@@ -121,7 +122,7 @@ export const makeRunUsage = ({
 				const input_tokens = usage?.input_tokens ?? 0
 				const output_tokens = usage?.output_tokens ?? 0
 				const now_ms = yield* Clock.currentTimeMillis
-				yield* rootStub.recordModelUsage(
+				const { stored } = yield* rootStub.recordModelUsage(
 					{
 						id,
 						workspace_id: params.workspaceId,
@@ -149,7 +150,8 @@ export const makeRunUsage = ({
 				if (admission === "open") {
 					return
 				}
-				if (!priced) {
+				// A request the run had already is settled by its own delivery, at the price it had.
+				if (!priced && stored !== false) {
 					yield* tenants
 						.forTenant(params.workspaceId)
 						.settleWorkspaceBudgets({
@@ -203,20 +205,41 @@ export const makeRunUsage = ({
 				? Effect.void
 				: recordModelRequest(id, model, billed, billed.cost_micro_usd !== undefined, admission)
 		}
+		// A request claimed before was sent by a cut drive. Its usage may never have been stored, so
+		// it counts at an unknown price, before the budgets are asked about another one.
+		const countLostRequest = (step: string, model: string) =>
+			Effect.gen(function* () {
+				const id = `${params.runId}/${step}`
+				const lost = yield* runStub.isDispatchClaimed(id)
+				if (lost) {
+					yield* recordModelRequest(id, model, undefined, false, "guarded")
+				}
+				return lost
+			})
 		const judgmentService = Option.getOrUndefined(judgmentOpt)
 		// A decision service reports the tokens it read and no price. Its calls are counted in
 		// tokens and are held to the budgets, and are not what makes a later call's price unknown.
-		const judged = <A extends { readonly input_tokens?: number }>(
+		// An answer is kept under its key before anything rests on it, so a step taken up again
+		// finds it, asks nothing and counts the same request.
+		const judged = (
+			key: string,
 			model: string,
-			ask: Effect.Effect<A, JudgmentRefused>,
-		): Effect.Effect<A, JudgmentRefused> =>
+			ask: Effect.Effect<Omit<StoredDecision, "key">, JudgmentRefused>,
+		) =>
 			Effect.gen(function* () {
-				const admission = yield* Effect.mapError(admitModelCall, (refused) =>
-					JudgmentRefused.make({ ...refused, unrecoverable: false }),
-				)
-				const answer = yield* ask
+				const kept = existingPos.decision?.key === key ? existingPos.decision : undefined
+				const admission =
+					kept === undefined
+						? yield* Effect.mapError(admitModelCall, (refused) =>
+								JudgmentRefused.make({ ...refused, unrecoverable: false }),
+							)
+						: "guarded"
+				const answer = kept ?? (yield* ask)
+				if (kept === undefined) {
+					yield* patchPosition((cur) => ({ ...cur, decision: { ...answer, key } }))
+				}
 				yield* recordModelRequest(
-					`${params.runId}/${yield* nextUuid()}`,
+					`${params.runId}/${key}`,
 					model,
 					answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens },
 					true,
@@ -224,15 +247,29 @@ export const makeRunUsage = ({
 				)
 				return answer
 			})
-		const judgment: Judgment["Service"] | undefined =
+		const judgment =
 			judgmentService === undefined
 				? undefined
 				: {
-						ask: (args) => judged(args.model, judgmentService.ask(args)),
-						askMany: (args) => judged(args.model, judgmentService.askMany(args)),
+						ask: (key: string, args: Parameters<typeof judgmentService.ask>[0]) =>
+							judged(
+								key,
+								args.model,
+								Effect.map(judgmentService.ask(args), ({ probabilities, ...answer }) => ({
+									...answer,
+									probabilities: { [args.node]: probabilities },
+								})),
+							).pipe(
+								Effect.map(({ probabilities, input_tokens }) => ({
+									probabilities: probabilities[args.node] ?? [],
+									...(input_tokens === undefined ? {} : { input_tokens }),
+								})),
+							),
+						askMany: (key: string, args: Parameters<typeof judgmentService.askMany>[0]) =>
+							judged(key, args.model, judgmentService.askMany(args)),
 					}
 
-		return { admitModelCall, recordModelCall, judgment }
+		return { admitModelCall, recordModelCall, countLostRequest, judgment }
 	}
 
 	return { refusedByRunBudget, usageOfRun }

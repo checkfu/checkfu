@@ -12,6 +12,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 const styles = stylex.create({
 	root: { display: "flex", flexWrap: "wrap", alignItems: "end", gap: space.sm },
 	field: { width: "10rem" },
+	marked: { width: "100%", maxWidth: "14rem" },
 })
 
 const Events = UiSchema.TaggedEnum({
@@ -32,6 +33,8 @@ export const SessionVersionFilter = Html.component({
 		version: Schema.optionalKey(Schema.Int),
 		/** What the choice of no version says. */
 		unset: Schema.String,
+		/** The version to mark as the current one. */
+		current: Schema.optionalKey(Schema.Int),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -69,15 +72,29 @@ export const SessionVersionFilter = Html.component({
 			SignedOut: ($) => $.emit(Events.SignedOut()),
 		},
 		view: (h) => {
-			const selected = h.props.version
+			const { version: selected, current } = h.props
+			const nameOf = (version: number) =>
+				version === current ? `Version ${version} (current)` : `Version ${version}`
 			const versions = valueOf(h.queries.versions)
 			const options = versions?.items.map(({ version }) => version) ?? []
+			const unlisted =
+				current === undefined ||
+				versions === undefined ||
+				current === selected ||
+				options.includes(current)
+					? null
+					: h.option.attr("value", String(current)).attr("disabled", "").children(nameOf(current))
+			const newer = current !== undefined && current > (options[0] ?? 0)
 			const more = versions?.more
 			const error = errorOf(h.queries.versions)
 			return h.div.attrs(sx(styles.root)).children(
 				Field(
 					h,
-					{ id: "session-version-filter", label: "Agent version", style: styles.field },
+					{
+						id: "session-version-filter",
+						label: "Agent version",
+						style: current === undefined ? styles.field : styles.marked,
+					},
 					(attrs) => [
 						Select(h)
 							.attrs(attrs)
@@ -87,13 +104,15 @@ export const SessionVersionFilter = Html.component({
 								h.option.attr("value", "").children(h.props.unset),
 								selected === undefined || options.includes(selected)
 									? null
-									: h.option.attr("value", String(selected)).children(`Version ${selected}`),
+									: h.option.attr("value", String(selected)).children(nameOf(selected)),
+								newer ? unlisted : null,
 								options.map((version) =>
 									h.option
 										.key(String(version))
 										.attr("value", String(version))
-										.children(`Version ${version}`),
+										.children(nameOf(version)),
 								),
+								newer ? null : unlisted,
 							),
 					],
 				),

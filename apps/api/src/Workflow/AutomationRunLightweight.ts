@@ -15,11 +15,11 @@ import type { ExecuteGraphRunParams } from "./AutomationRunDrive.ts"
 /** Runs a graph stored in the lightweight form, which has only state, fork, wait and end nodes. */
 export const makeLightweightRun = ({
 	automations,
-	announceWaiting,
+	tellWait,
 	settleRunOutcome,
 }: {
 	readonly automations: AutomationClientService
-	readonly announceWaiting: (params: ExecuteGraphRunParams, waitId: string) => Effect.Effect<void>
+	readonly tellWait: (run: ExecuteGraphRunParams, waitId: string) => Effect.Effect<void>
 	readonly settleRunOutcome: ReturnType<typeof makeRunSettlement>["settleRunOutcome"]
 }) => {
 	return (
@@ -144,9 +144,15 @@ export const makeLightweightRun = ({
 							},
 						} satisfies StoredRunPosition),
 					})
-					yield* runStub.openWait({ waitId, nodeId: current, kind, deadlineAt })
+					yield* runStub.openWait({
+						waitId,
+						nodeId: current,
+						kind,
+						deadlineAt,
+						announce: !params.isInlineBranch,
+					})
 					if (!params.isInlineBranch) {
-						yield* announceWaiting(params, waitId)
+						yield* tellWait(params, waitId)
 					}
 					return
 				}

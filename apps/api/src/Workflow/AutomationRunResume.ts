@@ -1,3 +1,5 @@
+import { isBranchSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
+import type { ReusedBranch, ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { AutomationId } from "@checkfu/domain/Automation"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
@@ -27,8 +29,6 @@ import type {
 	StoredPendingParallelBranch,
 	StoredRunPosition,
 } from "./AutomationRunRecords.ts"
-import { isWaitResolution } from "./AutomationRunDrive.ts"
-import type { ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 
 const priorItemsOf = (join: Extract<StoredPendingJoin, { readonly kind: "each_child" }>) =>
 	join.prior_items.map((item) =>
@@ -130,7 +130,7 @@ export const makeRunResume = ({
 	) =>
 		Effect.gen(function* () {
 			const branchStepsMap: Record<string, ReadonlyArray<AutomationRunStep>> = {}
-			const reusedBranchesMap: Record<string, Schema.Json> = {}
+			const reusedBranchesMap: Record<string, ReusedBranch> = {}
 			const resumedBranches: Array<{
 				readonly name: string
 				readonly result: Result.Result<
@@ -143,10 +143,11 @@ export const makeRunResume = ({
 			for (const branch of branches) {
 				if (branch.kind === "reused") {
 					const reusedOutput = branch.reused_output ?? null
-					reusedBranchesMap[branch.name] = reusedOutput
+					const doneIn = branch.run_id === undefined ? {} : { branch_id: branch.run_id }
+					reusedBranchesMap[branch.name] = { output: reusedOutput, ...doneIn }
 					resumedBranches.push({
 						name: branch.name,
-						...(branch.run_id === undefined ? {} : { branch_id: branch.run_id }),
+						...doneIn,
 						result: Result.succeed(reusedOutput),
 					})
 					continue
@@ -209,7 +210,6 @@ export const makeRunResume = ({
 			}
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)
-			const progress = parseRunProgress(details.progress_json)
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
@@ -241,9 +241,6 @@ export const makeRunResume = ({
 					graphJson: meta.graphJson,
 					createdAt: meta.createdAt,
 					isInlineBranch,
-					...(progress.inherited_steps === undefined
-						? {}
-						: { inheritedInputs: progress.inherited_steps }),
 					resumedWait: {
 						waitId: activeWait.wait_id,
 						node: activeWait.node,
@@ -288,9 +285,6 @@ export const makeRunResume = ({
 					graphJson: meta.graphJson,
 					createdAt: meta.createdAt,
 					isInlineBranch,
-					...(progress.inherited_steps === undefined
-						? {}
-						: { inheritedInputs: progress.inherited_steps }),
 					resumedChild: {
 						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
@@ -328,9 +322,6 @@ export const makeRunResume = ({
 					graphJson: meta.graphJson,
 					createdAt: meta.createdAt,
 					isInlineBranch,
-					...(progress.inherited_steps === undefined
-						? {}
-						: { inheritedInputs: progress.inherited_steps }),
 					resumedEachChild: {
 						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
@@ -448,9 +439,6 @@ export const makeRunResume = ({
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch,
-				...(progress.inherited_steps === undefined
-					? {}
-					: { inheritedInputs: progress.inherited_steps }),
 				resumedParallel: {
 					waitId,
 					node: pendingJoin.node,
@@ -501,6 +489,11 @@ export const makeRunResume = ({
 			const position = parseRunPosition(details.position_json)
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
+			const isInlineBranch = trigger.is_inline_branch === true || runId.startsWith("wfbranch_")
+			// its fork was cut before it gave the branch its inputs, and does so when it is taken up
+			if (isInlineBranch && !isBranchSetUp(position)) {
+				return undefined
+			}
 			const marked = position.in_flight
 			const recorded = progress.steps.some(
 				(step) => step.node === marked?.node && (step.visit ?? 1) === marked.visit,
@@ -527,6 +520,9 @@ export const makeRunResume = ({
 				return undefined
 			}
 			const join = position.pending_join
+			const forkSourceRunId = isInlineBranch
+				? trigger.fork_source_run_id
+				: trigger.recovery?.branch && trigger.recovery.run_id
 			const params: ExecuteGraphRunParams = {
 				runId,
 				rootRunId: trigger.root_run_id ?? runId,
@@ -538,10 +534,8 @@ export const makeRunResume = ({
 				...(node === null ? { ended: true } : {}),
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
-				isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
-				...(progress.inherited_steps === undefined
-					? {}
-					: { inheritedInputs: progress.inherited_steps }),
+				isInlineBranch,
+				...(forkSourceRunId === undefined ? {} : { recoverySourceRunId: forkSourceRunId }),
 				...(join?.kind === "each_child" && join.node === node
 					? {
 							resumedEachChild: {

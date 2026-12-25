@@ -63,6 +63,7 @@ export const publishSessionTo = (
 				},
 			],
 			links,
+			true,
 		)
 		// An object still on the release before this one answers nothing.
 		return listed !== false

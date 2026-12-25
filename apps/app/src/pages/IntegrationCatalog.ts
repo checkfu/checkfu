@@ -165,7 +165,7 @@ function setupAction(
 	}
 	if (surface === "inference" && isProvider(id)) {
 		return {
-			href: hrefWith("/vaults", { provider: id }) + "#provider-credentials",
+			href: hrefWith("/models", { provider: id }) + "#provider-credentials",
 			label: "Add key",
 			accessibleName: `Add ${name} key`,
 		}

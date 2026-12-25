@@ -66,4 +66,27 @@ describe("what a Durable Object's own storage allows", () => {
 			file: "blob 145",
 		})
 	}, 120_000)
+
+	it("finds a name by all of its 256 characters in every list with a text filter", async () => {
+		expect(await call("/lists/search")).toEqual({
+			length: 256,
+			workspaces: ["found"],
+			environments: ["found"],
+			memoryStores: ["found"],
+			agents: ["found"],
+			files: ["found"],
+			artifacts: ["found"],
+			listedAutomations: ["found"],
+			listedSessions: ["found"],
+			listedFiles: ["found"],
+		})
+	})
+
+	it("starts turns while more claims are pending than one statement may bind", async () => {
+		expect(await call("/claims/start")).toEqual({ started: 149, refused: 1 })
+	})
+
+	it("filters events by more types than one statement may bind", async () => {
+		expect(await call("/events/filter")).toEqual(["answered"])
+	})
 })

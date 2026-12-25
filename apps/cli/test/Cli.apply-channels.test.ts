@@ -26,6 +26,7 @@ interface ChannelInput {
 	readonly agent_id?: string
 	readonly environment_id?: string
 	readonly application_id?: string
+	readonly agent_updates?: string
 	readonly senders?: { readonly type: string; readonly ids?: ReadonlyArray<string> }
 	readonly sender_vaults?: { readonly type: string } | null
 	readonly connection_requests?: { readonly type: string } | null
@@ -107,6 +108,7 @@ const fakeChannels = () => {
 			const path = `/v1/incoming/${id}`
 			const manual = input.type !== "telegram"
 			const channel: Channel = {
+				agent_updates: "follow",
 				...input,
 				id,
 				bot_user_id: "B0123",
@@ -714,6 +716,53 @@ describe("checkfu apply with channel files", () => {
 				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toHaveLength(1)
 			}).pipe(Effect.provide(layer)),
 		),
+	)
+
+	it.live(
+		"sets what open conversations run, and leaves it alone when the file does not name it",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					const options = {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					}
+					const args = ["apply", "--lock-file", files.lockFile]
+					const apply = cli.run([...args, "--yes", files.root], options)
+					const file = "./channels/support.yaml"
+					const plain =
+						"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n"
+					yield* files.write("channels/support.yaml", `${plain}agent_updates: keep\n`)
+					const id = row(yield* apply, file)?.id ?? ""
+					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+
+					yield* files.write("channels/support.yaml", plain)
+					expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
+					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+
+					yield* files.write("channels/support.yaml", `${plain}agent_updates: follow\n`)
+					const preview = yield* cli.run([...args, "--dry-run", files.root], options)
+					expect(row(preview, file)).toMatchObject({
+						action: "update",
+						changes: { agent_updates: { from: "keep", to: "follow" } },
+					})
+					expect(row(yield* apply, file)).toMatchObject({
+						action: "update",
+						id,
+						fields: ["agent_updates"],
+					})
+					expect(
+						fake
+							.calls("POST", /^\/v1\/inbound_channels\/inc_/u)
+							.map(({ body }) => JSON.parse(body ?? "{}") as unknown),
+					).toEqual([{ agent_updates: "follow" }])
+					expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
+				}).pipe(Effect.provide(layer)),
+			),
 	)
 
 	it.live("refuses to overwrite a channel changed outside the project without --force", () =>

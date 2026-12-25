@@ -1,3 +1,4 @@
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
@@ -17,6 +18,7 @@ import { toolStyles } from "../agent-tool-styles.ts"
 import {
 	Agent,
 	AgentCredentials,
+	WorkspaceModelAlias,
 	WorkspaceModels,
 	AgentKey,
 	GetAgent,
@@ -300,21 +302,28 @@ const PinnedCredential = Html.component({
 	})
 	.pipe(Component.provide(AgentCredentials.layer))
 
-// The SDK's own check brings its whole schema module into this page's code.
-const WorkspaceModelAlias = Schema.Literals(["workspace-default", "workspace-fast"])
+const RetirementNote = Component.lazy("RetirementNote", () =>
+	import("./RetirementNote.ts").then((module) => module.RetirementNote),
+)
+const retirementNote = <M>(h: Html.H<M>, id: string) =>
+	RetirementNote(h, { props: { id }, fallback: () => h.span.attr("hidden", "") })
+
 const isWorkspaceModelAlias = Schema.is(WorkspaceModelAlias)
+
+const WorkspaceModelMessage = UiSchema.TaggedEnum({ Change: {} })
+const defaultModels = "/models#workspace-default-models"
 
 const WorkspaceModel = Html.component({
 	name: "WorkspaceModel",
 	props: Schema.Struct({ alias: WorkspaceModelAlias }),
 	model: Schema.Null,
-	message: Schema.Never,
+	message: WorkspaceModelMessage,
 	restore: false,
 	queries: { models: { query: WorkspaceModels, args: () => ({}) } },
 })
 	.make({
 		init: () => null,
-		update: {},
+		update: { Change: ($) => $.run(Navigate.make({ href: defaultModels })) },
 		view: (h) => {
 			const models = valueOf(h.queries.models)
 			if (models === undefined) {
@@ -322,8 +331,15 @@ const WorkspaceModel = Html.component({
 					errorOf(h.queries.models) === undefined ? "…" : "Could not read the workspace.",
 				)
 			}
-			const now = models[h.props.alias]
-			return now === null ? h.span.children("Not set.") : h.span.attrs(sx(ui.code)).children(now)
+			const now = models[h.props.alias].id
+			return h.div.children(
+				now === "" ? "Not set." : h.span.attrs(sx(ui.code)).children(now),
+				" ",
+				routeLink(h, defaultModels, WorkspaceModelMessage.Change())
+					.attrs(sx(ui.underlined))
+					.children("Change default models"),
+				now === "" ? null : retirementNote(h, now),
+			)
 		},
 	})
 	.pipe(Component.provide(WorkspaceModels.layer))
@@ -498,7 +514,7 @@ const AgentDetail = Html.component({
 					return saved.run(Navigate.make({ href: testHref }))
 				}
 				return $.props.connection === undefined
-					? saved.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
+					? saved.run(focusWhenLost(EditTrigger))
 					: saved.run(
 							Navigate.make({ href: agentPath({ ...key, from: $.props.from }), replace: true }),
 						)
@@ -593,9 +609,7 @@ const AgentDetail = Html.component({
 			Archived: ($) => $.evolve({ archiving: false, archiveReview: null }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
-					...(error.automationId === null
-						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
-						: []),
+					...(error.automationId === null ? [focusWhenLost(ArchiveTrigger)] : []),
 				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
@@ -992,7 +1006,10 @@ function configuration(
 					.children(
 						h.h2.attrs(sx(styles.sectionTitle)).children("Runtime"),
 						DescriptionList(h, [
-							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+							...Description(h, "Model", [
+								h.span.attrs(sx(ui.code)).children(agent.model.id),
+								isWorkspaceModelAlias(agent.model.id) ? null : retirementNote(h, agent.model.id),
+							]),
 							...(isWorkspaceModelAlias(agent.model.id)
 								? Description(h, "New sessions run on", [
 										WorkspaceModel(h, { props: { alias: agent.model.id } }),

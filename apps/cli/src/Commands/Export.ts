@@ -351,9 +351,11 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				}
 				const base = slug(nameOf(resource))
 				const name =
-					base !== "" && !taken.has(`${kind}/${base}`)
-						? base
-						: `${base === "" ? "" : `${base}-`}${resource.id}`
+					base === ""
+						? resource.id
+						: ([base, `${base}-${resource.id.slice(-8)}`].find(
+								(short) => !taken.has(`${kind}/${short}`),
+							) ?? `${base}-${resource.id}`)
 				taken.add(`${kind}/${name}`)
 				const file = `${directories[kind]}/${name}.yaml`
 				files.set(resource.id, {
@@ -448,6 +450,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					channel: type,
 					agent: files.get(agent_id)?.reference ?? agent_id,
 					environment: files.get(environment_id)?.reference ?? environment_id,
+					agent_updates: channel.agent_updates,
 					...Object.fromEntries(
 						["senders" as const, ...channelSenderSettings, ...channelCreateInputs].flatMap(
 							(field) => (channel[field] === undefined ? [] : [[field, channel[field]] as const]),

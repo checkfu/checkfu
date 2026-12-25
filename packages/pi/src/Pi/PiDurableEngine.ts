@@ -161,6 +161,8 @@ export interface PiDurableBackend {
 	readonly mcpErrors?: (turn: number) => ReadonlyArray<McpServerError>
 	/** The moves to a backup model the operation made in its current segment. */
 	readonly modelFallbacks?: (operationId: string) => ReadonlyArray<ModelFallback>
+	/** The saved credential the operation's requests to `provider` use, or null for the deployment's own key. */
+	readonly savedCredential?: (operationId: string, provider: string) => string | null | undefined
 }
 
 type InputSubmission = Extract<SubmissionRecord, { readonly type: "input" }>
@@ -749,6 +751,20 @@ const publishedBefore = async (
 	return newestTurnsWithin(messages, limit)
 }
 
+/**
+ * Ends the steers of a turn that keeps no answer, and waits for a run that Pi gave one of them: that run would hold up
+ * the next input.
+ */
+const endSteers = async (pi: Harness, operationId: string): Promise<void> => {
+	for (const steer of await turnSteers(pi, operationId)) {
+		await abortOperation(pi, steer)
+		const record = await submissionOf(pi, steer)
+		if (record !== undefined) {
+			await (await pi.submission(record.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+		}
+	}
+}
+
 const omitTurnEntries = async (
 	pi: Harness,
 	operationId: string,
@@ -760,10 +776,12 @@ const omitTurnEntries = async (
 	},
 ): Promise<void> => {
 	const record = preloaded === undefined ? await submissionOf(pi, operationId) : preloaded.record
-	if (record?.type !== "input" || record.entry === undefined) {
+	if (record?.type !== "input" || (record.status !== "unanswered" && record.status !== "done")) {
 		return
 	}
-	if (record.status !== "unanswered" && record.status !== "done") {
+	// The conversation's next input or write wakes it, and Pi would answer a steer that still waits.
+	await endSteers(pi, operationId)
+	if (record.entry === undefined) {
 		return
 	}
 	const requestId = `omit:${operationId}`
@@ -1630,6 +1648,7 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				providerForLog,
 				limit,
 				snapshot,
+				(provider) => backend.savedCredential?.(operationId, provider),
 			)
 			return outcome.ok === true && late.length > 0
 				? { ...outcome, ...reports, reply: { ...outcome.reply, late_steers: late } }
@@ -1670,6 +1689,7 @@ const settledOutcome = (
 	providerForLog: string,
 	limit: TurnLimit | undefined,
 	snapshot: TurnSnapshot,
+	savedCredential: (provider: string) => string | null | undefined,
 ): Effect.Effect<HarnessTurnOutcome> =>
 	Effect.gen(function* () {
 		const restoredLimit = yield* RestoredHistoryLimit
@@ -1703,7 +1723,7 @@ const settledOutcome = (
 			}
 			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
-			const error = mapUnansweredToError(settled.reason, failed)
+			const error = mapUnansweredToError(settled.reason, failed, savedCredential)
 			const status = failed === undefined ? undefined : providerFailureStatus(failed)
 			yield* Effect.logWarning("pi turn unanswered").pipe(
 				Effect.annotateLogs({

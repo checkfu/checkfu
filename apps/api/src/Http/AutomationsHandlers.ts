@@ -8,6 +8,7 @@ import {
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	NO_SESSION_INPUTS,
 	PAUSED_MANUALLY,
+	SCHEDULE_EXHAUSTED,
 	WorkflowOutputs,
 	automationRunId,
 	automationRunPosition,
@@ -85,6 +86,7 @@ import {
 	toDomainTrigger,
 	nodeVisitKey,
 } from "../Workflow/AutomationRunRecords.ts"
+import { deterministicScheduleSlotId } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -99,6 +101,7 @@ import type {
 	HandlerError,
 	RestoreAutomationDraftBody,
 	SaveAutomationDraftBody,
+	UnpauseAutomationBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
 import { checkOutputSchema } from "./AgentToolInputs.ts"
@@ -177,6 +180,19 @@ const RUN_IDEM_KEY = "$internal:run_idem"
 
 const AUTOMATION_LIMIT_MESSAGE =
 	"The limit of automations is reached. Archive one to create another."
+
+const draftChanged = reject(
+	409,
+	"The draft or the published workflow changed during this request. Read both and try again.",
+)
+
+const requireCurrentBase = (base: number, current: number) =>
+	base === current
+		? Effect.void
+		: reject(
+				409,
+				`The published workflow is at revision ${current}, not ${base}. Compare it with the draft, then save or restore the draft with base_revision ${current}.`,
+			)
 
 const recoveryInProgress = () =>
 	reject(409, "Wait for the recovery run to finish before deleting its source delivery.")
@@ -936,7 +952,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { position, meta, details } = record
 			const run = yield* expandRun(record)
 			const trigger = parseRunTrigger(meta.triggerJson)
-			const outcome = parseRunOutcome(meta.outputsJson)
 			const progress = parseRunProgress(details.progress_json)
 			const hasStoredBranchOutput = Object.values(progress.branch_steps ?? {}).some((steps) =>
 				steps.some((step) => step.stored_output !== undefined),
@@ -945,7 +960,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				trigger?.delivery === undefined &&
 				!details.delivery_erased &&
 				!run.steps.some((step) => step.stored_output !== undefined) &&
-				!hasStoredBranchOutput
+				!hasStoredBranchOutput &&
+				// what an unjoined branch stored is in the branch's own steps
+				(parseRunPosition(details.position_json).branch_ids ?? []).length === 0
 			) {
 				return yield* reject(
 					404,
@@ -965,7 +982,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* recoveryInProgress()
 				}
 			}
-			if (outcome?.stored_outputs === true && outputs !== undefined) {
+			if (outputs !== undefined) {
 				yield* outputs
 					.eraseRun({
 						workspace_id: WorkspaceId.make(meta.tenantId),
@@ -1220,13 +1237,27 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return graph
 		})
 
-		const retrieveDraft = Effect.fnUntraced(function* (id: AutomationId) {
-			const { config } = yield* loadAutomation(id)
+		/** The stored draft of an Automation that is not archived, at `revision` when the caller named one. */
+		const loadDraft = Effect.fnUntraced(function* (id: AutomationId, revision?: number) {
+			const workspace_id = yield* CurrentWorkspace
+			const { config, details } = yield* loadAutomation(id, workspace_id)
 			if (config.status === "archived") {
-				return yield* reject(409, "This Automation draft is unavailable.")
+				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
-			const record = yield* automations.forAutomation(id).getDraft()
+			const stub = automations.forAutomation(id)
+			const record = yield* stub.getDraft()
 			const draft = parseStoredDraftEnvelope(record?.definition_json, record?.base_version)
+			if (revision !== undefined && draft.revision !== revision) {
+				return yield* reject(
+					409,
+					`The draft is at revision ${draft.revision}, not ${revision}. Read it and try again.`,
+				)
+			}
+			return { workspace_id, details, stub, record, draft }
+		})
+
+		const retrieveDraft = Effect.fnUntraced(function* (id: AutomationId) {
+			const { draft } = yield* loadDraft(id)
 			return draft.status === "empty"
 				? emptyDraft(id, draft.revision)
 				: savedDraft(
@@ -1242,26 +1273,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			id: AutomationId,
 			payload: SaveAutomationDraftBody,
 		) {
-			const workspace_id = yield* CurrentWorkspace
-			const { config, details } = yield* loadAutomation(id, workspace_id)
-			if (config.status === "archived") {
-				return yield* reject(409, "This Automation draft is unavailable.")
-			}
-			const stub = automations.forAutomation(id)
-			const existingRecord = yield* stub.getDraft()
-			const existing = parseStoredDraftEnvelope(
-				existingRecord?.definition_json,
-				existingRecord?.base_version,
-			)
-			if (existing.revision !== payload.revision) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
-			}
-			if (payload.base_revision !== details.revision) {
-				return yield* reject(
-					409,
-					"The published workflow changed. Start a draft from its current revision.",
-				)
-			}
+			const {
+				workspace_id,
+				details,
+				stub,
+				record,
+				draft: existing,
+			} = yield* loadDraft(id, payload.revision)
+			yield* requireCurrentBase(payload.base_revision, details.revision)
 			const document = payload.definition
 			const selected = document.agent === undefined ? null : yield* agentOf(document.agent)
 			const agent_profile =
@@ -1317,12 +1336,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				!(yield* stub.changeDraft({
 					workspace: workspace_id,
 					revision: details.revision,
-					expected: existingRecord,
+					expected: record,
 					base: payload.base_revision,
 					next: JSON.stringify(envelope),
 				}))
 			) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
+				return yield* draftChanged
 			}
 			return savedDraft(id, nextRevision, payload.base_revision, definition, sourceRevision)
 		})
@@ -1331,32 +1350,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			id: AutomationId,
 			payload: RestoreAutomationDraftBody,
 		) {
-			const workspace_id = yield* CurrentWorkspace
-			const { config, details } = yield* loadAutomation(id, workspace_id)
-			if (config.status === "archived") {
-				return yield* reject(409, "This Automation draft is unavailable.")
-			}
-			const stub = automations.forAutomation(id)
-			const existingRecord = yield* stub.getDraft()
-			const existing = parseStoredDraftEnvelope(
-				existingRecord?.definition_json,
-				existingRecord?.base_version,
-			)
-			if (existing.revision !== payload.revision) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
-			}
+			const {
+				workspace_id,
+				details,
+				stub,
+				record,
+				draft: existing,
+			} = yield* loadDraft(id, payload.revision)
 			if (existing.status === "saved") {
 				return yield* rejectUnavailableReference(
 					409,
 					"Discard the existing draft before restoring a version.",
 				)
 			}
-			if (payload.base_revision !== details.revision) {
-				return yield* reject(
-					409,
-					"The published workflow changed. Start a draft from its current revision.",
-				)
-			}
+			yield* requireCurrentBase(payload.base_revision, details.revision)
 			if (payload.source_revision >= payload.base_revision) {
 				return yield* rejectUnavailableReference(
 					409,
@@ -1382,70 +1389,46 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				!(yield* stub.changeDraft({
 					workspace: workspace_id,
 					revision: details.revision,
-					expected: existingRecord,
+					expected: record,
 					base: payload.base_revision,
 					next: JSON.stringify(envelope),
 				}))
 			) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
+				return yield* draftChanged
 			}
 			return savedDraft(id, nextRevision, payload.base_revision, definition, version.version)
 		})
 
 		const discardDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
-			const { config, details } = yield* loadAutomation(id)
-			if (config.status === "archived") {
-				return yield* reject(409, "This Automation draft is unavailable.")
-			}
-			const stub = automations.forAutomation(id)
-			const existingRecord = yield* stub.getDraft()
-			const existing = parseStoredDraftEnvelope(
-				existingRecord?.definition_json,
-				existingRecord?.base_version,
-			)
-			if (existing.revision !== revision) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
-			}
+			const {
+				workspace_id,
+				details,
+				stub,
+				record,
+				draft: existing,
+			} = yield* loadDraft(id, revision)
 			const nextRevision = existing.status === "saved" ? revision + 1 : revision
 			const envelope: StoredDraftEnvelope = { status: "empty", revision: nextRevision }
 			if (
 				!(yield* stub.changeDraft({
-					workspace: config.tenantId,
+					workspace: workspace_id,
 					revision: details.revision,
-					expected: existingRecord,
+					expected: record,
 					base: 0,
 					next: JSON.stringify(envelope),
 				}))
 			) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
+				return yield* draftChanged
 			}
 			return emptyDraft(id, nextRevision)
 		})
 
 		const publishDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
-			const workspace_id = yield* CurrentWorkspace
-			const { config, details } = yield* loadAutomation(id, workspace_id)
-			if (config.status === "archived") {
-				return yield* reject(409, "This Automation draft is unavailable.")
-			}
-			const stub = automations.forAutomation(id)
-			const existingRecord = yield* stub.getDraft()
-			const draft = parseStoredDraftEnvelope(
-				existingRecord?.definition_json,
-				existingRecord?.base_version,
-			)
-			if (draft.revision !== revision) {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
-			}
+			const { workspace_id, details, stub, record, draft } = yield* loadDraft(id, revision)
 			if (draft.status !== "saved") {
-				return yield* reject(409, "This Automation draft is unavailable.")
+				return yield* reject(409, `Automation ${id} has no draft to publish. Save one first.`)
 			}
-			if (draft.base_revision !== details.revision) {
-				return yield* reject(
-					409,
-					"The published workflow changed. Start a draft from its current revision.",
-				)
-			}
+			yield* requireCurrentBase(draft.base_revision, details.revision)
 			const { definition } = draft
 			const graph = yield* validateDraftReferences(id, definition, workspace_id)
 			yield* validateGraph(graph, definition.text, {
@@ -1486,7 +1469,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				allowArchived: false,
 				scheduleCron: definition.schedule?.type === "cron" ? definition.schedule.expression : null,
 				draft: {
-					expected: existingRecord,
+					expected: record,
 					next: JSON.stringify({
 						status: "empty",
 						revision: nextDraftRevision,
@@ -1511,7 +1494,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* checkClaim(result.claimed)
 			}
 			if (result.kind === "conflict") {
-				return yield* reject(409, "The draft changed. Reload it before trying again.")
+				return yield* draftChanged
 			}
 			yield* publishAutomationEvent("automation.updated", id, workspace_id, `r${nextRevision}`)
 			return { automation_id: id, revision: nextRevision, draft_revision: nextDraftRevision }
@@ -1931,6 +1914,31 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 			)
 			return yield* present({ config, details, stats })
+		})
+
+		const unpause = Effect.fnUntraced(function* (id: AutomationId, payload: UnpauseAutomationBody) {
+			if (payload.schedule !== undefined) {
+				yield* update(id, { schedule: payload.schedule })
+				return yield* setPaused(id, false)
+			}
+			const { config, details } = yield* loadAutomation(id, yield* CurrentWorkspace)
+			const schedule = parseAutomationScheduleJson(details.schedule_json)
+			if (config.status === "paused" && schedule?.type === "once") {
+				const problem = automationScheduleProblem(
+					schedule,
+					undefined,
+					yield* Clock.currentTimeMillis,
+				)
+				const ran =
+					details.pause_reason === SCHEDULE_EXHAUSTED ||
+					(yield* automations
+						.forAutomation(id)
+						.runOfSlot(deterministicScheduleSlotId(id, schedule.at))) !== null
+				if (problem !== null && !ran) {
+					return yield* reject(400, `${problem} Send schedule: null to unpause without one.`)
+				}
+			}
+			return yield* setPaused(id, false)
 		})
 
 		const archive = (
@@ -2656,7 +2664,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("pause", ({ params }) => setPaused(params.automation_id, true).pipe(handled))
-			.handle("unpause", ({ params }) => setPaused(params.automation_id, false).pipe(handled))
+			.handle("unpause", ({ params, payload }) =>
+				unpause(params.automation_id, payload).pipe(handled),
+			)
 			.handle("archive", ({ params, query, request }) =>
 				archive(params.automation_id, request, query.revision),
 			)

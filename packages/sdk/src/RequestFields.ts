@@ -1,9 +1,12 @@
+import * as Predicate from "effect/Predicate"
 import type * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { fieldPath } from "./FieldPath.ts"
 
+/** Counts inserted, deleted, replaced and swapped neighbouring letters. */
 const editDistance = (a: string, b: string): number => {
+	let beforePrevious: ReadonlyArray<number> = []
 	let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
 	for (let i = 1; i <= a.length; i++) {
 		const current = [i]
@@ -12,8 +15,12 @@ const editDistance = (a: string, b: string): number => {
 				(previous[j] ?? 0) + 1,
 				(current[j - 1] ?? 0) + 1,
 				(previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+				a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]
+					? (beforePrevious[j - 2] ?? 0) + 1
+					: Number.POSITIVE_INFINITY,
 			)
 		}
+		beforePrevious = previous
 		previous = current
 	}
 	return previous[b.length] ?? 0
@@ -81,20 +88,33 @@ export const formatIssue = (issue: SchemaIssue.Issue): string =>
 		)
 		.join("\n")
 
-const hasUnknownField = (issue: SchemaIssue.Issue): boolean => {
+const hasField = (
+	issue: SchemaIssue.Issue,
+	matches: (field: SchemaIssue.Issue) => boolean,
+): boolean => {
 	switch (issue._tag) {
 		case "Encoding":
-			return hasUnknownField(issue.issue)
+			return hasField(issue.issue, matches)
 		case "Composite":
 			return issue.issues.some(
-				(field) =>
-					field._tag === "Pointer" &&
-					field.path.length === 1 &&
-					field.issue._tag === "UnexpectedKey",
+				(field) => field._tag === "Pointer" && field.path.length === 1 && matches(field.issue),
 			)
 		default:
 			return false
 	}
+}
+
+const isUnknownField = (field: SchemaIssue.Issue) => field._tag === "UnexpectedKey"
+
+const isOtherLiteral = (field: SchemaIssue.Issue) =>
+	field._tag === "InvalidType" && SchemaAST.isLiteral(field.ast)
+
+/** The one form of a union that a refused value was meant as, if its fields tell. */
+const meantForm = (forms: ReadonlyArray<SchemaIssue.Issue>) => {
+	const named = forms.filter((form) => !hasField(form, isOtherLiteral))
+	const fitting =
+		named.length === 1 ? named : named.filter((form) => !hasField(form, isUnknownField))
+	return fitting.length === 1 ? fitting[0] : undefined
 }
 
 const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
@@ -131,9 +151,8 @@ const fieldMessage = (
 			}
 			const [first, ...others] = issue.issues
 			if (issue._tag === "AnyOf" && others.length > 0) {
-				// Of a union's forms, the one that has every field that was sent is the one meant.
-				const [meant, ...rest] = issue.issues.filter((form) => !hasUnknownField(form))
-				if (meant !== undefined && rest.length === 0) {
+				const meant = meantForm(issue.issues)
+				if (meant !== undefined) {
 					return messageAt(meant, path)
 				}
 			}
@@ -164,6 +183,45 @@ const fieldMessage = (
 	}
 }
 
-/** Describe a missing, unexpected or unrecognized request field using its declared siblings and path. */
-export const requestSchemaMessage = (error: Schema.SchemaError) =>
-	fieldMessage(error.issue, []) ?? formatIssue(error.issue)
+/** The one allowed text that `sent` misspells, at the place the issue is about. */
+const closestLiteral = (issue: SchemaIssue.Issue, sent: unknown): string | undefined => {
+	switch (issue._tag) {
+		case "Encoding":
+			return closestLiteral(issue.issue, sent)
+		case "Pointer":
+			return closestLiteral(
+				issue.issue,
+				issue.path.reduce<unknown>(
+					(value, key) => (Predicate.hasProperty(value, key) ? value[key] : undefined),
+					sent,
+				),
+			)
+		case "Composite":
+		case "AnyOf": {
+			const [inner, ...more] = issue.issues
+			if (inner !== undefined) {
+				return more.length === 0 ? closestLiteral(inner, sent) : undefined
+			}
+			if (issue._tag === "Composite" || typeof sent !== "string") {
+				return undefined
+			}
+			const [match, ...others] = issue.ast.types.flatMap((type) =>
+				SchemaAST.isLiteral(type) &&
+				typeof type.literal === "string" &&
+				closeSpelling(sent, type.literal)
+					? [type.literal]
+					: [],
+			)
+			return others.length === 0 ? match : undefined
+		}
+		default:
+			return undefined
+	}
+}
+
+/** Describe a missing, unexpected or unrecognized request field using its declared siblings and path. With the value that was sent, name the allowed text it misspells first. */
+export const requestSchemaMessage = (error: Schema.SchemaError, sent?: unknown) => {
+	const message = fieldMessage(error.issue, []) ?? formatIssue(error.issue)
+	const close = closestLiteral(error.issue, sent)
+	return close === undefined ? message : `Did you mean ${JSON.stringify(close)}? ${message}`
+}

@@ -401,6 +401,93 @@ it(
 )
 
 it(
+	"tells an open stream which turn a handed-over message waits for when its turn ends without an answer",
+	{ timeout: 60_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		let calls = 0
+		const world = makePiDurableTestLayer(
+			async (model, _context, signal) => {
+				calls += 1
+				if (calls > 1) {
+					return makeAssistantReply(model, null, "Answer", 1, 1)
+				}
+				await new Promise<void>((resolve) => {
+					signal?.addEventListener("abort", () => resolve(), { once: true })
+					entered.resolve()
+				})
+				return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
+			},
+			{ steer: "pi" },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const post = (
+						path: string,
+						body?: {
+							readonly events: ReadonlyArray<{
+								readonly type: string
+								readonly content?: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+							}>
+						},
+					) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}${path}`,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							expect(response.status).toBe(200)
+							return yield* Effect.promise(
+								() =>
+									response.json() as Promise<{
+										readonly data: ReadonlyArray<{ readonly id: string }>
+									}>,
+							)
+						})
+					const say = (text: string) =>
+						post("/events", {
+							events: [{ type: "user.message", content: [{ type: "text", text }] }],
+						})
+					yield* say("Plan the trip")
+					yield* Effect.promise(() => entered.promise)
+					const stream = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events/stream`,
+						headers: AUTH_HEADERS,
+					})
+					const id = (yield* say("By train")).data[0]?.id ?? ""
+					yield* post(`/inputs/${id}/steer`)
+					yield* post("/events", { events: [{ type: "user.interrupt" }] })
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(stream, (event) => event.type === "session.status_idle"),
+					)
+					expect(frames.map(({ data }) => data)).toContainEqual(
+						expect.objectContaining({
+							type: "user.message_requeued",
+							requeued_event_id: id,
+							turn: 3,
+						}),
+					)
+					yield* waitForSession(
+						fetch,
+						session.id,
+						({ status, turn }) => status === "idle" && turn === 3,
+					)
+					expect(calls).toBe(2)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it(
 	"keeps a queued message in its own turn when no turn can read it, or when its run needs a turn of its own",
 	{ timeout: 30_000 },
 	async () => {
@@ -583,6 +670,95 @@ it(
 					)
 					expect(filled).toEqual(filled.map(() => 200))
 					expect((yield* schedule("one too many", later)).status).toBe(429)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"lists a repeating message with its times and the next one, answers a resend the same, and ends it when it is cancelled or the session is archived",
+	{ timeout: 30_000 },
+	async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const call = (method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path: `/v1/sessions/${session.id}${path}`,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: response.status,
+								body: (yield* Effect.promise(() => response.json())) as {
+									readonly data?: ReadonlyArray<{ readonly id: string }>
+									readonly error?: { readonly message: string }
+								},
+							}
+						})
+					const repeat = { expression: "0 9 1 1 *", timezone: "UTC" }
+					const send = (more: {
+						readonly id?: string
+						readonly repeat: typeof repeat
+						readonly scheduled_for?: string
+					}) =>
+						call("POST", "/events", {
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Plan the day." }],
+									...more,
+								},
+							],
+						})
+					const inputs = Effect.map(call("GET", "/inputs"), ({ body }) => body.data)
+					const newYear = expect.stringMatching(/^\d{4}-01-01T09:00:00\.000Z$/u)
+
+					const sent = yield* send({ id: "daily", repeat })
+					expect(sent).toMatchObject({
+						status: 200,
+						body: { data: [{ queued: true, turn: null, scheduled_for: newYear, repeat }] },
+					})
+					expect(yield* send({ id: "daily", repeat })).toEqual(sent)
+					const id = sent.body.data?.[0]?.id ?? ""
+					expect(yield* inputs).toEqual([
+						expect.objectContaining({ id, turn: null, scheduled_for: newYear, repeat }),
+					])
+
+					for (const [more, message] of [
+						[
+							{ repeat, scheduled_for: "2099-01-01T00:00:00Z" },
+							"events[0] sets both scheduled_for and repeat; send one of them.",
+						],
+						[
+							{ repeat: { ...repeat, expression: "*/5 * * * *" } },
+							'events[0].repeat: A repeating message is sent at most once per clock hour; "*/5 * * * *" matches more than one minute.',
+						],
+						[
+							{ repeat: { ...repeat, timezone: "Mars/Olympus" } },
+							"events[0].repeat: Mars/Olympus is not an IANA time zone name such as America/New_York.",
+						],
+					] as const) {
+						const refused = yield* send(more)
+						expect([refused.status, refused.body.error?.message]).toEqual([400, message])
+					}
+
+					expect((yield* call("DELETE", `/inputs/${id}`)).status).toBe(200)
+					expect(yield* inputs).toEqual([])
+					expect((yield* send({ repeat })).status).toBe(200)
+					expect(yield* inputs).toHaveLength(1)
+					expect((yield* call("POST", "/archive")).status).toBe(200)
+					expect(yield* inputs).toEqual([])
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {

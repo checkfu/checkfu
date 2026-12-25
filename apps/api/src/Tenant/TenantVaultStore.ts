@@ -356,13 +356,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		return row === undefined ? null : rowString(row, "workspace_id")
 	}
 
-	const deleteMcpEventSubscriptionDirectory = (subscriptionId: string): void => {
-		sql.exec(
-			"DELETE FROM mcp_event_subscription_directory WHERE subscription_id = ?",
-			subscriptionId,
-		)
-	}
-
 	// --- Vaults ---
 	const getVault = (id: string): TenantVaultRecord | null => {
 		const row = sqlOne(
@@ -1005,12 +998,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		}
 	}
 
-	const listPendingCredentialErasures = (): ReadonlyArray<TenantCredentialRecord> =>
-		sqlAll(
-			sql,
-			"SELECT id, workspace_id, vault_id, status, custody, url_claim, auth_json, display_name, metadata_json, created_at, updated_at, archived_at FROM vault_credentials WHERE custody = 'erasing'",
-		).map(decodeCredentialRow)
-
 	// --- MCP Event Subscriptions ---
 	const getMcpEventSubscription = (id: string): TenantMcpEventSubscriptionRecord | null => {
 		const row = sqlOne(
@@ -1407,29 +1394,11 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		})
 	}
 
-	const eraseMcpEventSubscription = (id: string, nowMs?: number): boolean => {
-		const ts = nowMs ?? now()
-		return sql.transaction(() => {
-			const existing = getMcpEventSubscription(id)
-			if (existing === null) {
-				return false
-			}
-			sql.exec("DELETE FROM mcp_event_authorizations WHERE subscription_id = ?", id)
-			sql.exec(
-				"UPDATE mcp_event_subscriptions SET workspace_id = '', automation_id = '', vault_id = '', credential_id = '', credential_revision = '', address = '', callback_url = '', event = '', arguments_json = '{}', reconcile_by_subscribe = 0, status = 'erased', settle_by = 0, reconciliations = 0, lease_remote_id = NULL, lease_refresh_before = NULL, cleanup = 'unclaimed', cleanup_settle_by = 0, updated_at = ? WHERE id = ?",
-				ts,
-				id,
-			)
-			return true
-		})
-	}
-
 	return {
 		registerVaultDirectory,
 		lookupVaultWorkspace,
 		registerMcpEventSubscriptionDirectory,
 		lookupMcpEventSubscriptionWorkspace,
-		deleteMcpEventSubscriptionDirectory,
 		getVault,
 		createVault,
 		updateVault,
@@ -1449,7 +1418,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		deleteCredential,
 		confirmCredentialErased,
 		listCredentials,
-		listPendingCredentialErasures,
 		getMcpEventSubscription,
 		configureMcpEventSubscription,
 		listMcpEventSubscriptions,
@@ -1461,6 +1429,5 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		settleMcpEventCleanup,
 		expireMcpEventCleanup,
 		authorizeMcpEventDelivery,
-		eraseMcpEventSubscription,
 	}
 }

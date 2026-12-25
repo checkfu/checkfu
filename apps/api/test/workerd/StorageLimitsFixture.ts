@@ -5,6 +5,11 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
+import { LISTED } from "@checkfu/domain/Listing"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { makeSessionStore } from "../../src/Session/SessionStore.ts"
+import { makeTenantStore } from "../../src/Tenant/TenantStore.ts"
+import type { TenantListingFilter, TenantListingUpsertRow } from "../../src/Tenant/TenantStore.ts"
 import { makeRepoStore, putStreamBuffered } from "../../src/Repo/RepoStore.ts"
 import type { RepoR2Port } from "../../src/Repo/RepoStore.ts"
 import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../../src/Sqlite/AlarmJobs.ts"
@@ -15,6 +20,7 @@ import { makeAutomationRunStore } from "../../src/Workflow/AutomationStore.ts"
 const TREE_ENTRIES = 20_000
 const DISTINCT_BLOBS = 200
 const REF = "refs/heads/main"
+const PENDING_CLAIMS = 150
 const utf8 = new TextEncoder()
 
 const treePath = (index: number) =>
@@ -131,6 +137,174 @@ const readTree = async (sql: DoSql) => {
 	}
 }
 
+const NAME = `Report 50%_\\ OFF ${"x".repeat(235)} End`
+
+const listingRow = (
+	kind: string,
+	id: string,
+	values: Partial<TenantListingUpsertRow>,
+): TenantListingUpsertRow => ({
+	kind,
+	id,
+	workspace_id: DEFAULT_WORKSPACE_ID,
+	created_at: 1,
+	agent_id: null,
+	status: LISTED,
+	resource_created_at: null,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+	...values,
+})
+
+const ids = (page: { readonly data: ReadonlyArray<{ readonly id: string }> }) =>
+	page.data.map(({ id }) => id)
+
+/** Each list with a text filter, searched for all 256 characters of a stored name. */
+const searchNames = (sql: DoSql) => {
+	const store = makeTenantStore(sql)
+	const workspace_id = DEFAULT_WORKSPACE_ID
+	const named = { workspace_id, name: NAME, description: "", metadata_json: "{}" }
+	store.createWorkspace({ ...named, id: "found" })
+	store.createEnvironmentV2({ ...named, id: "found", config_json: "{}" })
+	store.createMemoryStoreV2({ ...named, id: "found" })
+	store.createAgentV2({
+		...named,
+		id: "found",
+		version_id: "version",
+		harness: "pi",
+		replies_only: false,
+		model_id: "model",
+		provider_credential_id: "",
+		model_effort: "",
+		has_system: false,
+		system: "",
+		has_description: false,
+		mcp_servers: "[]",
+		tools: "[]",
+		skills: "[]",
+		skill_history: "[]",
+		subagents: "[]",
+	})
+	const file = store.reserveFile({ id: "found", workspace_id })
+	const artifact = store.reserveArtifactV2({ id: "found", workspace_id })
+	if (file.status !== "reserved" || artifact.status !== "reserved") {
+		throw new Error("fixture reservation refused")
+	}
+	store.createFile({
+		id: "found",
+		workspace_id,
+		reservation: file.reservation,
+		filename: NAME,
+		content_type: "text/plain",
+		size: 1,
+		sha256: "0".repeat(64),
+		origin_session_id: "",
+		origin_turn: 0,
+		origin_path: "",
+		expires_in_seconds: 0,
+		internal: false,
+	})
+	store.createArtifactV2({
+		id: "found",
+		workspace_id,
+		reservation: artifact.reservation,
+		name: NAME,
+		manifest: "{}",
+		capabilities: "{}",
+		made_from: "{}",
+		creation_request: "",
+		file_count: 1,
+		total_bytes: 1,
+	})
+	const key = NAME.toUpperCase()
+	store.recordListingRows(
+		[
+			listingRow("automation", "found", { resource_name_search: key, resource_name_version: 1 }),
+			listingRow("session", "found", { session_title_search: key }),
+			listingRow("session", "untitled", {}),
+			listingRow("file", "found", { file_name_search: key }),
+		],
+		[],
+	)
+	const name_contains = NAME.toLowerCase()
+	const listed = (kind: string, filter: Partial<TenantListingFilter>) =>
+		store
+			.pageListingRows(
+				{ kind, include_archived: false, agent_id: null, order: "asc", ...filter },
+				undefined,
+				10,
+			)
+			.map(({ id }) => id)
+	return {
+		length: NAME.length,
+		workspaces: ids(store.listWorkspaces({ name_contains })),
+		environments: ids(store.listEnvironmentsV2({ workspace_id, name_contains })),
+		memoryStores: ids(store.listMemoryStoresV2({ workspace_id, name_contains })),
+		agents: ids(store.listAgentsV2({ workspace_id, name_contains })),
+		files: ids(store.listFiles({ workspace_id, filename_contains: name_contains })),
+		artifacts: ids(store.listArtifactsV2({ workspace_id, name_contains })),
+		listedAutomations: listed("automation", { name_contains: key }),
+		listedSessions: listed("session", { title_contains: key }),
+		listedFiles: listed("file", { filename_contains: key }),
+	}
+}
+
+/** Turns of one workspace that start before any of their sessions is listed as running. */
+const claimTurns = (sql: DoSql) => {
+	const store = makeTenantStore(sql)
+	const sessions = Array.from({ length: PENDING_CLAIMS }, (_, index) => `session_${index}`)
+	store.recordListingRows(
+		sessions.map((id) =>
+			listingRow("session", id, { session_status: "idle", session_status_seq: 1 }),
+		),
+		[],
+	)
+	const claims = sessions.map((session_id) =>
+		store.readTurnContext({
+			workspace_id: DEFAULT_WORKSPACE_ID,
+			agent_id: "agent",
+			agent_version: 1,
+			environment_id: "environment",
+			include_workspace_paused: false,
+			webhook_limit: null,
+			claim_running: { session_id, seq: 2, limit: PENDING_CLAIMS - 1 },
+			now_ms: 1000,
+		}),
+	)
+	return {
+		started: claims.filter((claim) => claim.running_claim_seq === 2).length,
+		refused: claims.filter((claim) => claim.concurrency_limited !== null).length,
+	}
+}
+
+const filterEvents = async (sql: DoSql) => {
+	const store = makeSessionStore(sql)
+	store.initSession({
+		sessionId: "session",
+		tenantId: "tenant",
+		agentId: "agent",
+		agentVersion: 1,
+		environmentId: "environment",
+		harness: "pi",
+		model: "model",
+	})
+	await store.appendEvent({ eventId: "asked", turn: 1, type: "user.message", payload: {} })
+	await store.appendEvent({ eventId: "answered", turn: 1, type: "agent.message", payload: {} })
+	const types = Array.from({ length: 101 }, () => "agent.message")
+	return store.listEvents({ types }).data.map(({ eventId }) => eventId)
+}
+
 /** Jobs on the object's own alarm: "first" schedules "second", already due, while the alarm runs. */
 const makeJobs = (
 	sql: DoSql,
@@ -185,6 +359,9 @@ class StorageLimitsObject extends Cloudflare.DurableObject<StorageLimitsObject>(
 				keepProgress: () => Effect.sync(() => keepProgress(sql)),
 				readProgress: () => Effect.sync(() => readProgress(sql)),
 				storeTree: () => Effect.promise(() => storeTree(sql)),
+				searchNames: () => Effect.sync(() => searchNames(sql)),
+				claimTurns: () => Effect.sync(() => claimTurns(sql)),
+				filterEvents: () => Effect.promise(() => filterEvents(sql)),
 				readTree: () => Effect.promise(() => readTree(sql)),
 			}
 		}),
@@ -232,6 +409,12 @@ export default StorageLimitsWorker.make(
 						return HttpServerResponse.jsonUnsafe(yield* object("tree").storeTree())
 					case "/tree/read":
 						return HttpServerResponse.jsonUnsafe(yield* object("tree").readTree())
+					case "/lists/search":
+						return HttpServerResponse.jsonUnsafe(yield* object("lists").searchNames())
+					case "/claims/start":
+						return HttpServerResponse.jsonUnsafe(yield* object("claims").claimTurns())
+					case "/events/filter":
+						return HttpServerResponse.jsonUnsafe(yield* object("events").filterEvents())
 					default:
 						return HttpServerResponse.empty({ status: 404 })
 				}

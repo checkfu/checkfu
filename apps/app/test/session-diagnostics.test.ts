@@ -3,12 +3,13 @@ import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { keepFocus } from "../src/effect-ui/KeepFocus.ts"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { SessionTurnInspector } from "../src/pages/SessionTurnInspector.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf } from "../src/session-model-requests.ts"
 import { toolElapsedOf, turnElapsedOf } from "../src/session-timing.ts"
-import { button, choose, mountView, stubApi } from "./native-dom.ts"
+import { button, choose, mountView, press, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -442,6 +443,7 @@ it("moves an idle session to another version of its agent, and shows what left i
 		view.getByText("Change agent version").click()
 		const versions = await view.findByLabelText<HTMLSelectElement>("Agent version")
 		await view.findByRole("option", { name: "Version 3" })
+		expect(view.getByRole("option", { name: "Version 2 (current)" })).toBeDefined()
 		const move = button(container, "Use from the next turn")
 		expect(move.disabled).toBe(true)
 		await choose(versions, "2")
@@ -449,22 +451,173 @@ it("moves an idle session to another version of its agent, and shows what left i
 
 		await choose(versions, "3")
 		move.click()
-		await view.findByText("Moved to version 3. No longer mounted: Release notes.")
+		const status = await view.findByText("Moved to version 3. No longer mounted: Release notes.")
+		await waitFor(() => expect(document.activeElement).toBe(status))
 		setProps({ session: moved, canChange: true })
+		await view.findByRole("option", { name: "Version 3 (current)" })
 		expect(view.getByText(/Moved to version 3/u)).toBeDefined()
 
 		await choose(versions, "1")
 		expect(view.queryByText(/Moved to version 3/u)).toBeNull()
 		button(container, "Use from the next turn").click()
-		await view.findByText(refusal)
+		const reason = await view.findByText(refusal)
+		await waitFor(() => expect(document.activeElement?.textContent).toBe(reason.textContent))
 		expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
 			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 3 } },
 			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 1 } },
 		])
 
 		setProps({ session: moved, canChange: false })
+		await waitFor(() => expect(versions.closest("fieldset")?.disabled).toBe(true))
+		expect(view.getByText(refusal)).toBeDefined()
+		expect(view.queryByText(/^Finish the current turn before changing the agent/u)).toBeNull()
+
+		setProps({ session: moved, canChange: true })
+		await waitFor(() => expect(view.queryByText(refusal)).toBeNull())
+		setProps({ session: moved, canChange: false })
 		await view.findByText("Finish the current turn before changing the agent version.")
-		expect(versions.closest("fieldset")?.disabled).toBe(true)
+	})
+})
+
+it("gives the focus back to the button when the turn that refused a move ends", async () => {
+	const refusal = "A turn is running."
+	stubApi(({ path, method }) =>
+		path.includes("/versions")
+			? {
+					body: {
+						data: [3, 2].map((version) => ({ version, updated_at: at })),
+						next_page: null,
+					},
+				}
+			: path.includes("/events")
+				? { body: { data: [], next_page: null } }
+				: method === "POST"
+					? { status: 409, body: { error: { type: "conflict_error", message: refusal } } }
+					: { body: session },
+	)
+	await withDiagnostics({ session, canChange: true }, async (container, setProps) => {
+		const { stop } = keepFocus(container)
+		try {
+			const view = within(container)
+			view.getByText("Change agent version").click()
+			await view.findByRole("option", { name: "Version 3" })
+			await choose(view.getByLabelText<HTMLSelectElement>("Agent version"), "3")
+			const move = button(container, "Use from the next turn")
+			const pressed = press(move)
+			// A browser drops the focus of a button that its fieldset disables; happy-dom keeps it.
+			await waitFor(() => expect(move.closest("fieldset")?.disabled).toBe(true))
+			move.blur()
+			await pressed
+			const reason = await view.findByText(refusal)
+			await waitFor(() => expect(document.activeElement?.textContent).toBe(reason.textContent))
+			setProps({ session, canChange: false })
+			await waitFor(() => expect(move.closest("fieldset")?.disabled).toBe(true))
+			setProps({ session, canChange: true })
+			await waitFor(() => expect(view.queryByText(refusal)).toBeNull())
+			await waitFor(() => expect(document.activeElement).toBe(move))
+		} finally {
+			stop()
+		}
+	})
+})
+
+it("drops the note of a move once the session is on another version", async () => {
+	const onVersion = (version: number) => ({
+		...session,
+		agent: { ...session.agent, version },
+	})
+	stubApi(({ path, method }) => ({
+		body: path.includes("/versions")
+			? { data: [3, 2, 1].map((version) => ({ version, updated_at: at })), next_page: null }
+			: path.includes("/events")
+				? { data: [], next_page: null }
+				: onVersion(method === "POST" ? 3 : 2),
+	}))
+	await withDiagnostics({ session: onVersion(2), canChange: true }, async (container, setProps) => {
+		const view = within(container)
+		view.getByText("Change agent version").click()
+		await view.findByRole("option", { name: "Version 3" })
+		await choose(view.getByLabelText<HTMLSelectElement>("Agent version"), "3")
+		button(container, "Use from the next turn").click()
+		await view.findByText("Moved to version 3.")
+		setProps({ session: onVersion(3), canChange: true })
+		await view.findByRole("option", { name: "Version 3 (current)" })
+		setProps({ session: onVersion(1), canChange: true })
+		await view.findByRole("option", { name: "Version 1 (current)" })
+		expect(view.queryByText(/Moved to version/u)).toBeNull()
+		setProps({ session: onVersion(4), canChange: true })
+		const newer = await view.findByRole<HTMLOptionElement>("option", {
+			name: "Version 4 (current)",
+		})
+		expect(newer.disabled).toBe(true)
+	})
+})
+
+it("reads the scheduled messages when asked, says when each is sent, and stops a repeating one", async () => {
+	const input = (id: string, text: string, scheduled_for: string | null, more = {}) => ({
+		type: "session_input",
+		id,
+		turn: null,
+		queued_at: at,
+		content: [{ type: "text", text }],
+		scheduled_for,
+		...more,
+	})
+	let held = [
+		input("evt_waiting", "Waits behind the turn.", null),
+		input("evt_once", "Remind me to stretch.", "2026-12-01T09:00:00.000Z"),
+		input("evt_daily", "Plan the day.", "2026-12-02T08:00:00.000Z", {
+			repeat: { expression: "0 8 * * *", timezone: "Europe/London" },
+		}),
+	]
+	let refusal: string | undefined = "Try again shortly."
+	const sent = stubApi(({ path, method }) => {
+		if (path.includes("/events")) {
+			return { body: { data: [], next_page: null } }
+		}
+		if (method !== "DELETE") {
+			return { body: { data: held, next_page: null } }
+		}
+		if (refusal !== undefined) {
+			const body = { type: "error", error: { type: "conflict_error", message: refusal } }
+			refusal = undefined
+			return { status: 409, body }
+		}
+		held = held.filter(({ id }) => id !== "evt_daily")
+		return { body: { type: "session_input_cancelled", id: "evt_daily" } }
+	})
+	await withDiagnostics({ session, canChange: true }, async (container, setProps) => {
+		const view = within(container)
+		const reads = () =>
+			sent.filter(({ path, method }) => method === "GET" && path.includes("/inputs")).length
+		expect(reads()).toBe(0)
+		view.getByText("Scheduled messages").click()
+		const list = await view.findByRole("list", { name: "Scheduled messages" })
+		const rows = within(list).getAllByRole("listitem")
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringContaining("Remind me to stretch.Sends at "),
+			expect.stringMatching(
+				/Plan the day\.Repeats: Every day at 08:00 · Europe\/London\. Next at .*8:00/u,
+			),
+		])
+		const stop = { name: "Stop: Plan the day." }
+		view.getByRole("button", stop).click()
+		await view.findByText("Try again shortly.")
+		await waitFor(() => expect(document.activeElement).toBe(view.getByRole("button", stop)))
+		view.getByRole("button", stop).click()
+		await waitFor(() => expect(view.queryByText(/Plan the day/u)).toBeNull())
+		await waitFor(() => expect(document.activeElement?.tagName).toBe("SUMMARY"))
+		expect(view.getByText(/Remind me to stretch/u)).toBeDefined()
+		expect(sent.filter(({ method }) => method === "DELETE").map(({ path }) => path)).toEqual(
+			Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_daily`),
+		)
+
+		held = [input("evt_new", "Water the plants.", "2026-12-03T09:00:00.000Z")]
+		setProps({ session: { ...session, status: "running", turn: 2 }, canChange: true })
+		await view.findByText(/Water the plants/u)
+		held = []
+		button(container, "Refresh details").click()
+		await view.findByText("No messages are scheduled.")
 	})
 })
 

@@ -1,3 +1,19 @@
+import {
+	nodeVisitKey,
+	openWaitOf,
+	decodeLightweightGraphJson,
+	decodeResolveWaitPayload,
+	toDomainTrigger,
+	parseRunTrigger,
+	parseRunOutcome,
+	parseRunPosition,
+} from "./AutomationRunRecords.ts"
+import {
+	outputErased,
+	outputUnread,
+	isWaitResolution,
+	makeOpenDrive,
+} from "./AutomationRunDrive.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
 	AutomationId,
@@ -34,7 +50,6 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
 import { makeActionSteps } from "./AutomationRunActions.ts"
-import { isWaitResolution, makeOpenDrive } from "./AutomationRunDrive.ts"
 import type { ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { makeLightweightRun } from "./AutomationRunLightweight.ts"
 import { makeParkingSteps } from "./AutomationRunParking.ts"
@@ -58,14 +73,6 @@ import type {
 	StartAutomationRunResult,
 	StartRunInternalExtra,
 } from "./AutomationRunExecutorService.ts"
-import {
-	decodeLightweightGraphJson,
-	decodeResolveWaitPayload,
-	toDomainTrigger,
-	parseRunTrigger,
-	parseRunOutcome,
-	parseRunPosition,
-} from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
 	PublicRunStatus,
@@ -297,13 +304,75 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
 		recordRunListing(...row).pipe(Effect.ignoreCause)
 
-	const actionStepsOf = yield* makeActionSteps({ automations, withRuntime, nextUuid })
+	interface WaitingRun {
+		readonly runId: string
+		readonly workspaceId: WorkspaceId
+		readonly automationId: AutomationId
+		readonly createdAt: number
+		readonly trigger: Pick<StoredRunTrigger, "trigger_type">
+	}
+
+	const announceOpenWait = (run: WaitingRun, waitId: string) =>
+		Effect.gen(function* () {
+			const listed = yield* Effect.exit(
+				recordRunListing(
+					run.workspaceId,
+					run.runId,
+					run.automationId,
+					run.createdAt,
+					run.trigger.trigger_type,
+					"waiting",
+					false,
+				),
+			)
+			yield* publishWebhook({
+				event_id: `evt_${run.runId}_waiting_${waitId}`,
+				event_type: "automation_run.waiting",
+				resource_type: "automation_run",
+				resource_id: run.runId,
+				workspace_id: run.workspaceId,
+				automation_id: run.automationId,
+			})
+			yield* listed
+			yield* automations.forRun(run.runId).announced(waitId)
+		})
+
+	/** Announces a wait just opened. What fails here, the run object's alarm does again. */
+	const tellWait = (run: WaitingRun, waitId: string) =>
+		announceOpenWait(run, waitId).pipe(
+			Effect.catchCause((cause) => Effect.logWarning("Waiting run not announced", cause)),
+		)
+
+	const announceWait: AutomationRunExecutorService["announceWait"] = ({ runId }) =>
+		Effect.gen(function* () {
+			const stub = automations.forRun(runId)
+			const meta = yield* stub.getRun()
+			const trigger = meta === null ? null : parseRunTrigger(meta.triggerJson)
+			if (meta === null || trigger === null) {
+				return
+			}
+			const wait = openWaitOf(meta, parseRunPosition((yield* stub.getDetails()).position_json))
+			if (wait === null) {
+				return
+			}
+			yield* announceOpenWait(
+				{
+					runId,
+					workspaceId: WorkspaceId.make(meta.tenantId),
+					automationId: AutomationId.make(meta.automationId),
+					createdAt: meta.createdAt,
+					trigger,
+				},
+				wait.wait_id,
+			)
+		})
+
+	const actionStepsOf = yield* makeActionSteps({ automations, withRuntime })
 	const recordStepsOf = makeStepRecording({ automations })
-	const openDrive = makeOpenDrive({ withRuntime, outputsOpt })
+	const openDrive = makeOpenDrive({ automations, withRuntime, outputsOpt })
 	const { refusedByRunBudget, usageOfRun } = makeRunUsage({
 		automations,
 		tenants,
-		nextUuid,
 		judgmentOpt,
 	})
 
@@ -388,9 +457,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return
 			}
 
+			const { unread_output: _retried, ...position } = existingPos
 			yield* runStub.patchDetails({
 				position_json: JSON.stringify({
-					...existingPos,
+					...position,
 					public_status: "running",
 					execution_deadline: executionDeadline,
 				} satisfies StoredRunPosition),
@@ -427,7 +497,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				: params.trigger.parent_budget_run_id
 			const budgeted = nearestBudget !== undefined
 			const childBudget = budgeted ? { parent_budget_run_id: nearestBudget } : {}
-			const usage = usageOfRun(params, runStub, budgeted)
+			const usage = usageOfRun(params, runStub, budgeted, existingPos, drive.patchPosition)
 			const { judgment } = usage
 
 			if (Option.isNone(decodedGraph)) {
@@ -476,6 +546,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					readonly provider_credential_id?: string
 				},
 				state: string,
+				visit: number,
 			) => {
 				if (judgment === undefined) {
 					return Effect.fail({
@@ -485,7 +556,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					})
 				}
 				return withRuntime(
-					judgment.ask({
+					judgment.ask(`${nodeVisitKey(node, visit)}/decision`, {
 						automation_id: params.automationId,
 						run: params.trigger.run,
 						node,
@@ -521,7 +592,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				{
 					...recording,
 					...agentStepsOf({ params, runStub, drive, judgment, budgeted }),
-					...actionStepsOf({ params, runStub, autoStub, existingPos, drive, usage }),
+					...actionStepsOf({ params, runStub, autoStub, graph, existingPos, drive, usage }),
 					...parkingStepsOf({
 						params,
 						runStub,
@@ -533,7 +604,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				params.isInlineBranch || params.trigger.parent_run_id !== undefined,
 				undefined,
-				hydratedInheritedSteps === undefined ? undefined : { inputs: hydratedInheritedSteps },
+				params.isInlineBranch && hydratedInheritedSteps !== undefined
+					? { inputs: hydratedInheritedSteps }
+					: undefined,
 			)
 
 			if (progress.parkedForWait && outcome.kind === "waiting") {
@@ -542,6 +615,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 			yield* settleGraphOutcome({ params, runStub, graph, outcome, budgeted, drive })
 		}).pipe(
+			Effect.catchTag("StepOutputMissing", ({ node, erased }) =>
+				Effect.gen(function* () {
+					if (erased) {
+						const error = outputErased(node)
+						yield* settleRunOutcome(
+							params,
+							"failed",
+							"failed",
+							{ public_status: "failed", error },
+							error.message,
+						)
+						return
+					}
+					// left as a cut drive leaves it: the recovery alarm drives it again, a bounded number of times
+					const runStub = automations.forRun(params.runId)
+					const position = parseRunPosition((yield* runStub.getDetails()).position_json)
+					yield* runStub.patchDetails({
+						position_json: JSON.stringify({
+							...position,
+							unread_output: node,
+						} satisfies StoredRunPosition),
+					})
+				}),
+			),
 			Effect.catchDefect((defect) =>
 				Effect.gen(function* () {
 					// The run object's recovery alarm resumes from the last recorded step with bounded retries.
@@ -621,33 +718,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			return { status: "started" as const, run_id, forkWork }
 		})
 
-	const announceWaiting = (params: ExecuteGraphRunParams, waitId: string) =>
-		Effect.gen(function* () {
-			yield* syncRunListing(
-				params.workspaceId,
-				params.runId,
-				params.automationId,
-				params.createdAt,
-				params.trigger.trigger_type,
-				"waiting",
-				false,
-			)
-			yield* publishWebhookEvent({
-				event_id: `evt_${params.runId}_waiting_${waitId}`,
-				event_type: "automation_run.waiting",
-				resource_type: "automation_run",
-				resource_id: params.runId,
-				workspace_id: params.workspaceId,
-				automation_id: params.automationId,
-			})
-		})
-
 	const parkingStepsOf = makeParkingSteps({
 		automations,
 		nextUuid,
-		announceWaiting,
+		tellWait,
 		startChildRun,
 		startInlineBranch: (branch) => Effect.asVoid(driveInBackground(branch)),
+		resumeAfterWait: (input) => resumeAfterWait(input),
 	})
 
 	const startRunInternal = (
@@ -746,6 +823,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return
 			}
+			const { position_json } = yield* automations.forRun(runId).getDetails()
+			const { unread_output } = parseRunPosition(position_json)
+			const error =
+				unread_output === undefined
+					? { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE }
+					: outputUnread(unread_output)
 			yield* settleRunOutcome(
 				{
 					runId,
@@ -757,11 +840,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				"failed",
 				"failed",
-				{
-					public_status: "failed",
-					error: { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE },
-				},
-				RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
+				{ public_status: "failed", error },
+				error.message,
 			)
 		})
 
@@ -952,7 +1032,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	const executeLightweightGraph = makeLightweightRun({
 		automations,
-		announceWaiting,
+		tellWait,
 		settleRunOutcome,
 	})
 
@@ -971,6 +1051,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		resumeAfterWait,
 		resumeInterruptedRun,
 		settleExhaustedRun,
+		announceWait,
 		settleRun,
 		drivePiece,
 		requestCancel,

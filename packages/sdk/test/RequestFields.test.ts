@@ -1,6 +1,7 @@
 import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { UpdateAutomationBody } from "../src/Api.ts"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
 import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
@@ -79,6 +80,21 @@ it("describes only the union member that has every field that was sent", () => {
 	expect(both).toContain("[0].file_id")
 })
 
+it("describes the union member whose type was sent, whatever its other fields", () => {
+	const decode = Schema.decodeUnknownEffect(UpdateAutomationBody, {
+		onExcessProperty: "error",
+		errors: "all",
+	})
+	const message = (schedule: unknown) =>
+		requestSchemaMessage(Effect.runSync(Effect.flip(decode({ schedule }))))
+	expect(message({ type: "once", timezone: "UTC" })).toBe(
+		"Expected no excess property\n  at schedule.timezone\nMissing key\n  at schedule.at",
+	)
+	expect(message({ type: "cron", at: "2026-01-01T00:00:00Z" })).toBe(
+		'Unknown field "at". Expected one of "type", "expression", "timezone".\n  at schedule.at',
+	)
+})
+
 it("lists each step type once when a workflow action has none of them", () => {
 	const decode = Schema.decodeUnknownEffect(AutomationNode)
 	const each = { type: "each", items: "{{trigger.body.items}}", then: { out: null, error: null } }
@@ -114,4 +130,21 @@ it("writes a field's path the way code reaches it", () => {
 	expect(fieldPath(["events", 0, "content", "text"])).toBe("events[0].content.text")
 	expect(fieldPath([0, "id"])).toBe("[0].id")
 	expect(fieldPath(["env", "MY-KEY", "a\nb"])).toBe(String.raw`env["MY-KEY"]["a\nb"]`)
+})
+
+it("names the allowed text a sent one misspells, only when it is given what was sent", () => {
+	const Body = Schema.Struct({
+		types: Schema.Array(Schema.Literals(["agent.created", "agent.archived"])),
+	})
+	const message = (type: string, sent?: unknown) =>
+		requestSchemaMessage(
+			Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(Body)({ types: [type] }))),
+			sent,
+		)
+	const plain = 'Expected "agent.created" | "agent.archived"\n  at types[0]'
+	expect(message("agent.craeted")).toBe(plain)
+	expect(message("agent.craeted", { types: ["agent.craeted"] })).toBe(
+		`Did you mean "agent.created"? ${plain}`,
+	)
+	expect(message("session", { types: ["session"] })).toBe(plain)
 })

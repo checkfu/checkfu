@@ -15,7 +15,11 @@ import {
 	retryWorkflowAction,
 	workflowToolOutcomeUnconfirmed,
 } from "@checkfu/domain/Automation"
-import type { AutomationEffects, AutomationSessionPosition } from "@checkfu/domain/Automation"
+import type {
+	AutomationEffects,
+	AutomationGraph,
+	AutomationSessionPosition,
+} from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -38,11 +42,9 @@ const utf8 = new TextEncoder()
 export const makeActionSteps = Effect.fnUntraced(function* ({
 	automations,
 	withRuntime,
-	nextUuid,
 }: {
 	readonly automations: AutomationClientService
 	readonly withRuntime: <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => Effect.Effect<A, E>
-	readonly nextUuid: () => Effect.Effect<string>
 }) {
 	const modelOpt = yield* Effect.serviceOption(WorkflowModel)
 	const httpOpt = yield* Effect.serviceOption(WorkflowHttp)
@@ -55,13 +57,15 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 		params,
 		runStub,
 		autoStub,
+		graph,
 		existingPos,
-		drive: { outputStorage, progress, patchPosition, markInFlight, dispatchOnce },
-		usage: { admitModelCall, recordModelCall },
+		drive: { outputStorage, cursorVisits, progress, patchPosition, markInFlight, dispatchOnce },
+		usage: { admitModelCall, recordModelCall, countLostRequest },
 	}: {
 		readonly params: ExecuteGraphRunParams
 		readonly runStub: ReturnType<AutomationClientService["forRun"]>
 		readonly autoStub: AutomationStub
+		readonly graph: AutomationGraph
 		readonly existingPos: StoredRunPosition
 		readonly drive: RunDrive
 		readonly usage: RunUsage
@@ -82,11 +86,31 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 					yield* markInFlight
 					// Each chunk is its own metered model call; how far each Session was read is kept
 					// with the notes, so a step taken up again goes on from there.
-					const complete = (prompt: string) =>
-						Effect.gen(function* () {
+					let asked = 0
+					const admitRequest = Effect.gen(function* () {
+						for (;;) {
+							const request = `${step}/request/${asked}`
+							if (yield* countLostRequest(request, node.model)) {
+								asked += 1
+								continue
+							}
 							const admission = yield* Effect.mapError(admitModelCall, (refused) =>
 								WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
 							)
+							const marker = `${params.runId}/${request}`
+							// an erased run takes no claim
+							if (
+								(yield* runStub.claimDispatch(marker)) ||
+								!(yield* runStub.isDispatchClaimed(marker))
+							) {
+								asked += 1
+								return { request, admission }
+							}
+						}
+					})
+					const complete = (prompt: string) =>
+						Effect.gen(function* () {
+							const { request, admission } = yield* admitRequest
 							const outcome = yield* Effect.exit(
 								withRuntime(
 									model.complete({
@@ -99,7 +123,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 									}),
 								),
 							)
-							yield* recordModelCall(`${step}/${yield* nextUuid()}`, node.model, admission, outcome)
+							yield* recordModelCall(request, node.model, admission, outcome)
 							const done = yield* Effect.mapError(outcome, ({ usage: _billed, ...refused }) =>
 								WorkflowModelRefused.make(refused),
 							)
@@ -136,6 +160,9 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 								unrecoverable: false,
 							}),
 						)
+					}
+					if (yield* countLostRequest(step, request.model)) {
+						return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
 					}
 					const admission = yield* Effect.mapError(admitModelCall, (refused) =>
 						WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
@@ -389,14 +416,31 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 					// The run stages its cursor moves and the Automation keeps them only if the run
 					// does not fail, so a failed run leaves the same Sessions for the next one.
 					const cursorRun = automations.forRun(params.rootRunId)
-					const staged =
+					const patchCursorRun = (change: (current: StoredRunPosition) => StoredRunPosition) =>
+						Effect.flatMap(cursorRun.getDetails(), ({ position_json }) =>
+							cursorRun.patchDetails({
+								position_json: JSON.stringify(change(parseRunPosition(position_json))),
+							}),
+						)
+					const cursorVisit = `${params.runId}/${
+						graph.nodes[nodeId]?.type === "each" ? step.slice(0, step.lastIndexOf("/")) : step
+					}`
+					const begun = cursorVisits.has(`${cursorVisit} ${cursorKey}`)
+					cursorVisits.add(`${cursorVisit} ${cursorKey}`)
+					const stagedPosition =
 						cursorKey === null
 							? undefined
-							: parseRunPosition((yield* cursorRun.getDetails()).position_json).session_cursors?.[
-									cursorKey
-								]
+							: parseRunPosition((yield* cursorRun.getDetails()).position_json)
+					const start =
+						cursorKey === null ? undefined : stagedPosition?.session_cursor_starts?.[cursorKey]
+					const takenUpAgain = !begun && start?.step === cursorVisit
+					const staged = takenUpAgain
+						? (start.position ?? undefined)
+						: cursorKey === null
+							? undefined
+							: stagedPosition?.session_cursors?.[cursorKey]
 					const rawPosition =
-						cursorKey === null || staged !== undefined
+						cursorKey === null || takenUpAgain || staged !== undefined
 							? null
 							: yield* autoStub.getSessionCursor(cursorKey)
 					const previousPosition: AutomationSessionPosition | undefined =
@@ -404,6 +448,19 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 						(rawPosition === null || rawPosition === ""
 							? undefined
 							: Option.getOrUndefined(decodeSessionPositionJson(rawPosition)))
+					// A read that fails this time must not leave the cursor where the cut one moved it.
+					if (cursorKey !== null && takenUpAgain) {
+						yield* patchCursorRun((current) => {
+							const { [cursorKey]: _moved, ...others } = current.session_cursors ?? {}
+							return {
+								...current,
+								session_cursors: {
+									...others,
+									...(previousPosition === undefined ? {} : { [cursorKey]: previousPosition }),
+								},
+							}
+						})
+					}
 					const execute = withRuntime(
 						resources.execute({
 							workspace_id: params.workspaceId,
@@ -439,13 +496,16 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 					}
 					if (cursorKey !== null && res.position !== undefined) {
 						const moved = res.position
-						const current = parseRunPosition((yield* cursorRun.getDetails()).position_json)
-						yield* cursorRun.patchDetails({
-							position_json: JSON.stringify({
-								...current,
-								session_cursors: { ...current.session_cursors, [cursorKey]: moved },
-							} satisfies StoredRunPosition),
-						})
+						yield* patchCursorRun((current) => ({
+							...current,
+							session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+							session_cursor_starts: {
+								...current.session_cursor_starts,
+								...(begun && start?.step === cursorVisit
+									? {}
+									: { [cursorKey]: { step: cursorVisit, position: previousPosition ?? null } }),
+							},
+						}))
 					}
 					if (outputStorage === undefined) {
 						return { exit: res.exit, output: res.output }

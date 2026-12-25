@@ -478,7 +478,7 @@ describe("checkfu deploy", () => {
 				spawn: fakeAlchemy(calls),
 			})
 			expect(result.exitCode, result.errorMessage).toBe(0)
-			expect(result.stderr).toContain("Add a model provider credential under Vaults")
+			expect(result.stderr).toContain("Add a model provider credential under Models")
 			expect(calls.some((args) => args[0] === "deploy")).toBe(true)
 		}),
 	)

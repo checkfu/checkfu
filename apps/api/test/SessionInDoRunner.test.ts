@@ -938,6 +938,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 								"UPDATE session_meta SET state_json = json_set(state_json, '$.status', 'idle', '$.activeRunId', NULL, '$.lastStopReason', 'budget_reached')",
 							)
 							sql.exec("DELETE FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
+							sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
 							sql.exec("UPDATE schema_meta SET schema_version = 25")
 							armedAt = null
 						} else {
@@ -1207,6 +1208,175 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				}
 			}
 			expect(at).toBeGreaterThan(2)
+			expect(wrong).toEqual([])
+		},
+		60_000,
+	)
+
+	it.each(["running", "waiting for an answer", "over at the retry"] as const)(
+		"stops only the turn an interrupt was sent for, wherever the object dies and it is sent again (%s)",
+		async (kind) => {
+			const runKilledAt = async (at: number) => {
+				const db = new DatabaseSync(":memory:")
+				let clockMs = 1_700_950_000_000
+				let armedAt: number | null = null
+				const now = () => clockMs
+				const tenantMem = makeTenantClientMemory(now)
+				const repoMem = makeRepoClientMemory(now)
+				const sessionId = SessionId.make("sesn_interrupt_again")
+				const killed = killedAtWrite(db, at)
+				const startedTurns: Array<number> = []
+				const stoppedTurns: Array<number> = []
+				const open = (sql: DoSql, restarted: boolean) => {
+					const stop = Latch.makeUnsafe(restarted && kind === "over at the retry")
+					const controller = makeSessionObjectController({
+						sql,
+						alarmPlatform: {
+							getAlarm: () => armedAt,
+							setAlarm: (dueAt) => {
+								armedAt = dueAt
+							},
+							deleteAlarm: () => {
+								armedAt = null
+							},
+						},
+						now,
+						tenants: tenantMem.service,
+						repos: repoMem.service,
+						harness: {
+							...makeStubHarness(() => Effect.never),
+							interrupt: ({ turn }) =>
+								Effect.andThen(
+									Effect.sync(() => stoppedTurns.push(turn)),
+									stop.open,
+								),
+							runTurn: ({ turn }) =>
+								Effect.gen(function* () {
+									startedTurns.push(turn)
+									if (turn > 1) {
+										return yield* Effect.never
+									}
+									if (kind !== "waiting for an answer") {
+										yield* stop.await
+										return makeReply("First answer")
+									}
+									controller.store.putToolConfirmation({
+										id: toolConfirmationId(sessionId, "call_1"),
+										turn: 1,
+										tool_use_id: "call_1",
+										tool_name: "deploy",
+										input_json: "{}",
+										kind: "confirmation",
+									})
+									return yield* Effect.fail({
+										_tag: "TurnPaused" as const,
+										model_usage: { ...emptyTokenCounts, input_tokens: 5, output_tokens: 3 },
+									})
+								}),
+						},
+					})
+					return controller
+				}
+				let object = open(killed.sql, false)
+				const rpc = makeSimulatedDoRpcClient(() => object)
+				try {
+					return await Effect.runPromise(
+						Effect.gen(function* () {
+							const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+							const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+							const interrupt = Effect.suspend(() =>
+								runner.sendUserInterrupt({ ...ids, event_id: "evt_stop" }),
+							)
+							const until = (done: () => boolean) =>
+								Effect.gen(function* () {
+									for (let n = 0; n < 200 && !done(); n += 1) {
+										yield* Effect.sleep("2 millis")
+									}
+								})
+							const status = () => object.store.getState().status
+							const tickUntilIdle = Effect.gen(function* () {
+								for (let tick = 0; tick < 8 && status() !== "idle"; tick += 1) {
+									clockMs += RECOVERY_TICK_INTERVAL_MS
+									if (armedAt !== null) {
+										armedAt = null
+										yield* Effect.promise(() => object.fireAlarm(clockMs))
+									}
+									yield* Effect.sleep("5 millis")
+								}
+							})
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							yield* runner.sendUserMessage({ ...ids, text: "one" })
+							yield* until(() =>
+								kind === "waiting for an answer" ? status() === "paused" : startedTurns.length > 0,
+							)
+
+							killed.arm()
+							yield* Effect.exit(interrupt)
+							// The step is over when the object has died or writes nothing more.
+							for (let quiet = 0, seen = -1; quiet < 15; quiet += 1) {
+								if (seen !== killed.writes()) {
+									seen = killed.writes()
+									quiet = 0
+								}
+								yield* Effect.sleep("2 millis")
+							}
+							const died = killed.disarm()
+							if (died) {
+								object = open(makeNodeDoSql(db), true)
+								clockMs += RECOVERY_TICK_INTERVAL_MS
+								yield* Effect.promise(() => object.resume(clockMs))
+							}
+							if (kind !== "over at the retry") {
+								expect((yield* interrupt).status).toBe("ok")
+							}
+							yield* tickUntilIdle
+							const { data } = yield* object.listEvents({ limit: 100, order: "asc" })
+							// One that was cut before it was stored is new when it is sent again, and stops the turn that runs then.
+							const stored = data.some((row) => row.type === "user.interrupt")
+							const lastStop = data
+								.filter((row) => row.type === "session.status_idle")
+								.map(
+									(row) =>
+										JSON.parse(row.payloadJson) as {
+											readonly stop_reason: { readonly type: string }
+										},
+								)
+								.at(-1)?.stop_reason.type
+
+							yield* runner.sendUserMessage({ ...ids, text: "two" })
+							yield* until(() => startedTurns.includes(2))
+							expect((yield* interrupt).status).toBe("ok")
+							yield* Effect.sleep("5 millis")
+							const { turn } = object.store.getState()
+							return {
+								died,
+								outcome: {
+									firstStopped: kind === "over at the retry" || lastStop === "interrupted",
+									next: { turn, asExpected: stoppedTurns.includes(2) === !stored },
+								},
+							}
+						}).pipe(Effect.scoped),
+					)
+				} finally {
+					db.close()
+					tenantMem.close()
+					repoMem.close()
+				}
+			}
+			const expected = {
+				firstStopped: true,
+				next: { turn: 2, asExpected: true },
+			}
+			const wrong: Array<unknown> = []
+			let at = 1
+			for (let died = true; died; at += 1) {
+				const run = await runKilledAt(at)
+				died = run.died
+				if (JSON.stringify(run.outcome) !== JSON.stringify(expected)) {
+					wrong.push({ at, ...run })
+				}
+			}
+			expect(at).toBeGreaterThan(4)
 			expect(wrong).toEqual([])
 		},
 		60_000,
@@ -2696,78 +2866,81 @@ describe("Messages scheduled for later", () => {
 			}
 		},
 	)
-	it("ends a turn waiting on a confirmation when a scheduled message comes due, and starts the message's turn", async () => {
+	it("starts a repeating message's turn at each of its times, across restarts and a cut send, until it is cancelled", async () => {
 		const db = new DatabaseSync(":memory:")
-		let clockMs = 1_700_950_000_000
+		let clockMs = Date.parse("2026-03-07T20:00:00Z")
 		const tenantMem = makeTenantClientMemory(() => clockMs)
 		const repoMem = makeRepoClientMemory(() => clockMs)
-		const sessionId = SessionId.make("sesn_in_do_scheduled_paused")
+		const sessionId = SessionId.make("sesn_in_do_repeating")
 		const asked: Array<string> = []
-		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
-			sql: makeNodeDoSql(db),
-			alarmPlatform: NOOP_ALARM,
-			now: () => clockMs,
-			tenants: tenantMem.service,
-			repos: repoMem.service,
-			harness: {
-				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
-				runTurn: (args) =>
-					Effect.gen(function* () {
-						asked.push(args.input.join(" | "))
-						if (args.turn > 1) {
-							return makeReply("stretching")
-						}
-						yield* controller.putToolConfirmation({
-							id: toolConfirmationId(sessionId, "call_1"),
-							turn: args.turn,
-							tool_use_id: "call_1",
-							tool_name: "deploy",
-							input_json: "{}",
-							kind: "confirmation",
-							expires_at: clockMs + 3_600_000,
-						})
-						return yield* Effect.fail({
-							_tag: "TurnPaused" as const,
-							model_usage: { input_tokens: 0, output_tokens: 0 },
-						})
+		const build = () =>
+			makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness((args) =>
+					Effect.sync(() => {
+						asked.push(`${args.turn} ${args.input.join(" | ")}`)
+						return makeReply("done")
 					}),
-			},
-		})
+				),
+			})
+		let controller = build()
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const scope = yield* Scope.make()
 					const rpc = makeSimulatedDoRpcClient(() => controller)
 					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					const wakeAt = (at: string) =>
+						Effect.gen(function* () {
+							clockMs = Date.parse(at)
+							controller = build()
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						})
+					const next = Effect.suspend(() => controller.listScheduledInputs()).pipe(
+						Effect.map((rows) =>
+							rows.map(({ scheduledFor }) => new Date(scheduledFor).toISOString()),
+						),
+					)
 					try {
 						yield* runner.openSession(makeOpenSessionInput(sessionId))
-						yield* runner.sendUserMessage({
-							session_id: sessionId,
-							workspace_id: WORKSPACE_ID,
-							text: "deploy",
+						// Nine in New York, on the day its clocks go forward.
+						yield* controller.scheduleUserMessage({
+							input_id: "evt_plan",
+							text: "plan",
+							blocks: [{ type: "text", text: "plan" }],
+							images: [],
+							scheduled_for_ms: Date.parse("2026-03-08T13:00:00Z"),
+							repeat: { expression: "0 9 * * *", timezone: "America/New_York" },
 						})
+						yield* wakeAt("2026-03-08T13:00:00Z")
 						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
-						expect((yield* controller.getState()).status).toBe("paused")
-						const due = clockMs + 15_000
-						expect(
-							yield* controller.scheduleUserMessage({
-								input_id: "evt_reminder",
-								text: "Remind me to stretch.",
-								blocks: [{ type: "text", text: "Remind me to stretch." }],
-								images: [],
-								scheduled_for_ms: due,
-							}),
-						).toEqual({ status: "scheduled", turn: 2 })
+						expect(asked).toEqual(["1 plan"])
 
-						clockMs = due
-						yield* Effect.promise(() => controller.fireAlarm(clockMs))
-						const settled = yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
-						expect(settled.snapshot?.status).toBe("idle")
-						expect(asked).toEqual(["deploy", "Remind me to stretch."])
-						expect(
-							(yield* controller.getToolConfirmation(toolConfirmationId(sessionId, "call_1")))
-								?.status,
-						).not.toBe("pending")
+						// Three times are missed.
+						yield* wakeAt("2026-03-11T14:00:00Z")
+						yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+						expect(asked).toEqual(["1 plan", "2 plan"])
+
+						// The object dies between the send and everything after it.
+						controller.store.releaseScheduledInput("evt_plan", Date.parse("2026-03-12T13:00:00Z"))
+						yield* wakeAt("2026-03-12T13:00:00Z")
+						yield* runner.waitForTurnSettlement(sessionId, 3, "2 seconds")
+						expect(asked).toEqual(["1 plan", "2 plan", "3 plan"])
+						expect(yield* next).toEqual(["2026-03-13T13:00:00.000Z"])
+
+						expect(yield* controller.cancelPendingInput("evt_plan")).toEqual({
+							type: "unscheduled",
+						})
+						yield* wakeAt("2026-03-13T13:00:00Z")
+						expect(asked).toHaveLength(3)
+						expect((yield* controller.getState()).turn).toBe(3)
 					} finally {
 						yield* Scope.close(scope, Exit.void)
 					}
@@ -2778,6 +2951,413 @@ describe("Messages scheduled for later", () => {
 			tenantMem.close()
 			repoMem.close()
 		}
+	})
+
+	it.each([
+		["scheduled", false],
+		["scheduled", true],
+		["repeating", false],
+		["repeating", true],
+	] as const)(
+		"ends a turn waiting on a confirmation when a %s message comes due, and starts the message's turn (cut after the send: %s)",
+		async (kind, cut) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_950_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_scheduled_paused")
+			const asked: Array<string> = []
+			const controller: ReturnType<typeof makeSessionObjectController> =
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					alarmPlatform: NOOP_ALARM,
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: {
+						...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+						runTurn: (args) =>
+							Effect.gen(function* () {
+								asked.push(args.input.join(" | "))
+								if (args.turn > 1) {
+									return makeReply("stretching")
+								}
+								yield* controller.putToolConfirmation({
+									id: toolConfirmationId(sessionId, "call_1"),
+									turn: args.turn,
+									tool_use_id: "call_1",
+									tool_name: "deploy",
+									input_json: "{}",
+									kind: "confirmation",
+									expires_at: clockMs + 3_600_000,
+								})
+								return yield* Effect.fail({
+									_tag: "TurnPaused" as const,
+									model_usage: { input_tokens: 0, output_tokens: 0 },
+								})
+							}),
+					},
+				})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							yield* runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text: "deploy",
+							})
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							expect((yield* controller.getState()).status).toBe("paused")
+							const due = clockMs + 15_000
+							expect(
+								yield* controller.scheduleUserMessage({
+									input_id: "evt_reminder",
+									text: "Remind me to stretch.",
+									blocks: [{ type: "text", text: "Remind me to stretch." }],
+									images: [],
+									scheduled_for_ms: due,
+									...(kind === "repeating"
+										? { repeat: { expression: "0 * * * *", timezone: "UTC" } }
+										: {}),
+								}),
+							).toEqual({ status: "scheduled", turn: 2 })
+
+							clockMs = due
+							if (cut) {
+								expect(controller.store.releaseScheduledInput("evt_reminder", due)).not.toBeNull()
+							}
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							const settled = yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+							expect(settled.snapshot?.status).toBe("idle")
+							expect(asked).toEqual(["deploy", "Remind me to stretch."])
+							expect(
+								(yield* controller.getToolConfirmation(toolConfirmationId(sessionId, "call_1")))
+									?.status,
+							).not.toBe("pending")
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
+	describe("messages that wait in a workspace that starts no turn", () => {
+		const text = "The one that waits."
+		const makeWorld = (sessionIds: ReadonlyArray<SessionId>) => {
+			let clockMs = Date.now()
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const databases = new Map(
+				sessionIds.map((id) => [id as string, new DatabaseSync(":memory:")]),
+			)
+			const finish = Latch.makeUnsafe(true)
+			const asked: Array<string> = []
+			let reachable = true
+			const tenants: typeof tenantMem.service = {
+				...tenantMem.service,
+				workspaceAdmission: (id) =>
+					Effect.suspend(() =>
+						reachable
+							? tenantMem.service.workspaceAdmission(id)
+							: Effect.die(new Error("The workspace does not answer.")),
+					),
+			}
+			const open = (id: string) => {
+				const db = databases.get(id)
+				if (db === undefined) {
+					throw new Error(`No session ${id}`)
+				}
+				return makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					alarmPlatform: NOOP_ALARM,
+					now: () => clockMs,
+					tenants,
+					repos: repoMem.service,
+					harness: {
+						...makeStubHarness((args) =>
+							Effect.gen(function* () {
+								asked.push(args.input.join(" | "))
+								yield* finish.await
+								return makeReply("done")
+							}),
+						),
+						interrupt: () => Effect.asVoid(finish.open),
+					},
+				})
+			}
+			const objects = new Map(sessionIds.map((id) => [id as string, open(id)]))
+			const object = (id: string) => {
+				const found = objects.get(id)
+				if (found === undefined) {
+					throw new Error(`No session ${id}`)
+				}
+				return found
+			}
+			const update = (
+				change: Partial<Parameters<typeof tenantMem.service.directory.updateWorkspace>[0]>,
+			) =>
+				tenantMem.service.directory.updateWorkspace({
+					id: WORKSPACE_ID,
+					name: null,
+					description: null,
+					metadata_json: null,
+					...change,
+				})
+			return {
+				asked,
+				finish,
+				object,
+				rpc: makeSimulatedDoRpcClient(object),
+				repoLayer: repoMem.layer,
+				now: () => clockMs,
+				restart: (id: string) => objects.set(id, open(id)),
+				createWorkspace: tenantMem.service.directory.createWorkspace({
+					id: WORKSPACE_ID,
+					name: "Waiting",
+					description: "",
+					metadata_json: "{}",
+				}),
+				update,
+				pause: (paused: boolean) => update({ admission: { paused, reason: "" } }),
+				erase: tenantMem.service.directory.beginWorkspaceErasure(WORKSPACE_ID),
+				setReachable: (next: boolean) => {
+					reachable = next
+				},
+				skip: (ms: number) => {
+					clockMs += ms
+				},
+				/** Two recovery ticks for every session, so whatever may start has started. */
+				tick: Effect.gen(function* () {
+					for (let n = 0; n < 2; n++) {
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						for (const id of sessionIds) {
+							yield* Effect.promise(() => object(id).fireAlarm(clockMs))
+						}
+					}
+				}),
+				close: () => {
+					tenantMem.close()
+					repoMem.close()
+					for (const db of databases.values()) {
+						db.close()
+					}
+				},
+			}
+		}
+		const messageDue = (id: string, scheduled_for_ms: number) => ({
+			input_id: `evt_${id}`,
+			text,
+			blocks: [{ type: "text" as const, text }],
+			images: [],
+			scheduled_for_ms,
+		})
+
+		const sessionId = SessionId.make("sesn_in_do_waits")
+		const at = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+
+		it.each([
+			"behind a turn",
+			"behind a stopped turn",
+			"scheduled",
+			"repeating",
+			"an ended process",
+		] as const)(
+			"keeps a message waiting while the workspace is paused and runs it once after that: %s",
+			async (kind) => {
+				const world = makeWorld([sessionId])
+				try {
+					await Effect.runPromise(
+						Effect.gen(function* () {
+							const runner = yield* buildRemoteRunner(
+								world.rpc.layer,
+								world.repoLayer,
+								yield* Effect.scope,
+							)
+							yield* world.createWorkspace
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							const behind = kind === "behind a turn" || kind === "behind a stopped turn"
+							if (behind) {
+								yield* world.finish.close
+							}
+							yield* runner.sendUserMessage({ ...at, text: "first" })
+							if (behind) {
+								expect(yield* runner.sendUserMessage({ ...at, text })).toMatchObject({
+									status: "ok",
+									started: false,
+								})
+								yield* world.pause(true)
+								yield* kind === "behind a turn" ? world.finish.open : runner.sendUserInterrupt(at)
+							}
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							if (!behind) {
+								yield* world.pause(true)
+								yield* kind === "an ended process"
+									? world.object(sessionId).wakeForProcess({ input_id: "evt_ended", turn: 1, text })
+									: world.object(sessionId).scheduleUserMessage({
+											...messageDue("later", world.now() + 1000),
+											...(kind === "repeating"
+												? {
+														repeat: {
+															expression: `${(DateTime.getPartUtc(DateTime.makeUnsafe(world.now()), "minute") + 30) % 60} * * * *`,
+															timezone: "UTC",
+														},
+													}
+												: {}),
+										})
+							}
+
+							// A repeating message is due three times.
+							for (let hour = 0; hour < 3; hour++) {
+								yield* world.tick
+								world.skip(kind === "repeating" && hour < 2 ? 3_600_000 : 0)
+							}
+							expect(yield* world.object(sessionId).getState()).toMatchObject({
+								status: "idle",
+								turn: 1,
+							})
+							expect(yield* world.object(sessionId).countPendingInputs()).toBe(1)
+
+							yield* world.pause(false)
+							yield* world.tick
+							yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+							yield* world.tick
+							expect(yield* world.object(sessionId).getState()).toMatchObject({
+								status: "idle",
+								turn: 2,
+							})
+							expect(world.asked).toEqual(["first", text])
+						}).pipe(Effect.scoped),
+					)
+				} finally {
+					world.close()
+				}
+			},
+		)
+
+		it.each([
+			["runs a message that was waiting when its session object restarted once", true],
+			["starts no message that was waiting when the deletion of its workspace began", false],
+		] as const)("%s", async (_title, restarts) => {
+			const world = makeWorld([sessionId])
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(
+							world.rpc.layer,
+							world.repoLayer,
+							yield* Effect.scope,
+						)
+						yield* world.createWorkspace
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						const before = world.object(sessionId)
+						yield* before.scheduleUserMessage(messageDue("due", world.now() + 1))
+						yield* Effect.promise(() => before.fireAlarm(world.now() + 1))
+						expect(yield* before.countPendingInputs()).toBe(1)
+						if (restarts) {
+							world.restart(sessionId)
+						} else {
+							expect(yield* world.erase).toMatchObject({ ok: true })
+						}
+						yield* world.tick
+						if (restarts) {
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							yield* world.tick
+						}
+						expect(world.asked).toEqual(restarts ? [text] : [])
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				world.close()
+			}
+		})
+
+		it("starts a waiting message on the next tick after a long time in which its workspace did not answer", async () => {
+			const world = makeWorld([sessionId])
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(
+							world.rpc.layer,
+							world.repoLayer,
+							yield* Effect.scope,
+						)
+						yield* world.createWorkspace
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* world
+							.object(sessionId)
+							.scheduleUserMessage(messageDue("later", world.now() + 1000))
+						world.setReachable(false)
+						for (let n = 0; n < 5; n++) {
+							yield* world.tick
+						}
+						expect(world.asked).toEqual([])
+						expect(yield* world.object(sessionId).countPendingInputs()).toBe(1)
+
+						world.setReachable(true)
+						yield* world.tick
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(world.asked).toEqual([text])
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				world.close()
+			}
+		})
+
+		it("starts no more sessions than the workspace runs at once after the pause, and loses no message", async () => {
+			const ids = [SessionId.make("sesn_in_do_waits_a"), SessionId.make("sesn_in_do_waits_b")]
+			const world = makeWorld(ids)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(
+							world.rpc.layer,
+							world.repoLayer,
+							yield* Effect.scope,
+						)
+						yield* world.createWorkspace
+						yield* world.update({ limits: { max_running_sessions: 1 } })
+						for (const id of ids) {
+							yield* runner.openSession(makeOpenSessionInput(id))
+							yield* world.object(id).scheduleUserMessage(messageDue(id, world.now() + 1000))
+						}
+						yield* world.pause(true)
+						yield* world.tick
+						expect(world.asked).toEqual([])
+
+						yield* world.finish.close
+						yield* world.pause(false)
+						yield* world.tick
+						const statuses = Effect.forEach(ids, (id) =>
+							Effect.map(world.object(id).getState(), ({ status }) => status),
+						)
+						expect(yield* statuses).toEqual(["running", "idle"])
+						expect(yield* world.object(ids[1] ?? "").countPendingInputs()).toBe(1)
+
+						yield* world.finish.open
+						yield* runner.waitForTurnSettlement(ids[0] ?? "", 1, "2 seconds")
+						yield* world.tick
+						yield* runner.waitForTurnSettlement(ids[1] ?? "", 1, "2 seconds")
+						yield* world.tick
+						expect(yield* statuses).toEqual(["idle", "idle"])
+						expect(world.asked).toEqual([text, text])
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				world.close()
+			}
+		})
 	})
 
 	it("lets word of an ended process wait for a paused turn, and ends the turn it starts over the spend limit before the agent runs", async () => {

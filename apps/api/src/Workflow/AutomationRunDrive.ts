@@ -1,3 +1,6 @@
+import { parseRunTrigger, parseRunPosition, parseRunProgress } from "./AutomationRunRecords.ts"
+import * as Exit from "effect/Exit"
+import * as Cause from "effect/Cause"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { WorkflowOutputRefused } from "@checkfu/domain/Automation"
 import type {
@@ -11,19 +14,14 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type * as Result from "effect/Result"
-import type * as Schema from "effect/Schema"
+import * as Schema from "effect/Schema"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
 	AutomationRunDetailsRecord,
 } from "./AutomationStore.ts"
-import { parseRunPosition, parseRunProgress } from "./AutomationRunRecords.ts"
-import type {
-	StoredRunRecoverySource,
-	StoredRunTrigger,
-	StoredRunPosition,
-} from "./AutomationRunRecords.ts"
+import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords.ts"
 
 const utf8 = new TextEncoder()
 
@@ -48,6 +46,34 @@ const WAIT_RESOLUTIONS = new Set<string>([
 export const isWaitResolution = (value: unknown): value is WaitResolution =>
 	typeof value === "string" && WAIT_RESOLUTIONS.has(value)
 
+const OUTPUT_ERASED = "workflow_output_erased"
+/** Why a run failed whose step output could not be read, however often it was tried. */
+export const outputUnread = (node: string) => ({
+	type: "workflow_output_unavailable",
+	message: `The stored output of step "${node}" could not be read.`,
+})
+/** Why a run failed that needed a step output which is no longer stored. */
+export const outputErased = (node: string) => ({
+	type: OUTPUT_ERASED,
+	message: `The stored output of step "${node}" was erased or is no longer kept.`,
+})
+
+/** A finished step's output that a drive needs and did not get. */
+export const StepOutputMissing = Schema.TaggedStruct("StepOutputMissing", {
+	node: Schema.String,
+	erased: Schema.Boolean,
+})
+
+/** A finished branch of a resumed run, with the branch run it was done in. */
+export interface ReusedBranch {
+	readonly output: Schema.Json
+	readonly branch_id?: string
+}
+
+/** Whether its fork has given a branch its inputs: they are stored together with its deadline. */
+export const isBranchSetUp = (position: StoredRunPosition): boolean =>
+	position.execution_deadline !== undefined
+
 /** What starts or goes on with one drive of a run: the run as stored, and the result it waited for. */
 export interface ExecuteGraphRunParams {
 	readonly runId: string
@@ -65,10 +91,7 @@ export interface ExecuteGraphRunParams {
 	/** Every step of the run is recorded, and only its outcome is left to settle. */
 	readonly ended?: boolean
 	readonly branchStart?: string
-	readonly inheritedInputs?: ReadonlyArray<AutomationRunStep>
-	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 	readonly recoverySourceRunId?: string
-	readonly recoveryBranchLeaf?: NonNullable<StoredRunRecoverySource["branch"]>
 	readonly resumedWait?: {
 		readonly waitId: string
 		readonly node: string
@@ -109,7 +132,7 @@ export interface ExecuteGraphRunParams {
 		readonly node: string
 		readonly visit: number
 		readonly startedAt: number
-		readonly reusedBranches?: Readonly<Record<string, Schema.Json>>
+		readonly reusedBranches?: Readonly<Record<string, ReusedBranch>>
 		readonly branches: ReadonlyArray<{
 			readonly name: string
 			readonly result: Result.Result<
@@ -133,13 +156,25 @@ interface DriveProgress {
 	consumedResumedParallel: boolean
 	/** walkGraph asks resumeStepStartedAt once per node, just before the node runs its action. */
 	currentStep: { readonly node: string; readonly visit: number } | undefined
+	/** The failed branches of the fork this run resumes, each with the steps it took. */
+	sourceFork:
+		| {
+				readonly key: string
+				readonly failed: Map<
+					string,
+					{ readonly run_id: string; readonly steps: ReadonlyArray<AutomationRunStep> }
+				>
+		  }
+		| undefined
 }
 
 /** Reads what earlier drives recorded of a run, and holds what this drive adds to it. */
 export const makeOpenDrive = ({
+	automations,
 	withRuntime,
 	outputsOpt,
 }: {
+	readonly automations: AutomationClientService
 	readonly withRuntime: <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => Effect.Effect<A, E>
 	readonly outputsOpt: Option.Option<WorkflowOutputs["Service"]>
 }) => {
@@ -185,8 +220,8 @@ export const makeOpenDrive = ({
 						stored === null
 							? Effect.fail(
 									WorkflowOutputRefused.make({
-										error_type: "workflow_output_unavailable",
-										message: "The stored workflow output is unavailable.",
+										error_type: OUTPUT_ERASED,
+										message: "The stored workflow output is no longer kept.",
 										unrecoverable: false,
 									}),
 								)
@@ -210,7 +245,7 @@ export const makeOpenDrive = ({
 	}) {
 		const existingProgress = parseRunProgress(existingDetails.progress_json)
 		const recordedSteps: Array<AutomationRunStep> = [...existingProgress.steps]
-		const persistedInheritedSteps = params.inheritedInputs ?? existingProgress.inherited_steps
+		const persistedInheritedSteps = existingProgress.inherited_steps
 		const recordedBranchSteps = new Map<string, ReadonlyArray<AutomationRunStep>>([
 			...Object.entries(existingProgress.branch_steps ?? {}),
 			...Object.entries(params.resumedBranchSteps ?? {}),
@@ -221,47 +256,76 @@ export const makeOpenDrive = ({
 			params.rootRunId,
 			params.isInlineBranch ? params.runId : undefined,
 		)
-		// A recovery run carries the steps before its recovery point, whose outputs the source run stored.
-		const recoverySource =
-			params.trigger.recovery === undefined
-				? undefined
-				: makeOutputStorage(params.workspaceId, params.automationId, params.trigger.recovery.run_id)
+		// A resumed run carries the steps finished before it, whose outputs earlier runs stored.
+		const earlierStorages = yield* Effect.cached(
+			Effect.gen(function* () {
+				const storages: Array<NonNullable<typeof outputStorage>> = []
+				let source = params.trigger.recovery?.run_id
+				while (source !== undefined) {
+					const storage = makeOutputStorage(params.workspaceId, params.automationId, source)
+					if (storage !== undefined) {
+						storages.push(storage)
+					}
+					const meta = yield* automations.forRun(source).getRun()
+					source = meta === null ? undefined : parseRunTrigger(meta.triggerJson)?.recovery?.run_id
+				}
+				return storages
+			}),
+		)
 		const hydrateSteps = (
 			stepsToHydrate: ReadonlyArray<AutomationRunStep>,
-		): Effect.Effect<ReadonlyArray<AutomationRunStep>> => {
+		): Effect.Effect<ReadonlyArray<AutomationRunStep>, typeof StepOutputMissing.Type> => {
 			if (outputStorage === undefined || stepsToHydrate.length === 0) {
 				return Effect.succeed(stepsToHydrate)
 			}
-			return Effect.forEach(stepsToHydrate, (step) => {
-				const stored = step.stored_output
-				if (stored === undefined || step.output !== undefined) {
-					return Effect.succeed(step)
-				}
-				const own = outputStorage.restore({ stored_output: stored })
-				return (
-					recoverySource === undefined
-						? own
-						: own.pipe(Effect.catch(() => recoverySource.restore({ stored_output: stored })))
-				).pipe(
-					Effect.map((restored): AutomationRunStep => ({ ...step, output: restored.output })),
-					Effect.orElseSucceed(() => step),
-				)
-			})
+			return Effect.forEach(stepsToHydrate, (step) =>
+				Effect.gen(function* () {
+					const { stored_output } = step
+					if (stored_output === undefined || step.output !== undefined) {
+						return step
+					}
+					let erased = true
+					for (const storages of [Effect.succeed([outputStorage]), earlierStorages]) {
+						for (const storage of yield* storages) {
+							const read = yield* Effect.exit(storage.restore({ stored_output }))
+							if (Exit.isSuccess(read)) {
+								return { ...step, output: read.value.output }
+							}
+							if (Cause.hasInterrupts(read.cause)) {
+								return yield* Effect.interrupt
+							}
+							const refused = Option.getOrUndefined(Cause.findErrorOption(read.cause))
+							if (refused?.error_type !== OUTPUT_ERASED) {
+								erased = false
+								yield* Effect.logWarning(
+									"Step output not read",
+									params.runId,
+									step.node,
+									read.cause,
+								)
+							}
+						}
+					}
+					// kept without its output: the run fails only at a step that reads it
+					return erased
+						? step
+						: yield* Effect.fail(StepOutputMissing.make({ node: step.node, erased: false }))
+				}),
+			)
 		}
 		const hydratedRecordedSteps = yield* hydrateSteps(recordedSteps)
 		const hydratedInheritedSteps =
 			persistedInheritedSteps === undefined
 				? undefined
 				: yield* hydrateSteps(persistedInheritedSteps)
-		const effectivePriorSteps =
-			recordedSteps.length > 0
-				? hydratedRecordedSteps
-				: params.priorSteps === undefined
-					? undefined
-					: yield* hydrateSteps(params.priorSteps)
+		// Every drive counts visits and the step limit from all the steps the run has behind it.
+		// A branch counts its own alone; what it inherited are its parent's.
+		const effectivePriorSteps = params.isInlineBranch
+			? hydratedRecordedSteps
+			: [...(hydratedInheritedSteps ?? []), ...hydratedRecordedSteps]
 		const stepPositionOffset = recordedSteps.length
 		const progress: DriveProgress = {
-			totalStepsBudget: Math.max(recordedSteps.length, params.priorSteps?.length ?? 0),
+			totalStepsBudget: effectivePriorSteps.length,
 			anyStoredOutputs: recordedSteps.some((step) => step.stored_output !== undefined),
 			parkedForWait: false,
 			consumedResumedWait: false,
@@ -269,6 +333,7 @@ export const makeOpenDrive = ({
 			consumedResumedEach: false,
 			consumedResumedParallel: false,
 			currentStep: undefined,
+			sourceFork: undefined,
 		}
 
 		const checkStopStatus = () =>
@@ -329,8 +394,12 @@ export const makeOpenDrive = ({
 				claimed ? effect : Effect.fail(unconfirmed),
 			)
 
+		// the visits whose cursor this drive has begun to read from: an `each` reads once per item
+		const cursorVisits = new Set<string>()
+
 		return {
 			recordedSteps,
+			cursorVisits,
 			persistedInheritedSteps,
 			recordedBranchSteps,
 			outputStorage,

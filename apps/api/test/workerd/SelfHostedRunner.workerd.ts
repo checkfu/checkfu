@@ -44,6 +44,12 @@ const containers = () =>
 		.stdout.split(/\s+/u)
 		.filter((id) => id !== "")
 
+/** The machine of one session: the runner may hold another session's at the same time. */
+const machineOf = (sessionId: string): string =>
+	spawnSync("docker", ["ps", "-aq", "--filter", `label=checkfu.session=${sessionId}`], {
+		encoding: "utf8",
+	}).stdout.trim()
+
 const docker = (...args: ReadonlyArray<string>) => {
 	const ran = spawnSync("docker", args, { encoding: "utf8" })
 	expect(ran.status, ran.stderr).toBe(0)
@@ -282,15 +288,14 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				await turn(session.id, 1, "Write before the image.", [
 					bash("echo before > /mnt/memory/journal/before.md"),
 				])
-				const [machine = ""] = containers()
-				docker("commit", machine, used)
+				docker("commit", machineOf(session.id), used)
 				await turn(session.id, 2, "Write after the image.", [
 					bash("echo after > /mnt/memory/journal/after.md"),
 				])
 				const saved = { "/before.md": "before\n", "/after.md": "after\n" }
 				expect(await helpers.storedMemories(store.id)).toEqual(saved)
 
-				docker("rm", "-f", machine)
+				docker("rm", "-f", machineOf(session.id))
 				const read = bash("cat /mnt/memory/journal/before.md /mnt/memory/journal/after.md")
 				const replaced = await turn(session.id, 3, "Read the journal.", [read, read])
 				expect(replaced[0]).toContain("machine was replaced")
@@ -349,10 +354,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				expect(outputs.join("\n")).toContain("written")
 				expect(readFileSync(join(out, "report.txt"), "utf8")).toBe("written\n")
 				expect(statSync(join(out, "report.txt")).uid).toBe(process.getuid?.())
-				const machine = () =>
-					spawnSync("docker", ["ps", "-aq", "--filter", `label=checkfu.session=${session.id}`], {
-						encoding: "utf8",
-					}).stdout.trim()
+				const machine = () => machineOf(session.id)
 				const left = machine()
 				expect(left).not.toBe("")
 				const capabilities = spawnSync(

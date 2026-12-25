@@ -506,9 +506,16 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 								version: readRes.success.output.version,
 							}
 						}
+						// another version of the Artifact is another question
+						const criteriaKey = [
+							nodeVisitKey(id, visit),
+							"criteria",
+							attempt,
+							...(artifactMeta === undefined ? [] : [artifactMeta.version]),
+						].join("/")
 						const answer = yield* Effect.result(
 							withRuntime(
-								judgment.askMany({
+								judgment.askMany(criteriaKey, {
 									automation_id: params.automationId,
 									run: params.trigger.run,
 									node: id,

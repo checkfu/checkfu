@@ -751,10 +751,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "automations_unpauseAutomation",
 		title: "Unpause an automation",
-		description: "Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+		description:
+			"Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/unpause",
 		readOnly: false,
+		body: '{ schedule?: { type?: "cron", expression?: string, timezone?: string } | { type: "once", at: string } | null }',
 		idempotent: false,
 		destructive: true,
 	},
@@ -1878,7 +1880,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: true,
 		query:
-			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.message_steered" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.agent_updated" | "session.status_queued" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
+			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.message_steered" | "user.message_requeued" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.agent_updated" | "session.status_queued" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
 		idempotent: true,
 		destructive: false,
 	},
@@ -2093,7 +2095,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: false,
-		body: '{ events: ({ id?: string, type: "user.message", content: ({ type: "text", text: string } | { type: "image", source: { type: "file", file_id: string } | { type: "base64", media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp", data: string } })[], actor?: string, traceparent?: string, while_running?: "queue" | "steer", admission?: "reject" | "queue", scheduled_for?: string } | { id?: string, type: "user.interrupt", actor?: string } | { id?: string, type: "system.message", content: { type: "text", text: string }[] } | { id?: string, type: "user.tool_confirmation", tool_use_id: string, result: "allow" | "deny", deny_message?: string | null, actor?: string } | { id?: string, type: "user.custom_tool_result", custom_tool_use_id: string, content: ({ type: "text", text: string } | { type: "image", source: { type: "file", file_id: string } | { type: "base64", media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp", data: string } })[], is_error?: boolean, actor?: string } | { id?: string, type: "user.answer", question_id: string, selection: string[], text?: string, actor?: string })[] }',
+		body: '{ events: ({ id?: string, type: "user.message", content: ({ type: "text", text: string } | { type: "image", source: { type: "file", file_id: string } | { type: "base64", media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp", data: string } })[], actor?: string, traceparent?: string, while_running?: "queue" | "steer", admission?: "reject" | "queue", scheduled_for?: string, repeat?: { expression: string, timezone: string } } | { id?: string, type: "user.interrupt", actor?: string } | { id?: string, type: "system.message", content: { type: "text", text: string }[] } | { id?: string, type: "user.tool_confirmation", tool_use_id: string, result: "allow" | "deny", deny_message?: string | null, actor?: string } | { id?: string, type: "user.custom_tool_result", custom_tool_use_id: string, content: ({ type: "text", text: string } | { type: "image", source: { type: "file", file_id: string } | { type: "base64", media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp", data: string } })[], is_error?: boolean, actor?: string } | { id?: string, type: "user.answer", question_id: string, selection: string[], text?: string, actor?: string })[] }',
 		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: true,

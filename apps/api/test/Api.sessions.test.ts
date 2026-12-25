@@ -4245,6 +4245,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			},
 			{
 				event: {
+					_tag: "user.message_requeued",
+					requeued_event_id: `sevt_${sessionId}_input_y`,
+					turn: 4,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_29`,
+					seq: 29,
+					type: "user.message_requeued",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					requeued_event_id: `sevt_${sessionId}_input_y`,
+					turn: 4,
+				},
+			},
+			{
+				event: {
 					_tag: "session.agent_updated",
 					from_version: 1,
 					to_version: 2,
@@ -4253,8 +4269,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					],
 				},
 				expectedJson: {
-					id: `sevt_${sessionId}_29`,
-					seq: 29,
+					id: `sevt_${sessionId}_30`,
+					seq: 30,
 					type: "session.agent_updated",
 					created_at: "2026-01-01T00:00:00.000Z",
 					processed_at: "2026-01-01T00:00:00.000Z",

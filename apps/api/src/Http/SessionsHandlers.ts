@@ -64,9 +64,11 @@ import {
 	TurnContext,
 	TurnCost,
 } from "@checkfu/sdk/Schemas"
+import { messageRepeatProblem, upcomingOccurrences } from "@checkfu/domain/Automation"
 import type {
 	SessionAgentOverrides,
 	ContentBlock,
+	MessageRepeat,
 	SessionEventType,
 	TextBlock,
 } from "@checkfu/sdk/Schemas"
@@ -334,6 +336,12 @@ const reusedEventId = reject(409, "Event id was already used for a different eve
 const noProcess = (id: string) =>
 	reject(404, `The session's machine has no background process ${id}.`, { resource_id: id })
 
+const rejectNotWaiting = (sessionId: string, toolUseId: string) =>
+	reject(
+		409,
+		`Call ${toolUseEventId(sessionId, toolUseId)} does not wait for an answer: it was answered, or its turn went on without one. A session's stop_reason.event_ids lists the calls that wait.`,
+	)
+
 const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: number) =>
 	reject(
 		429,
@@ -368,6 +376,7 @@ type PreparedEvent =
 			readonly admission?: Admission
 			/** Epoch milliseconds the message is held until. */
 			readonly scheduled_for?: number
+			readonly repeat?: MessageRepeat
 	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
@@ -450,6 +459,7 @@ const eventFields = (item: PreparedEvent) => {
 				...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 				...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 				...(item.scheduled_for === undefined ? {} : { scheduled_for: item.scheduled_for }),
+				...(item.repeat === undefined ? {} : { repeat: item.repeat }),
 			}
 		case "system.message":
 			return { content: item.content }
@@ -481,6 +491,19 @@ const scheduledTime = Effect.fnUntraced(function* (at: string, index: number) {
 	}
 	return ms
 })
+
+const checkRepeat = (
+	{ repeat, scheduled_for }: { readonly repeat: MessageRepeat; readonly scheduled_for?: string },
+	index: number,
+) => {
+	if (scheduled_for !== undefined) {
+		return reject(400, `events[${index}] sets both scheduled_for and repeat; send one of them.`)
+	}
+	const problem = messageRepeatProblem(repeat.expression, repeat.timezone)
+	return problem === null
+		? Effect.succeed(repeat)
+		: reject(400, `events[${index}].repeat: ${problem}`)
+}
 
 const eventBatchFingerprint = (
 	digest: Digest.Digest["Service"],
@@ -815,6 +838,7 @@ export type DomainSessionEvent = {
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly steered_event_id?: unknown
+	readonly requeued_event_id?: unknown
 	readonly name?: unknown
 	readonly tool_kind?: unknown
 	readonly input?: unknown
@@ -968,6 +992,14 @@ export const serializeSessionEvent = (
 				...base,
 				type,
 				steered_event_id: typeof event.steered_event_id === "string" ? event.steered_event_id : "",
+				turn: typeof event.turn === "number" ? event.turn : 1,
+			}
+		case "user.message_requeued":
+			return {
+				...base,
+				type,
+				requeued_event_id:
+					typeof event.requeued_event_id === "string" ? event.requeued_event_id : "",
 				turn: typeof event.turn === "number" ? event.turn : 1,
 			}
 		case "agent.message":
@@ -1202,6 +1234,14 @@ const storedEventOf = (
 				steered_event_id:
 					typeof parsed.steered_event_id === "string" ? parsed.steered_event_id : "",
 				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+			}
+		case "user.message_requeued":
+			return {
+				...base,
+				type,
+				requeued_event_id:
+					typeof parsed.requeued_event_id === "string" ? parsed.requeued_event_id : "",
+				turn: typeof parsed.turn === "number" ? parsed.turn : row.turn + 1,
 			}
 		case "user.tool_confirmation": {
 			const rawToolUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""
@@ -2505,6 +2545,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
+				if (change._tag === "Compact" && (yield* tenants.workspacePaused(workspaceId))) {
+					return yield* rejectWorkspacePaused(workspaceId)
+				}
 				const result = yield* runner.changeContext({
 					session_id: sessionId,
 					workspace_id: workspaceId,
@@ -3838,15 +3881,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? {}
 								: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd },
 					}
-					const moved =
+					const outcome =
 						movesTo === undefined
 							? undefined
-							: yield* requireMoved(
-									current,
-									yield* moveToVersion(current, movesTo, payload, settings),
-								)
+							: yield* moveToVersion(current, movesTo, payload, settings)
+					const latest =
+						outcome?.type === "superseded" || outcome?.type === "busy"
+							? yield* existing(sessionId)
+							: current
+					// Another request can have made the same move first. Then only the settings are left to change.
+					const moved =
+						outcome === undefined || latest.agent_version === movesTo
+							? undefined
+							: yield* requireMoved(current, outcome)
 					if (moved === undefined) {
-						const configuration = yield* reconfigure(current, payload)
+						const configuration = yield* reconfigure(latest, payload)
 						const { patch, context } =
 							configuration === undefined ? settings : withConfiguration(settings, configuration)
 						yield* Object.keys(context).length === 0
@@ -3879,11 +3928,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										LISTED,
 										{
 											agent_id: current.agent_id,
-											session_agent_version: moved?.version ?? current.agent_version,
+											session_agent_version: moved?.version ?? latest.agent_version,
 											session_title_search: listingSearchKey(payload.title ?? ""),
-											session_status: current.status,
+											session_status: latest.status,
 											session_status_seq: nowMs,
-											session_requires_action: current.requires_action ? 1 : 0,
+											session_requires_action: latest.requires_action ? 1 : 0,
 										},
 									),
 								],
@@ -4351,6 +4400,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(event.traceparent === undefined ? {} : { traceparent: event.traceparent }),
 							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
 							...(event.admission === undefined ? {} : { admission: event.admission }),
+							...(event.repeat === undefined
+								? {}
+								: { repeat: yield* checkRepeat({ ...event, repeat: event.repeat }, index) }),
 							...(event.scheduled_for === undefined
 								? {}
 								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index) }),
@@ -4469,7 +4521,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
-									return yield* reject(409, `Tool confirmation ${item.tool_use_id} is not pending.`)
+									return yield* rejectNotWaiting(id, item.tool_use_id)
 								}
 								return yield* persistReceipt({
 									type: "user.tool_confirmation" as const,
@@ -4505,10 +4557,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
-									return yield* reject(
-										409,
-										`Custom tool call ${item.custom_tool_use_id} is not pending.`,
-									)
+									return yield* rejectNotWaiting(id, item.custom_tool_use_id)
 								}
 								if (res.status === "question") {
 									return yield* reject(
@@ -4547,13 +4596,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 
-							if (item.scheduled_for !== undefined) {
+							const heldUntil =
+								item.repeat === undefined
+									? item.scheduled_for
+									: upcomingOccurrences(
+											item.repeat.expression,
+											item.repeat.timezone,
+											yield* Clock.currentTimeMillis,
+											1,
+										)[0]
+							if (heldUntil !== undefined) {
 								const held = yield* stub.scheduleUserMessage({
 									input_id: eventId,
 									text: item.content.map((b) => b.text).join("\n"),
 									blocks: item.content,
 									images: item.images ?? [],
-									scheduled_for_ms: item.scheduled_for,
+									scheduled_for_ms: heldUntil,
+									repeat: item.repeat,
 									...(item.actor === undefined ? {} : { actor: item.actor }),
 									...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								})
@@ -4576,7 +4635,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									turn: null,
 									queued: true,
 									content: messageBlocks(item.content, item.images),
-									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
+									scheduled_for: DateTime.makeUnsafe(heldUntil),
+									...(item.repeat === undefined ? {} : { repeat: item.repeat }),
 									...queueFields(null),
 								})
 							}
@@ -5591,6 +5651,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						payload: (typeof waiting)[number]["payload"],
 						createdAt: number,
 						scheduledFor: number | null,
+						repeat: MessageRepeat | null,
 					) => ({
 						type: "session_input" as const,
 						id: payload.event_id,
@@ -5601,12 +5662,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							payload.images.length === 0 ? undefined : payload.images,
 						),
 						scheduled_for: scheduledFor === null ? null : DateTime.makeUnsafe(scheduledFor),
+						...(repeat === null ? {} : { repeat }),
 						...queueFields(scheduledFor === null ? queue : null),
 					})
 					return listPage(
 						[
-							...waiting.map((input) => item(input.payload, input.createdAt, null)),
-							...scheduled.map((input) => item(input.payload, input.createdAt, input.scheduledFor)),
+							...waiting.map((input) => item(input.payload, input.createdAt, null, null)),
+							...scheduled.map((input) =>
+								item(input.payload, input.createdAt, input.scheduledFor, input.repeat),
+							),
 						],
 						null,
 					)

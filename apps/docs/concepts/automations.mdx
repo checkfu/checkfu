@@ -71,7 +71,7 @@ Run the example with input such as `{"title":"Weekly inventory"}` to get that ti
 
 An Agent, Environment and starting message are optional defaults for a workflow. Each `agent` node needs all three and can inherit them or supply its own. When you omit the graph, the Automation uses a single Agent step and requires all three defaults.
 
-Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. If the deployment is down when firings come due, the first missed one runs once it is back and the others are skipped. To remove its schedule, update it with `schedule: null`.
+Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. If the deployment is down when firings come due, the first missed one runs once it is back and the others are skipped. While the Workspace is [paused](/self-hosting/configuration#pause-or-stop-a-workspace), cron firings are skipped. A one-time run that comes due then starts once, within 15 minutes after the Workspace resumes. To remove its schedule, update it with `schedule: null`.
 
 ## Run an Agent on a schedule
 
@@ -128,7 +128,7 @@ Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-i
 
 ### Model spend limits
 
-Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
+Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model`, `consolidate` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
 
 ```sh
 checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-usd 250000
@@ -285,8 +285,8 @@ A model step's request counts toward the workspace's budgets and appears in work
 
 The run's model and decision requests follow the same budget rules as a Session's requests:
 
-- When a blocking budget is spent, a `model` or `decide` step takes its `error` exit with `budget_reached` and sends no request.
-- While a blocking budget applies, a model request with no reported cost makes the run's later `model` and `decide` steps take their `error` exit with `budget_unavailable`. An unconfirmed request also counts as having no reported cost.
+- When a blocking budget is spent, a `model`, `consolidate` or `decide` step takes its `error` exit with `budget_reached` and sends no request.
+- While a blocking budget applies, a model request with no reported cost makes the run's later `model`, `consolidate` and `decide` steps take their `error` exit with `budget_unavailable`. An unconfirmed request also counts as having no reported cost.
 - When one of the run's requests takes a blocking budget's spend to twice its limit, the run fails with `budget_exceeded` before its next step. Requests already sent finish first.
 
 Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
@@ -433,6 +433,8 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Artifact       | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                          |
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
+
+`artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
 
 ```yaml
 platform_triggers:
@@ -589,7 +591,7 @@ For a typed decision, label the expected answer with `POST /v1/automation_runs/{
 ## Pause and archive
 
 - **Pause** suspends schedules, platform events, and polling and keeps manual runs available. A new, valid signed delivery to a paused Automation returns 409 with `This automation is paused.` Retry it after unpausing. A delivery that already started a run gets that run again, paused or not.
-- **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
+- **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped. If a one-time run was missed, unpausing returns 400 and names its time. Send the new time in the same request, or `schedule: null` to unpause for the other triggers only: `checkfu automations unpause --automation-id "$AUTOMATION_ID" --schedule null`.
 - **Archive** stops the Automation permanently and frees a live slot. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
-An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.
+An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause. An Automation whose schedule has no run left, and that nothing else starts, pauses with `schedule_exhausted`. Give it a new schedule, which changes the reason to `manual`, and unpause it to start that schedule.

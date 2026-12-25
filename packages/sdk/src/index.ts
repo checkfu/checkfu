@@ -57,9 +57,11 @@ export type { Secret } from "./SecretValue.ts"
 export type { DurationInput } from "./TimeoutInput.ts"
 export { defineTool, runWithLocalTools } from "./LocalTools.ts"
 export type {
+	ErasedLocalToolDefinition,
 	LocalToolContext,
 	LocalToolDefinition,
 	LocalToolEvent,
+	LocalToolJsonValue,
 	LocalToolRunRecord,
 	LocalToolSessionClient,
 	RunWithLocalToolsResult,

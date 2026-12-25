@@ -2,6 +2,7 @@ import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import { admitPublication } from "./TenantExperiments.ts"
 import {
+	containsText,
 	rowNullableNumber,
 	rowNullableString,
 	rowNumber,
@@ -23,12 +24,6 @@ export const FILE_EXPIRY_JOB_KIND = "file_expiry"
 
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
-
-const escapeLike = (raw: string): string =>
-	raw
-		.replaceAll("\\", String.raw`\\`)
-		.replaceAll("%", String.raw`\%`)
-		.replaceAll("_", String.raw`\_`)
 
 const encodeRowCursor = (createdAt: number, rowid: number): string => `${createdAt}:${rowid}`
 
@@ -274,7 +269,7 @@ export interface TenantAgentVersionPage {
 /** Lifecycle status of a tenant artifact record (`""` while reserved before first commit). */
 type TenantArtifactStatus = "" | "active" | "deleted"
 /** Access level granted to unauthenticated visitors of a published artifact. */
-export type TenantArtifactPublicAccess = "" | "view" | "read" | "write"
+type TenantArtifactPublicAccess = "" | "view" | "read" | "write"
 
 /** Persisted metadata, publication settings, and reservation state for a tenant artifact. */
 export interface TenantArtifactRecord {
@@ -321,15 +316,13 @@ export type TenantArtifactReserveResult =
 	| { readonly status: "reserved"; readonly reservation: number }
 	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
 
-/** Outcome of finalizing, versioning, publishing, or deleting a tenant artifact. */
+/** Outcome of finalizing or versioning a tenant artifact. */
 export type TenantArtifactMutationResult =
 	| { readonly status: "ok"; readonly artifact: TenantArtifactRecord }
 	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
 	| { readonly status: "not_found" }
 	| { readonly status: "reservation_lapsed" }
 	| { readonly status: "version_conflict" }
-	| { readonly status: "version_not_found" }
-	| { readonly status: "publication_conflict" }
 
 /** Cursor-paginated page of tenant artifact records. */
 export interface TenantArtifactPage {
@@ -985,8 +978,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.session_id)
 		}
 		if (options.filename_contains !== undefined && options.filename_contains !== "") {
-			conditions.push(String.raw`filename_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.filename_contains))}%`)
+			conditions.push(containsText("filename_search"))
+			params.push(normalizeSearch(options.filename_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -1179,7 +1172,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing === null || existing.status === "deleted") {
 				return { status: "not_found" as const }
 			}
-			if (existing.status === "archived") {
+			// An empty digest revokes the key, which an archived environment's runners still use.
+			if (existing.status === "archived" && input.digest !== "") {
 				return { status: "archived" as const }
 			}
 			if (!input.is_self_hosted) {
@@ -1287,8 +1281,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push("status = 'active'")
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -1666,8 +1660,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.model_id)
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -1921,86 +1915,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, artifact: updated }
 		})
 
-	const publishArtifactV2 = (input: {
-		readonly id: string
-		readonly token: string
-		readonly pinned_version: number
-		readonly access: TenantArtifactPublicAccess | "keep"
-		readonly grant: string | "keep"
-		readonly visibility: "public" | "workspace" | "keep"
-		readonly condition:
-			| { readonly type: "any" }
-			| { readonly type: "unpublished" }
-			| { readonly type: "published"; readonly token: string }
-		readonly now_ms?: number
-	}): TenantArtifactMutationResult =>
-		sql.transaction(() => {
-			const existing = getArtifactV2(input.id)
-			if (existing === null || existing.status !== "active") {
-				return { status: "not_found" as const }
-			}
-			if (input.pinned_version > existing.version) {
-				return { status: "version_not_found" as const }
-			}
-			if (input.condition.type === "unpublished" && existing.publication_token !== "") {
-				return { status: "publication_conflict" as const }
-			}
-			if (
-				input.condition.type === "published" &&
-				existing.publication_token !== input.condition.token
-			) {
-				return { status: "publication_conflict" as const }
-			}
-			const ts = input.now_ms ?? now()
-			const nextToken = existing.publication_token !== "" ? existing.publication_token : input.token
-			const nextAccess: TenantArtifactPublicAccess =
-				input.access === "keep" ? existing.public_access || "view" : input.access
-			const nextGrant =
-				nextAccess === "view" || nextAccess === ""
-					? ""
-					: input.grant === "keep"
-						? existing.public_grant
-						: input.grant
-			const nextVisibility =
-				input.visibility === "keep" ? existing.publication_visibility : input.visibility
-			const publishedAt = existing.published_at > 0 ? existing.published_at : ts
-			sql.exec(
-				"UPDATE artifacts_v2 SET publication_token = ?, pinned_version = ?, published_at = ?, public_access = ?, public_grant = ?, publication_visibility = ?, updated_at = ? WHERE id = ?",
-				nextToken,
-				input.pinned_version,
-				publishedAt,
-				nextAccess,
-				nextGrant,
-				nextVisibility,
-				ts,
-				input.id,
-			)
-			const updated = getArtifactV2(input.id)
-			if (updated === null) {
-				throw new Error(`Failed to read published artifact ${input.id}`)
-			}
-			return { status: "ok" as const, artifact: updated }
-		})
-
-	const unpublishArtifactV2 = (id: string, nowMs?: number): TenantArtifactMutationResult =>
-		sql.transaction(() => {
-			const existing = getArtifactV2(id)
-			if (existing === null || existing.status !== "active") {
-				return { status: "not_found" as const }
-			}
-			const ts = nowMs ?? now()
-			sql.exec(
-				"UPDATE artifacts_v2 SET publication_token = '', pinned_version = 0, published_at = 0, public_access = '', public_grant = '', updated_at = ? WHERE id = ?",
-				ts,
-				id,
-			)
-			const updated = getArtifactV2(id)
-			if (updated === null) {
-				throw new Error(`Failed to read unpublished artifact ${id}`)
-			}
-			return { status: "ok" as const, artifact: updated }
-		})
-
 	const deleteArtifactV2 = (
 		id: string,
 		nowMs?: number,
@@ -2084,8 +1998,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		const conditions = ["workspace_id = ?", "status = 'active'"]
 		const params: Array<string | number | null> = [options.workspace_id]
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -2355,8 +2269,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push("status = 'active'")
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -2719,25 +2633,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		registerFileDirectory: (fileId: string, workspaceId: string) =>
 			registerDirectory("file_directory", "file_id", fileId, workspaceId),
 		lookupFileWorkspace: (fileId: string) => lookupDirectory("file_directory", "file_id", fileId),
-		deleteFileDirectory: (fileId: string) => deleteDirectory("file_directory", "file_id", fileId),
 		registerEnvironmentDirectory: (environmentId: string, workspaceId: string) =>
 			registerDirectory("environment_directory", "environment_id", environmentId, workspaceId),
 		lookupEnvironmentWorkspace: (environmentId: string) =>
 			lookupDirectory("environment_directory", "environment_id", environmentId),
-		deleteEnvironmentDirectory: (environmentId: string) =>
-			deleteDirectory("environment_directory", "environment_id", environmentId),
 		registerAgentDirectory: (agentId: string, workspaceId: string) =>
 			registerDirectory("agent_directory", "agent_id", agentId, workspaceId),
 		lookupAgentWorkspace: (agentId: string) =>
 			lookupDirectory("agent_directory", "agent_id", agentId),
-		deleteAgentDirectory: (agentId: string) =>
-			deleteDirectory("agent_directory", "agent_id", agentId),
 		registerArtifactDirectory: (artifactId: string, workspaceId: string) =>
 			registerDirectory("artifact_directory", "artifact_id", artifactId, workspaceId),
 		lookupArtifactWorkspace: (artifactId: string) =>
 			lookupDirectory("artifact_directory", "artifact_id", artifactId),
-		deleteArtifactDirectory: (artifactId: string) =>
-			deleteDirectory("artifact_directory", "artifact_id", artifactId),
 		registerMemoryStoreDirectory: (storeId: string, workspaceId: string) =>
 			registerDirectory("memory_store_directory", "memory_store_id", storeId, workspaceId),
 		lookupMemoryStoreWorkspace: (storeId: string) =>
@@ -2792,8 +2699,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		expireArtifactReservationV2,
 		createArtifactV2,
 		addArtifactVersionV2,
-		publishArtifactV2,
-		unpublishArtifactV2,
 		deleteArtifactV2,
 		listArtifactsV2,
 		listArtifactVersionsV2,

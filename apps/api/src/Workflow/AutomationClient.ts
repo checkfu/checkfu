@@ -48,7 +48,7 @@ interface AutomationRunObjectV009 {
 	) => Effect.Effect<void>
 }
 
-/** v0.0.9 takes the state key by key: the revision goes last, so a cut write is made again. */
+/** v0.0.9 takes the state key by key, the call's id after the values: cut before it, a write is made again. */
 const replaceStateV009 = (
 	stub: Pick<AutomationStub, "getStateValues" | "setStateValue" | "resetStateValues">,
 	input: ReplaceStateInput,
@@ -250,6 +250,8 @@ export const AutomationClientLive = Layer.effect(
 				listSteps: (limit) => call("listSteps", (s) => s.listSteps(limit)),
 				getWait: (waitId) => call("getWait", (s) => s.getWait(waitId)),
 				openWait: (input) => call("openWait", (s) => s.openWait(input)),
+				announced: (waitId) =>
+					call("announced", (s) => s.announced(waitId)).pipe(whenUpdating(Effect.void)),
 				resolveWait: (waitId, signalPayloadJson) =>
 					call("resolveWait", (s) => s.resolveWait(waitId, signalPayloadJson)),
 				openForkBranch: (branchId, forkNodeId) =>
@@ -387,6 +389,7 @@ export const makeAutomationClientFromStores = (
 			listSteps: (limit) => runSync(() => s().listSteps(limit)),
 			getWait: (waitId) => runSync(() => s().getWait(waitId)),
 			openWait: (input) => runSync(() => s().openWait(input)),
+			announced: () => Effect.void,
 			resolveWait: (waitId, signalPayloadJson) =>
 				runSync(() => s().resolveWait(waitId, signalPayloadJson, false)),
 			openForkBranch: (branchId, forkNodeId) =>

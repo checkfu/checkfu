@@ -91,7 +91,7 @@ describe("transcript view", () => {
 			},
 		])
 		expect(html).toContain(
-			"Waiting for a running session of this workspace to finish. Place in line: 3.",
+			"Waiting for a running session of this workspace to finish. Place in line when sent: 3.",
 		)
 	})
 	it("says which turn took a waiting message, and which mounts left with an agent version", async () => {
@@ -106,6 +106,14 @@ describe("transcript view", () => {
 				type: "user.message_steered",
 				steered_event_id: "evt_0",
 				turn: 4,
+				...at,
+			},
+			{
+				id: "evt_0_requeued_4",
+				seq: 4,
+				type: "user.message_requeued",
+				requeued_event_id: "evt_0",
+				turn: 5,
 				...at,
 			},
 			{
@@ -137,6 +145,7 @@ describe("transcript view", () => {
 		])
 		const text = html.replaceAll(/<[^>]+>/gu, "")
 		expect(text).toContain("A waiting message was handed to turn 4.")
+		expect(text).toContain("A message handed to this turn now waits for turn 5.")
 		expect(text).toContain(
 			"Moved from version 1 to version 3 of the agent. No longer mounted: Notes.",
 		)

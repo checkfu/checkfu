@@ -1,11 +1,14 @@
+import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
+import * as Console from "effect/Console"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as HttpClientError from "effect/http/HttpClientError"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import type { CheckfuClient } from "../Client.ts"
@@ -21,7 +24,7 @@ import {
 	notFound,
 	usageError,
 } from "../Errors.ts"
-import { decodePayload, optionalTrimmed } from "../Input.ts"
+import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStdoutLine } from "../TerminalOutput.ts"
@@ -38,9 +41,9 @@ const DEFAULT_MODEL = "claude-sonnet-5-5"
 const runFlags = {
 	prompt: Argument.String("prompt").pipe(Argument.withDescription("Prompt to send to the agent")),
 	agent: Flag.String("agent").pipe(
-		Flag.withMetavar("ID|NAME"),
+		Flag.withMetavar("ID|NAME|JSON"),
 		Flag.withDescription(
-			"Agent ID or existing name. Values starting with agent_ are always IDs. Omitting this flag reuses or creates the default agent.",
+			'Agent ID or existing name. Values starting with agent_ are always IDs. For a profile or a version, pass the object that sessions create takes: {"type":"agent","id":"agent_123","profile":"stable"}. Omitting this flag reuses or creates the default agent.',
 		),
 		Flag.optional,
 	),
@@ -220,13 +223,42 @@ const resolveOrCreateAgent = (
 		}
 	})
 
+/** The agent of the new session: the object `sessions create` takes as it was given, or an ID or name. */
+const resolveSessionAgent = (
+	client: CheckfuClient,
+	given: string | undefined,
+	model: string | undefined,
+): Effect.Effect<CreateSessionBody["agent"], CliFailure> =>
+	Effect.gen(function* () {
+		if (given?.startsWith("{")) {
+			const { value } = yield* parseJsonOrYamlDocument(given, "--agent")
+			const agent = yield* decodePayload(CreateSessionBody.fields.agent, value, "--agent")
+			return typeof agent === "string" || model === undefined
+				? agent
+				: { ...agent, overrides: { ...agent.overrides, model } }
+		}
+		const agent = given?.startsWith(AGENT_ID_PREFIX)
+			? { id: given, modelId: undefined }
+			: yield* resolveOrCreateAgent(client, { agentName: given, model })
+		return model !== undefined && model !== agent.modelId
+			? { type: "agent", id: agent.id, overrides: { model } }
+			: agent.id
+	})
+
 const executeRun = (
 	client: CheckfuClient,
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
-): Effect.Effect<SessionRunResource, CliFailure> =>
-	Effect.gen(function* () {
+): Effect.Effect<SessionRunResource, CliFailure> => {
+	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
+	const failed = (error: Parameters<typeof formatClientError>[0]) => {
+		const failure = formatClientError(error)
+		return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError"
+			? networkFailure(`${failure.message} ${advice}`)
+			: failure
+	}
+	return Effect.gen(function* () {
 		const idempotencyKey = yield* client.generateIdempotencyKey
 		let run = yield* client.api.sessions
 			.createRun({
@@ -238,14 +270,14 @@ const executeRun = (
 					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
 				},
 			})
-			.pipe(Effect.mapError(formatClientError))
+			.pipe(Effect.mapError(failed))
 		while (!isSettled(run)) {
 			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
 				.getRun({ params: { session_id: sessionId, run_id: run.id } })
 				.pipe(
 					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
-					Effect.mapError(formatClientError),
+					Effect.mapError(failed),
 				)
 			if (polled !== null) {
 				run = polled
@@ -257,10 +289,12 @@ const executeRun = (
 			duration: Duration.seconds(timeoutSeconds),
 			orElse: () =>
 				networkFailure(
-					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`,
+					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. ${advice}`,
 				),
 		}),
+		Effect.onInterrupt(() => Console.error(`Stopped waiting. ${advice}`)),
 	)
+}
 
 export const runCommand = Command.make("run", runFlags, (input) =>
 	Effect.gen(function* () {
@@ -311,13 +345,7 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				}
 			}
 		} else {
-			const agent = agentRaw?.startsWith(AGENT_ID_PREFIX)
-				? { id: agentRaw, modelId: undefined }
-				: yield* resolveOrCreateAgent(client, { agentName: agentRaw, model })
-			const sessionAgent =
-				model !== undefined && model !== agent.modelId
-					? { type: "agent" as const, id: agent.id, overrides: { model } }
-					: agent.id
+			const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
 			const sessionKey = yield* client.generateIdempotencyKey
 			const session = yield* client.api.sessions
 				.create({
@@ -385,6 +413,10 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 		{
 			command: `${COMMAND} run --agent agent_123 --raw-output "List open tasks"`,
 			description: "Run against a specific agent and print raw reply text",
+		},
+		{
+			command: `${COMMAND} run --agent '{"type":"agent","id":"agent_123","profile":"stable"}' "List open tasks"`,
+			description: "Run the version that an agent's profile selects",
 		},
 	]),
 )

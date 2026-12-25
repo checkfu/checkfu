@@ -1,3 +1,10 @@
+import {
+	nodeVisitKey,
+	patchAutomationStats,
+	parseRunTrigger,
+	parseRunOutcome,
+	parseRunPosition,
+} from "./AutomationRunRecords.ts"
 import { AutomationId, addRunUsage } from "@checkfu/domain/Automation"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -16,12 +23,6 @@ import type {
 	AutomationRunFinish,
 	AutomationRunSettlement,
 } from "./AutomationStore.ts"
-import {
-	patchAutomationStats,
-	parseRunTrigger,
-	parseRunOutcome,
-	parseRunPosition,
-} from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
 	PublicRunStatus,
@@ -124,7 +125,13 @@ export const makeRunSettlement = ({
 					? {}
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
-			const { session_cursors: _settled, script_result: _applied, ...settledPos } = pos
+			const {
+				session_cursors: _settled,
+				session_cursor_starts: _starts,
+				script_result: _applied,
+				decision: _decided,
+				...settledPos
+			} = pos
 			const ended = yield* runStub.endRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
@@ -244,9 +251,17 @@ export const makeRunSettlement = ({
 	// object's alarm then settles the run again.
 	const cancelChildren = (runId: string): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			const details = yield* automations.forRun(runId).getDetails()
-			const { branch_ids, pending_join: join } = parseRunPosition(details.position_json)
+			const stub = automations.forRun(runId)
+			const details = yield* stub.getDetails()
+			const { branch_ids, in_flight, pending_join: join } = parseRunPosition(details.position_json)
 			const childIds = new Set(branch_ids)
+			// a fork cut before it stored its join is known by the rows of its branches alone
+			if (in_flight !== undefined) {
+				const forked = yield* stub.listForkBranches(nodeVisitKey(in_flight.node, in_flight.visit))
+				for (const { branchId } of forked) {
+					childIds.add(branchId)
+				}
+			}
 			if (join?.kind === "parallel") {
 				for (const branch of join.branches) {
 					if (branch.kind !== "reused" && branch.run_id !== undefined) {

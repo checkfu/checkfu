@@ -178,15 +178,18 @@ export const Runs = Html.component({
 										key: "error",
 										heading: "Error type",
 										cell: ({ key }) => {
+											if (key === null) {
+												return "No error recorded"
+											}
 											const { href, show } = filtered({
 												status: "failed",
 												...agent,
-												...(key === null ? {} : { error_type: key }),
+												error_type: key,
 												within: "30d",
 											})
 											return routeLink(h, href, show)
 												.attrs(sx(ui.underlined, ui.medium))
-												.children(key ?? "No error recorded")
+												.children(key)
 										},
 									},
 									{ key: "runs", heading: "Failed runs", cell: ({ runs }) => String(runs) },

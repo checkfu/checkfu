@@ -99,6 +99,7 @@ const StoredRunTriggerSchema = Schema.Struct({
 	start_node: Schema.optionalKey(Schema.String),
 	done_items: Schema.optionalKey(BatchDoneItems),
 	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
+	fork_source_run_id: Schema.optionalKey(Schema.String),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 })
 
@@ -262,9 +263,26 @@ export const StoredRunPositionSchema = Schema.Struct({
 		Schema.Struct({ step: Schema.String, session_id: Schema.String }),
 	),
 	script_result: Schema.optionalKey(StoredScriptResultSchema),
+	decision: Schema.optionalKey(
+		Schema.Struct({
+			key: Schema.String,
+			probabilities: Schema.Record(Schema.String, Schema.Array(Schema.Finite)),
+			input_tokens: Schema.optionalKey(Schema.Finite),
+		}),
+	),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
+	session_cursor_starts: Schema.optionalKey(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				step: Schema.String,
+				position: Schema.NullOr(AutomationSessionPositionSchema),
+			}),
+		),
+	),
+	unread_output: Schema.optionalKey(Schema.String),
 	in_flight: Schema.optionalKey(
 		Schema.Struct({
 			node: Schema.String,
@@ -429,6 +447,8 @@ export interface StoredRunTrigger {
 	readonly start_node?: string
 	readonly done_items?: BatchDoneItems
 	readonly recovery?: StoredRunRecoverySource
+	/** On a branch of a resumed run: the source run's branch whose own fork failed, which it repeats. */
+	readonly fork_source_run_id?: string
 	readonly platform_origin?: PlatformAutomationOrigin
 }
 
@@ -445,6 +465,12 @@ export type StoredActiveWait = typeof StoredActiveWaitSchema.Type
 export type StoredPendingJoin = typeof StoredPendingJoinSchema.Type
 export type StoredPendingParallelBranch = typeof StoredPendingParallelBranchSchema.Type
 export type StoredEachChildPriorItem = typeof StoredEachChildPriorItemSchema.Type
+
+export interface StoredDecision {
+	readonly key: string
+	readonly probabilities: Readonly<Record<string, ReadonlyArray<number>>>
+	readonly input_tokens?: number
+}
 
 export interface StoredRunPosition {
 	readonly public_status?: PublicRunStatus
@@ -473,12 +499,20 @@ export interface StoredRunPosition {
 	readonly keyed_session?: { readonly step: string; readonly session_id: string }
 	/** A script that wrote state and whose step may not be recorded yet: a drive that takes the step up again applies this, and runs no script. */
 	readonly script_result?: typeof StoredScriptResultSchema.Type
+	/** The last decision answered, kept until its step is recorded: a step taken up again asks nothing. */
+	readonly decision?: StoredDecision
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
+	/** The step that last moved each cursor and where it began: taken up again, it reads from there. */
+	readonly session_cursor_starts?: Readonly<
+		Record<string, { readonly step: string; readonly position: AutomationSessionPosition | null }>
+	>
 	/**
 	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
 	 * `since` is when the node was first marked, which is when its step began.
 	 */
 	readonly in_flight?: { readonly node: string; readonly visit: number; readonly since?: number }
+	/** The step whose stored output the last drive could not read; the next drive tries again. */
+	readonly unread_output?: string
 }
 
 export interface StoredRunProgress {
@@ -593,6 +627,9 @@ export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
 		...(parsed.done_items === undefined ? {} : { done_items: parsed.done_items }),
 		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
+		...(parsed.fork_source_run_id === undefined
+			? {}
+			: { fork_source_run_id: parsed.fork_source_run_id }),
 		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),
 	}
 }

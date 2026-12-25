@@ -13,6 +13,8 @@ import {
 	automationRunId,
 	automationRunPosition,
 	decodeAutomationPolling,
+	PAUSED_MANUALLY,
+	SCHEDULE_EXHAUSTED,
 } from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -76,6 +78,11 @@ interface RunUsageOutboxItem {
 export interface RunModelSpend {
 	readonly spent_micro_usd: number
 	readonly unpriced_requests: number
+}
+
+/** `stored` is false for a request the run already had. v0.0.9 does not say. */
+export interface RecordedModelRequest extends RunModelSpend {
+	readonly stored?: boolean
 }
 
 /**
@@ -381,9 +388,13 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				graphJson: graph_json,
 				scheduleCron: input.scheduleCron,
 			})
+			const before = runtimeStore.getDetails()
+			const rescheduled =
+				before.pause_reason === SCHEDULE_EXHAUSTED && fields.schedule_json !== before.schedule_json
 			const details = runtimeStore.patchDetailsInTransaction({
 				...fields,
 				revision,
+				...(rescheduled ? { pause_reason: PAUSED_MANUALLY } : {}),
 				...(input.metadata === undefined ? {} : { metadata_json: input.metadata }),
 			})
 			runtimeStore.recordVersion({ ...input.definition, version: revision })
@@ -1272,14 +1283,15 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		})
 
 	// A request is kept once, so one taken up again after a crash is neither counted nor sent twice.
-	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RunModelSpend =>
+	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RecordedModelRequest =>
 		sql.transaction(() => {
 			if (isErased()) {
 				return getModelSpend()
 			}
 			const ts = now()
-			sql.exec(
-				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING",
+			const row = sqlOne(
+				sql,
+				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING RETURNING 1",
 				usage.id,
 				JSON.stringify(priced ? usage : { ...usage, unpriced: true }),
 				usage.cost_micro_usd,
@@ -1287,7 +1299,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 				ts,
 				ts,
 			)
-			return getModelSpend()
+			return { ...getModelSpend(), stored: row !== undefined }
 		})
 
 	const nextUsageAttemptAt = (): number | null => {

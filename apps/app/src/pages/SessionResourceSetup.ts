@@ -378,7 +378,7 @@ export const SessionResourceSetup = Html.component({
 			const emptyModels =
 				!starter && modelSearch !== ""
 					? "No matching models."
-					: "No models to suggest. Add a provider key in Settings to configure a model provider."
+					: "No models to suggest. Add a provider key on the Models page."
 			const retryModels = Button(h, { variant: "outline", size: "sm" })
 				.on("click", Message.RetryModels())
 				.children("Retry model suggestions")

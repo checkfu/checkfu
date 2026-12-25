@@ -27,6 +27,7 @@ const sections = [
 	["/members", "Members", "Members"],
 	["/traces", "Traces", "Traces"],
 	["/webhooks", "Webhooks", "Webhooks"],
+	["/models", "Models", "Models"],
 	["/budgets", "Budgets", "Budgets"],
 	["/usage", "Usage", "Usage"],
 ] as const
@@ -396,7 +397,7 @@ it.skipIf(!required && !chrome)(
 										"the default catalog at its first page",
 									)
 								}
-								await see("Model provider credentials")
+								await see("Models page")
 								await send("Page.navigate", { url: origin + "/integrations?view=catalog" })
 								await click("Choose a vault for Linear MCP", "a")
 								await see(activeVault.display_name)
@@ -1280,6 +1281,92 @@ it.skipIf(!required && !chrome)(
 					await until(
 						() => evaluate<boolean>('location.pathname === "/issues"'),
 						"return to Issues",
+					)
+				}),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"keeps the focus on Load more while it is disabled, and near it once it is gone",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const at = "2026-12-19T10:00:00.000Z"
+		await withDashboard(
+			async (input) => {
+				const url = new URL(typeof input === "object" && "url" in input ? input.url : input)
+				if (url.pathname !== "/v1/runs") {
+					return Response.json({ data: [], next_page: null })
+				}
+				if (url.searchParams.has("group_by")) {
+					return Response.json({ data: [], groups: [], next_page: null })
+				}
+				const page = Number(url.searchParams.get("page") ?? "1")
+				if (page > 1) {
+					await new Promise<void>((resolve) => {
+						setTimeout(resolve, 300)
+					})
+				}
+				return Response.json({
+					data: [
+						{
+							type: "run",
+							id: `srun_${page}`,
+							session_id: "sesn_alpha",
+							agent_id: "agnt_support",
+							agent_version: 2,
+							turn: page,
+							status: "completed",
+							stop_reason: "end_turn",
+							error_type: null,
+							actor: null,
+							cost_micro_usd: 1500,
+							input_tokens: 10,
+							output_tokens: 5,
+							tool_calls: 0,
+							started_at: at,
+							finished_at: at,
+							first_token_ms: 420,
+							first_tool_ms: null,
+						},
+					],
+					next_page: page < 3 ? String(page + 1) : null,
+				})
+			},
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { send, evaluate } = browser
+					await send("Page.navigate", { url: origin + "/runs" })
+					await enterDashboardKey(browser, TEST_API_KEY)
+					await connectionControls(browser).click("Sign in")
+					const more =
+						'[...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === "Load more")'
+					const shows = (turn: number) =>
+						until(
+							() => evaluate<boolean>(`document.body.innerText.includes("turn ${turn}")`),
+							`turn ${turn}`,
+						)
+					await shows(1)
+					await evaluate<void>(`${more}.focus()`)
+					await evaluate<void>(`${more}.click()`)
+					await until(
+						() => evaluate<boolean>("document.activeElement === document.body"),
+						"the disabled button to drop the focus",
+					)
+					await shows(2)
+					await until(
+						() => evaluate<boolean>(`document.activeElement === ${more}`),
+						"the focus back on Load more",
+					)
+					await evaluate<void>(`${more}.click()`)
+					await shows(3)
+					await until(
+						() =>
+							evaluate<boolean>(
+								`${more} === undefined && document.querySelector('[aria-labelledby="run-list"]').contains(document.activeElement)`,
+							),
+						"the focus in the list",
 					)
 				}),
 		)

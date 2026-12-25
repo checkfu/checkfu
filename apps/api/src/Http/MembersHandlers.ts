@@ -34,7 +34,12 @@ export const MembersLive = HttpApiBuilder.group(CheckfuApi, "workspace_members",
 					)
 				}
 				if (result === "conflict") {
-					return yield* reject(409, "Use up to 100 members with distinct identifiers.")
+					return yield* reject(
+						409,
+						change?.type === "create"
+							? `${change.member.identifier} is already a member, or the workspace has 100 members.`
+							: "Name each person once, and at most 100 people.",
+					)
 				}
 				if (change !== undefined) {
 					yield* appendWorkspaceAudit({

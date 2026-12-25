@@ -5926,17 +5926,20 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
+	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request. */
 	unpause(
 		automationId: PathParam<"automations", "unpause", "automation_id">,
+		params: RequestBody<"automations", "unpause"> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "unpause">>, CheckfuSdkError>
 	unpause(
 		automationId: PathParam<"automations", "unpause", "automation_id">,
+		params?: RequestBody<"automations", "unpause">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "unpause">, CheckfuSdkError>
 	unpause(
 		automationId: PathParam<"automations", "unpause", "automation_id">,
+		params?: RequestBody<"automations", "unpause">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "unpause">
@@ -5957,8 +5960,10 @@ export class EffectAutomationsResource {
 							() =>
 								this.#runtime.raw.automations.unpause({
 									params: pathParams,
+									payload: requestPayload("automations", "unpause", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
+							decodeResponse(CheckfuApi, { group: "automations", endpoint: "unpause" }),
 						),
 					),
 			),

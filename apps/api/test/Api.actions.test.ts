@@ -319,11 +319,12 @@ const world = async <A>(
 		make,
 	options?: Pick<
 		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
-		"interruptTimeout" | "builtinTools" | "wrapSessionClient"
+		"interruptTimeout" | "builtinTools" | "wrapSessionClient" | "steer"
 	>,
+	generate: typeof script = script,
 ): Promise<A> => {
 	ran.length = 0
-	const harness = makePiDurableTestLayer(script, { mcpTools: MCP_TOOLS, ...options })
+	const harness = makePiDurableTestLayer(generate, { mcpTools: MCP_TOOLS, ...options })
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
@@ -1075,7 +1076,15 @@ describe("tool calls that wait on an answer", () => {
 					input_tokens: 6,
 					output_tokens: 4,
 				})
-				expect((yield* send(call, id, [confirm(use.tool_use_id, "deny")])).status).toBe(409)
+				const late = yield* send(call, id, [confirm(use.id, "deny")])
+				expect(late).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							message: `Call ${use.id} does not wait for an answer: it was answered, or its turn went on without one. A session's stop_reason.event_ids lists the calls that wait.`,
+						},
+					},
+				})
 			}),
 		)
 	}, 30_000)
@@ -2056,6 +2065,97 @@ describe("tool calls that wait on an answer", () => {
 			}),
 		)
 	}, 30_000)
+
+	it.each([
+		{ prompt: "deploy", type: "agent.mcp_tool_use", then: "interrupt" },
+		{ prompt: "custom", type: "agent.custom_tool_use", then: "interrupt" },
+		{ prompt: "deploy", type: "agent.mcp_tool_use", then: "answer" },
+		{ prompt: "custom", type: "agent.custom_tool_use", then: "answer" },
+	] as const)(
+		"shows the model a message handed to a turn once, when that turn waits on $prompt and gets an $then",
+		async ({ prompt, type, then }) => {
+			const entered = Promise.withResolvers<void>()
+			const resume = Promise.withResolvers<void>()
+			const timesRead: Array<number> = []
+			await world(
+				(call) =>
+					Effect.gen(function* () {
+						const id = yield* session(call)
+						yield* send(call, id, [message(prompt)])
+						yield* Effect.promise(() => entered.promise)
+						const handed = yield* send(call, id, [message("by train")])
+						const handedId = handed.body.data[0].id as string
+						const steered = yield* call("POST", `/v1/sessions/${id}/inputs/${handedId}/steer`)
+						expect(steered.status).toBe(200)
+						resume.resolve()
+						const use = find(yield* until(call, id, waiting(1), "no pause"), type)
+						expect(
+							(yield* send(call, id, [
+								then === "interrupt"
+									? { type: "user.interrupt" }
+									: type === "agent.mcp_tool_use"
+										? confirm(use.tool_use_id, "allow")
+										: {
+												type: "user.custom_tool_result",
+												custom_tool_use_id: use.id,
+												content: [{ type: "text", text: "shipped" }],
+											},
+							])).status,
+						).toBe(200)
+						const all = yield* until(
+							call,
+							id,
+							(e) => ended(e) && lastMessage(e) === "read",
+							"no turn answered the message",
+						)
+						const requeued = all.filter((e) => e.type === "user.message_requeued")
+						if (then === "interrupt") {
+							expect(requeued).toEqual([
+								expect.objectContaining({
+									requeued_event_id: handedId,
+									turn: all.findLast((e) => e.type === "session.status_running")?.turn,
+								}),
+							])
+							expect(all.indexOf(requeued[0]!)).toBeLessThan(
+								all.findIndex(
+									(e) =>
+										e.type === "session.status_idle" && e.stop_reason.type !== "requires_action",
+								),
+							)
+						} else {
+							expect(requeued).toEqual([])
+						}
+						expect(timesRead).toEqual([0, 1])
+						yield* send(call, id, [message("next")])
+						yield* until(
+							call,
+							id,
+							(e) => e.filter((x) => x.type === "agent.message").length >= 2,
+							"next turn did not answer",
+						)
+						expect(timesRead).toEqual([0, 1, 1])
+						expect((yield* call("GET", `/v1/sessions/${id}/inputs`)).body.data).toEqual([])
+					}),
+				undefined,
+				{ steer: "pi" },
+				async (model, context) => {
+					timesRead.push(
+						context.messages.filter(
+							(entry) =>
+								entry.role === "user" && JSON.stringify(entry.content).includes("by train"),
+						).length,
+					)
+					if (timesRead.length > 1) {
+						return answer(model, [{ type: "text", text: "read" }], "stop")
+					}
+					entered.resolve()
+					await resume.promise
+					return script(model, context)
+				},
+			)
+		},
+		30_000,
+	)
 
 	it("leaves a resumed segment alone when a duplicate confirmation arrives", async () => {
 		await world((call) =>

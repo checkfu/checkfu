@@ -75,7 +75,8 @@ export type StartAutomationRunResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "paused" }
-	| { readonly status: "workspace_paused" }
+	/** `deleting` tells a workspace that never starts new work again from one that can be resumed. */
+	| { readonly status: "workspace_paused"; readonly deleting: boolean }
 	| { readonly status: "at_capacity"; readonly retry_at_ms: number }
 	/** Another request holds the slot, and its run does not exist yet. */
 	| { readonly status: "starting"; readonly retry_at_ms: number }
@@ -134,6 +135,8 @@ export interface AutomationRunExecutorService {
 	readonly resumeInterruptedRun: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Settles a run its recovery strikes failed: its slot, listing, event and parent. */
 	readonly settleExhaustedRun: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Tells the others that a run waits, if it still does; safe to repeat. */
+	readonly announceWait: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Tells the others what an ended run still owes them; each part is safe to repeat. */
 	readonly settleRun: (input: {
 		readonly runId: string

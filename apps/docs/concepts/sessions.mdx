@@ -56,7 +56,7 @@ stateDiagram-v2
   terminated --> archived: POST /archive
 ```
 
-Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. That turn ends with `end_turn` and its run is `stopped`; `interrupted` means the runtime cut the turn itself, as a fork does. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
+Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. Sent again with the same event ID or `Idempotency-Key`, it stops only the turn it was first sent for. That turn ends with `end_turn` and its run is `stopped`; `interrupted` means the runtime cut the turn itself, as a fork does. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
 
@@ -75,13 +75,26 @@ A message sent while a turn runs waits for a later turn, unless it was sent with
 await client.sessions.inputs.steer(session.id, inputId)
 ```
 
-The turn reads it before its next model call. The message keeps its sender, the other waiting messages keep their turns, and the ID of the message's own run answers with the run that holds it.
+The turn reads it before its next model call. The message keeps its sender, the other waiting messages keep their turns, and the ID of the message's own run answers with the run that holds it. A message that comes after the turn's last model call, or whose turn ends without an answer, waits for a later turn again, and a `user.message_requeued` event names that turn.
 
 It answers `409`, and the message goes on waiting, when no running turn can still read it, when the running turn is another [person's](#actors), or when the message has images or its run set `output_schema`, `verify` or a spend limit. If the Session restarts at that moment, the agent may read the message twice. The call needs an API key; a session token cannot make it.
 
 ### Schedule a message
 
-A `user.message` with `scheduled_for` (an RFC 3339 time up to 30 days ahead, such as `2026-12-20T09:00:00Z`) waits instead of starting a turn. At that time it is sent as if it had just arrived. Its receipt carries `scheduled_for`. `GET /v1/sessions/{id}/inputs` lists the scheduled messages, soonest first, after any messages waiting behind the running turn. `DELETE /v1/sessions/{id}/inputs/{input_id}` cancels one before it is sent. A Session holds at most 32 scheduled messages.
+A `user.message` with `scheduled_for` (an RFC 3339 time up to 30 days ahead, such as `2026-12-20T09:00:00Z`) waits instead of starting a turn. At that time it is sent as if it had just arrived. Its receipt carries `scheduled_for`. `GET /v1/sessions/{id}/inputs` lists the scheduled messages, soonest first, after any messages waiting behind the running turn. `DELETE /v1/sessions/{id}/inputs/{input_id}` cancels one before it is sent. A Session holds at most 32 scheduled messages; a repeating one counts as one.
+
+To send a message again and again, give `repeat` instead: a cron `expression` with one minute, so at most once per clock hour, and an IANA `timezone`.
+
+```bash
+curl -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events" \
+	-H "Authorization: Bearer $CHECKFU_API_KEY" \
+	-H "Content-Type: application/json" \
+	-d '{"events":[{"type":"user.message","content":[{"type":"text","text":"Plan my day."}],"repeat":{"expression":"0 8 * * 1-5","timezone":"Europe/London"}}]}'
+```
+
+The Session keeps one entry in its inputs, with `repeat` and the next time in `scheduled_for`. Each message sent is a `user.message` event with an ID of its own, and its turn counts against the same spend limits and budgets as any other. Times missed while the service could not run are sent once, and a time is skipped while the message sent before it still waits for its turn. A message that comes due while a turn waits for an approval or another answer ends that turn, as any message sent then does. Cancelling the input, archiving the Session or deleting it ends the series. If one of its messages already waits behind the running turn, that message is still answered, unless you cancel it by its own ID too. A session token cannot set `repeat`. The Dashboard lists scheduled messages under **Session details**.
+
+This gives each of your users a recurring message in their own Session without an [Automation](/concepts/automations) per user. Use an Automation when each run should have a Session of its own or more than one step.
 
 ### Import a conversation
 
@@ -173,7 +186,7 @@ The next turn runs on that version's instructions, model, tools, MCP servers, Sk
 - A Session that an eval run, an Automation run or a parent Session started keeps its version and answers `409`. [Fork](#fork) it and move the fork.
 - A fork from an earlier event and a [replay](#replay-a-turn) of an earlier turn run on the version in force then.
 
-The Session logs [`session.agent_updated`](/reference/events#session-and-span-events). SDK 0.0.9 and older stop reading a stream at an event type they do not know, unless you pass `allowUnknownEventTypes: true`, so update the SDK first.
+The Session logs [`session.agent_updated`](/reference/events#session-and-span-events). The TypeScript SDK and the CLI of release 0.0.9 and older stop reading at an event type they do not know, so update them first.
 
 ## Runs and structured output
 
@@ -415,3 +428,4 @@ In the Dashboard, open **Issues** to resolve, ignore or reopen an issue. These s
 
 - **Archive** (`checkfu sessions archive --session-id "$SESSION_ID"`): Stops running turns and discards `/workspace`, the sandbox container, and repository tokens. Event history and saved outputs remain readable. While the machine is still being stopped, the Session carries `stopping: true`; its last `session.machine_used` can arrive until that is gone, so read the Session until then if you count machine time before a delete.
 - **Delete** (`checkfu sessions delete --session-id "$SESSION_ID"`): Archives the Session, erases its event log and runtime state, and returns `404` thereafter. Saved output Files remain independent resources. A `503` with `x-should-retry: true` means runtime cleanup was unreachable — retry the same delete.
+- **What stays after a delete**: records for reporting, which hold no messages, replies or tool inputs. `GET /v1/runs` lists the Session's runs for 90 days after they finished, with the Session and Agent ID, times, status, token counts, cost and `actor`. Daily usage totals (`GET /v1/usage`) keep the Session ID and `actor` for 400 days. `actor` is what your app sent, so it can be an email address: send your own user ID if you do not want one kept.

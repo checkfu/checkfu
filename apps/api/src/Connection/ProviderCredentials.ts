@@ -24,17 +24,14 @@ import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
-import {
-	CREDENTIAL_LOCKED_MESSAGE,
-	defaultCustodyEncryption,
-	rewrapCustodyValue,
-} from "./CustodyCipher.ts"
+import { CREDENTIAL_LOCKED_MESSAGE, defaultCustodyEncryption } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
+import { rewrapRows } from "./RewrapRows.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
 import { StoredModelList, StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
@@ -97,9 +94,6 @@ const decodeMetadata = Schema.decodeUnknownOption(
 )
 const decodeSecret = Schema.decodeUnknownOption(
 	Schema.Struct({ provider: ProviderCredential.fields.provider, secret: Schema.String }),
-)
-const decodeSecretIdRow = Schema.decodeUnknownOption(
-	Schema.Struct({ id: Schema.String, secret: Schema.String }),
 )
 const decodeRow = (row: unknown) => Option.getOrNull(decodeMetadata(row))
 
@@ -351,14 +345,12 @@ export const makeProviderCredentials = (
 		id: ProviderCredentialId,
 		provider: string,
 	): CatalogProvider | undefined => {
-		const stored = Option.getOrUndefined(
-			decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
-		)
-		return stored === undefined
+		const definition = storedDefinition(id)
+		return definition === undefined
 			? undefined
-			: stored.definition === null
+			: definition === null
 				? CATALOG_PROVIDERS.get(provider)
-				: deriveStoredProvider(provider, stored.definition)
+				: deriveStoredProvider(provider, definition)
 	}
 
 	const checkReplacementKey = async (
@@ -459,10 +451,6 @@ export const makeProviderCredentials = (
 
 	return {
 		get,
-		/** Checks a key before it is saved for a new credential, reading a saved provider's models. */
-		checkNewKey: checkKey,
-		/** Checks a key that would replace a saved credential's key, reading its models again. */
-		checkReplacementKey,
 		create,
 		update,
 		/** Saves a new credential unless its provider refuses the key, with the models its list returned. */
@@ -579,32 +567,10 @@ export const makeProviderCredentials = (
 				return true
 			}),
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
-			sql.transaction(() => {
-				let updated = 0
-				let skipped = 0
-				let lockedCount = 0
-				for (const row of sql.exec(
-					"SELECT id, secret FROM provider_credentials WHERE secret IS NOT NULL",
-				)) {
-					const parsed = Option.getOrNull(decodeSecretIdRow(row))
-					if (parsed === null) {
-						continue
-					}
-					const next = rewrapCustodyValue(cipher, parsed.secret, aad(parsed.id), direction)
-					if (next.status === "updated") {
-						sql.exec(
-							"UPDATE provider_credentials SET secret = ? WHERE id = ?",
-							next.value,
-							parsed.id,
-						)
-						updated += 1
-					} else if (next.status === "locked") {
-						lockedCount += 1
-					} else {
-						skipped += 1
-					}
-				}
-				return { updated, skipped, locked: lockedCount }
+			rewrapRows(sql, cipher, aad, direction, {
+				name: "provider_credentials",
+				id: "id",
+				sealed: "secret",
 			}),
 		dispatch: (
 			id: ProviderCredentialId,

@@ -46,6 +46,7 @@ const workerdGroups = {
 		"ConnectSignInDeadGrant",
 		"OAuthCustody",
 		"ApiRoles",
+		"TurnBudget",
 	]),
 	"harness-recipes": workerd(undefined, [
 		"HarnessAutomationRecipes",
@@ -53,6 +54,7 @@ const workerdGroups = {
 		"SessionAgentVersion",
 		"StorageLimits",
 		"WorkerRetirement",
+		"InboundSlackChannel",
 	]),
 	"harness-connections": workerd(undefined, [
 		"HarnessOpenApi",

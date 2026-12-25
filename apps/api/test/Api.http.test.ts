@@ -762,6 +762,11 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					const cases: ReadonlyArray<readonly [path: string, body: unknown, diagnostic: string]> = [
 						[
 							"/v1/agents",
+							{ ...agent, nmae: "Assistant" },
+							'Unknown field "nmae". Did you mean "name"?',
+						],
+						[
+							"/v1/agents",
 							{ ...agent, sytem: "Be brief." },
 							'Unknown field "sytem". Did you mean "system"?',
 						],
@@ -1280,6 +1285,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"user.interrupt": ["actor"],
 			"user.message_cancelled": ["cancelled_event_id"],
 			"user.message_steered": ["steered_event_id", "turn"],
+			"user.message_requeued": ["requeued_event_id", "turn"],
 			"user.tool_confirmation": ["actor", "tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "tool_kind", "input", "truncated", "subagent_id"],

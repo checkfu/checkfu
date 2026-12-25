@@ -10,6 +10,7 @@ import { WorkspaceModel } from "@checkfu/sdk/WorkspaceModel"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
+	containsText,
 	rowNullableNumber,
 	rowNullableString,
 	rowNumber,
@@ -39,6 +40,8 @@ const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
 const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
 /** Failure duration window in milliseconds before a failing webhook is automatically disabled. */
 const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+/** A failure this long after the last one starts a new failure window. Longer than any wait between two attempts of one delivery. */
+const FAILURE_WINDOW_MAX_GAP_MS = 6 * 60 * 60 * 1000
 /** Retention window in milliseconds for `webhook_outcome_dedup` rows, matching the 14-day delivery retention window. */
 export const WEBHOOK_OUTCOME_DEDUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_OUTCOME_DEDUP_PRUNE_BATCH = 500
@@ -107,6 +110,7 @@ export type TenantWorkspaceMutationError =
 	| "archived"
 	| "default_protected"
 	| "not_paused"
+	| "metadata_changed"
 
 /** Outcome of mutating a workspace record. */
 export type TenantWorkspaceMutationResult =
@@ -276,12 +280,12 @@ export type TenantWorkspaceBudgetPage = {
 /** Outcome of creating, updating, or archiving a workspace budget. */
 export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
-	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
+	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" }
 
 /** Outcome of creating a workspace budget; `created` is false when the same key made it before. */
 export type TenantBudgetCreateResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord; readonly created: boolean }
-	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
+	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" }
 
 /** Operational status of a workspace webhook endpoint. */
 type TenantWebhookStatus =
@@ -370,8 +374,6 @@ export type TenantWebhookRotateResult =
 
 const normalizeSearchKey = (text: string): string =>
 	text.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
-
-const escapeLike = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
 
 const formatPositionCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
 
@@ -745,6 +747,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly name: string | null
 		readonly description: string | null
 		readonly metadata_json: string | null
+		/** Refuses the update when the metadata is no longer this, the text the new one was merged from. */
+		readonly expected_metadata_json?: string
 		readonly admission?: { readonly paused: boolean; readonly reason: string }
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
@@ -771,6 +775,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			if (existing.status === "archived") {
 				return { ok: false as const, error: "archived" as const }
+			}
+			if ((input.expected_metadata_json ?? existing.metadata_json) !== existing.metadata_json) {
+				return { ok: false as const, error: "metadata_changed" as const }
 			}
 			const nextName = input.name ?? existing.name
 			const nextDescription = input.description ?? existing.description
@@ -1059,8 +1066,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		]
 		const bindings: Array<SqlBinding> = []
 		if (options?.name_contains !== undefined && options.name_contains.length > 0) {
-			clauses.push("name_search LIKE ? ESCAPE '!'")
-			bindings.push(escapeLike(normalizeSearchKey(options.name_contains)))
+			clauses.push(containsText("name_search"))
+			bindings.push(normalizeSearchKey(options.name_contains))
 		}
 		if (cur !== null) {
 			const op = order === "asc" ? ">" : "<"
@@ -1382,16 +1389,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			if (getWorkspaceBudget(input.id) !== null) {
 				return { ok: false as const, error: "already_exists" as const }
 			}
-			if (input.hard_limit < 1 || input.soft_limit < 0 || input.soft_limit > input.hard_limit) {
-				return { ok: false as const, error: "invalid" as const }
-			}
-			const validScope =
-				input.scope_kind === "workspace"
-					? input.scope_resource_id === ""
-					: input.scope_resource_id !== ""
-			if (!validScope) {
-				return { ok: false as const, error: "invalid" as const }
-			}
 			const ts = input.now_ms ?? now()
 			const periodOrder = computeCalendarPeriodOrder(input.period_key)
 			const startingSpent =
@@ -1470,9 +1467,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			if (existing.status === "archived") {
 				return { ok: false as const, error: "archived" as const }
-			}
-			if (input.hard_limit < 1 || input.soft_limit < 0 || input.soft_limit > input.hard_limit) {
-				return { ok: false as const, error: "invalid" as const }
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
@@ -2455,15 +2449,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					updated_at: ts,
 				}
 			}
-			const existingStart =
-				existing.failure_window_started_at === 0
-					? input.observed_at
-					: existing.failure_window_started_at
-			const effectiveStart = Math.min(input.observed_at, existingStart)
-			const latest =
-				existing.failure_window_started_at === 0
-					? input.observed_at
-					: Math.max(input.observed_at, existing.last_failure_at)
+			const startsWindow =
+				existing.failure_window_started_at === 0 ||
+				input.observed_at - existing.last_failure_at > FAILURE_WINDOW_MAX_GAP_MS
+			const effectiveStart = startsWindow
+				? input.observed_at
+				: Math.min(input.observed_at, existing.failure_window_started_at)
+			const latest = startsWindow
+				? input.observed_at
+				: Math.max(input.observed_at, existing.last_failure_at)
 			const nextLastFailure = Math.max(latest, effectiveStart)
 			const nextConsecutive = existing.consecutive_failures + 1
 			if (nextLastFailure - effectiveStart >= SUSTAINED_FAILURE_DISABLE_WINDOW_MS) {

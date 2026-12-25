@@ -13,6 +13,7 @@ import {
 	IncomingAutomationEvent,
 	incomingEventText,
 	overrideAutomationSessionInputs,
+	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
 	triggerContext,
@@ -189,6 +190,11 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				message: "The agent node has no prompt.",
 				unrecoverable: false,
 			}
+		}
+		const erased =
+			params.itemPrompt === undefined ? erasedOutputRead([promptText], params.steps) : undefined
+		if (erased !== undefined) {
+			return { opened: false as const, ...erased }
 		}
 		const context = () =>
 			triggerContext({

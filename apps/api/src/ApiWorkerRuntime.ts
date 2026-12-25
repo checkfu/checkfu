@@ -101,6 +101,7 @@ import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusRemoteLive } from "./Session/SessionEventBus.ts"
 import { SessionRunnerRemoteLive } from "./Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP } from "./Session/SessionStore.ts"
+import { takesRunner } from "./RunnerKey.ts"
 import { TenantClient, TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
@@ -632,6 +633,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					return yield* tenants.workspacePaused(meta.tenantId)
 				}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
 			),
+		environmentTakesRunner: (environmentId) =>
+			fromHarness(Effect.map(tenants.getEnvironmentById(environmentId), takesRunner)),
 		wakeSession: (sessionId, { process_id, turn, text }) =>
 			ofSession(sessionId, (session) =>
 				session.wakeForProcess({

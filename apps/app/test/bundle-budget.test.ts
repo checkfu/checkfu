@@ -26,6 +26,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["WorkflowApprovals", "src/pages/WorkflowApprovals.ts"],
 	["WorkspaceWorkflowRuns", "src/pages/WorkspaceWorkflowRuns.ts"],
 	["Runs", "src/pages/Runs.ts"],
+	["Models", "src/pages/Models.ts"],
 	["Budgets", "src/pages/Budgets.ts"],
 	["Usage", "src/pages/Usage.ts"],
 	["Issues", "src/pages/Issues.ts"],
@@ -308,6 +309,12 @@ describe("first view", () => {
 		const sources = [...files].filter((file) => /\.[cm]?[jt]s$/u.test(file) && existsSync(file))
 		expect(sources.length).toBeGreaterThan(0)
 		expect(sources.filter((file) => forcesLayout.test(readFileSync(file, "utf8")))).toEqual([])
+	})
+
+	// In a cycle one chunk runs before the chunk it needs, and a module that calls it while loading stops the page.
+	it("builds no chunk that imports itself through another chunk", () => {
+		const importsItself = (key: string) => closure(manifest[key]?.imports ?? []).has(key)
+		expect(Object.keys(manifest).filter(importsItself)).toEqual([])
 	})
 
 	it("measures every screen in the production manifest", () => {

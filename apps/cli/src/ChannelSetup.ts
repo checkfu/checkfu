@@ -130,6 +130,9 @@ export const channelStatusLines = (name: string, channel: InboundChannel) => {
 			lines.push(`  ${key}: ${value}`)
 		}
 	}
+	if (channel.refused_agent_update !== undefined) {
+		lines.push(`Agent update refused: ${channel.refused_agent_update.message}`)
+	}
 	return lines
 }
 

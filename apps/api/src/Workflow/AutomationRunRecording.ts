@@ -1,3 +1,5 @@
+import { StepOutputMissing } from "./AutomationRunDrive.ts"
+import type { ReusedBranch, ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { workflowForkBranchId, workflowForkId } from "@checkfu/domain/Automation"
 import type { AutomationGraph, AutomationEffects } from "@checkfu/domain/Automation"
@@ -5,7 +7,7 @@ import { MAX_AUTOMATION_RUN_STEPS } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
-import type * as Schema from "effect/Schema"
+import * as Schema from "effect/Schema"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { RunDetailsPatch } from "./AutomationStore.ts"
 import {
@@ -16,7 +18,8 @@ import {
 	inlineWorkflowRunId,
 } from "./AutomationRunRecords.ts"
 import type { StoredRunPosition, StoredRunProgress } from "./AutomationRunRecords.ts"
-import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
+
+const isBranchOutputs = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
 /** What a drive tells the walk of steps that ran before it, and how it records each step that ends. */
 export const makeStepRecording = ({
@@ -35,6 +38,7 @@ export const makeStepRecording = ({
 			persistedInheritedSteps,
 			recordedBranchSteps,
 			outputStorage,
+			hydrateSteps,
 			effectivePriorSteps,
 			stepPositionOffset,
 			progress,
@@ -50,7 +54,7 @@ export const makeStepRecording = ({
 			| undefined
 		readonly drive: RunDrive
 	}) {
-		const settledBranchesByNode = new Map<string, Record<string, Schema.Json>>()
+		const settledBranchesByNode = new Map<string, Record<string, ReusedBranch>>()
 		if (
 			params.resumedParallel?.reusedBranches !== undefined &&
 			Object.keys(params.resumedParallel.reusedBranches).length > 0
@@ -78,9 +82,29 @@ export const makeStepRecording = ({
 						params.recoverySourceRunId,
 						sourceProgress.steps.length,
 					)
-					const settledMap: Record<string, Schema.Json> = {}
+					const forkKey = nodeVisitKey(failedParallel.node, failedParallel.visit ?? 1)
+					const failed: NonNullable<RunDrive["progress"]["sourceFork"]>["failed"] = new Map()
+					progress.sourceFork = { key: forkKey, failed }
+					const settledMap: Record<string, ReusedBranch> = {}
+					const isFork = (step: { readonly node: string; readonly visit?: number }) =>
+						nodeVisitKey(step.node, step.visit ?? 1) === forkKey
+					// false once the run waits at the fork or is past it: nothing of it is started again
+					const startsFork =
+						!recordedSteps.some(isFork) &&
+						(params.resumedParallel === undefined || !isFork(params.resumedParallel))
+					const [{ output: kept } = failedParallel] = startsFork
+						? yield* hydrateSteps([failedParallel])
+						: [failedParallel]
+					const keptOutputs = isBranchOutputs(kept) ? kept : {}
 					for (const [idx, [branchName, spec]] of Object.entries(parallelNode.branches).entries()) {
-						if (spec === undefined || !("type" in spec) || spec.type !== "inline") {
+						// a child automation's result, or that of a branch kept no longer
+						const output = Object.hasOwn(keptOutputs, branchName)
+							? keptOutputs[branchName]
+							: undefined
+						if (failedParallel.branch_exits?.[branchName] === "out" && output !== undefined) {
+							settledMap[branchName] = { output }
+						}
+						if (spec === undefined || !("start" in spec)) {
 							continue
 						}
 						const sourceBranchRunId =
@@ -90,19 +114,47 @@ export const makeStepRecording = ({
 							)
 						const sourceBranchStub = automations.forRun(sourceBranchRunId)
 						const sourceBranchMeta = yield* sourceBranchStub.getRun()
-						if (sourceBranchMeta !== null && sourceBranchMeta.status === "completed") {
+						if (sourceBranchMeta === null) {
+							continue
+						}
+						const { steps } = parseRunProgress((yield* sourceBranchStub.getDetails()).progress_json)
+						if (sourceBranchMeta.status === "failed") {
+							failed.set(branchName, { run_id: sourceBranchRunId, steps })
+						} else if (sourceBranchMeta.status === "completed") {
 							const sourceOutcome = parseRunOutcome(sourceBranchMeta.outputsJson)
-							const sourceBranchDetails = yield* sourceBranchStub.getDetails()
-							const sourceBranchProgress = parseRunProgress(sourceBranchDetails.progress_json)
-							recordedBranchSteps.set(sourceBranchRunId, sourceBranchProgress.steps)
-							settledMap[branchName] =
-								sourceOutcome?.public_status === "succeeded"
-									? { status: "succeeded", result: sourceOutcome.result ?? null }
-									: { status: sourceOutcome?.public_status ?? "succeeded" }
+							recordedBranchSteps.set(sourceBranchRunId, steps)
+							settledMap[branchName] = {
+								branch_id: sourceBranchRunId,
+								output:
+									sourceOutcome?.public_status === "succeeded"
+										? { status: "succeeded", result: sourceOutcome.result ?? null }
+										: { status: sourceOutcome?.public_status ?? "succeeded" },
+							}
 						}
 					}
-					if (Object.keys(settledMap).length > 0) {
-						settledBranchesByNode.set(failedParallel.node, settledMap)
+					// a branch whose result is gone since the run was resumed is not started again
+					const missing = Object.entries(parallelNode.branches).flatMap(([name, spec], index) =>
+						Object.hasOwn(settledMap, name) || failed.has(name) ? [] : [{ spec, index }],
+					)
+					if (startsFork && missing.length > 0) {
+						const forkId = workflowForkId(params.runId, recordedSteps.length + 1)
+						const startedBefore = new Set(
+							(yield* runStub.listForkBranches(forkKey)).map(({ branchId }) => branchId),
+						)
+						for (const { spec, index } of missing) {
+							const hash = yield* Effect.promise(() =>
+								sha256Hex(workflowForkBranchId(forkId, index + 1)),
+							)
+							if (!("start" in spec) || !startedBefore.has(inlineWorkflowRunId(hash))) {
+								return yield* Effect.fail(
+									StepOutputMissing.make({ node: failedParallel.node, erased: true }),
+								)
+							}
+						}
+					}
+					const reused = { ...settledMap, ...settledBranchesByNode.get(forkKey) }
+					if (Object.keys(reused).length > 0) {
+						settledBranchesByNode.set(forkKey, reused)
 					}
 				}
 			}
@@ -115,7 +167,7 @@ export const makeStepRecording = ({
 				: {
 						settledParallelBranches: (nodeId) => settledBranchesByNode.get(nodeId),
 					}),
-			...(effectivePriorSteps === undefined ? {} : { priorSteps: effectivePriorSteps }),
+			priorSteps: effectivePriorSteps,
 			...(params.ended === true ? { ended: true } : {}),
 			...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 			resumeStepStartedAt: (id, visit) => {

@@ -8,10 +8,12 @@ import type { AgentSessions } from "./AutomationRunAgentSession.ts"
 import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
 import type { makeRunSettlement } from "./AutomationRunSettlement.ts"
 
-/** The inline paths that recorded steps joined. */
+/** The inline paths that recorded steps joined, without those an earlier run did. */
 const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
-	steps.flatMap(({ branch_runs }) =>
-		Object.values(branch_runs ?? {}).filter((id) => id.startsWith("wfbranch_")),
+	steps.flatMap(({ branch_runs, reused_branches }) =>
+		Object.entries(branch_runs ?? {}).flatMap(([name, id]) =>
+			id.startsWith("wfbranch_") && reused_branches?.includes(name) !== true ? [id] : [],
+		),
 	)
 
 /** Settles a run by how the walk of its graph ended. A graph that ends in an agent step opens its Session. */

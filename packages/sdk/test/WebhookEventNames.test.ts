@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import { AutomationPlatformTrigger } from "../src/AutomationTriggers.ts"
+import { AUTOMATION_PLATFORM_EVENTS, AutomationPlatformTrigger } from "../src/AutomationTriggers.ts"
 import { WebhookEventSubscription } from "../src/Schemas.ts"
 
 describe("session event names", () => {
@@ -15,5 +15,12 @@ describe("session event names", () => {
 		expect(Schema.decodeSync(AutomationPlatformTrigger)({ event: "session.status_idle" })).toEqual({
 			event: "session.status_idled",
 		})
+	})
+
+	it("still accepts the two artifact events that nothing sends, and does not offer them", () => {
+		for (const event of ["artifact.published", "artifact.unpublished"] as const) {
+			expect(Schema.decodeSync(AutomationPlatformTrigger)({ event })).toEqual({ event })
+			expect(AUTOMATION_PLATFORM_EVENTS).not.toContain(event)
+		}
 	})
 })

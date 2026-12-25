@@ -4,6 +4,7 @@ import {
 	cleanGeneratedHeader,
 	buildSurfaceCatalog,
 	collectFieldsFromType,
+	entryOf,
 	extractArrayMaxItems,
 	extractStringLiterals,
 	isBooleanScalar,
@@ -16,6 +17,8 @@ import {
 	requiredFieldNames,
 } from "./SurfaceCatalog.ts"
 import type { GeneratedFile } from "./SurfaceCatalog.ts"
+import { shapesHelp } from "./JsonShapes.ts"
+import type { Minimums } from "./JsonShapes.ts"
 
 export type { GeneratedFile }
 
@@ -246,6 +249,25 @@ const defaultMetavar = (flag: FlagSpec): string | undefined => {
 	return undefined
 }
 
+const JSON_KINDS: ReadonlySet<FlagSpec["kind"]> = new Set([
+	"structured",
+	"repeat-structured",
+	"text-or-object",
+])
+
+/** A repeatable flag takes one entry of its list at a time. */
+const withShapes = (
+	help: string,
+	kind: FlagSpec["kind"],
+	type: Type,
+	minimums: Minimums,
+): string => {
+	const shapes = JSON_KINDS.has(kind)
+		? shapesHelp(kind === "repeat-structured" ? entryOf(type) : type, minimums)
+		: undefined
+	return shapes === undefined ? help : `${help.replace(/\.$/u, "")}. ${shapes}`
+}
+
 const formatCliFlagDescription = (base: string, kind: FlagSpec["kind"]): string => {
 	switch (kind) {
 		case "file-text":
@@ -280,6 +302,7 @@ const formatCliCommandDescription = (
 const collectMethodFlags = (
 	method: Method,
 	cliExt: CliExtension,
+	minimums: Minimums,
 	stdinOnly: Array<string> = [],
 	undescribed: Array<string> = [],
 ): ReadonlyArray<FlagSpec> => {
@@ -408,7 +431,10 @@ const collectMethodFlags = (
 				...(intSpec?.min !== undefined ? { min: intSpec.min } : {}),
 				...(intSpec?.max !== undefined ? { max: intSpec.max } : {}),
 			})
-		} else if (literals !== undefined) {
+		} else if (
+			literals !== undefined &&
+			!literals.every((value) => value === "true" || value === "false")
+		) {
 			pushFlag({
 				propName: field.name.camel(),
 				flagName,
@@ -419,7 +445,7 @@ const collectMethodFlags = (
 				description: field.description,
 				literals,
 			})
-		} else if (isBooleanScalar(field.type)) {
+		} else if (literals !== undefined || isBooleanScalar(field.type)) {
 			pushFlag({
 				propName: field.name.camel(),
 				flagName,
@@ -457,7 +483,12 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "repeat-structured",
 				required: field.required,
-				description: repeat.description ?? field.description ?? `Repeatable ${repeat.flag}`,
+				description: withShapes(
+					repeat.description ?? field.description ?? `Repeatable ${repeat.flag}`,
+					"repeat-structured",
+					field.type,
+					minimums,
+				),
 				min: 0,
 				...(repeatMax !== undefined ? { max: repeatMax } : {}),
 			})
@@ -496,7 +527,12 @@ const collectMethodFlags = (
 			location: "body",
 			kind,
 			required: false,
-			description: formatCliFlagDescription(field.description ?? "", kind),
+			description: withShapes(
+				formatCliFlagDescription(field.description ?? "", kind),
+				kind,
+				field.type,
+				minimums,
+			),
 			...(kind === "literals" && literals !== undefined ? { literals } : {}),
 		})
 	}
@@ -525,7 +561,10 @@ const groupExtrasTypeParam = (group: Group): string =>
 const methodVarName = (group: Group, method: Method): string =>
 	`${group.path.map((part, idx) => (idx === 0 ? part.camel() : part.pascal())).join("")}${method.name.pascal()}Command`
 
-export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => {
+export const generateCliFiles = (
+	forge: Forge,
+	minimums: Minimums = new Map(),
+): ReadonlyArray<GeneratedFile> => {
 	const commandMod = module("effect/cli/Command")
 	const flagMod = module("effect/cli/Flag")
 	const runtimeMod = module("../GeneratedRuntime.ts")
@@ -575,7 +614,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 				groupDescription = cliExt.groupDescription
 			}
 			const stdinOnly: Array<string> = []
-			const flags = collectMethodFlags(method, cliExt, stdinOnly, undescribed)
+			const flags = collectMethodFlags(method, cliExt, minimums, stdinOnly, undescribed)
 			if (stdinOnly.length > 0) {
 				stdinOnlyFields[cliCommand] = stdinOnly
 			}

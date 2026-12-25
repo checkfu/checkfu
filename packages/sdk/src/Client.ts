@@ -282,9 +282,8 @@ const buildCheckfuClient = (params: {
 		return new CheckfuSdkClient(runtime, withOptions, params.webhookSecret)
 	})
 
-const makeCheckfuSdkClientInternal = (
+export const makeCheckfuSdkClient = (
 	config: CheckfuClientEnvConfig,
-	stripApiVersionSuffix: boolean,
 ): Effect.Effect<
 	CheckfuClientService,
 	CheckfuConfigError,
@@ -294,7 +293,6 @@ const makeCheckfuSdkClientInternal = (
 		const allowInsecureHttp = config.allowInsecureHttp ?? false
 		const baseUrl = yield* resolveBaseUrl(config.baseURL, {
 			allowInsecureHttp,
-			stripApiVersionSuffix,
 		})
 		const apiKey = yield* resolveApiKey(config.apiKey)
 		const maxRetries = yield* normalizeMaxRetries(config.maxRetries, DEFAULT_MAX_RETRIES)
@@ -325,14 +323,6 @@ const makeCheckfuSdkClientInternal = (
 		})
 	})
 
-export const makeCheckfuSdkClient = (
-	config: CheckfuClientEnvConfig,
-): Effect.Effect<
-	CheckfuClientService,
-	CheckfuConfigError,
-	HttpClient.HttpClient | SecureRandom.SecureRandom
-> => makeCheckfuSdkClientInternal(config, true)
-
 const fetchTransportLayer = (
 	fetchImpl?: typeof globalThis.fetch,
 ): Layer.Layer<HttpClient.HttpClient | SecureRandom.SecureRandom> => {
@@ -355,13 +345,6 @@ const fetchTransportLayer = (
 	}
 	return Layer.provide(base, Layer.succeed(FetchHttpClient.Fetch, fetch))
 }
-
-export const makeNormalizedCheckfuClientLayer = (
-	config: CheckfuClientConfig & CheckfuClientFetchOptions & { readonly baseURL: string },
-): Layer.Layer<CheckfuClient, CheckfuConfigError> =>
-	Layer.effect(CheckfuClient, makeCheckfuSdkClientInternal(config, false)).pipe(
-		Layer.provide(fetchTransportLayer(config.fetch)),
-	)
 
 export class CheckfuClient extends Context.Service<CheckfuClient, CheckfuClientService>()(
 	"@checkfu/sdk/CheckfuClient",

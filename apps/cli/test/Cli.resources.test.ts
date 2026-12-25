@@ -57,6 +57,63 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("reads the experiment itself when the answer to a saved change has none", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run(["agents", "create"], {
+					stdin: "name: Writer\nmodel: gpt-6.2-sol\n",
+				})
+				const agent = ["--agent-id", (JSON.parse(created.stdout) as { id: string }).id]
+				yield* cli.run(["agents", "update", ...agent, "--target", "draft", "--name", "Candidate"])
+				const change = ["agents", "change-experiment", ...agent]
+				const idOnly =
+					(readStatus: number) =>
+					async (next: (request: Request) => Promise<Response>, request: Request) => {
+						if (!new URL(request.url).pathname.endsWith("/experiment")) {
+							return next(request)
+						}
+						if (request.method === "GET") {
+							return readStatus === 200
+								? next(request)
+								: Response.json({ error: { message: "No scope" } }, { status: readStatus })
+						}
+						const { id } = (await (await next(request)).json()) as { id: string }
+						return Response.json({ id })
+					}
+
+				const planned = yield* cli.run([...change, "--type", "plan", "--share", "10"], {
+					interceptFetch: idOnly(200),
+				})
+				expect(planned.exitCode, planned.stderr).toBe(0)
+				expect(planned.stderr).toContain("read afterwards")
+				const { id, experiment } = JSON.parse(planned.stdout) as {
+					id: string
+					experiment: { confirmation: string }
+				}
+				expect(experiment).toMatchObject({ id, state: "draft" })
+
+				const apply = [...change, "--type", "apply", "--confirmation", experiment.confirmation]
+				const applied = yield* cli.run(apply, { interceptFetch: idOnly(403) })
+				expect(applied.exitCode, applied.stderr).toBe(0)
+				expect(applied.stderr).toContain("The change is saved, but")
+				expect(JSON.parse(applied.stdout)).toEqual({ id })
+
+				const read = yield* cli.run(["agents", "experiment", ...agent])
+				const running = JSON.parse(read.stdout) as { state: string; confirmation: string }
+				expect(running.state).toBe("running")
+				const promoted = yield* cli.run([
+					...change,
+					"--type",
+					"promote",
+					"--confirmation",
+					running.confirmation,
+				])
+				expect(promoted.stderr).toBe("")
+				expect(JSON.parse(promoted.stdout)).toMatchObject({ id, experiment: { state: "promoted" } })
+			}),
+		),
+	)
 	it.live("says in help which flags a command needs, whether they fill the path or the body", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -169,6 +226,8 @@ describe("CLI help, errors, and resource commands", () => {
 				for (const [args, hint] of [
 					[["webhooks", "deliveries"], "Did you mean checkfu webhooks:deliveries?"],
 					[["webhooks", "redeliver"], "Did you mean checkfu webhooks:deliveries redeliver?"],
+					[["eval-runs", "list"], "Did you mean checkfu eval-sets:runs list?"],
+					[["init"], "checkfu apply"],
 				] as const) {
 					const result = yield* cli.run([...args])
 					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
@@ -180,24 +239,88 @@ describe("CLI help, errors, and resource commands", () => {
 				expect((yield* cli.run(["webhooks", "--help"])).stdout).toMatch(
 					/webhooks:deliveries +Inspect and replay webhook deliveries/u,
 				)
+				expect((yield* cli.run(["eval-runs", "--help"])).stdout).toMatch(
+					/eval-sets:runs +List the runs of one eval set/u,
+				)
+			}),
+		),
+	)
+	it.live("takes a true or false query flag with and without a value", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const sent = (...flags: ReadonlyArray<string>) =>
+					Effect.gen(function* () {
+						let query: string | null | undefined
+						const result = yield* cli.run(["agents", "list", ...flags, "--limit", "1"], {
+							interceptFetch: (next, request) => {
+								query = new URL(request.url).searchParams.get("include_archived")
+								return next(request)
+							},
+						})
+						expect(result.exitCode, result.stderr).toBe(0)
+						return query
+					})
+				expect(yield* sent()).toBeNull()
+				expect(yield* sent("--include-archived")).toBe("true")
+				expect(yield* sent("--include-archived", "true")).toBe("true")
+				expect(yield* sent("--include-archived=false")).toBe("false")
+				expect(yield* sent("--include-archived", "false")).toBe("false")
+			}),
+		),
+	)
+	it.live("refuses a wrong flag at once while a stdin pipe stays open", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const url = ["--url", "https://hooks.example.com/checkfu"]
+				const types = ["--event-types", '["nonsense"]']
+				for (const [args, field] of [
+					[["webhooks", "create", ...url, ...types], "event_types[0]"],
+					[["webhooks", "create", ...types], "event_types[0]"],
+					[["sessions", "create", "--agent", '{"type":"agent"}'], "agent.id"],
+					[["sessions:events", "send", "--session-id", "sess_1", "--event", "[1"], "--event[0]"],
+				] as const) {
+					const result = yield* cli
+						.run([...args], { stdin: Stream.never, stdinIsTerminal: false })
+						.pipe(Effect.timeout("1500 millis"))
+					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(field)
+					expect(result.stderr).not.toContain("Waiting for")
+				}
+			}),
+		),
+	)
+	it.live("names the closest webhook event type before all of them", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const create = (type: string) =>
+					cli.run([
+						"webhooks",
+						"create",
+						"--url",
+						"https://hooks.example.com/checkfu",
+						"--event-types",
+						JSON.stringify([type]),
+					])
+				const close = yield* create("automation_run.faild")
+				expect(close.exitCode).not.toBe(0)
+				expect(close.stderr).toContain('Did you mean "automation_run.failed"? Expected "*" | ')
+				const far = yield* create("nonsense")
+				expect(far.stderr).toContain('Expected "*" | ')
+				expect(far.stderr).not.toContain("Did you mean")
 			}),
 		),
 	)
 	it.live(
-		"says what it is waiting for when flags are wrong and an empty stdin pipe stays open",
+		"says what it is waiting for when flags are incomplete and an empty stdin pipe stays open",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const cli = yield* makeTestServer()
 					const result = yield* cli.run(
-						[
-							"webhooks",
-							"create",
-							"--url",
-							"https://example.com/hook",
-							"--event-types",
-							'["nope"]',
-						],
+						["webhooks", "create", "--url", "https://example.com/hook"],
 						{
 							stdin: Stream.fromEffect(
 								Effect.succeed(new Uint8Array()).pipe(Effect.delay("2500 millis")),

@@ -9,6 +9,7 @@ import {
 	lacksCatalogLimits,
 	openAIBaseModelCandidates,
 } from "./ModelFamilies.ts"
+import { DELISTED_VENDOR_MODELS } from "./DelistedVendorModels.generated.ts"
 import { findListedModel } from "./ModelTables.ts"
 import { DEFAULT_SYNTHESIZED_CONTEXT_WINDOW, isWireFormat, ownProperty } from "./Types.ts"
 import type { ProviderModelDefaults, ProviderSpec, WireFormat } from "./Types.ts"
@@ -22,12 +23,21 @@ const PRIMARY_STATIC_CATALOGS = new Map<string, Readonly<Record<string, Model<Ap
 export const listPrimaryModels = (providerId: string): ReadonlyArray<Model<Api>> =>
 	Object.values(PRIMARY_STATIC_CATALOGS.get(providerId) ?? {})
 
+/** The model of a provider's own catalog, also one that left it. The gateway takes a vendor's models from here too. */
 export const findPrimaryModel = (providerId: string, modelId: string): Model<Api> | undefined => {
-	const table = PRIMARY_STATIC_CATALOGS.get(providerId)
-	if (table === undefined) {
-		return undefined
+	const listed = listPrimaryModels(providerId)
+	const found = listed.find((model) => model.id === modelId)
+	if (found !== undefined) {
+		return found
 	}
-	return Object.values(table).find((model) => model.id === modelId)
+	const delisted = ownProperty(
+		ownProperty<Readonly<Record<string, Omit<Model<Api>, "baseUrl">>>>(
+			DELISTED_VENDOR_MODELS,
+			providerId,
+		),
+		modelId,
+	)
+	return delisted === undefined ? undefined : { ...delisted, baseUrl: listed[0]?.baseUrl ?? "" }
 }
 
 export const mergeModelDefaults = (

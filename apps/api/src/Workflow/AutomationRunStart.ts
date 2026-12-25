@@ -14,7 +14,7 @@ import type {
 	StartRunInternalExtra,
 } from "./AutomationRunExecutorService.ts"
 import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
-import { patchAutomationStats, parseRunTrigger, parseRunProgress } from "./AutomationRunRecords.ts"
+import { patchAutomationStats, parseRunTrigger } from "./AutomationRunRecords.ts"
 import type {
 	PublicRunStatus,
 	StoredRunTrigger,
@@ -56,6 +56,8 @@ type PreparedStartRunResult =
 			readonly run_number: number
 			readonly forkWork: () => Effect.Effect<void>
 	  }
+
+const DELETING: ReadonlySet<string> = new Set(["erasing", "erased"])
 
 /** Admits a run and makes its run object; `forkWork` then sets it going. */
 export const makeRunStart = ({
@@ -126,7 +128,12 @@ export const makeRunStart = ({
 					: config.status === "paused" && !allowPaused
 						? { status: "paused" as const }
 						: (yield* tenants.workspacePaused(input.workspace_id))
-							? { status: "workspace_paused" as const }
+							? {
+									status: "workspace_paused" as const,
+									deleting: DELETING.has(
+										(yield* tenants.directory.getWorkspace(input.workspace_id))?.status ?? "erased",
+									),
+								}
 							: undefined
 			if (refusal !== undefined) {
 				// A copy of an event that has its run is answered with it, whatever was stopped since.
@@ -208,10 +215,10 @@ export const makeRunStart = ({
 			const runNumber = admission.runNumber ?? details.runs_count + 1
 
 			let sourceDelivery = runDeliveryFromInput(input)
-			let priorSteps = extra?.priorSteps
+			const priorSteps = extra?.priorSteps
 			let rerunOf = extra?.rerun_of
-			let graphJson = extra?.overrideGraphJson ?? config.graphJson
-			let revision = extra?.overrideRevision ?? details.revision
+			const graphJson = extra?.overrideGraphJson ?? config.graphJson
+			const revision = extra?.overrideRevision ?? details.revision
 
 			if (input.resume_from_run_id !== undefined) {
 				const sourceStub = automations.forRun(input.resume_from_run_id)
@@ -230,12 +237,6 @@ export const makeRunStart = ({
 						) {
 							sourceDelivery = sourceTrigger.delivery
 						}
-					}
-					if (extra?.recovery !== undefined && priorSteps === undefined) {
-						const srcProgress = parseRunProgress(sourceDetails.progress_json)
-						priorSteps = srcProgress.steps.slice(0, Math.max(0, extra.recovery.position - 1))
-						graphJson = sourceMeta.graphJson
-						revision = sourceDetails.automation_version
 					}
 				}
 			}
@@ -342,13 +343,9 @@ export const makeRunStart = ({
 				graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch: false,
-				...(priorSteps === undefined ? {} : { priorSteps }),
 				...(extra?.recovery?.branch === undefined
 					? {}
-					: {
-							recoverySourceRunId: extra.recovery.run_id,
-							recoveryBranchLeaf: extra.recovery.branch,
-						}),
+					: { recoverySourceRunId: extra.recovery.run_id }),
 			}
 
 			// A plain start rings its run object's alarm, which drives the run in pieces; a run its

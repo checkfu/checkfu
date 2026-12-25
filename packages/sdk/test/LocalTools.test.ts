@@ -8,6 +8,24 @@ import type {
 	LocalToolSessionClient,
 } from "../src/LocalTools.ts"
 import type { SessionToolChannel } from "../src/SessionSocket.ts"
+import localToolsCases from "./local-tools-cases.json"
+
+// The Python SDK's tests read the same cases.
+const sharedCases: ReadonlyArray<{
+	readonly name: string
+	readonly events: ReadonlyArray<LocalToolEvent>
+	readonly error?: string
+	readonly result?: {
+		readonly text: string
+		readonly stop_reason: string
+		readonly pending_ids: ReadonlyArray<string>
+		readonly tool_runs: ReadonlyArray<{
+			readonly call_id: string
+			readonly is_error: boolean
+			readonly output: string
+		}>
+	}
+}> = localToolsCases
 
 type Push = (...events: ReadonlyArray<LocalToolEvent>) => void
 
@@ -121,6 +139,24 @@ const adding = (event: LocalToolOutgoingEvent, push: Push) => {
 }
 
 describe("runWithLocalTools", () => {
+	it("leaves undefined schema fields out of the tool it returns", () => {
+		const limit: number | undefined = undefined
+		const tool = defineTool({
+			name: "search",
+			description: "Searches",
+			inputSchema: {
+				type: "object",
+				required: undefined,
+				properties: { query: { type: "string", maxLength: limit } },
+			},
+			execute: () => "found",
+		})
+		expect(tool.inputSchema).toStrictEqual({
+			type: "object",
+			properties: { query: { type: "string" } },
+		})
+	})
+
 	const queued = { data: [{ type: "user.message", id: "msg_2", turn: 2, queued: true }] }
 	const running = (turn: number): LocalToolEvent => ({ type: "session.status_running", turn })
 	const paused = (turn: number, ...ids: Array<string>): LocalToolEvent => ({
@@ -135,6 +171,58 @@ describe("runWithLocalTools", () => {
 		input: { a: 1, b: 2 },
 	})
 	const options = { sessionId: "ses_1", prompt: "next", tools: [addTool] }
+	it.each(sharedCases)("$name", async ({ events, error, result: expected }) => {
+		const session = fakeSession(
+			(event, push) => {
+				if (event.type === "user.message") {
+					push(...events)
+				}
+			},
+			[],
+			undefined,
+			queued,
+		)
+		const run = runWithLocalTools(session.client, {
+			sessionId: "ses_1",
+			prompt: "Add.",
+			tools: [
+				{ ...addTool, name: "add" },
+				defineTool({
+					name: "fail",
+					description: "Fails",
+					inputSchema: { type: "object" },
+					execute: () => {
+						throw new Error("No such order")
+					},
+				}),
+			],
+			signal: AbortSignal.timeout(2000),
+		})
+		if (expected === undefined) {
+			await expect(run).rejects.toThrow(error)
+			return
+		}
+		const result = await run
+		expect({
+			text: result.text,
+			stop_reason: result.stopReason,
+			pending_ids: result.pendingIds,
+			tool_runs: result.toolRuns.map(({ callId, isError, output }) => ({
+				call_id: callId,
+				is_error: isError,
+				output,
+			})),
+		}).toEqual(expected)
+		expect(session.sent.slice(1)).toEqual(
+			expected.tool_runs.map((answered) => ({
+				type: "user.custom_tool_result",
+				custom_tool_use_id: answered.call_id,
+				is_error: answered.is_error,
+				content: [{ type: "text", text: answered.output }],
+			})),
+		)
+	})
+
 	it("waits for the queued turn across reconnects and answers only its outstanding calls", async () => {
 		const session = fakeSession(
 			(event, push) => {
@@ -279,51 +367,6 @@ describe("runWithLocalTools", () => {
 		expect(onRequiresAction.mock.calls).toEqual([[["approval"]]])
 	})
 
-	it("stops when the queued message is cancelled", async () => {
-		const session = fakeSession(
-			(_event, push) =>
-				push(
-					{ type: "user.message_cancelled", cancelled_event_id: "msg_2" },
-					{ type: "session.archived" },
-				),
-			[],
-			undefined,
-			queued,
-		)
-		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/cancelled/)
-	})
-
-	it("stops when the queued message waited too long and was dropped", async () => {
-		const session = fakeSession(
-			(_event, push) =>
-				push({ type: "session.error", turn: 1, error: { type: "admission_timeout" } }),
-			[],
-			undefined,
-			queued,
-		)
-		await expect(
-			runWithLocalTools(session.client, { ...options, signal: AbortSignal.timeout(2000) }),
-		).rejects.toThrow(/waited too long/)
-	})
-
-	it("follows a queued message into the running turn it was handed to", async () => {
-		const session = fakeSession(
-			(_event, push) =>
-				push(
-					{ type: "user.message_steered", steered_event_id: "msg_2", turn: 1 },
-					reply("both answered"),
-					{ ...idle("end_turn"), turn: 1 },
-				),
-			[{ ...running(1), seq: 5 }],
-			undefined,
-			queued,
-		)
-		expect(await runWithLocalTools(session.client, options)).toMatchObject({
-			text: "both answered",
-			stopReason: "end_turn",
-		})
-	})
-
 	it.each([
 		{ data: [] },
 		{ data: [{ type: "user.message", turn: null }] },
@@ -366,7 +409,7 @@ describe("runWithLocalTools", () => {
 					}
 					const frames = [
 						running(1),
-						{ ...call("evt_2"), tool_use_id: "tool_2", name: "unknown" },
+						{ ...call("evt_2"), tool_use_id: "tool_2" },
 						{ ...paused(1, "evt_2"), stop_details: null },
 						{ ...idle("end_turn"), turn: 1, stop_details: null },
 					].map((event, index) => {
@@ -389,7 +432,7 @@ describe("runWithLocalTools", () => {
 				const run = runWithLocalTools(client, {
 					sessionId: "sess_1",
 					prompt: "Go",
-					tools: [],
+					tools: [addTool],
 					signal: controller.signal,
 				})
 				if (hold === 0) {
@@ -397,7 +440,7 @@ describe("runWithLocalTools", () => {
 					expect(sent).toEqual(["GET", "POST", "GET", "POST"])
 					expect(posts[1]).toMatchObject({
 						events: [
-							{ type: "user.custom_tool_result", custom_tool_use_id: "tool_2", is_error: true },
+							{ type: "user.custom_tool_result", custom_tool_use_id: "tool_2", is_error: false },
 						],
 					})
 					return
@@ -536,42 +579,6 @@ describe("runWithLocalTools", () => {
 		const text = sent?.content[0]?.type === "text" ? sent.content[0].text : ""
 		expect(text).toHaveLength(16_384)
 		expect(text).toMatch(/x\n\[Cut: the tool returned 20000 characters\]$/)
-	})
-
-	it("returns is_error results when a local tool throws or is unknown", async () => {
-		const session = fakeSession((event, push) => {
-			if (event.type === "user.message") {
-				push(
-					{ id: "call_fail", type: "agent.custom_tool_use", name: "fail", input: {} },
-					{ id: "call_missing", type: "agent.custom_tool_use", name: "missing", input: {} },
-					idle("requires_action"),
-				)
-			} else if (event.custom_tool_use_id === "call_missing") {
-				push(idle("end_turn"))
-			}
-		})
-		const failing = defineTool({
-			name: "fail",
-			description: "Fails",
-			inputSchema: { type: "object" },
-			execute: () => {
-				throw new Error("The local tool failed.")
-			},
-		})
-		const result = await runWithLocalTools(session.client, {
-			sessionId: "ses_1",
-			prompt: "Go",
-			tools: [failing],
-		})
-		expect(result.toolRuns).toEqual([
-			{ callId: "call_fail", toolName: "fail", isError: true, output: "The local tool failed." },
-			{
-				callId: "call_missing",
-				toolName: "missing",
-				isError: true,
-				output: 'Unknown local tool "missing".',
-			},
-		])
 	})
 
 	it("starts after the session's existing events, so an earlier turn is never answered again", async () => {

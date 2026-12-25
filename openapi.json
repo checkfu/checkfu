@@ -24050,6 +24050,7 @@
 									"user.interrupt",
 									"user.message_cancelled",
 									"user.message_steered",
+									"user.message_requeued",
 									"user.tool_confirmation",
 									"user.custom_tool_result",
 									"session.status_running",
@@ -31800,6 +31801,12 @@
 					"409": {
 						"$ref": "#/components/responses/ConflictError"
 					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
+					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
 					},
@@ -31810,8 +31817,18 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+				"description": "Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request.",
 				"summary": "Unpause an automation",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UnpauseAutomationBody"
+							}
+						}
+					},
+					"required": false
+				},
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "unpause",
 				"x-checkfu-endpoint": {
@@ -43624,7 +43641,7 @@
 													"additionalProperties": false
 												}
 											],
-											"description": "Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
+											"description": "Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
 										},
 										"created_at": {
 											"type": "string"
@@ -43742,7 +43759,7 @@
 												"additionalProperties": false
 											}
 										],
-										"description": "Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
+										"description": "Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
 									}
 								},
 								"required": ["agent_id", "name", "matcher"],
@@ -43862,7 +43879,7 @@
 																"additionalProperties": false
 															}
 														],
-														"description": "Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
+														"description": "Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root."
 													},
 													"created_at": {
 														"type": "string"
@@ -53055,6 +53072,9 @@
 						"$ref": "#/components/schemas/UserMessageSteeredSessionEvent"
 					},
 					{
+						"$ref": "#/components/schemas/UserMessageRequeuedSessionEvent"
+					},
+					{
 						"$ref": "#/components/schemas/UserToolConfirmationSessionEvent"
 					},
 					{
@@ -59049,9 +59069,10 @@
 							"reply_unconfirmed",
 							"credential_unavailable",
 							"message_expired",
+							"message_too_long",
 							"session_unavailable"
 						],
-						"description": "Why a message was ignored or failed."
+						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters."
 					},
 					"conversation_id": {
 						"type": "string",
@@ -66225,6 +66246,26 @@
 											"type": "string",
 											"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$",
 											"description": "When the message is sent: a time up to 30 days ahead. Until then it waits in the session's inputs, where it can be cancelled, and starts no turn. At most 32 wait."
+										},
+										"repeat": {
+											"type": "object",
+											"properties": {
+												"expression": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256,
+													"description": "A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour."
+												},
+												"timezone": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 64,
+													"description": "The IANA time zone the expression is read in, such as America/New_York."
+												}
+											},
+											"required": ["expression", "timezone"],
+											"additionalProperties": false,
+											"description": "Sends the message again and again, first at the next time that matches. It waits in the session's inputs under one ID with the time it is sent next, and cancelling that input ends it, as archiving or deleting the session does. Each message sent has an ID of its own. Times missed while the service could not run are sent once, and a time is skipped while the message before it still waits for its turn. A message that comes due while a turn waits for an approval or another answer ends that turn, as any message sent then does. It counts as one scheduled message. Not with scheduled_for, and not with a session token."
 										}
 									},
 									"required": ["type", "content"],
@@ -66897,7 +66938,27 @@
 								"type": "null"
 							}
 						],
-						"description": "When a scheduled message is sent; null for one waiting behind the running turn."
+						"description": "When a scheduled message is sent, or a repeating one is sent next; null for one waiting behind the running turn."
+					},
+					"repeat": {
+						"type": "object",
+						"properties": {
+							"expression": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour."
+							},
+							"timezone": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 64,
+								"description": "The IANA time zone the expression is read in, such as America/New_York."
+							}
+						},
+						"required": ["expression", "timezone"],
+						"additionalProperties": false,
+						"description": "When a repeating message is sent. Absent on others."
 					},
 					"queue_reason": {
 						"anyOf": [
@@ -68874,6 +68935,61 @@
 				"required": ["micro_usd", "unpriced_requests", "settled"],
 				"additionalProperties": false
 			},
+			"UnpauseAutomationBody": {
+				"type": "object",
+				"properties": {
+					"schedule": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["cron"]
+									},
+									"expression": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"timezone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["once"]
+									},
+									"at": {
+										"type": "string",
+										"minLength": 1,
+										"allOf": [
+											{
+												"maxLength": 35,
+												"format": "date-time"
+											}
+										]
+									}
+								},
+								"required": ["type", "at"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is."
+					}
+				},
+				"additionalProperties": false
+			},
 			"UpdateAgentBody": {
 				"type": "object",
 				"properties": {
@@ -70748,7 +70864,27 @@
 								"type": "null"
 							}
 						],
-						"description": "When a scheduled message is sent; null for one sent now."
+						"description": "When a scheduled message is sent, or a repeating one is sent next; null for one sent now."
+					},
+					"repeat": {
+						"type": "object",
+						"properties": {
+							"expression": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour."
+							},
+							"timezone": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 64,
+								"description": "The IANA time zone the expression is read in, such as America/New_York."
+							}
+						},
+						"required": ["expression", "timezone"],
+						"additionalProperties": false,
+						"description": "When a repeating message is sent. Absent on others."
 					},
 					"queue_reason": {
 						"anyOf": [
@@ -70778,6 +70914,59 @@
 				},
 				"required": ["type", "id", "processed_at", "turn", "queued", "content"],
 				"additionalProperties": false
+			},
+			"UserMessageRequeuedSessionEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["user.message_requeued"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"requeued_event_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "The id of the user.message that the ending turn did not answer."
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The later turn the message waits for."
+					}
+				},
+				"required": [
+					"id",
+					"seq",
+					"type",
+					"created_at",
+					"processed_at",
+					"requeued_event_id",
+					"turn"
+				],
+				"additionalProperties": false,
+				"description": "A user.message that was handed to the running turn came too late for that turn's answer, or the turn ended without one. The message waits for a later turn. It comes before the ending turn's session.status_idle."
 			},
 			"UserMessageSessionEvent": {
 				"type": "object",

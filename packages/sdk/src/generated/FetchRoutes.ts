@@ -143,7 +143,7 @@ export const automationsTest =
 export const automationsTestTools =
 	"automations.testTools POST /v1/automations/test_tools 24" as SdkFetchRoute<"automations.testTools">
 export const automationsUnpause =
-	"automations.unpause POST /v1/automations/{automation_id}/unpause 0" as SdkFetchRoute<"automations.unpause">
+	"automations.unpause POST /v1/automations/{automation_id}/unpause 8" as SdkFetchRoute<"automations.unpause">
 export const automationsUpdate =
 	"automations.update POST /v1/automations/{automation_id} 24" as SdkFetchRoute<"automations.update">
 export const automationsUpdateSample =

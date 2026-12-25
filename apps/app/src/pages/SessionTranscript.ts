@@ -231,7 +231,7 @@ function entry<M>(
 		case "agent.thinking":
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
 		case "user.interrupt":
-			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
+			return h.p.attrs(sx(ui.controlHint)).children("The turn was interrupted.")
 		case "session.error": {
 			const { type, message, mcp_server_name: server } = event.error
 			const account =
@@ -301,12 +301,16 @@ function entry<M>(
 			return h.p
 				.attrs(sx(ui.controlHint))
 				.children(
-					`Waiting for a running session of this workspace to finish. Place in line: ${event.position}.`,
+					`Waiting for a running session of this workspace to finish. Place in line when sent: ${event.position}.`,
 				)
 		case "user.message_steered":
 			return h.p
 				.attrs(sx(ui.controlHint))
 				.children(`A waiting message was handed to turn ${event.turn}.`)
+		case "user.message_requeued":
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(`A message handed to this turn now waits for turn ${event.turn}.`)
 		case "session.agent_updated": {
 			const left = event.removed_resources.map(({ name }) => name)
 			return h.p

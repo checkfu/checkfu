@@ -567,6 +567,69 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("runs the version an agent's profile selects, with --model on top", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const created = yield* cli.run(
+					["agents", "create", "--name", "Profiled", "--model", "gpt-6.2-sol"],
+					{ env },
+				)
+				const { id } = JSON.parse(created.stdout) as { readonly id: string }
+				const pin = ["--agent-id", id, "--name", "stable", "--at-version", "1"]
+				const profile = yield* cli.run(["agents", "create-profile", ...pin], { env })
+				expect(profile.exitCode, profile.stderr).toBe(0)
+				const update = ["--agent-id", id, "--current-version", "1", "--system", "Be brief."]
+				const updated = yield* cli.run(["agents", "update", ...update], { env })
+				expect(updated.exitCode, updated.stderr).toBe(0)
+
+				const agent = JSON.stringify({ type: "agent", id, profile: "stable" })
+				for (const [flags, model] of [
+					[[], "gpt-6.2-sol"],
+					[["--model", "claude-sonnet-5-5"], "claude-sonnet-5-5"],
+				] as const) {
+					const result = yield* cli.run(["run", "--agent", agent, ...flags, "hello"], { env })
+					expect(result.exitCode, result.stderr).toBe(0)
+					const { session_id } = JSON.parse(result.stdout) as RunOutput
+					const session = yield* cli.run(["sessions", "retrieve", "--session-id", session_id], {
+						env,
+					})
+					const body = JSON.parse(session.stdout) as {
+						readonly agent: { readonly version: number; readonly model: { readonly id: string } }
+						readonly overrides?: { readonly model?: { readonly id: string } }
+					}
+					expect(body.agent.version).toBe(1)
+					expect(body.overrides?.model?.id ?? body.agent.model.id).toBe(model)
+				}
+
+				const wrong = yield* cli.run(["run", "--agent", '{"type":"agent"}', "hello"], { env })
+				expect(wrong.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(wrong.stderr).toContain("Invalid --agent")
+			}),
+		),
+	)
+
+	it.live("says that the prompt may still be running when the connection drops", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const result = yield* cli.run(["run", "hello"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const answer = await next(request)
+						if (request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")) {
+							throw new TypeError("The socket connection was closed unexpectedly.")
+						}
+						return answer
+					},
+				})
+				expect(result.exitCode).toBe(7)
+				expect(result.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+			}),
+		),
+	)
+
 	it.live("aborts a stalled run request without submitting another prompt", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

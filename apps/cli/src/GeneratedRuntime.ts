@@ -2,6 +2,7 @@ import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import type { ApiError, RewrapCustodyBody } from "@checkfu/sdk/Api"
 import { APIConnectionError } from "@checkfu/sdk/Errors"
+import type { AgentId } from "@checkfu/sdk/Schemas"
 import type { ApiSseError } from "@checkfu/sdk/Sse"
 import { validatePathSegment as sdkValidatePathSegment } from "@checkfu/sdk/Transport"
 import type * as Command from "effect/cli/Command"
@@ -16,8 +17,10 @@ import type * as Path from "effect/Path"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
+import type * as SchemaIssue from "effect/SchemaIssue"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
+import type { CheckfuClient } from "./Client.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
 import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
@@ -34,6 +37,7 @@ import {
 } from "./Input.ts"
 import type { StdinNeed, InputLimit, StructuredRecord, StructuredValue } from "./Input.ts"
 import { getClient, renderOutput } from "./RootCommand.ts"
+import { escapeTerminalControlCharacters, writeStderrLine } from "./TerminalOutput.ts"
 
 interface GeneratedFlagDescriptor {
 	readonly propName: string
@@ -103,7 +107,9 @@ const decodeWithTop = (
 	Schema.decodeUnknownEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(
 		raw,
 		options,
-	).pipe(Effect.mapError((err) => usageError(`Invalid ${label}: ${requestSchemaMessage(err)}`)))
+	).pipe(
+		Effect.mapError((err) => usageError(`Invalid ${label}: ${requestSchemaMessage(err, raw)}`)),
+	)
 
 const parseTextOrObjectFlag = (
 	raw: string,
@@ -147,7 +153,9 @@ interface RequestParts {
 	readonly params: Record<string, string>
 	readonly query: Record<string, string | ReadonlyArray<string>>
 	readonly headers: Record<string, string>
-	readonly body: StructuredRecord | undefined
+	/** The body fields that flags set. They win over the same fields on stdin. */
+	readonly body: StructuredRecord
+	readonly maxBytes: InputLimit | undefined
 }
 
 const unwrapFlagValue = (
@@ -162,16 +170,64 @@ const payloadFieldNames = (ast: SchemaAST.AST): ReadonlyArray<PropertyKey> => {
 	return SchemaAST.isUnion(ast) ? ast.types.flatMap(payloadFieldNames) : []
 }
 
-const collectRequestParts = (
+/** The failure that lies inside a field a flag set, which no body on stdin can correct. */
+const flagIssue = (
+	issue: SchemaIssue.Issue,
+	flags: StructuredRecord,
+): SchemaIssue.Issue | undefined => {
+	switch (issue._tag) {
+		case "Encoding":
+			return flagIssue(issue.issue, flags)
+		case "Pointer": {
+			const [field] = issue.path
+			return typeof field === "string" && Object.hasOwn(flags, field) ? issue : undefined
+		}
+		case "Composite":
+			return issue.issues
+				.map((inner) => flagIssue(inner, flags))
+				.find((inner) => inner !== undefined)
+		case "AnyOf": {
+			const [first, ...others] = issue.issues.map((inner) => flagIssue(inner, flags))
+			return first !== undefined && others.every((inner) => inner !== undefined) ? first : undefined
+		}
+		default:
+			return undefined
+	}
+}
+
+/** What stdin has to add to the flags, or the error of a flag that is wrong whatever stdin adds. */
+const stdinNeed = (
+	schema: Schema.Top | undefined,
+	flags: StructuredRecord,
+	label: string,
+): Effect.Effect<StdinNeed, CliFailure> =>
+	schema === undefined
+		? Effect.succeed({ type: Object.keys(flags).length > 0 ? "optional" : "unused" })
+		: Schema.decodeEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(flags, {
+				errors: "all",
+			}).pipe(
+				Effect.matchEffect({
+					onSuccess: () => stdinNeed(undefined, flags, label),
+					onFailure: (error) => {
+						const wrong = flagIssue(error.issue, flags)
+						const reason = (cause: Schema.SchemaError) =>
+							`Invalid ${label}: ${requestSchemaMessage(cause, flags)}`
+						return wrong === undefined
+							? Effect.succeed<StdinNeed>({ type: "required", reason: reason(error) })
+							: Effect.fail(usageError(reason(new Schema.SchemaError(wrong))))
+					},
+				}),
+			)
+
+const collectFlags = (
 	spec: GeneratedOperationDescriptor,
 	rawFlags: RawFlagsRecord,
-	payloadSchema?: Schema.Top,
 ): Effect.Effect<RequestParts, CliFailure, FileSystem.FileSystem | Stdio.Stdio> =>
 	Effect.gen(function* () {
 		const params: Record<string, string> = {}
 		const query: RequestParts["query"] = {}
 		const headers: Record<string, string> = {}
-		let body: StructuredRecord | undefined = spec.hasBody ? {} : undefined
+		const body: StructuredRecord = {}
 
 		const idempotencyKey = spec.flags.find(
 			(flag) => flag.location === "header" && flag.wireName === "idempotency-key",
@@ -184,7 +240,6 @@ const collectRequestParts = (
 		}
 
 		const maxBytes = spec.maxInputBytes === undefined ? undefined : inputBudget(spec.maxInputBytes)
-		const repeatFlag = spec.flags.find((fl) => fl.kind === "repeat-structured")
 		for (const fl of spec.flags) {
 			if (fl.kind === "repeat-structured") {
 				continue
@@ -228,92 +283,84 @@ const collectRequestParts = (
 				}
 				continue
 			}
-			if (body !== undefined) {
-				if (fl.kind === "file-text") {
-					body[fl.wireName] = yield* resolveTextOrFile(String(value), maxBytes)
-				} else if (fl.kind === "text-or-object") {
-					body[fl.wireName] = yield* parseTextOrObjectFlag(String(value), fl.flagName, maxBytes)
-				} else if (fl.kind === "structured") {
-					body[fl.wireName] = yield* resolveStructuredInput(
-						String(value),
-						`--${fl.flagName}`,
-						maxBytes,
-					)
-				} else {
-					body[fl.wireName] = value
-				}
-			}
-		}
-
-		if (body !== undefined) {
-			const flags = body
-			const missing =
-				payloadSchema === undefined
-					? undefined
-					: yield* decodeWithTop(payloadSchema, flags, spec.cliLabel).pipe(
-							Effect.match({ onFailure: ({ message }) => message, onSuccess: () => undefined }),
-						)
-			const need: StdinNeed =
-				missing !== undefined
-					? { type: "required", reason: missing }
-					: { type: Object.keys(flags).length > 0 ? "optional" : "unused" }
-			if (repeatFlag !== undefined) {
-				const rawList = rawFlags[repeatFlag.propName]
-				const items = Array.isArray(rawList) ? rawList : []
-				const stdinVal = yield* readPipedStdin(
-					items.length > 0 ? { type: "optional" } : need,
+			if (fl.kind === "file-text") {
+				body[fl.wireName] = yield* resolveTextOrFile(String(value), maxBytes)
+			} else if (fl.kind === "text-or-object") {
+				body[fl.wireName] = yield* parseTextOrObjectFlag(String(value), fl.flagName, maxBytes)
+			} else if (fl.kind === "structured") {
+				body[fl.wireName] = yield* resolveStructuredInput(
+					String(value),
+					`--${fl.flagName}`,
 					maxBytes,
 				)
-				if (items.length > 0 && Option.isSome(stdinVal)) {
-					return yield* usageError(
-						`Provide ${repeatFlag.wireName} via either --${repeatFlag.flagName} or stdin, not both.`,
-					)
-				}
-				if (items.length > 0) {
-					const parsed: Array<StructuredValue> = []
-					for (const [index, entry] of items.entries()) {
-						parsed.push(
-							yield* resolveStructuredInput(
-								String(entry),
-								`--${repeatFlag.flagName}[${index}]`,
-								maxBytes,
-							),
-						)
-					}
-					body = { [repeatFlag.wireName]: parsed }
-				} else if (Option.isSome(stdinVal)) {
-					const val = stdinVal.value
-					if (Array.isArray(val)) {
-						body = { [repeatFlag.wireName]: val }
-					} else if (isPlainRecord(val)) {
-						// The payload can declare fields that are accepted only through stdin.
-						const fields =
-							payloadSchema === undefined
-								? []
-								: payloadFieldNames(SchemaAST.toEncoded(payloadSchema.ast))
-						const keys = Object.keys(val)
-						body =
-							keys.length === 0 || keys.some((key) => fields.includes(key))
-								? Object.fromEntries(Object.entries(val))
-								: { [repeatFlag.wireName]: [val] }
-					} else {
-						return yield* usageError(
-							`Expected stdin to be { ${repeatFlag.wireName}: [...] }, an array, or a single item object.`,
-						)
-					}
-				} else if (repeatFlag.required) {
-					return yield* usageError(
-						`Provide at least one item via --${repeatFlag.flagName} or stdin.`,
-					)
-				} else {
-					body = {}
-				}
 			} else {
-				body = yield* readPipedStdinRecord(need, spec.cliLabel, maxBytes)
+				body[fl.wireName] = value
 			}
-			body = { ...body, ...flags }
 		}
-		return { params, query, headers, body }
+		return { params, query, headers, body, maxBytes }
+	})
+
+/** The whole body: what flags set, over the items of a repeated flag or what stdin adds. */
+const readBody = (
+	spec: GeneratedOperationDescriptor,
+	rawFlags: RawFlagsRecord,
+	{ body: flags, maxBytes }: RequestParts,
+	payloadSchema: Schema.Top | undefined,
+): Effect.Effect<StructuredRecord, CliFailure, FileSystem.FileSystem | Stdio.Stdio> =>
+	Effect.gen(function* () {
+		const label = `${spec.cliLabel} payload`
+		const repeatFlag = spec.flags.find((fl) => fl.kind === "repeat-structured")
+		if (repeatFlag === undefined) {
+			const need = yield* stdinNeed(payloadSchema, flags, label)
+			return { ...(yield* readPipedStdinRecord(need, spec.cliLabel, maxBytes)), ...flags }
+		}
+		const rawList = rawFlags[repeatFlag.propName]
+		const items = Array.isArray(rawList) ? rawList : []
+		if (items.length > 0) {
+			const parsed: Array<StructuredValue> = []
+			for (const [index, entry] of items.entries()) {
+				parsed.push(
+					yield* resolveStructuredInput(
+						String(entry),
+						`--${repeatFlag.flagName}[${index}]`,
+						maxBytes,
+					),
+				)
+			}
+			const body = { [repeatFlag.wireName]: parsed, ...flags }
+			yield* stdinNeed(payloadSchema, body, label)
+			if (Option.isSome(yield* readPipedStdin({ type: "optional" }, maxBytes))) {
+				return yield* usageError(
+					`Provide ${repeatFlag.wireName} via either --${repeatFlag.flagName} or stdin, not both.`,
+				)
+			}
+			return body
+		}
+		const stdinVal = yield* readPipedStdin(yield* stdinNeed(payloadSchema, flags, label), maxBytes)
+		if (Option.isNone(stdinVal)) {
+			return repeatFlag.required
+				? yield* usageError(`Provide at least one item via --${repeatFlag.flagName} or stdin.`)
+				: flags
+		}
+		const val = stdinVal.value
+		if (Array.isArray(val)) {
+			return { [repeatFlag.wireName]: val, ...flags }
+		}
+		if (!isPlainRecord(val)) {
+			return yield* usageError(
+				`Expected stdin to be { ${repeatFlag.wireName}: [...] }, an array, or a single item object.`,
+			)
+		}
+		// The payload can declare fields that are accepted only through stdin.
+		const fields =
+			payloadSchema === undefined ? [] : payloadFieldNames(SchemaAST.toEncoded(payloadSchema.ast))
+		const keys = Object.keys(val)
+		return {
+			...(keys.length === 0 || keys.some((key) => fields.includes(key))
+				? Object.fromEntries(Object.entries(val))
+				: { [repeatFlag.wireName]: [val] }),
+			...flags,
+		}
 	})
 
 interface RuntimeClientRequest {
@@ -349,7 +396,7 @@ export const invokeGeneratedOperation = (
 				: jsonEntry.schemas.length === 1
 					? jsonEntry.schemas[0]
 					: Schema.Union(jsonEntry.schemas)
-		const parts = yield* collectRequestParts(spec, rawFlags, payloadSchema)
+		const parts = yield* collectFlags(spec, rawFlags)
 
 		const request: RuntimeClientRequest = {}
 		if (endpoint.params !== undefined) {
@@ -363,17 +410,13 @@ export const invokeGeneratedOperation = (
 			request.query = yield* decodeWithTop(endpoint.query, parts.query, `${spec.cliLabel} query`)
 		}
 		if (spec.hasBody) {
+			const body = yield* readBody(spec, rawFlags, parts, payloadSchema)
 			if (payloadSchema !== undefined) {
-				request.payload = yield* decodeWithTop(
-					payloadSchema,
-					parts.body,
-					`${spec.cliLabel} payload`,
-					{
-						onExcessProperty: "error",
-					},
-				)
+				request.payload = yield* decodeWithTop(payloadSchema, body, `${spec.cliLabel} payload`, {
+					onExcessProperty: "error",
+				})
 			} else {
-				request.payload = parts.body
+				request.payload = body
 			}
 		}
 
@@ -421,10 +464,43 @@ export const invokeGeneratedOperation = (
 			yield* renderOutput(
 				spec.apiGroup === "sessions" && spec.apiEndpoint === "listEvents" && isPage(result)
 					? { ...result, data: result.data.map(eventAsSent) }
-					: result,
+					: spec.apiGroup === "agents" && spec.apiEndpoint === "changeExperiment"
+						? yield* withExperiment(
+								client,
+								(request.params as { readonly agent_id: AgentId }).agent_id,
+								result as ExperimentChanged,
+							)
+						: result,
 			)
 		}
 	})
+
+type ExperimentChanged = { readonly id: string; readonly experiment?: unknown }
+
+/** The change is saved, so a failed read here is a note and not a failure of the command. */
+const withExperiment = (client: CheckfuClient, agent_id: AgentId, changed: ExperimentChanged) =>
+	changed.experiment === undefined
+		? client.api.agents
+				.experiment({ params: { agent_id }, query: { experiment_id: changed.id } })
+				.pipe(
+					Effect.matchEffect({
+						onSuccess: (experiment) =>
+							Effect.as(
+								writeStderrLine(
+									"The change is saved. Its answer had no experiment, so this one was read afterwards: check its state before you use its token.",
+								),
+								{ ...changed, experiment },
+							),
+						onFailure: (error) =>
+							Effect.as(
+								writeStderrLine(
+									`The change is saved, but the experiment could not be read: ${escapeTerminalControlCharacters(formatClientError(error, client.baseUrl).message)}`,
+								),
+								changed,
+							),
+					}),
+				)
+		: Effect.succeed(changed)
 
 const isPage = Schema.is(Schema.Struct({ data: Schema.Array(Schema.Unknown) }))
 const isUnknownEvent = Schema.is(
@@ -458,7 +534,7 @@ export const invokeGeneratedStream = (
 > =>
 	Effect.gen(function* () {
 		const endpoint = yield* lookupEndpoint(spec.apiGroup, spec.apiEndpoint)
-		const parts = yield* collectRequestParts(spec, rawFlags)
+		const parts = yield* collectFlags(spec, rawFlags)
 
 		const decodedParams =
 			endpoint.params !== undefined

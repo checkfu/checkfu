@@ -1049,6 +1049,14 @@ export const makePiSession = (
 						)
 					: []
 			},
+			savedCredential: (operationId, provider) => {
+				const execution = admittedExecution()
+				if (execution?.operationId !== operationId) {
+					return undefined
+				}
+				const saved = execution.modelCredential
+				return saved?.provider === provider ? saved.id : null
+			},
 		}
 
 		return {

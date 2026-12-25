@@ -10,7 +10,17 @@ import type { ChannelEntry } from "../src/channel-setup.ts"
 import { AddChannel } from "../src/pages/AddChannel.ts"
 import { AgentChannels } from "../src/pages/AgentChannels.ts"
 import { ChannelDetail } from "../src/pages/ChannelDetail.ts"
-import { button, click, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
+import {
+	button,
+	click,
+	mountRoute,
+	mountView,
+	press,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./native-dom.ts"
 import type { Request } from "./native-dom.ts"
 
 afterEach(() => {
@@ -113,6 +123,7 @@ const created = (type: string) => ({
 	type,
 	agent_id: agent,
 	environment_id: "env_newest",
+	agent_updates: "follow",
 	bot_user_id: "bot",
 	path: `/v1/incoming/${channelId}`,
 	receiver_url: receiver,
@@ -445,10 +456,11 @@ describe("a created channel", () => {
 	})
 
 	it("waits for the first message, then links its session", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
 		let conversations: ReadonlyArray<object> = []
 		const sent = stubChannel(() => conversations)
 		const view = await mountDetail()
-		await view.findByText("Waiting for the first message…", undefined, wait)
+		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
 		conversations = [
 			{
 				type: "channel_conversation",
@@ -460,14 +472,12 @@ describe("a created channel", () => {
 			},
 		]
 		await click(button(view.container, "Check now"))
-		await view.findByText("Connected — first message received", undefined, wait)
+		await vi.waitFor(() => view.getByText("Connected — first message received"), wait)
 		expect(view.getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
 			"/sessions/ses_first",
 		)
 		const reads = sent.filter((request) => pathOf(request).endsWith("/conversations")).length
-		await new Promise((resolve) => {
-			setTimeout(resolve, 3500)
-		})
+		await vi.advanceTimersByTimeAsync(30_000)
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
 	})
 
@@ -554,6 +564,7 @@ describe("a created channel", () => {
 		const view = await mountDetail()
 		await click(await view.findByRole("button", { name: "Make a pairing code" }, wait))
 		await click(await view.findByRole("checkbox", { name: "Ada" }, wait))
+		button(view.container, "Make code").focus()
 		await submit(view.getByRole("form", { name: "Make a pairing code" }))
 		await view.findByText(message, undefined, wait)
 		expect(view.getByRole<HTMLInputElement>("checkbox", { name: "Ada" }).checked).toBe(true)
@@ -982,6 +993,102 @@ describe("a channel set up by hand", () => {
 		expect(view.getByText("Connected")).toBeDefined()
 		expect(view.queryByText(/Finish setup/u)).toBeNull()
 		expect(sent.filter((request) => pathOf(request).startsWith("/v1/catalog_entries"))).toEqual([])
+	})
+
+	it("names the limit that the last message was over", async () => {
+		stubCustom([event(2, "failed", "message_too_long"), event(1, "received")], [conversation])
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const failure = await view.findByText(
+			/The last delivery failed: the message was over 16,384 characters\./u,
+			undefined,
+			wait,
+		)
+		expect(failure).toBeDefined()
+	})
+
+	it("says what open conversations run, changes it, and names one that could not move", async () => {
+		let saved: "follow" | "keep" = "keep"
+		let failing = false
+		const refused =
+			"Session sess_bridge cannot run on version 2 of its Agent: the store is archived."
+		let answered = Promise.resolve()
+		const sent = stubApi(async (request) => {
+			const path = pathOf(request)
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				if (request.method === "POST") {
+					await answered
+					if (failing) {
+						return { status: 503, body: { error: { type: "api_error", message: "Try later" } } }
+					}
+					saved = saved === "keep" ? "follow" : "keep"
+				}
+				return {
+					body: {
+						...custom,
+						agent_updates: saved,
+						refused_agent_update: {
+							session_id: "sess_bridge",
+							agent_version: 2,
+							message: refused,
+							refused_at: at,
+						},
+					},
+				}
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
+		expect(view.container.textContent).not.toContain(refused)
+		await click(view.getByRole("button", { name: "Follow the agent" }))
+		await view.findByText(/move to the agent's current version/u, undefined, wait)
+		expect(posts(sent, `/v1/inbound_channels/${channelId}`).map(({ body }) => body)).toEqual([
+			{ agent_updates: "follow" },
+		])
+		expect(view.container.textContent).toContain(refused)
+		expect(view.getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
+			"/sessions/sess_bridge",
+		)
+		await waitFor(
+			() =>
+				expect(button(view.container, "Keep open conversations on their version").disabled).toBe(
+					false,
+				),
+			wait,
+		)
+		const keep = button(view.container, "Keep open conversations on their version")
+		failing = true
+		let answer = () => {}
+		answered = new Promise<void>((resolve) => {
+			answer = resolve
+		})
+		await press(keep)
+		const elsewhere = view.getByRole("link", { name: "Open session" })
+		elsewhere.focus()
+		answer()
+		await view.findByText("Try later", undefined, wait)
+		await settle()
+		expect(document.activeElement).toBe(elsewhere)
+		failing = false
+		await click(keep)
+		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
+		expect(view.container.textContent).not.toContain(refused)
 	})
 
 	it("shows no failure once a later reply went through", async () => {

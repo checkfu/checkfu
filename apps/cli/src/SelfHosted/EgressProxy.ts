@@ -99,6 +99,10 @@ type ResolveEgressAddresses = (
 	hostname: string,
 ) => Promise<ReadonlyArray<string | ResolvedEgressAddress>>
 
+/** Only met without any allowlist, so the environment's networking is what has to change. */
+const privateHostReason = (host: string, how: "is" | "resolves to"): string =>
+	`The workspace cannot reach ${host}: it ${how} a local or private address. To permit it, set the environment's networking to limited and list in allowed_hosts every host it needs.`
+
 export const checkEgressDestination = (
 	allowedHosts: ReadonlyArray<string> | null,
 	host: string,
@@ -107,13 +111,13 @@ export const checkEgressDestination = (
 	if (!isAllowedHost(allowedHosts, host)) {
 		return {
 			allowed: false,
-			reason: `The workspace cannot reach ${host}: add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if the runner was started with them.`,
+			reason: `The workspace cannot reach ${host}: add it to the environment's allowed_hosts if its networking is limited, and to this runner's --allowed-hosts if the runner was started with them.`,
 		}
 	}
 	if (allowedHosts === null && isLocalOrPrivateHost(hostname)) {
 		return {
 			allowed: false,
-			reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if it has them, to permit it.`,
+			reason: privateHostReason(host, "is"),
 		}
 	}
 	return { allowed: true }
@@ -720,7 +724,7 @@ export const startRunnerEgressProxy = async (
 				return {
 					allowed: false,
 					status: 403,
-					reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if it has them, to permit it.`,
+					reason: privateHostReason(host, "is"),
 				}
 			}
 			return { allowed: true, pinned: { address: bareHostname, family: ipVersion } }
@@ -755,7 +759,7 @@ export const startRunnerEgressProxy = async (
 			return {
 				allowed: false,
 				status: 403,
-				reason: `The workspace cannot reach ${host}: it resolves to a local or private address. Add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if it has them, to permit it.`,
+				reason: privateHostReason(host, "resolves to"),
 			}
 		}
 		return { allowed: true, pinned: first }

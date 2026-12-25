@@ -1,5 +1,6 @@
 import type { ProjectLockfile } from "@checkfu/authoring/lockfile"
 import type { ProjectKind } from "@checkfu/authoring/project"
+import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -9,6 +10,7 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Stdio from "effect/Stdio"
 import { channelStatusLines } from "../ChannelSetup.ts"
+import type { CheckfuClient } from "../Client.ts"
 import { usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
 import {
@@ -19,6 +21,7 @@ import {
 	withProjectLock,
 } from "../Project/Lockfile.ts"
 import { detailedPlan, planProject } from "../Project/Plan.ts"
+import type { ProjectPlan } from "../Project/Plan.ts"
 import { loadProject } from "../Project/Source.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -65,6 +68,41 @@ const flags = {
 	),
 }
 
+/** One line for each Agent and model whose provider named the day it stops serving the model. */
+const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+	Effect.gen(function* () {
+		const files = new Map<string, Array<string>>()
+		for (const { row, desired } of resources) {
+			if (desired.kind !== "agent") {
+				continue
+			}
+			const { id, fallbacks = [] } = normalizeAgentModel(desired.body.model)
+			for (const model of new Set([id, ...fallbacks.map((fallback) => fallback.id)])) {
+				files.set(model, [...(files.get(model) ?? []), row.file])
+			}
+		}
+		const lines = yield* Effect.forEach(
+			files,
+			([id, users]) =>
+				// A model the deployment does not list has no known day, and a failed read must not stop the apply.
+				Effect.map(Effect.option(api.models.get({ params: { model_id: id } })), (found) => {
+					const model = Option.getOrUndefined(found)
+					if (model?.retires_on === undefined) {
+						return []
+					}
+					const when =
+						model.unusable_reason === "model_retired"
+							? `retired on ${model.retires_on} and is refused now`
+							: `retires on ${model.retires_on}`
+					const instead =
+						model.replaced_by === undefined ? "" : ` Use ${model.replaced_by} instead.`
+					return users.map((file) => `${file}: ${id} ${when}.${instead}`)
+				}),
+			{ concurrency: 4 },
+		)
+		return lines.flat()
+	})
+
 const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof flags>) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -102,6 +140,9 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			)
 		}
 		const plan = yield* planProject(client, project, state, options)
+		for (const line of yield* retirementLines(client.api, plan)) {
+			yield* writeStderrLine(line)
+		}
 		if (options.dryRun) {
 			return yield* renderOutput(detailedPlan(plan))
 		}

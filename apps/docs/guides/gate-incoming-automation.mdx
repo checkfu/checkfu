@@ -3,9 +3,9 @@ title: Run an agent only for events worth its time
 description: Test and save an automation that checks a signed webhook delivery before opening a session.
 ---
 
-Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-standard-webhooks-and-custom-webhooks). To use a typed question, add a TypeSafe key under **Vaults → Model provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
+Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-standard-webhooks-and-custom-webhooks). To use a typed question, add a TypeSafe key under **Models → Model provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
 
-Open the automation and select **Edit workflow**. Add a condition that compares `{{trigger.body.action}}` to `opened`, continues on a match, and stops otherwise. Add a question that asks whether a maintainer needs to act. If you saved a key in Vaults, select that credential on the question. Use `{{trigger.body.issue.title}}` as the question input. Continue on `yes`, stop on `no`, and choose how to handle `unsure`.
+Open the automation and select **Edit workflow**. Add a condition that compares `{{trigger.body.action}}` to `opened`, continues on a match, and stops otherwise. Add a question that asks whether a maintainer needs to act. If you saved a key under **Models**, select that credential on the question. Use `{{trigger.body.issue.title}}` as the question input. Continue on `yes`, stop on `no`, and choose how to handle `unsure`.
 
 Include the event in the agent's starting message. Use the question's node ID in the answer reference. For the graph below, the ID is `worth`, so the message is `Review {{trigger.body.issue.html_url}}. The gate answered {{nodes.worth.answer}}.`
 
@@ -13,7 +13,7 @@ In **Try it**, paste a sample or choose a past run under **Load input from a run
 
 Use the same graph in an automation YAML file. The following goes under the top-level `start` and `nodes` fields. When using the CLI examples below, save only the mapping inside `nodes` to `nodes.yaml`.
 
-As written, this graph uses `TYPESAFE_API_KEY`. To use a saved key, add `provider_credential_id: YOUR_CREDENTIAL_ID` directly under `type: decide` in `worth`, replacing `YOUR_CREDENTIAL_ID` with the ID from Vaults. Checkfu validates every decision before running the graph, even when the first condition would stop the run.
+As written, this graph uses `TYPESAFE_API_KEY`. To use a saved key, add `provider_credential_id: YOUR_CREDENTIAL_ID` directly under `type: decide` in `worth`, replacing `YOUR_CREDENTIAL_ID` with the credential's ID (`checkfu provider-credentials list`). Checkfu validates every decision before running the graph, even when the first condition would stop the run.
 
 ```yaml
 start: opened
