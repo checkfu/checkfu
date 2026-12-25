@@ -18,7 +18,8 @@ export class GetRunningExperiment extends Query.Service<GetRunningExperiment>()(
 		args: { id: Schema.String },
 		success: Schema.NullOr(RunningExperiment),
 		error: CollectionError,
-		staleTime: 0,
+		// Steps between an agent's versions share one read. A change the page makes refreshes it at once.
+		staleTime: "10 seconds",
 	},
 ) {
 	static readonly layer = this.toLayer(({ id }) =>

@@ -41,10 +41,15 @@ export const AutomationDefaults = Html.component({
 		},
 		experiment: {
 			query: GetRunningExperiment,
-			args: ({ props }) =>
-				props.archived || props.agent === null || props.agent.profile !== undefined
-					? undefined
-					: { id: props.agent.id },
+			args: ({ props: { agent }, queries }) => {
+				const head = valueOf(queries.head)
+				return agent !== null &&
+					agent.profile === undefined &&
+					head?.archived_at === null &&
+					head.version > agent.version
+					? { id: agent.id }
+					: undefined
+			},
 			dropPrevious: true,
 		},
 		environment: {

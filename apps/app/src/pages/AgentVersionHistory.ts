@@ -130,7 +130,8 @@ export const AgentVersionHistory = Html.component({
 		versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) },
 		experiment: {
 			query: GetRunningExperiment,
-			args: ({ props: { id, archived } }) => (archived ? undefined : { id }),
+			args: ({ props: { id, archived }, queries }) =>
+				!archived && (valueOf(queries.versions)?.items[0]?.version ?? 0) > 1 ? { id } : undefined,
 		},
 	},
 })
