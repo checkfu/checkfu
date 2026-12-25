@@ -1837,7 +1837,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 			}
 			run = yield* readRun
 			if (run !== null && isGoing(run)) {
-				yield* archiveWithSubagents(sessions, runner.archiveSession, sessionId, workspaceId)
+				yield* runner.archiveSession(sessionId, workspaceId)
 				run = yield* readRun
 			}
 		}
@@ -5202,7 +5202,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						// request that died without an answer leaves its session to a repeat, or to the session's own end.
 						return yield* Effect.onExit(answered, (exit) =>
 							key === undefined || Exit.isSuccess(exit) || (isFirst && Cause.hasFails(exit.cause))
-								? Effect.ignore(
+								? // The session's own timers finish what fails here; the answer is not lost to it.
+									Effect.ignoreCause(
 										deleteWithSubagents(
 											sessions,
 											runner,

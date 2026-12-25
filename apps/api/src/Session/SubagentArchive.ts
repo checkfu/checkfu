@@ -1,13 +1,14 @@
 import { SessionId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 
 /** Archives one session, answering `null` when there is none. */
 type ArchiveOne<A> = (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<A | null>
 
-/** Archives the subagent sessions a session's turns started, and theirs. */
+/** Archives the subagent sessions a session's turns started, and theirs. Tries each before it fails, so one out of reach leaves no other running. */
 export const archiveSubagentsOf = <A>(
 	sessions: SessionClientService,
 	archive: ArchiveOne<A>,
@@ -16,12 +17,15 @@ export const archiveSubagentsOf = <A>(
 ): Effect.Effect<void> =>
 	Effect.gen(function* () {
 		const subagents = yield* sessions.forSession(sessionId).listSubagentSessions()
-		yield* Effect.forEach(
+		const exits = yield* Effect.forEach(
 			subagents,
 			(child) =>
-				archiveWithSubagents(sessions, archive, SessionId.make(child.sessionId), workspaceId),
-			{ discard: true },
+				Effect.exit(
+					archiveWithSubagents(sessions, archive, SessionId.make(child.sessionId), workspaceId),
+				),
+			{ concurrency: 4 },
 		)
+		yield* Exit.asVoidAll(exits)
 	})
 
 /** Archives a session, so that it can start no more subagents, and then those it started. */

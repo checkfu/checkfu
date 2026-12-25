@@ -609,6 +609,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		}
 		const parent = SessionId.make("sesn_timer_parent")
 		const child = SessionId.make("sesn_timer_child")
+		const second = SessionId.make("sesn_timer_second")
 		const nested = SessionId.make("sesn_timer_nested")
 		const late = SessionId.make("sesn_timer_late")
 		const rpc = makeSimulatedDoRpcClient((id) => objects.get(id) ?? boot(SessionId.make(id)))
@@ -624,19 +625,21 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
-					for (const id of [parent, child, nested, late]) {
+					for (const id of [parent, child, second, nested, late]) {
 						yield* runner.openSession({
 							...makeOpenSessionInput(id),
 							...(id === parent ? { ends: { archive_at: archiveAt, delete_at: deleteAt } } : {}),
 						})
 					}
 					yield* boot(parent).recordSubagentSession(child, 1)
+					yield* boot(parent).recordSubagentSession(second, 1)
 					yield* boot(child).recordSubagentSession(nested, 1)
 
 					unreachable = child
 					yield* fireParentAt(archiveAt)
 					expect(yield* slotOf(parent)).toBe("archived")
 					expect(yield* slotOf(child)).toBe("live")
+					expect(yield* slotOf(second)).toBe("archived")
 
 					unreachable = undefined
 					boot(parent)

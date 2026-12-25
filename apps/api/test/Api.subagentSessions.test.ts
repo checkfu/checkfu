@@ -251,7 +251,12 @@ it(
 	},
 )
 
-it("archives the subagent sessions of a run that needs no session kept after it", async () => {
+it.each([
+	"archives the subagent sessions of a run that needs no session kept after it",
+	"answers a run whose subagent session is out of reach when it ends",
+])("%s", async (name) => {
+	const reachable = !name.includes("out of reach")
+	let unreachable: string | undefined
 	const opened: Array<string> = []
 	let duringRun = () => {}
 	const world = makePiDurableTestLayer(
@@ -265,6 +270,8 @@ it("archives the subagent sessions of a run that needs no session kept after it"
 					const stub = client.forSession(id)
 					return {
 						...stub,
+						archive: () =>
+							id === unreachable ? Effect.die(new Error("Out of reach")) : stub.archive(),
 						init: (input) => {
 							opened.push(input.sessionId)
 							return stub.init(input)
@@ -291,6 +298,7 @@ it("archives the subagent sessions of a run that needs no session kept after it"
 					)
 				const child = yield* read((yield* createIdleSession(fetch)).id)
 				let parent = ""
+				unreachable = reachable ? undefined : child.id
 				duringRun = () => {
 					parent = opened.at(-1) ?? ""
 					world.sessionClient.storeFor(parent).recordSubagentSession(child.id, 1)
@@ -301,6 +309,12 @@ it("archives the subagent sessions of a run that needs no session kept after it"
 					prompt: "Work on it",
 				})
 				expect(answered.status).toBe(200)
+				expect(yield* Effect.promise(() => answered.json())).toMatchObject({ status: "completed" })
+				if (!reachable) {
+					expect(yield* read(child.id)).toMatchObject({ archived_at: null })
+					expect(yield* read(parent)).toMatchObject({ archived_at: expect.any(String) })
+					return
+				}
 				expect(parent).not.toBe(child.id)
 				expect((yield* call("GET", `/v1/sessions/${parent}`)).status).toBe(404)
 				expect(yield* read(child.id)).toMatchObject({
