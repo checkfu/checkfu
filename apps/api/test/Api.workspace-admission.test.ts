@@ -422,6 +422,39 @@ it("starts no scheduled run in a workspace that is being deleted, and does not t
 	)
 })
 
+it("keeps a one-time run that comes due in a paused workspace and starts it once after the resume", async () => {
+	await inWorld((call) =>
+		Effect.gen(function* () {
+			const { startRun } = yield* AutomationRunExecutor
+			const { workspace, headers, automation } = yield* workspaceWith(call, {
+				start: "done",
+				nodes: { done: { type: "end", result: "Done" } },
+			})
+			const scheduledAt = yield* Clock.currentTimeMillis
+			const tick = fireScheduleTick(startRun)({
+				automationId: automation,
+				workspaceId: workspace,
+				status: "active",
+				scheduleJson: JSON.stringify({ type: "once", at: scheduledAt }),
+				scheduledAt,
+			})
+			const runs = Effect.map(
+				call("GET", `/v1/automations/${automation}/runs`, undefined, headers),
+				({ body }) =>
+					Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Array(Schema.Unknown) }))(body).data
+						.length,
+			)
+			expect((yield* pause(call, workspace)).status).toBe(200)
+			expect(yield* tick).toMatchObject({ type: "arm", scheduledAt })
+			expect(yield* runs).toBe(0)
+			expect((yield* resume(call, workspace)).status).toBe(200)
+			expect(yield* tick).toEqual({ type: "exhausted" })
+			expect(yield* tick).toEqual({ type: "exhausted" })
+			expect(yield* runs).toBe(1)
+		}),
+	)
+})
+
 it("ends the running turn of a workspace that is being deleted without starting its queued message", async () => {
 	let release = () => {}
 	const held = new Promise<void>((resolve) => {
