@@ -227,6 +227,7 @@ describe("CLI help, errors, and resource commands", () => {
 					[["webhooks", "deliveries"], "Did you mean checkfu webhooks:deliveries?"],
 					[["webhooks", "redeliver"], "Did you mean checkfu webhooks:deliveries redeliver?"],
 					[["eval-runs", "list"], "Did you mean checkfu eval-sets:runs list?"],
+					[["agent", "list"], "Did you mean checkfu agents list?"],
 					[["init"], "checkfu apply"],
 				] as const) {
 					const result = yield* cli.run([...args])
@@ -368,6 +369,18 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says that an ID is empty when a shell variable was", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const empty = yield* cli.run(["agents", "retrieve", "--agent-id", ""])
+				expect(empty.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(empty.stderr).toContain("Invalid --agent-id: it is empty.")
+				const slashed = yield* cli.run(["agents", "retrieve", "--agent-id", "a/b"])
+				expect(slashed.stderr).toContain("must be a single non-empty path segment")
+			}),
+		),
+	)
 	it.live("names the closest webhook event type before all of them", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -384,6 +397,17 @@ describe("CLI help, errors, and resource commands", () => {
 				const close = yield* create("automation_run.faild")
 				expect(close.exitCode).not.toBe(0)
 				expect(close.stderr).toContain('Did you mean "automation_run.failed"? Expected "*" | ')
+				const bare = yield* cli.run([
+					"webhooks",
+					"create",
+					"--url",
+					"https://hooks.example.com/checkfu",
+					"--event-types",
+					"session.idle",
+				])
+				expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(bare.stderr).toContain("--event-types takes a list.")
+				expect(bare.stderr).toContain('An entry is wrong too. Expected "*" | ')
 				const far = yield* create("nonsense")
 				expect(far.stderr).toContain('Expected "*" | ')
 				expect(far.stderr).not.toContain("Did you mean")
