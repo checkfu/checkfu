@@ -41,6 +41,7 @@ type Methods = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Effe
 const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
+	const own = yield* Effect.context()
 	const objects = new Map<
 		string,
 		{
@@ -90,7 +91,10 @@ const objectHost = Effect.gen(function* () {
 										return call === undefined
 											? Effect.die(new Error(`No method ${method}`))
 											: call(...args)
-									}),
+									}).pipe(
+										// An object runs apart from its caller, so it sees none of the caller's services.
+										Effect.updateContext((_: Context.Context<never>) => own),
+									),
 						},
 					),
 			})
