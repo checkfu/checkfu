@@ -2879,13 +2879,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							// The run stages its cursor moves and the Automation keeps them only if the run
 							// does not fail, so a failed run leaves the same Sessions for the next one.
 							const cursorRun = automations.forRun(params.rootRunId)
-							const staged =
+							const cursorStep = `${params.runId}/${step}`
+							const stagedPosition =
 								cursorKey === null
 									? undefined
 									: parseRunPosition((yield* cursorRun.getDetails()).position_json)
-											.session_cursors?.[cursorKey]
+							const start =
+								cursorKey === null ? undefined : stagedPosition?.session_cursor_starts?.[cursorKey]
+							const takenUpAgain = start?.step === cursorStep
+							const staged = takenUpAgain
+								? (start.position ?? undefined)
+								: cursorKey === null
+									? undefined
+									: stagedPosition?.session_cursors?.[cursorKey]
 							const rawPosition =
-								cursorKey === null || staged !== undefined
+								cursorKey === null || takenUpAgain || staged !== undefined
 									? null
 									: yield* autoStub.getSessionCursor(cursorKey)
 							const previousPosition: AutomationSessionPosition | undefined =
@@ -2934,6 +2942,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									position_json: JSON.stringify({
 										...current,
 										session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+										session_cursor_starts: {
+											...current.session_cursor_starts,
+											[cursorKey]: { step: cursorStep, position: previousPosition ?? null },
+										},
 									} satisfies StoredRunPosition),
 								})
 							}
@@ -3817,7 +3829,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
-			const { session_cursors: _settled, ...settledPos } = pos
+			const { session_cursors: _settled, session_cursor_starts: _starts, ...settledPos } = pos
 			const ended = yield* runStub.endRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),

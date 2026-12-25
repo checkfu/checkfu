@@ -246,6 +246,15 @@ export const StoredRunPositionSchema = Schema.Struct({
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
+	session_cursor_starts: Schema.optionalKey(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				step: Schema.String,
+				position: Schema.NullOr(AutomationSessionPositionSchema),
+			}),
+		),
+	),
 	in_flight: Schema.optionalKey(
 		Schema.Struct({
 			node: Schema.String,
@@ -453,6 +462,10 @@ export interface StoredRunPosition {
 	/** The Session reused by key that an agent step took, named by the Session ID the step has without a key. */
 	readonly keyed_session?: { readonly step: string; readonly session_id: string }
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
+	/** The step that last moved each cursor and where it began: taken up again, it reads from there. */
+	readonly session_cursor_starts?: Readonly<
+		Record<string, { readonly step: string; readonly position: AutomationSessionPosition | null }>
+	>
 	/**
 	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
 	 * `since` is when the node was first marked, which is when its step began.
