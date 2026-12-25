@@ -1589,3 +1589,59 @@ it("allows retry settings only on actions that can be repeated", () => {
 	const repeatable = { ...script, tools: { read: { ...credential, retry, idempotent: true } } }
 	expect(graphProblems({ start: "read", nodes: { read: repeatable } })).toEqual([])
 })
+
+it.effect(
+	"names the method and the written host of a failed HTTP step, never a rendered part",
+	() =>
+		Effect.gen(function* () {
+			const secret = "s3cret"
+			const failWith = (message: string) =>
+				Effect.fail({ error_type: "http_status_refused", message, unrecoverable: false })
+			const messageFor = Effect.fnUntraced(function* (url: string) {
+				const outcome = yield* walkGraph(
+					{
+						start: "call",
+						nodes: { call: { type: "http", method: "GET", url, then: { out: null, error: null } } },
+					},
+					() =>
+						triggerContext({
+							trigger: "manual",
+							scheduled_at: null,
+							delivery: { source: "manual", body: JSON.stringify({ secret, path: "/a@b" }) },
+						}),
+					() => Effect.die("no question is asked"),
+					{
+						startStep: () => Effect.succeed({ at: 0, stop: null }),
+						finishStep: (_position, _startedAt, step) => Effect.succeed(step),
+						code: () => Effect.die("Unexpected script step"),
+						http: () => failWith("The server returned HTTP 404."),
+						tool: () => Effect.die("Unexpected tool step"),
+						agent: () => Effect.die("Unexpected Agent step"),
+						wait: () => Effect.die("Unexpected wait"),
+						child: () => Effect.die("Unexpected child Automation"),
+					},
+				)
+				return outcome.kind === "failed" ? outcome.message : outcome.kind
+			})
+			const named = "The server returned HTTP 404. The request was GET api.example.com."
+			for (const url of [
+				"https://api.example.com/hooks/s3cret?key=s3cret#s3cret",
+				"https://api.example.com/{{trigger.body.secret}}",
+				"https://api.example.com?key={{trigger.body.secret}}",
+				"https://user:s3cret@api.example.com/orders",
+			]) {
+				expect(yield* messageFor(url), url).toBe(named)
+			}
+			for (const url of [
+				"{{trigger.body.secret}}",
+				"https://{{trigger.body.secret}}.example.com/orders",
+				"https://api.example.com{{trigger.body.path}}",
+				"https://s3cret:{{trigger.body.secret}}@api.example.com/orders",
+				"https://s3cret{{trigger.body.path}}",
+				"https://api.example.com:84{{trigger.body.path}}",
+				"not a url",
+			]) {
+				expect(yield* messageFor(url), url).toBe("The server returned HTTP 404.")
+			}
+		}),
+)
