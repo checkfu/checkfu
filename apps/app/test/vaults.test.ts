@@ -185,6 +185,82 @@ describe("vault pages", () => {
 		await page.unmount()
 	})
 
+	it.each([
+		{ kind: "vaults", path: "/vaults/new", answer: { ...vault, id: "vlt_9" } },
+		{
+			kind: "memory-stores",
+			path: "/memory-stores/new",
+			answer: { id: "mem_9", type: "memory_store", name: "Acme" },
+		},
+	] as const)(
+		"keeps what was typed for new $kind when the sign-in has expired",
+		async ({ kind, path, answer }) => {
+			let signedIn = false
+			const sent = stubApi(() =>
+				signedIn
+					? { body: answer }
+					: {
+							status: 401,
+							body: { error: { type: "authentication_error", message: "Sign in to continue." } },
+						},
+			)
+			const page = await mountView(path, (container) =>
+				BrowserHost.mountEffect(CreateResource, { kind }, container),
+			)
+			await type(page.container.querySelector("input"), "Acme")
+			await submit(page.container.querySelector("form"))
+			await settle()
+
+			expect(page.location().url).toBe(path)
+			expect(page.container.querySelector("input")?.value).toBe("Acme")
+			expect(page.getByRole("link", { name: "Sign in (new tab)" }).getAttribute("target")).toBe(
+				"_blank",
+			)
+			signedIn = true
+			await submit(page.container.querySelector("form"))
+			await settle()
+			expect(sent).toHaveLength(2)
+			expect(page.location().url).toBe(`/${kind}/${answer.id}`)
+			await page.unmount()
+		},
+	)
+
+	it.each([{ rows: [credential] }, { rows: [] }])(
+		"keeps a credential being typed when a later read finds the sign-in expired ($rows.length saved)",
+		async ({ rows }) => {
+			let signedIn = false
+			stubApi(({ path }) =>
+				signedIn
+					? { body: path === ownerPath ? vault : pageOf(rows) }
+					: {
+							status: 401,
+							body: { error: { type: "authentication_error", message: "Sign in to continue." } },
+						},
+			)
+			const page = await openVault(vault, rows)
+			const form = await openCredentialForm(page.container)
+			const name = form.querySelector<HTMLInputElement>('input[type="text"]')
+			const token = form.querySelector<HTMLInputElement>('input[type="password"]')
+			await type(name, "Linear")
+			await type(token, TOKEN)
+			await refreshFromVisibility()
+
+			expect(page.location().url).toBe(vaultPath)
+			expect(page.getByRole("link", { name: "Sign in (new tab)" })).toBeTruthy()
+			expect(name?.isConnected).toBe(true)
+			expect(name?.value).toBe("Linear")
+			expect(token?.value).toBe(TOKEN)
+
+			signedIn = true
+			await refreshFromVisibility()
+			expect(page.queryByRole("link", { name: "Sign in (new tab)" })).toBeNull()
+			expect(name?.isConnected).toBe(true)
+			expect(name?.value).toBe("Linear")
+			expect(token?.value).toBe(TOKEN)
+			await page.unmount()
+		},
+	)
+
 	it("sends a new credential's token to the API and keeps no copy of it", async () => {
 		const saved = { ...credential, id: "vcrd_2", display_name: "Linear" }
 		const sent = stubApi((request) =>
