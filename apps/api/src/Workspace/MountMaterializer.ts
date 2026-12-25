@@ -336,6 +336,8 @@ const PersistedMemoryStoreSchema = Schema.Struct({
 
 const PersistedMountStateSchema = Schema.Struct({
 	materialized: Schema.Boolean,
+	/** The incarnation of the machine that has the files; a record of v0.0.9 names none. */
+	machine: Schema.optionalKey(Schema.String),
 	snapshot: Schema.NullOr(
 		Schema.Struct({
 			writtenFiles: Schema.Finite,
@@ -348,6 +350,7 @@ export type PersistedMountState = typeof PersistedMountStateSchema.Type
 
 export interface DecodedMountState {
 	readonly materialized: boolean
+	readonly machine?: string
 	readonly snapshot: SandboxMountSnapshot | undefined
 }
 
@@ -359,8 +362,10 @@ const decodePersistedMountStateOrThrow = decodeStoredOrThrow(
 export const encodePersistedMountState = (
 	materialized: boolean,
 	snapshot: SandboxMountSnapshot | undefined,
+	machine?: string,
 ): PersistedMountState => ({
 	materialized,
+	...(machine === undefined ? {} : { machine }),
 	snapshot:
 		snapshot === undefined || snapshot.memoryStores.length === 0
 			? null
@@ -378,12 +383,12 @@ export const decodePersistedMountState = (raw: unknown): DecodedMountState => {
 	if (raw === undefined) {
 		return { materialized: false, snapshot: undefined }
 	}
-	const { materialized, snapshot } = decodePersistedMountStateOrThrow(raw)
+	const { snapshot, ...placed } = decodePersistedMountStateOrThrow(raw)
 	if (snapshot === null || snapshot.memoryStores.length === 0) {
-		return { materialized, snapshot: undefined }
+		return { ...placed, snapshot: undefined }
 	}
 	return {
-		materialized,
+		...placed,
 		snapshot: {
 			writtenFiles: snapshot.writtenFiles,
 			memoryStores: snapshot.memoryStores.map((store) => ({
