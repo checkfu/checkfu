@@ -5979,6 +5979,7 @@ it("validates one-time schedules and records scheduled runs", () => {
 it("unpauses with no body once a one-time run has started, whatever paused the automation", () => {
 	let now = Date.parse(NOW)
 	const at = new Date(now + 60_000).toISOString()
+	const next = new Date(now + 180_000).toISOString()
 	return run(
 		(apiFetch) =>
 			Effect.gen(function* () {
@@ -6010,6 +6011,16 @@ it("unpauses with no body once a one-time run has started, whatever paused the a
 				expect(
 					(yield* call<AutomationBody>(apiFetch, "POST", `${path}/unpause`)).body,
 				).toMatchObject({ status: "active", pause_reason: null })
+
+				yield* (yield* AutomationClient).forAutomation(id).setPauseReason(SCHEDULE_EXHAUSTED)
+				const rescheduled = yield* call(apiFetch, "POST", path, {
+					schedule: { type: "once", at: next },
+				})
+				expect(rescheduled.body).toMatchObject({ status: "paused", pause_reason: "manual" })
+				now += 180_000
+				const missed = yield* call<ErrorBody>(apiFetch, "POST", `${path}/unpause`)
+				expect(missed.status).toBe(400)
+				expect(missed.body.error.message).toContain(next)
 			}),
 		() => now,
 	)
