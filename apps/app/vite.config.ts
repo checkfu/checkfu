@@ -7,6 +7,12 @@ import { configDefaults, defineConfig } from "vitest/config"
 
 const PRODUCTION_BUILDS = "test/bundle-budget.test.ts"
 
+// Without Chrome every browser test is skipped, so the files are left out instead of loaded.
+const BROWSER_TESTS =
+	process.env["CHROME_PATH"] || process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+		? []
+		: ["test/browser-*.test.ts"]
+
 const compiler: unknown = stylex.vite({ devMode: "full", useCSSLayers: true })
 if (
 	typeof compiler !== "object" ||
@@ -76,7 +82,7 @@ export default defineConfig({
 				test: {
 					name: "app",
 					globalSetup: ["test/helpers/MachineImages.ts"],
-					exclude: [...configDefaults.exclude, PRODUCTION_BUILDS],
+					exclude: [...configDefaults.exclude, PRODUCTION_BUILDS, ...BROWSER_TESTS],
 				},
 			},
 			// Two production builds need the cores the other files use, so they start after them.
