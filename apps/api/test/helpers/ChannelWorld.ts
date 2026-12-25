@@ -15,6 +15,7 @@ import { expect } from "vitest"
 import { makeApiHandler } from "../../src/Http/Router.ts"
 import type { ChannelImageDownload } from "../../src/Connection/VaultChannelFile.ts"
 import { InboundChannels, InboundChannelsLive } from "../../src/Incoming/InboundChannels.ts"
+import { SessionRunner } from "../../src/Session/SessionRunner.ts"
 import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
 import type { ChannelSendFailure } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
@@ -133,6 +134,8 @@ export const inWorld = async (
 		readonly platform: {
 			access: "active" | "unavailable" | "ended"
 			answers: () => ChannelSendFailure | undefined
+			/** Runs once a session took a message, before the channel hears of it. */
+			taken: Effect.Effect<void>
 		}
 		readonly call: (
 			method: string,
@@ -150,16 +153,28 @@ export const inWorld = async (
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
-	const platform: World["platform"] = { access: "active", answers: () => undefined }
+	const platform: World["platform"] = {
+		access: "active",
+		answers: () => undefined,
+		taken: Effect.void,
+	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const host = yield* objectHost
+				const runner = yield* SessionRunner
 				const context = yield* Layer.build(
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(SessionRunner, {
+								...runner,
+								sendUserMessage: (input) =>
+									Effect.tap(runner.sendUserMessage(input), () =>
+										Effect.suspend(() => platform.taken),
+									),
+							}),
 							Layer.succeed(ProviderCredentialRegistry, saved),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
