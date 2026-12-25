@@ -278,6 +278,8 @@ const decodeRunIdempotencyRecordJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(RunIdempotencyRecordSchema),
 )
 
+const RUN_WITH_INPUT_SCOPE = "run-automation-with-input"
+
 /** Each keyed run's record is its own row, so however many runs follow, a retry finds it. */
 const runIdempotencyKey = (commandId: string): string => `${RUN_IDEM_KEY}:${commandId}`
 
@@ -2070,6 +2072,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			})
 		})
 
+		const hasRunWithInput = Effect.fnUntraced(function* (id: AutomationId, key: string) {
+			const commandId = yield* idempotentCommandId(digest, RUN_WITH_INPUT_SCOPE, [id, key])
+			return (yield* readRunIdempotency(automations.forAutomation(id), commandId)) !== undefined
+		})
+
 		const runWithInput = Effect.fnUntraced(function* (
 			id: AutomationId,
 			key: string | undefined,
@@ -2086,7 +2093,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				id,
 				workspaceId,
 				idempotencyKey: key,
-				scopePrefix: "run-automation-with-input",
+				scopePrefix: RUN_WITH_INPUT_SCOPE,
 				fingerprint: body,
 				graphJson: config.graphJson,
 				start: (slot) =>
@@ -2178,10 +2185,18 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				requested === undefined && batches.length === 1
 					? batches[0]
 					: batches.find((id) => id === requested)
-			if (node === undefined) {
+			const batch = node === undefined ? undefined : nodes[node]
+			if (node === undefined || batch?.type !== "batch") {
 				return yield* reject(400, "Name the batch step whose failed items should run in start.", {
 					code: ERROR_CODES.automationGraphUnusable,
 				})
+			}
+			const ran = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson).nodes[node]
+			if (ran?.type !== "batch" || ran.items !== batch.items) {
+				return yield* reject(
+					409,
+					`The items of ${node} changed since this run. Rerun the whole run instead.`,
+				)
 			}
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const stub = automations.forRun(original)
@@ -2240,19 +2255,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			key: string | undefined,
 		) {
 			const workspaceId = yield* CurrentWorkspace
-			const { agent_id } = yield* agentOf(agent)
+			const { agent_id, agent_version } = yield* agentOf(agent)
 			const { resolvedAgentVersion } = yield* validateAgentAndEnvironment(
 				workspaceId,
 				agent_id,
-				null,
+				agent_version,
 				environment_id,
 			)
 			const definition: CreateAutomationBody = {
 				name,
-				agent:
-					typeof agent === "string" && resolvedAgentVersion !== null
-						? { type: "agent", id: agent_id, version: resolvedAgentVersion }
-						: agent,
+				agent,
 				environment_id,
 				start: BATCH_NODE,
 				nodes: {
@@ -2268,11 +2280,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const definitionKey = yield* idempotentCommandId(digest, "batch-run", [
 				canonicalJson(definition),
 			])
-			// An automation archived or edited since no longer runs this definition, so the next copy does.
+			// A profile names its version when a Session starts.
+			const wantedVersion =
+				typeof agent === "object" && agent.profile !== undefined ? 0 : (resolvedAgentVersion ?? 0)
+			// An automation archived, edited or made for an earlier Agent version no longer runs this
+			// definition, so the next copy does. A retried key stays with the copy that took it.
 			for (let copy = 1; ; copy++) {
 				const automation = yield* create(definition, `${definitionKey}:${copy}`)
-				if (automation.archived_at === null && automation.revision === 1) {
-					return yield* runWithInput(AutomationId.make(automation.id), key, { items })
+				const id = AutomationId.make(automation.id)
+				const isCurrent =
+					automation.archived_at === null &&
+					automation.revision === 1 &&
+					(automation.agent?.version ?? 0) >= wantedVersion
+				if (isCurrent || (key !== undefined && (yield* hasRunWithInput(id, key)))) {
+					return yield* runWithInput(id, key, { items })
 				}
 			}
 		})

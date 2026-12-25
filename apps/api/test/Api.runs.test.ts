@@ -12,9 +12,13 @@ import {
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
-const post = <A>(apiFetch: ApiFetch, path: string, body: unknown) =>
+const post = <A>(apiFetch: ApiFetch, path: string, body: unknown, key?: string) =>
 	Effect.gen(function* () {
-		const res = yield* sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+		const headers = {
+			...AUTH_HEADERS,
+			...(key === undefined ? {} : { "Idempotency-Key": key }),
+		}
+		const res = yield* sendRequest(apiFetch, { method: "POST", path, headers, body })
 		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as A }
 	})
 
@@ -123,15 +127,20 @@ describe("Batch runs", () => {
 					const environment = yield* post<{ readonly id: string }>(apiFetch, "/v1/environments", {
 						name: "Classify",
 					})
-					const batch = (items: ReadonlyArray<string>, output_schema: unknown) =>
-						post<QueuedRun>(apiFetch, "/v1/runs/batch", {
-							agent: agent.body.id,
-							environment_id: environment.body.id,
-							prompt: "Classify {{trigger.item}}.",
-							items,
-							concurrency: 2,
-							output_schema,
-						})
+					const batch = (items: ReadonlyArray<string>, output_schema: unknown, key?: string) =>
+						post<QueuedRun>(
+							apiFetch,
+							"/v1/runs/batch",
+							{
+								agent: agent.body.id,
+								environment_id: environment.body.id,
+								prompt: "Classify {{trigger.item}}.",
+								items,
+								concurrency: 2,
+								output_schema,
+							},
+							key,
+						)
 					const schema = {
 						type: "object",
 						properties: { label: { type: "string" } },
@@ -183,8 +192,19 @@ describe("Batch runs", () => {
 					expect(asked).toBe(5)
 					expect((yield* retry(second.body)).status).toBe(409)
 
-					const again = yield* batch(["fourth"], schema)
+					const again = yield* batch(["fourth"], schema, "fourth-once")
 					expect(again.body.automation_id).toBe(first.body.automation_id)
+					const changed = yield* post(apiFetch, `/v1/agents/${agent.body.id}`, {
+						version: 1,
+						model: "gpt-4o",
+					})
+					expect(changed.status).toBe(200)
+					const later = yield* batch(["fourth"], schema)
+					expect(later.body.automation_id).not.toBe(first.body.automation_id)
+					expect((yield* batch(["fourth"], schema, "fourth-once")).body.id).toBe(again.body.id)
+					expect((yield* batch(["fifth"], schema)).body.automation_id).toBe(
+						later.body.automation_id,
+					)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
