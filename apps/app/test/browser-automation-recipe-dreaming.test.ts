@@ -156,6 +156,7 @@ it.skipIf(!required && !chrome)(
 									steps: [
 										{ node: "recent", exit: "out", output: { count: 1 } },
 										{ node: "current", exit: "missing" },
+										{ node: "fit", exit: "out" },
 										{ node: "curate", exit: "done", output: { text: lesson } },
 										{ node: "review", exit: "yes", input_tokens: 7 },
 										{ node: "path", exit: "else" },
