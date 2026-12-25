@@ -1154,6 +1154,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/inputs",
 			},
 			{
+				group: "sessions:inputs",
+				name: "steer",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
+			},
+			{
 				group: "sessions:outputs",
 				name: "history",
 				httpMethod: "GET",

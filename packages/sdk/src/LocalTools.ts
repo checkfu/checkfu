@@ -479,6 +479,8 @@ export const runWithLocalTools = async (
 					event.turn !== undefined
 				) {
 					answeringTurn = event.turn
+					// The turn was already running, so no running status follows.
+					activeTurn = event.turn
 				}
 				// Text and tool events inherit the turn from the running status on the wire.
 				if (event.type === "session.status_running" || event.type === "session.status_idle") {
