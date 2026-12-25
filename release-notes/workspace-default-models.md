@@ -9,6 +9,8 @@ A workspace has two settings, `default_model` and `default_fast_model`, set with
 - While a setting is unset, an agent that names it cannot be saved, and an older version of an agent that names it starts no session. The error names the setting.
 - Only the deployment's root key may change the settings, as with a workspace's limits. Each change is in the audit log as `workspace.default_models_changed`.
 
-Agents that name a model are not affected. `workspace-default` and `workspace-fast` are refused as the ID of a custom provider or of one of its models. After a rollback to an older release, agents on `workspace-default` or `workspace-fast` run no turn until the deployment is on this release again.
+Agents that name a model are not affected. `workspace-default` and `workspace-fast` are refused as the ID of a custom provider or of one of its models. If your `CHECKFU_PROVIDERS` uses either name, rename it first: the deploy stops on it.
+
+Before you roll back to an older release, give every agent on `workspace-default` or `workspace-fast` a model of its own, and every open session of such an agent too (`POST /v1/sessions/{session_id}/runtime`). An older release does not know the two names, and the first message to such a session ends the session for good.
 
 Config changes: none. Tenant storage gains two columns on `workspaces` (migration 70).

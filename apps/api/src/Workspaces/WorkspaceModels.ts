@@ -23,6 +23,16 @@ export const workspaceModelFor = (
 			)
 		: Effect.undefined
 
+/** The workspace model a session runs on: the one it recorded, or the workspace's now when v0.0.9 rewrote the session without it. */
+export const workspaceModelOfSession = (
+	tenants: Pick<TenantClientService, "directory">,
+	session: { readonly workspace_id: string; readonly workspace_model?: WorkspaceModel },
+	modelId: string,
+): Effect.Effect<WorkspaceModel | undefined> =>
+	session.workspace_model === undefined
+		? workspaceModelFor(tenants, session.workspace_id, modelId)
+		: Effect.succeed(session.workspace_model)
+
 /** An agent as a session runs it: on the workspace model the session recorded when it opened. */
 export const agentInSession = (
 	agent: AgentVersionSnapshot,

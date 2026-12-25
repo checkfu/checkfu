@@ -93,6 +93,7 @@ import {
 	agentInSession,
 	unsetWorkspaceModelMessage,
 	workspaceModelFor,
+	workspaceModelOfSession,
 } from "../Workspaces/WorkspaceModels.ts"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
@@ -1918,9 +1919,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		const agentOfSession = (session: SessionViewSnapshot) =>
-			Effect.map(
+			Effect.flatMap(
 				resolvePinnedAgent(session.agent_id, session.agent_version, session.workspace_id),
-				(agent) => agentInSession(agent, session.workspace_model),
+				(agent) =>
+					Effect.map(workspaceModelOfSession(tenants, session, agent.model.id), (model) =>
+						agentInSession(agent, model),
+					),
 			)
 
 		/** The workspace model a session of this agent takes; undefined when the agent names its own. */

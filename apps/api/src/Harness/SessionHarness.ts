@@ -161,7 +161,11 @@ import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Session/ImageInputs.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
-import { agentInSession, unsetWorkspaceModelMessage } from "../Workspaces/WorkspaceModels.ts"
+import {
+	agentInSession,
+	unsetWorkspaceModelMessage,
+	workspaceModelOfSession,
+} from "../Workspaces/WorkspaceModels.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
@@ -1261,7 +1265,16 @@ export const SessionHarnessLive = boundedHarness(
 						return yield* Effect.fail(pinned.failure)
 					}
 					const { harness } = pinned.success
-					const version = agentInSession(pinned.success.version, sessionView?.workspace_model)
+					const version = agentInSession(
+						pinned.success.version,
+						sessionView === null
+							? undefined
+							: yield* workspaceModelOfSession(
+									tenants,
+									sessionView,
+									pinned.success.version.model.id,
+								),
+					)
 					const gitIdentity = version.git_identity
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)

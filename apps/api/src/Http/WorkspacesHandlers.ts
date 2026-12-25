@@ -74,8 +74,9 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 		when_full: ws.queue_when_full === true ? "queue" : "reject",
 	},
 	event_archive_after_turns: ws.event_archive_after_turns,
-	default_model: ws.default_model,
-	default_fast_model: ws.default_fast_model,
+	// A directory object still on v0.0.9 answers without them.
+	default_model: ws.default_model ?? null,
+	default_fast_model: ws.default_fast_model ?? null,
 	...resourceMetadataFields(ws.metadata_json),
 	created_at: DateTime.makeUnsafe(ws.created_at),
 	updated_at: DateTime.makeUnsafe(ws.updated_at),

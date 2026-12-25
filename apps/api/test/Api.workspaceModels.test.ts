@@ -1,11 +1,17 @@
 import { expect, it } from "@effect/vitest"
 import { WORKSPACE_DEFAULT_MODEL, WORKSPACE_FAST_MODEL } from "@checkfu/sdk/Schemas"
+import { SessionId } from "@checkfu/domain/Session"
 import { parseCustomProvidersManifest, resolveModelSpecifier } from "@checkfu/pi/providers"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { decodeSessionExtendedContext } from "../src/Session/SessionSnapshotCodec.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantWorkspaceRecord } from "../src/Tenant/TenantControlPlaneStore.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -139,6 +145,17 @@ it(
 					yield* sendAndSettle(fetch, idOf(after.body), ["Hi"], 1)
 					expect(asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna", "gpt-6-sol"])
 
+					// v0.0.9 rewrites a session's context without the model it recorded.
+					const rewritten = idOf((yield* open).body)
+					const stored = (yield* SessionClient).forSession(SessionId.make(rewritten))
+					const { workspace_model, ...context } = decodeSessionExtendedContext(
+						(yield* stored.getDetails()).system_context_json,
+					)
+					expect(workspace_model?.id).toBe("gpt-6-sol")
+					yield* stored.patchDetails({ system_context_json: JSON.stringify(context) })
+					yield* sendAndSettle(fetch, rewritten, ["Hi"], 1)
+					expect(asked.at(-1)).toBe("gpt-6-sol")
+
 					for (const path of [
 						`/v1/sessions/${idOf(before.body)}/events?limit=100`,
 						`/v1/sessions/${idOf(after.body)}`,
@@ -252,6 +269,43 @@ it("runs on the workspace model's saved credential, and lets only the root key c
 		)
 	} finally {
 		credentials.close()
+		await closeAll()
+	}
+})
+
+it("reads a workspace whose directory object is still on the release before the settings", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done.", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const tenants = yield* TenantClient
+				const { call } = yield* makeCall.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						directory: {
+							...tenants.directory,
+							getWorkspace: (id: string) =>
+								Effect.map(
+									tenants.directory.getWorkspace(id),
+									(workspace) =>
+										workspace &&
+										(Struct.omit(workspace, [
+											"default_model",
+											"default_fast_model",
+										]) as TenantWorkspaceRecord),
+								),
+						},
+					}),
+				)
+				expect(yield* call("GET", WORKSPACE)).toMatchObject({
+					status: 200,
+					body: { default_model: null, default_fast_model: null },
+				})
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
 		await closeAll()
 	}
 })
