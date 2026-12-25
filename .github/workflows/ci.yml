@@ -39,12 +39,18 @@ jobs:
   static:
     runs-on: ubuntu-26.04
     timeout-minutes: 6
+    outputs:
+      lanes: ${{ steps.lanes.outputs.lanes }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name != 'push' && '0' || '1' }}
       - uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
+        id: lanes
+        name: Choose the workerd lanes that this change can affect
+        run: bun tools/forge/src/PrWorkerdLanes.ts >> "$GITHUB_OUTPUT"
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         name: Check PR kernel separation
         run: bun tools/forge/src/CheckPrPolicy.ts
@@ -98,8 +104,11 @@ jobs:
   test-packages:
     name: test (${{ matrix.leg.name }})
     # Behind the checks that decide most merges, so that those reach a runner first.
+    # A pull request with a red one is pushed again anyway; main tests every commit it runs.
     needs: [static, typecheck]
-    if: ${{ !cancelled() }}
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'push' ||
+      (needs.static.result == 'success' && needs.typecheck.result == 'success')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
@@ -164,18 +173,22 @@ jobs:
         run: git diff --exit-code
 
   test:
-    needs: [typecheck, test-packages, journeys]
+    needs: [static, typecheck, test-packages, journeys]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - run: |
+          if [ "$PACKAGES" = skipped ]; then
+            echo "::error::No test ran, because static ended in $STATIC and typecheck in $TYPECHECK. Fix that check first."
+          fi
           test "$TYPECHECK" = success
           test "$PACKAGES" = success
           if [ "$EVENT" != push ]; then exit 0; fi
           test "$JOURNEYS" = success
         env:
           EVENT: ${{ github.event_name }}
+          STATIC: ${{ needs.static.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.journeys.result }}
@@ -308,46 +321,30 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
+  # The static job chooses the lanes: tools/forge/src/PrWorkerdLanes.ts lists them and leaves out
+  # those that load nothing the pull request changes.
   workerd-pr:
-    name: workerd pr (${{ matrix.leg.name }})
+    name: workerd pr (${{ matrix.lane.name }})
     needs: [static, typecheck]
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && needs.static.outputs.lanes != '[]'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        leg:
-          - name: pi-and-bundle
-            cmd: bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts
-            machineImages: "true"
-          - name: turn-budget
-            cmd: bun run --cwd apps/api test:workerd test/workerd/TurnBudget.workerd.ts
-            machineImages: "false"
-          - name: container-proxy
-            cmd: bun run --cwd apps/api test:workerd test/workerd/ContainerStorageProxy.workerd.ts
-            machineImages: "false"
-          - name: scripted-recovery-spend
-            cmd: bun run --cwd apps/api test:workerd test/workerd/ScriptedRecoverySpend.workerd.ts
-            machineImages: "false"
-          - name: prompt-cache
-            cmd: bun run --cwd apps/api test:workerd test/workerd/PromptCache.workerd.ts
-            machineImages: "false"
-          - name: outbox-crash
-            cmd: bun run --cwd apps/api test:workerd test/workerd/OutboxCrash.workerd.ts
-            machineImages: "false"
+        lane: ${{ fromJSON(needs.static.outputs.lanes) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'merge_group' && matrix.leg.name == 'pi-and-bundle' && '2' || '1' }}
+          fetch-depth: ${{ github.event_name == 'merge_group' && matrix.lane.name == 'pi-and-bundle' && '2' || '1' }}
       - uses: ./.github/actions/setup
         with:
-          machine-images: ${{ matrix.leg.machineImages }}
+          machine-images: ${{ matrix.lane.machineImages }}
       # In the merge queue the bundle budget also compares each Worker with the base commit's bundle,
       # measured first on this same runner, so runner speed cancels out of the start-up CPU check.
       # Pull requests skip it to stay fast and use the committed baseline alone.
-      - if: ${{ github.event_name == 'merge_group' && matrix.leg.name == 'pi-and-bundle' }}
+      - if: ${{ github.event_name == 'merge_group' && matrix.lane.name == 'pi-and-bundle' }}
         name: Measure the base commit's Worker bundles on this runner
         shell: bash
         timeout-minutes: 8
@@ -369,16 +366,17 @@ jobs:
           done
           echo "CHECKFU_BASE_BUNDLE_MEASUREMENTS=$out" >> "$GITHUB_ENV"
       - shell: bash
-        run: ${{ matrix.leg.cmd }}
+        run: bun run --cwd apps/api test:workerd "test/workerd/$FILE"
         timeout-minutes: 8
         env:
+          FILE: ${{ matrix.lane.file }}
           CHECKFU_LOG_DOCKER_READINESS: "1"
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
   workerd:
-    needs: [workerd-tests, workerd-pr]
+    needs: [static, typecheck, workerd-tests, workerd-pr]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
@@ -386,11 +384,20 @@ jobs:
       - run: |
           if [ "$EVENT" = push ]; then
             test "$MAIN" = success
+          elif [ "$STATIC" != success ] || [ "$TYPECHECK" != success ]; then
+            echo "::error::No workerd test ran, because static ended in $STATIC and typecheck in $TYPECHECK. Fix that check first."
+            exit 1
+          elif [ "$LANES" = "[]" ]; then
+            echo "Nothing that the workerd lanes load has changed, so none of them ran."
+            test "$PR" = skipped
           else
             test "$PR" = success
           fi
         env:
           EVENT: ${{ github.event_name }}
+          STATIC: ${{ needs.static.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          LANES: ${{ needs.static.outputs.lanes }}
           MAIN: ${{ needs.workerd-tests.result }}
           PR: ${{ needs.workerd-pr.result }}
 
