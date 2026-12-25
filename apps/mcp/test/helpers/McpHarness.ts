@@ -21,6 +21,7 @@ import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
+import { ModelRetirements } from "@checkfu/api/Pi/PiCatalog"
 import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
 import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
 import { makeSessionClientMemory } from "@checkfu/api/Session/SessionClientMemory"
@@ -240,6 +241,8 @@ export const makeTestServer = Effect.gen(function* () {
 		),
 		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		Layer.succeed(OpenApiImporter, importOpenApi),
+		// No test may start failing on the day a provider retires the model it happens to name.
+		Layer.succeed(ModelRetirements, []),
 	).pipe(
 		Layer.provideMerge(SessionRunnerRuntimeLive),
 		Layer.provideMerge(sessionClient.layer),
