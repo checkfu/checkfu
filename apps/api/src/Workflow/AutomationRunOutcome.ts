@@ -1,8 +1,9 @@
 import type { AutomationGraph, GraphOutcome } from "@checkfu/domain/Automation"
 import { SessionId } from "@checkfu/domain/Session"
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { AutomationClientService } from "./AutomationClient.ts"
-import { readInlineBranchSteps } from "./AutomationRunSteps.ts"
+import { branchesOf, parseRunProgress } from "./AutomationRunRecords.ts"
 import type { AgentSessions } from "./AutomationRunAgentSession.ts"
 import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
 import type { makeRunSettlement } from "./AutomationRunSettlement.ts"
@@ -17,6 +18,35 @@ export const makeGraphOutcome = ({
 	readonly openAgentSession: AgentSessions["openAgentSession"]
 	readonly settleRunOutcome: ReturnType<typeof makeRunSettlement>["settleRunOutcome"]
 }) => {
+	const readInlineBranchSteps = (
+		steps: ReadonlyArray<AutomationRunStep>,
+		embedded: ReadonlyMap<string, ReadonlyArray<AutomationRunStep>>,
+	): Effect.Effect<ReadonlyArray<AutomationRunStep>> =>
+		Effect.gen(function* () {
+			const known = new Map(embedded)
+			const pending = new Set(branchesOf(steps))
+			const found: Array<AutomationRunStep> = []
+			for (const id of pending) {
+				let branchSteps = known.get(id)
+				if (branchSteps === undefined) {
+					const progress = parseRunProgress(
+						(yield* automations.forRun(id).getDetails()).progress_json,
+					)
+					branchSteps = progress.steps
+					for (const [nested, nestedSteps] of Object.entries(progress.branch_steps ?? {})) {
+						if (!known.has(nested)) {
+							known.set(nested, nestedSteps)
+						}
+					}
+				}
+				found.push(...branchSteps)
+				for (const nested of branchesOf(branchSteps)) {
+					pending.add(nested)
+				}
+			}
+			return found
+		})
+
 	return Effect.fnUntraced(function* ({
 		params,
 		runStub,
@@ -32,11 +62,7 @@ export const makeGraphOutcome = ({
 		readonly budgeted: boolean
 		readonly drive: RunDrive
 	}) {
-		const joinedBranchSteps = yield* readInlineBranchSteps(
-			automations,
-			recordedSteps,
-			Object.fromEntries(recordedBranchSteps),
-		)
+		const joinedBranchSteps = yield* readInlineBranchSteps(recordedSteps, recordedBranchSteps)
 		if (joinedBranchSteps.some((step) => step.stored_output !== undefined)) {
 			progress.anyStoredOutputs = true
 		}

@@ -854,6 +854,14 @@ export const commitAutomationUserState = (
 export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<number> =>
 	Effect.map(stub.replaceState({ values: {} }), ({ revision }) => revision)
 
+/** The inline paths that recorded steps joined, without those an earlier run did. */
+export const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
+	steps.flatMap(({ branch_runs, reused_branches }) =>
+		Object.entries(branch_runs ?? {}).flatMap(([name, id]) =>
+			id.startsWith("wfbranch_") && reused_branches?.includes(name) !== true ? [id] : [],
+		),
+	)
+
 /** The id of the run an inline branch of a `parallel` step is stored under. */
 export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
 

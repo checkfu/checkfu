@@ -1,5 +1,6 @@
 import {
 	INTERNAL_STATS_CURSOR_KEY,
+	branchesOf,
 	nodeVisitKey,
 	parseAutomationStats,
 	parseRunTrigger,
@@ -16,7 +17,6 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { isObjectUpdating } from "../Placement.ts"
-import { readInlineBranchSteps } from "./AutomationRunSteps.ts"
 import type { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type {
@@ -48,6 +48,12 @@ interface EndedRun {
 	readonly isInlineBranch: boolean
 	readonly status: AutomationRunFinish["status"]
 	readonly outcome: StoredRunOutcome
+}
+
+// Reads no other object: a path out of reach must not keep a run from ending.
+const stepsKnown = (progressJson: string): ReadonlyArray<AutomationRunStep> => {
+	const { steps, branch_steps = {} } = parseRunProgress(progressJson)
+	return [...steps, ...branchesOf(steps).flatMap((id) => branch_steps[id] ?? [])]
 }
 
 /** Ends a run, and tells everything that follows its end. */
@@ -85,11 +91,6 @@ export const makeRunSettlement = ({
 	readonly sendPlatformEvent: ReturnType<typeof makePlatformEventDispatch>["sendPlatformEvent"]
 	readonly requestCancel: AutomationRunExecutorService["requestCancel"]
 }) => {
-	const recordedSteps = Effect.fnUntraced(function* (progressJson: string) {
-		const { steps, branch_steps } = parseRunProgress(progressJson)
-		return [...steps, ...(yield* readInlineBranchSteps(automations, steps, branch_steps))]
-	})
-
 	const settleRunOutcome = (
 		params: {
 			readonly runId: string
@@ -122,7 +123,7 @@ export const makeRunSettlement = ({
 			}
 			const meteredSteps = params.isInlineBranch
 				? undefined
-				: (metaOptions?.steps ?? (yield* recordedSteps(details.progress_json)))
+				: (metaOptions?.steps ?? stepsKnown(details.progress_json))
 			const settlement: AutomationRunSettlement = {
 				public_status: publicStatus,
 				...(meteredSteps === undefined

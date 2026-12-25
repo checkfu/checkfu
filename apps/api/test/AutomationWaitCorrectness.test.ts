@@ -3129,6 +3129,75 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("cancels a run while the object of a path it joined is out of reach", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_cancel_unread_path")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cancel", {
+			start: "outer",
+			nodes: {
+				outer: {
+					type: "parallel",
+					branches: {
+						left: { type: "inline", start: "inner" },
+						right: { type: "inline", start: "right" },
+					},
+					then: { out: "hold", error: null },
+				},
+				inner: {
+					type: "parallel",
+					branches: {
+						one: { type: "inline", start: "one" },
+						two: { type: "inline", start: "two" },
+					},
+					then: { out: null, error: null },
+				},
+				one: { type: "end", result: "one" },
+				two: { type: "end", result: "two" },
+				right: { type: "end", result: "right" },
+				hold: { type: "wait", for: 600, then: { out: null } },
+			},
+		})
+		let ended = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const run = cluster.client.forRun(id)
+				return {
+					...run,
+					getDetails: () =>
+						Effect.suspend(() =>
+							ended && id.startsWith("wfbranch_")
+								? Effect.die(new Error("object unreachable"))
+								: run.getDetails(),
+						),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(
+						() =>
+							store.getRun()?.status === "waiting" &&
+							parseRunProgress(store.getDetails().progress_json).steps.length === 1,
+						"the run to wait after its join",
+					)
+					ended = true
+					yield* executor.requestCancel(run_id)
+					expect(store.getRun()?.status).toBe("cancelled")
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					// the outer fork and one step of each of its paths
+					expect(stats.workflow_usage).toMatchObject({ metered_runs: 1, steps: 3 })
+				}),
+			{ client },
+		)
+	})
+
 	for (const cut of ["releasing its slot", "counting it", "clearing its settlement"] as const) {
 		it(`settles an ended run from its alarm when ${cut} failed, and counts it once`, async () => {
 			let clockMs = 1_700_013_000_000
