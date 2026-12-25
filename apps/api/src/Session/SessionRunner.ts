@@ -3698,9 +3698,7 @@ const executeForkSession = (
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
-				...(agent.workspace_model === undefined
-					? {}
-					: { workspace_model: agent.workspace_model }),
+				...(agent.workspace_model === undefined ? {} : { workspace_model: agent.workspace_model }),
 				...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 				lineage_id: firstPage.lineageId,
 				ref_name: forkRefName,
