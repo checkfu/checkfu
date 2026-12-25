@@ -36,6 +36,7 @@ const telegram = {
 		create_without_credential: false,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 		steps: ["Call setWebhook with url set to {events_url}"],
 	},
 } as const
@@ -57,6 +58,7 @@ const slack = {
 		create_without_credential: true,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 		steps: ["On Basic Information, copy the Signing Secret.", "Request URL: {events_url}"],
 	},
 } as const
@@ -75,6 +77,7 @@ const whatsapp = {
 		create_without_credential: false,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 		steps: [],
 	},
 } as const
@@ -481,6 +484,99 @@ describe("a created channel", () => {
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
 		await click(button(view.container, "Check again"))
 		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
+	})
+
+	const pairingPath = `/v1/inbound_channels/${channelId}/pairing_codes`
+	const stubPairing = (
+		channel: typeof slackChannel & { readonly sender_vaults?: { readonly type: string } },
+		entry: ChannelEntry,
+		made: () => { readonly status?: number; readonly body: unknown },
+	) =>
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === pairingPath) {
+				return made()
+			}
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				return { body: channel }
+			}
+			if (path === "/v1/vaults") {
+				return {
+					body: {
+						data: [
+							vault("vlt_ada", "Ada"),
+							vault("vlt_team", "Team"),
+							{ ...vault("vlt_old", "Old"), archived_at: at },
+						],
+						next_page: null,
+					},
+				}
+			}
+			return path.startsWith("/v1/catalog_entries/")
+				? { body: entry }
+				: { body: { data: [], next_page: null } }
+		})
+
+	it("makes a pairing code for the ticked vaults and shows it once", async () => {
+		const sent = stubPairing(slackChannel, slack, () => ({
+			status: 201,
+			body: {
+				type: "channel_pairing_code",
+				channel_id: channelId,
+				code: "7KQM-3XWR",
+				expires_at: "2026-12-14T00:10:00.000Z",
+			},
+		}))
+		const view = await mountDetail()
+		await click(await view.findByRole("button", { name: "Make a pairing code" }, wait))
+		const ada = await view.findByRole("checkbox", { name: "Ada" }, wait)
+		expect(view.queryByRole("checkbox", { name: "Old" })).toBeNull()
+		expect(button(view.container, "Make code").disabled).toBe(true)
+		await click(ada)
+		await click(view.getByRole("checkbox", { name: "Team" }))
+		await submit(view.getByRole("form", { name: "Make a pairing code" }))
+		await view.findByText("7KQM-3XWR", undefined, wait)
+		expect(view.getByRole("button", { name: "Copy pairing code" })).toBeDefined()
+		expect(posts(sent, pairingPath).map(({ body }) => body)).toEqual([
+			{ vault_ids: ["vlt_ada", "vlt_team"] },
+		])
+		await click(button(view.container, "Done"))
+		expect(view.container.innerHTML).not.toContain("7KQM-3XWR")
+		expect(view.getByRole("button", { name: "Make a pairing code" })).toBeDefined()
+	})
+
+	it("keeps the ticked vaults when a pairing code is refused", async () => {
+		const message = "The channel already has 100 pairing codes nobody has used."
+		stubPairing(slackChannel, slack, () => ({
+			status: 409,
+			body: { error: { type: "conflict_error", message } },
+		}))
+		const view = await mountDetail()
+		await click(await view.findByRole("button", { name: "Make a pairing code" }, wait))
+		await click(await view.findByRole("checkbox", { name: "Ada" }, wait))
+		await submit(view.getByRole("form", { name: "Make a pairing code" }))
+		await view.findByText(message, undefined, wait)
+		expect(view.getByRole<HTMLInputElement>("checkbox", { name: "Ada" }).checked).toBe(true)
+		expect(button(view.container, "Make code").disabled).toBe(false)
+	})
+
+	it.each([
+		[
+			"its platform does not prove who wrote",
+			slackChannel,
+			{ ...slack, channel: { ...slack.channel, pairing_codes: false } },
+		],
+		[
+			"each sender has their own vault",
+			{ ...slackChannel, sender_vaults: { type: "create" } },
+			slack,
+		],
+	])("offers no pairing code when %s", async (_, channel, entry) => {
+		stubPairing(channel, entry, () => ({ body: null }))
+		const view = await mountDetail()
+		await view.findByRole("heading", { name: "Slack channel" }, wait)
+		expect(view.getByRole("button", { name: "Copy receiver URL" })).toBeDefined()
+		expect(view.container.textContent).not.toMatch(/pairing|Loading/u)
 	})
 })
 
