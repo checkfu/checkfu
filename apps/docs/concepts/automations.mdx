@@ -584,7 +584,7 @@ When a recovery is queued or running, wait for it to settle before erasing its s
 
 Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. It removes the trigger body, step outputs of any size, the result, batch items, answers to waits and error messages, in the run and its inline branches. The run can no longer be replayed or resumed.
 
-The step history stays, with each step's exit, times, output size and checksum, tokens, cost and error type. Session transcripts keep their own data. Reruns, resumed runs and child automation runs keep what was copied into them, and you delete the data of each of those runs separately. A child run's data can be deleted once the run that started it has finished. If a deletion is interrupted, repeat it to finish.
+The step history stays, with each step's exit, times, output size and checksum, tokens, cost and error type. Session transcripts keep their own data. Reruns, resumed runs and child automation runs keep what was copied into them, and you delete the data of each of those runs separately. A child run's data can be deleted once the run that started it has finished. If a deletion is interrupted, repeat it to finish. For a run deleted earlier, send the delete again with the command above.
 
 If the run has step outputs or a result without a delivery, use **Delete stored outputs** in the same panel. It removes the same data.
 
