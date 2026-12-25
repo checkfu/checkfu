@@ -1,4 +1,4 @@
-import { isBranchSetUp } from "./AutomationRunDrive.ts"
+import { isRunSetUp } from "./AutomationRunDrive.ts"
 import type {
 	AutomationRunExecutorService,
 	StartAutomationRunInput,
@@ -354,7 +354,7 @@ export const makeParkingSteps =
 						if (
 							branchMeta.status !== "running" ||
 							(forkedBefore.has(branchRunId) &&
-								isBranchSetUp(parseRunPosition((yield* branchStub.getDetails()).position_json)))
+								isRunSetUp(parseRunPosition((yield* branchStub.getDetails()).position_json)))
 						) {
 							continue
 						}

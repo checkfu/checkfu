@@ -134,6 +134,8 @@ const liveAutomations = (
 			: {
 					...object,
 					resolveWait,
+					initRun: (input: Parameters<typeof object.initRun>[0]) =>
+						object.initRun(without(input, "details")),
 					// v0.0.9 takes three values, and writes them over an end the run already had.
 					finishRun: (
 						status: "completed" | "failed" | "cancelled",
@@ -596,6 +598,27 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				expect(yield* statusOf(stored, run)).toBe("cancelled")
 				expect(yield* statuses).toEqual(["cancelled", "cancelled"])
 				expect(calls.ended.toSorted()).toEqual([run, ...ids].toSorted())
+			}),
+		)
+	})
+
+	it("gives a run its details", async () => {
+		await withApi(({ send, stored, startRun, lag }) =>
+			Effect.gen(function* () {
+				const made = yield* send("POST", "/v1/automations", {
+					name: "Details",
+					start: "hold",
+					nodes: { hold: wait },
+				})
+				lag({ runs: () => true })
+				const started = yield* startRun(made.body.id)
+				if (started.status !== "started") {
+					throw new Error(started.status)
+				}
+				const { position_json } = yield* stored.forRun(started.run_id).getDetails()
+				expect(JSON.parse(position_json)).toMatchObject({
+					execution_deadline: expect.any(Number),
+				})
 			}),
 		)
 	})
