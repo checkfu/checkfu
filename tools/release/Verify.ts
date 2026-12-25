@@ -23,7 +23,7 @@ const runGroup = (group: Group, full: boolean) => {
 			? {}
 			: { CHECKFU_RELEASE_CANDIDATES: resolve(candidate.recordPath) }),
 		...(group.startsWith("browser") ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
-		...(usesMachineImages(group) ? { CHECKFU_MACHINE_IMAGES: "true" } : {}),
+		...(usesMachineImages(group) ? { CHECKFU_MACHINE_IMAGES: "1" } : {}),
 	}
 	if (group.startsWith("browser") && bun(["run", "--cwd", "apps/app", "build"]) !== 0) {
 		return 1
