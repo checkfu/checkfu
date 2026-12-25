@@ -208,6 +208,7 @@ describe("MCP tool projection", () => {
 			method: "GET",
 			path: "/v1/agents",
 			readOnly: true,
+			query: "{ limit?: integer }",
 			idempotent: true,
 			destructive: false,
 		})
@@ -509,7 +510,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(composed).toBeDefined()
+		expect(composed?.body).toBe("{ name: string }")
 		expect(() =>
 			project(
 				withSearchOperation(
@@ -536,7 +537,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(collected).toBeDefined()
+		expect(collected?.body).toBe("{ name: string }")
 		expect(() =>
 			project(
 				withSearchOperation(

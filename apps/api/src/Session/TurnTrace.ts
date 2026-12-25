@@ -62,6 +62,31 @@ const callerParent = (events: ReadonlyArray<SessionEventRow>) => {
 	return traceId === undefined || spanId === undefined ? undefined : { traceId, spanId }
 }
 
+/** The trace a turn is in and what makes its span ids, from the message that started it. */
+const turnIds = (
+	digest: Digest.Digest["Service"],
+	sessionId: string,
+	turn: number,
+	events: ReadonlyArray<SessionEventRow>,
+) =>
+	Effect.gen(function* () {
+		const utf8 = new TextEncoder()
+		// the caller's own trace, when the message that started the turn named one
+		const parent = callerParent(events)
+		const traceId =
+			parent?.traceId ??
+			(yield* digest.digestHex(Digest.sha256, utf8.encode(`trace:${sessionId}:${turn}`))).slice(
+				0,
+				32,
+			)
+		const spanScope = parent === undefined ? traceId : `${traceId}:${sessionId}:${turn}`
+		const spanId = (key: string) =>
+			Effect.map(digest.digestHex(Digest.sha256, utf8.encode(`${spanScope}:${key}`)), (hex) =>
+				hex.slice(0, 16),
+			)
+		return { parent, traceId, spanId }
+	})
+
 const payloadOf = (row: SessionEventRow) =>
 	Option.getOrUndefined(decodeToolPayload(row.payloadJson))
 
@@ -80,20 +105,12 @@ const turnTrace = (
 	},
 ): Effect.Effect<SessionTurnTrace> =>
 	Effect.gen(function* () {
-		const utf8 = new TextEncoder()
-		// the caller's own trace, when the message that started the turn named one
-		const parent = callerParent(input.events)
-		const traceId =
-			parent?.traceId ??
-			(yield* digest.digestHex(
-				Digest.sha256,
-				utf8.encode(`trace:${input.sessionId}:${input.turn}`),
-			)).slice(0, 32)
-		const spanScope = parent === undefined ? traceId : `${traceId}:${input.sessionId}:${input.turn}`
-		const spanId = (key: string) =>
-			Effect.map(digest.digestHex(Digest.sha256, utf8.encode(`${spanScope}:${key}`)), (hex) =>
-				hex.slice(0, 16),
-			)
+		const { parent, traceId, spanId } = yield* turnIds(
+			digest,
+			input.sessionId,
+			input.turn,
+			input.events,
+		)
 		const times = [
 			...input.events.map((row) => row.createdAt),
 			...input.requests.flatMap((request) => [request.started_at, request.settled_at ?? 0]),
@@ -187,6 +204,20 @@ const turnTrace = (
 				},
 			],
 		}
+	})
+
+/** The span of one tool call of a turn, for work the call starts elsewhere to join its trace. */
+export const toolTraceparent = (
+	digest: Digest.Digest["Service"],
+	session: Pick<SessionObjectShape, "readTurnEvents">,
+	sessionId: string,
+	turn: number,
+	toolUseId: string,
+): Effect.Effect<string> =>
+	Effect.gen(function* () {
+		const events = yield* session.readTurnEvents(turn, ["user.message"])
+		const { traceId, spanId } = yield* turnIds(digest, sessionId, turn, events)
+		return `00-${traceId}-${yield* spanId(`tool:${toolUseId}`)}-01`
 	})
 
 /** An absent turn has no trace. Retry attempts read the latest persisted requests. */

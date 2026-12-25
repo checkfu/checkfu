@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { SessionMachine } from "@checkfu/sdk/Schemas"
@@ -93,6 +94,82 @@ it("says when nothing more happens in a session, its subagents and its machine",
 		for (const gate of gates.values()) {
 			gate.resolve()
 		}
+		await closeAll()
+	}
+}, 20_000)
+
+it("is not settled when a turn starts while the session is read", async () => {
+	let meanwhile = () => {}
+	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		{
+			machineStatus: () => {
+				meanwhile()
+				return { services: [], machine: null, working: false }
+			},
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const atMs = yield* Clock.currentTimeMillis
+				const answers: Array<unknown> = []
+				for (const starts of ["waiting", "scheduled", "answered"]) {
+					const { id } = yield* createIdleSession(fetch)
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path: `/v1/sessions/${id}${path}`,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}).pipe(Effect.flatMap((response) => Effect.promise(() => response.json())))
+					const content = [{ type: "text", text: "one" }]
+					yield* call("POST", "/events", { events: [{ type: "user.message", content }] })
+					yield* waitForSession(fetch, id, ({ status, turn }) => status === "idle" && turn === 1)
+					const { store } = sessionClient.controllerFor(id)
+					store.scheduleUserMessage({
+						inputId: "evt_next",
+						text: "two",
+						images: [],
+						eventPayload: { type: "user.message", content },
+						scheduledFor: atMs,
+						maxScheduled: 1,
+						atMs,
+					})
+					const release = () => store.releaseScheduledInput("evt_next", atMs)
+					const claim = () => store.drainPendingInputs({ runId: "run_next" })
+					if (starts !== "scheduled") {
+						release()
+					}
+					if (starts === "answered") {
+						claim()
+						store.applyAction({ type: "pause_for_action", callIds: ["call"] })
+					}
+					meanwhile = () => {
+						if (starts === "answered") {
+							store.applyAction({ type: "resume_action", callId: "call" })
+							return
+						}
+						if (starts === "scheduled") {
+							release()
+						}
+						claim()
+					}
+					const { settled } = yield* call("GET", "").pipe(
+						Effect.flatMap(Schema.decodeUnknownEffect(Schema.toCodecJson(Read))),
+					)
+					meanwhile = () => {}
+					answers.push([starts, settled, store.getState().status, store.getState().turn])
+				}
+				expect(answers).toEqual([
+					["waiting", false, "running", 2],
+					["scheduled", false, "running", 2],
+					["answered", false, "running", 2],
+				])
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
 		await closeAll()
 	}
 }, 20_000)

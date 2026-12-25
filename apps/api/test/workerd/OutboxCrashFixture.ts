@@ -1,7 +1,7 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
-import { FileObjectsLive } from "../../src/Files/FileObjects.do.ts"
-import { fileContentKey } from "../../src/Files/FileStore.ts"
+import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
+import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
 import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
 import { storageScope, placedStub, placement } from "../../src/Placement.ts"
@@ -15,11 +15,13 @@ import * as Exit from "effect/Exit"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../../src/Artifacts/ArtifactBucket.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
-import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
 import {
 	SessionDO,
@@ -30,7 +32,8 @@ import { SessionClient, SessionClientLive } from "../../src/Session/SessionClien
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { decodeSessionExtendedContext } from "../../src/Session/SessionSnapshotCodec.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
-import { TenantDO, TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
 const WORKSPACE_ID = "ws_outbox_crash"
@@ -61,14 +64,21 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 	"OutboxCrashWorker",
 ) {}
 
+const FileObjectsLayer = FileObjectsLive.pipe(
+	Layer.provide(Layer.succeed(FileExpiredDriver, () => Effect.void)),
+)
 const PurgeLive = Layer.effect(
 	TenantBytePurge,
 	Effect.gen(function* () {
 		return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
 	}),
 ).pipe(
-	Layer.provide([FileObjectsLive, ArtifactObjectsLive]),
+	Layer.provide([FileObjectsLayer, ArtifactObjectsLive]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+)
+const FileStoreLayer = FileStoreR2.pipe(
+	Layer.provide(FileObjectsLayer),
+	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
 const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
@@ -180,6 +190,7 @@ const probeLive = OutboxWakeProbe.make(
 					},
 					traces: {
 						sealTraceHeaders: () => Effect.succeed(null),
+						rewrapTraceHeaders: () => Effect.succeed({ status: "skipped" }),
 						sendTrace: (_workspace, id) =>
 							Effect.sync(() => {
 								traces.push(id)
@@ -521,6 +532,7 @@ export default OutboxCrashWorker.make(
 		const repos = yield* RepoClient
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
+		const files = yield* FileStore
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -539,6 +551,28 @@ export default OutboxCrashWorker.make(
 						)
 					}
 					return HttpServerResponse.jsonUnsafe(yield* probe.runs())
+				}
+
+				if (url.pathname === "/parts/join") {
+					const bytes = new TextEncoder().encode("joined")
+					yield* Effect.orDie(
+						files.beginParts("file_parts", 1, {
+							workspace_id: WORKSPACE_ID,
+							filename: "parts.txt",
+							content_type: "text/plain",
+							size: bytes.byteLength,
+							part_size: 8 * 1024 * 1024,
+							expires_in_seconds: 0,
+							started_at: yield* Clock.currentTimeMillis,
+						}),
+					)
+					yield* Effect.orDie(files.putPart("file_parts", 1, Stream.succeed(bytes)))
+					const join = files.joinParts("file_parts").pipe(
+						Effect.map((joined) => (joined._tag === "Joined" ? joined.bytes : joined._tag)),
+						Effect.catch((error) => Effect.succeed(String(error.cause))),
+					)
+					const together = yield* Effect.all([join, join], { concurrency: "unbounded" })
+					return HttpServerResponse.jsonUnsafe([...together, yield* join])
 				}
 
 				if (url.pathname.startsWith("/bytes/")) {
@@ -955,6 +989,7 @@ export default OutboxCrashWorker.make(
 			TenantLocalRuntimeLive,
 			SessionLocalRuntimeLive,
 			RepoLocalRuntimeLive,
+			FileStoreLayer,
 			Cloudflare.R2.ReadWriteBucketBinding,
 		]),
 	),

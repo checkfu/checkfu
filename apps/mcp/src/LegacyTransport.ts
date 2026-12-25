@@ -115,7 +115,11 @@ export const legacyRequest = (
 						}
 						const tool = CODE_MODE_TOOLS.find((t) => t.name === params.name)
 						if (!tool) {
-							return invalid()
+							return error(
+								id,
+								-32_602,
+								`Unknown tool ${JSON.stringify(params.name)}. The tools are ${CODE_MODE_TOOLS.map(({ name }) => name).join(", ")}.`,
+							)
 						}
 						const result = yield* Effect.result(
 							(yield* handlers)[tool.name](params.arguments ?? {}),

@@ -11,7 +11,7 @@ import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { sessionDetails } from "../session-details-api.ts"
+import { sessionPanels } from "../session-panel-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { listModels } from "../model-search-api.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
@@ -137,7 +137,7 @@ class ChangeRuntime extends Command.Service<ChangeRuntime>()("dashboard/ChangeSe
 	static readonly layer = this.toLayer(({ sessionId, model }) =>
 		Effect.promise(async () => {
 			try {
-				await sessionDetails.selectRuntime(sessionId, { model })
+				await sessionPanels.selectRuntime(sessionId, { model })
 				return null
 			} catch (error) {
 				return errorMessage(error)

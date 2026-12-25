@@ -608,7 +608,14 @@ export const codingMcpClient = async (
 	const descriptorByName = new Map(GENERATED_TOOLS.map((tool) => [tool.name, tool]))
 	const listCodeModeTools = async () => {
 		const names = (await client.listTools()).tools.map(({ name }) => name).toSorted()
-		expect(names).toEqual(["execute_read", "execute_write", "message", "search"])
+		expect(names).toEqual([
+			"delegate_task",
+			"execute_read",
+			"execute_write",
+			"message",
+			"search",
+			"task_status",
+		])
 	}
 	const searchCatalog = async (query: string, limit = 25) => {
 		const res = await client.callTool({

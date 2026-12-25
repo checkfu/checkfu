@@ -160,7 +160,7 @@ The binding delivers each request straight to the API Worker; `baseURL` still se
 
 Secret request fields such as a vault credential's `auth.token` take a plain string. The SDK keeps
 the value out of logs and error messages. `secret()` (or `Checkfu.secret()`) is optional: it wraps a
-value you want to pass around without printing it, using the SDK's own copy of `effect`:
+value you want to pass around without printing it:
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -176,7 +176,7 @@ await client.vaults.credentials.create(vault.id, {
 })
 ```
 
-A secret wrapped by another copy of `effect` is refused with `Expected a string or secret(value) from
+The Promise client refuses an Effect `Redacted` value, and the Effect client one made by another copy of `effect`, with `Expected a string or secret(value) from
 @checkfu/sdk`. On the wire the value is sent as a normal JSON string. A repository's `authorization_token` (in `sessions.create` resources and
 `sessions.resources.update`) is a plain string.
 
@@ -199,7 +199,7 @@ reading its body, so a large file can stream to disk or into another response. A
 `signal` also cancels the body. `files.bytes` and `artifacts.versions.bytes` read the whole body into a
 `Uint8Array`. The Effect client's `content` methods return bytes.
 
-`body` can be a `Uint8Array`, `ArrayBuffer` or `Blob`. Attach a file to a session with
+`body` can be a `Uint8Array`, an `ArrayBuffer`, a `Blob` or `File`, a fetch `Response`, a `ReadableStream` or an async iterable of bytes such as a Node read stream. Attach a file to a session with
 `resources: [{ type: "file", file_id: file.id }]`, or use it in an artifact version.
 
 Set `maxBytes` on `files.bytes` and `artifacts.versions.bytes` (or the Effect client's `content`
@@ -245,7 +245,7 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 | `openTimeoutMs` | 60,000 | How long to wait for the stream to open |
 | `idleTimeoutMs` | 60,000 | How long the stream may go without receiving any bytes; `0` disables it |
 | `maxReconnectAttempts` | 5 | Consecutive reconnects without progress before failing |
-| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt |
+| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt up to one minute |
 | `healthyIdleDurationMs` | 5,000 | How long an open connection must last to count as progress |
 
 The API sends a `: keepalive` comment every 15 seconds, and each one resets the idle timer, so a direct stream on an idle session stays open. An `APIConnectionTimeoutError` from the idle timer means no bytes arrived at all, usually because a proxy in between buffers the response.
@@ -283,7 +283,7 @@ Deleting returns `{ id, type: "vault_deleted" }` for a vault and `{ id, type: "v
 
 ## Checking a queued run
 
-`automations.run` returns a `201` queued receipt (`status: "queued"`) with the run `id` and reserved `session_id`. Call `automationRuns.retrieve(queued.id)`, which waits briefly for the session opening to settle and returns `ServiceUnavailableError` (HTTP 503) while still starting (automatically retried by the SDK). Settled runs return `session_id` on success or `error` on admission failure.
+`automations.run` returns a `201` queued receipt (`status: "queued"`) with the run `id` and, for an automation without a workflow, the reserved `session_id` (`null` for a workflow, whose agent steps open their own sessions). Call `automationRuns.retrieve(queued.id)`, which waits briefly for the session opening to settle and returns `ServiceUnavailableError` (HTTP 503) while still starting (automatically retried by the SDK). A settled run of an automation without a workflow returns `session_id` on success or `error` on admission failure.
 
 ## Operation type helpers
 
@@ -308,7 +308,7 @@ type CreateAgentBody = BodyOf<Op<"agents.create">>
 
 ## Retries, idempotency, and errors
 
-- **Retries:** enabled by default (`maxRetries: 2`) with exponential backoff + jitter and `Retry-After` / `Retry-After-Ms` support. Safe retries automatically attach a stable `Idempotency-Key` on `agents.create`, `environments.create`, `sessions.create`, and `sessions.events.send` unless disabled (`autoIdempotencyKey: false`).
+- **Retries:** enabled by default (`maxRetries: 2`) with exponential backoff + jitter and `Retry-After` / `Retry-After-Ms` support. Safe retries automatically attach a stable `Idempotency-Key` on every write that accepts one, such as `agents.create`, `sessions.create` and `sessions.events.send`, unless disabled (`autoIdempotencyKey: false`).
 - **Security:** refuses non-loopback `http://` base URLs by default (`allowInsecureHttp: true` to opt in) and never follows 3xx redirects with credentials.
 
 ### Handling SDK errors

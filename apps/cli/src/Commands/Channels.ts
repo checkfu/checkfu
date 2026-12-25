@@ -30,6 +30,7 @@ import {
 	actionRequired,
 	CliFailure,
 	CONFLICT_EXIT_CODE,
+	failure,
 	formatClientError,
 	interrupted,
 	usageError,
@@ -405,6 +406,18 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 			)
 		}
 		if (channel === undefined) {
+			const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
+			const known = (entry.api?.settings ?? []).map(({ id }) => id)
+			const unknown = Object.keys(given).filter((id) => !known.includes(id))
+			if (unknown.length > 0) {
+				return yield* usageError(
+					`${name} has no setting ${unknown.join(", ")}. ${
+						known.length === 0
+							? "It takes no --setting."
+							: `Pass --setting with one of: ${known.join(", ")}.`
+					}`,
+				)
+			}
 			const environments = yield* listAll((page) =>
 				client.api.environments
 					.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
@@ -447,7 +460,6 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					)
 				}
 
-				const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
 				const settings: Record<string, string> = {}
 				for (const setting of entry.api?.settings ?? []) {
 					const value = Object.hasOwn(given, setting.id) ? given[setting.id] : undefined
@@ -584,8 +596,10 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 			})
 		}
 
+		// No message can reach a channel whose webhook the vendor does not have.
+		const unregistered = channel.registration?.status === "failed"
 		const conversation =
-			waitSeconds === undefined
+			waitSeconds === undefined || unregistered
 				? Option.none<ChannelConversation>()
 				: yield* waitForConversation(client, channel, waitSeconds)
 		if (Option.isSome(conversation)) {
@@ -603,6 +617,13 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					onSome: ({ id, session_id, kind }) => ({ id, session_id, kind }),
 				}),
 			})
+		}
+		if (unregistered) {
+			return yield* failure(
+				`${name} channel ${channel.id} cannot receive messages: its webhook was not registered.${
+					channel.registration?.detail === undefined ? "" : ` ${channel.registration.detail}`
+				} Revoke the channel with \`${COMMAND} inbound-channels revoke --channel-id ${channel.id}\`, then run this command again.`,
+			)
 		}
 		if (waitSeconds !== undefined && Option.isNone(conversation)) {
 			return yield* actionRequired(
