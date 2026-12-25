@@ -115,6 +115,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
 			getDetails: () => call("getDetails", (s) => s.getDetails()),
 			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+			changeMount: (change) => call("changeMount", (s) => s.changeMount(change)),
 			putToolConfirmation: (input) =>
 				call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
 			getToolConfirmation: (id) => call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
@@ -267,6 +268,7 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => s().applyAction({ type: "tenant_budget_stop" })),
 			getDetails: () => Effect.sync(() => s().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
+			changeMount: (change) => Effect.sync(() => s().changeMount(change)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
 			callToolUrl: () =>

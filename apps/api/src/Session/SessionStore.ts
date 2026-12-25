@@ -1,6 +1,7 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
@@ -39,6 +40,8 @@ import {
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import { changeMounts } from "./SessionMountChange.ts"
+import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
@@ -4103,6 +4106,17 @@ FROM session_meta WHERE id=1`,
 			return { allowed: true }
 		})
 
+	/** Null once stored, or why the change is refused. */
+	const changeMount = (change: SessionMountChange): string | null =>
+		sql.transaction(() => {
+			const changed = changeMounts(runtimeStore.getDetails(), change)
+			if (Result.isFailure(changed)) {
+				return changed.failure
+			}
+			runtimeStore.patchDetails(changed.success)
+			return null
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			eraseSessionDataInTx()
@@ -4125,6 +4139,7 @@ FROM session_meta WHERE id=1`,
 
 	return {
 		...runtimeStore,
+		changeMount,
 		commitToolAnswer,
 		deleteOutboxRow,
 		endTurnSegment,

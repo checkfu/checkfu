@@ -324,22 +324,6 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			return { mount, id, current, files: all, merged }
 		})
 
-	const moveMount = (
-		sessionId: string,
-		mountId: string,
-		to: Pick<ReturnType<typeof artifactsOf>[number], "version" | "manifest" | "older_copies">,
-	) =>
-		Effect.gen(function* () {
-			const resources = yield* resourcesOf(sessionId)
-			yield* sessions.forSession(sessionId).patchDetails({
-				resources_json: JSON.stringify(
-					resources.map((resource) =>
-						resource.id === mountId ? { ...resource, ...to } : resource,
-					),
-				),
-			})
-		})
-
 	return {
 		sessionArtifactUpdateCheck: (
 			...args: typeof SessionArtifactToolCalls.sessionArtifactUpdateCheck.args.Type
@@ -403,10 +387,14 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						const built = yield* build(update.files)
 						const saved = (version: number, changed: boolean) =>
 							Effect.as(
-								moveMount(sessionId, mount.id, {
-									version,
-									manifest: built.manifest_hash,
-									older_copies: update.merged.older,
+								sessions.forSession(sessionId).changeMount({
+									type: "move",
+									id: mount.id,
+									to: {
+										version,
+										manifest: built.manifest_hash,
+										older_copies: update.merged.older,
+									},
 								}),
 								{
 									ok: true as const,
