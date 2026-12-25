@@ -76,6 +76,30 @@ it("reports the lines that only root could run", () => {
 	expect(unmapped[0]?.reason).toContain("cannot make /app")
 })
 
+it("imports the first stage alone and reports every line of the later ones", () => {
+	const { base_image, config, unmapped } = importDockerfile(
+		[
+			"FROM node:22 AS build",
+			"ENV STAGE=build",
+			"RUN npm run build",
+			"FROM debian:12",
+			"ENV STAGE=run",
+			"WORKDIR /workspace/run",
+			"RUN apt-get install -y git",
+			"COPY start.sh /workspace/start.sh",
+			"RUN ./start.sh",
+		].join("\n"),
+		{ "start.sh": "true" },
+	)
+	expect(base_image).toBe("node:22")
+	expect(config).toEqual({
+		type: "cloud",
+		env: { STAGE: "build" },
+		setup: { steps: [{ command: "npm run build" }] },
+	})
+	expect(unmapped.map(({ line }) => line)).toEqual([4, 5, 6, 7, 8, 9])
+})
+
 it("copies a file into the directory when the destination names one", () => {
 	for (const destination of [".", "./", "/workspace/app", "/workspace/app/"]) {
 		const { config } = importDockerfile(

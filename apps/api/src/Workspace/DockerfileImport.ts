@@ -342,6 +342,7 @@ export const importDockerfile = (
 	const files: Array<EnvironmentFile> = []
 	const steps: Array<EnvironmentSetupStep> = []
 	let baseImage: string | null = null
+	let laterStage = false
 	let workdir = "/"
 	const made = new Set(["/"])
 	const valueOf: ValueOf = (name) =>
@@ -358,11 +359,12 @@ export const importDockerfile = (
 
 	for (const instruction of instructionsOf(dockerfile)) {
 		const { keyword, rest } = instruction
+		laterStage ||= keyword === "FROM" && baseImage !== null
+		if (laterStage) {
+			skip(instruction, "Only the first stage is imported, and a later FROM starts another one.")
+			continue
+		}
 		if (keyword === "FROM") {
-			if (baseImage !== null) {
-				skip(instruction, "Only the first stage is imported; a later FROM starts another image.")
-				continue
-			}
 			baseImage = wordsOf(rest)?.find((word) => !word.startsWith("--")) ?? rest
 			continue
 		}
