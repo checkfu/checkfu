@@ -31,6 +31,8 @@ export const INTERRUPTED_EXIT_CODE = 130
 export class CliFailure extends Data.TaggedError("CliFailure")<{
 	readonly message: string
 	readonly exitCode: number
+	/** Set when the server the command used is the likely cause, so its address and key are worth naming. */
+	readonly server?: "unreachable" | "refused_key"
 }> {
 	override readonly [Runtime.errorReported] = false
 	override get [Runtime.errorExitCode](): number {
@@ -109,7 +111,16 @@ export const formatApiErrorEnvelope = (
 		error.request_id !== undefined && PRINTABLE_REQUEST_ID.test(error.request_id)
 			? ` [request_id: ${error.request_id}]`
 			: ""
-	return apiFailure(status, error.error.type, `${error.error.message}${detail}${requestId}`)
+	const { message, exitCode } = apiFailure(
+		status,
+		error.error.type,
+		`${error.error.message}${detail}${requestId}`,
+	)
+	return new CliFailure({
+		message,
+		exitCode,
+		...(error.error.type === "authentication_error" ? { server: "refused_key" } : {}),
+	})
 }
 
 const GATEWAY_STATUS_TEXT = new Map([
@@ -151,7 +162,11 @@ export const formatClientError = (
 			return httpFailure(reason.response.status, `HTTP ${reason.response.status}: ${error.message}`)
 		}
 		if (reason._tag === "TransportError") {
-			return networkFailure(connectionFailureMessage(reason.cause, reason.methodAndUrl))
+			return new CliFailure({
+				message: connectionFailureMessage(reason.cause, reason.methodAndUrl),
+				exitCode: RETRY_EXIT_CODE,
+				server: "unreachable",
+			})
 		}
 		if (
 			(reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&

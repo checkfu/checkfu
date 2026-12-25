@@ -123,6 +123,15 @@ export const Runs = Html.component({
 						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
 					],
 				}),
+				h.p
+					.attrs(sx(ui.hint))
+					.children(
+						"Turns of your sessions. A workflow that opens no session is listed under ",
+						routeLink(h, "/automations/runs", link("/automations/runs"))
+							.attrs(sx(ui.underlined))
+							.children("Workflow runs"),
+						".",
+					),
 				h.nav.attrs({ ...sx(styles.filters), "aria-label": "Filter runs" }).children(
 					...filters.map(([label, status]) => {
 						const { href, message } = filtered({

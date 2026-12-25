@@ -405,7 +405,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			return {
 				opened: true as const,
 				session_id: sessionId,
-				turn: 1,
+				turn: Math.max(1, sent.turn),
 				agent: { id: agentId, version: agentVersion },
 			}
 		})

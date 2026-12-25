@@ -291,6 +291,50 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("names the server, where its address came from and what to do when it fails", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const url = "https://checkfu.example"
+				const saved = {
+					files: { "/config/config.json": JSON.stringify({ url, api_key: "ck_saved" }) },
+				}
+				const none = { CHECKFU_CONFIG_DIR: "/config" }
+				const key = { ...none, CHECKFU_API_KEY: "ck_wrong" }
+				const refuse = async () => {
+					throw Object.assign(new TypeError("no"), { code: "ConnectionRefused" })
+				}
+				const list = ["agents", "list"]
+				const cases = [
+					[[...list, "--base-url", url], { env: key }, "(from --base-url). Correct the address"],
+					[
+						list,
+						{ env: { ...key, CHECKFU_BASE_URL: url } },
+						"(from CHECKFU_BASE_URL). Correct the address",
+					],
+					[list, { env: none, ...saved }, "(the saved server). Run `"],
+					[list, { env: key }, "(the default address, because no server is set). Run `"],
+				] as const
+				for (const [args, options, expected] of cases) {
+					const result = yield* cli.run([...args], { ...options, interceptFetch: refuse })
+					expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(result.stderr).toContain("The connection failed with ConnectionRefused")
+					expect(result.stderr).toContain(expected)
+					expect(result.stderr).not.toMatch(/ck_/u)
+				}
+				const wrongKey = yield* cli.run(list, { env: { ...key, CHECKFU_BASE_URL: url } })
+				expect(wrongKey.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(wrongKey.stderr).toContain(
+					`The server is ${url} (from CHECKFU_BASE_URL). It refused the key in CHECKFU_API_KEY.`,
+				)
+				const wrongSaved = yield* cli.run(list, { env: none, ...saved })
+				expect(wrongSaved.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(wrongSaved.stderr).toContain("It refused the saved key. Run `")
+				expect(wrongSaved.stderr).toContain(`--base-url ${url} login`)
+				expect(wrongSaved.stderr).not.toContain("ck_saved")
+			}),
+		),
+	)
 	it.live("answers help and a missing ID at once while a stdin pipe stays open", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
