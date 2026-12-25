@@ -5,6 +5,11 @@ const REDACTED = "<redacted>"
 /** A secret request value that prints as `<redacted>`. The client sends the real value. */
 export class Secret {
 	constructor(value: string) {
+		if (typeof value !== "string") {
+			throw new TypeError(
+				`secret() needs a string and got ${value === null ? "null" : typeof value}. Check that the environment variable it reads is set.`,
+			)
+		}
 		values.set(this, value)
 	}
 

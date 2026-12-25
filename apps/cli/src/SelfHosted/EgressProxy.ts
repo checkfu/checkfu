@@ -582,6 +582,8 @@ export interface RunnerEgressProxyOptions {
 	readonly host?: string
 	readonly port?: number
 	readonly containerHost?: string
+	/** The port containers reach the proxy by; the one it listens on when left out. */
+	readonly containerPort?: number
 	readonly proxyToken?: string
 	readonly requireSessionTokens?: boolean
 	readonly maxRequestBodyBytes?: number
@@ -598,12 +600,17 @@ export interface RunnerEgressProxy {
 	readonly url: string
 	readonly containerUrl: string
 	readonly registerSessionToken: (sessionId: string) => string
+	/** Takes back the token in the proxy URL an earlier run gave the session's running container. */
+	readonly restoreSessionToken: (sessionId: string, containerUrl: string) => void
 	readonly revokeSessionToken: (token: string) => void
 	readonly revokeSession: (sessionId: string) => void
 	readonly clearSessionTokens: () => void
 	readonly sessionContainerUrl: (sessionId: string) => string
 	readonly close: () => Promise<void>
 }
+
+/** A token made for one session, which no fixed or operator-chosen password looks like. */
+const SESSION_TOKEN = /^[0-9a-f]{64}$/u
 
 interface SessionTokenEntry {
 	readonly sessionId: string
@@ -641,15 +648,22 @@ export const startRunnerEgressProxy = async (
 		options.proxyToken === undefined ? null : tokenDigest(options.proxyToken)
 	const activeTunnels = new Set<() => void>()
 
-	const registerSessionToken = (sessionId: string): string => {
+	const keepSessionToken = (sessionId: string, token: string): void => {
 		sessionAuthEnabled = true
+		sessionTokens.set(sessionId, { sessionId, token, digest: tokenDigest(token) })
+	}
+
+	const registerSessionToken = (sessionId: string): string => {
 		const token = randomBytes(32).toString("hex")
-		sessionTokens.set(sessionId, {
-			sessionId,
-			token,
-			digest: tokenDigest(token),
-		})
+		keepSessionToken(sessionId, token)
 		return token
+	}
+
+	const restoreSessionToken = (sessionId: string, containerUrl: string): void => {
+		const token = URL.parse(containerUrl)?.password ?? ""
+		if (SESSION_TOKEN.test(token)) {
+			keepSessionToken(sessionId, token)
+		}
 	}
 
 	const revokeSessionToken = (token: string): void => {
@@ -1017,6 +1031,7 @@ export const startRunnerEgressProxy = async (
 		server.close()
 		throw new Error("Could not determine runner egress proxy listen port.")
 	}
+	const containerAddress = `${containerHost}:${options.containerPort ?? address.port}`
 
 	const close = async (): Promise<void> => {
 		clearSessionTokens()
@@ -1033,8 +1048,9 @@ export const startRunnerEgressProxy = async (
 		host: bindHost,
 		port: address.port,
 		url: `http://${bindHost}:${address.port}`,
-		containerUrl: `http://${containerHost}:${address.port}`,
+		containerUrl: `http://${containerAddress}`,
 		registerSessionToken,
+		restoreSessionToken,
 		revokeSessionToken,
 		revokeSession,
 		clearSessionTokens,
@@ -1042,11 +1058,11 @@ export const startRunnerEgressProxy = async (
 			if (sessionAuthEnabled) {
 				const existing = sessionTokens.get(sessionId)
 				const token = existing !== undefined ? existing.token : registerSessionToken(sessionId)
-				return `http://${encodeURIComponent(sessionId)}:${encodeURIComponent(token)}@${containerHost}:${address.port}`
+				return `http://${encodeURIComponent(sessionId)}:${encodeURIComponent(token)}@${containerAddress}`
 			}
 			return options.proxyToken === undefined
-				? `http://${encodeURIComponent(sessionId)}:checkfu@${containerHost}:${address.port}`
-				: `http://${encodeURIComponent(sessionId)}:${encodeURIComponent(options.proxyToken)}@${containerHost}:${address.port}`
+				? `http://${encodeURIComponent(sessionId)}:checkfu@${containerAddress}`
+				: `http://${encodeURIComponent(sessionId)}:${encodeURIComponent(options.proxyToken)}@${containerAddress}`
 		},
 		close,
 	}

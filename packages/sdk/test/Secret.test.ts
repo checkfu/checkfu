@@ -33,6 +33,13 @@ describe("secret()", () => {
 		expect(Checkfu.secret).toBe(secret)
 	})
 
+	it("refuses a value that is not set, such as a missing environment variable", () => {
+		const missing: Record<string, string> = {}
+		expect(() => secret(missing["SERVICE_API_KEY"]!)).toThrow(
+			"secret() needs a string and got undefined. Check that the environment variable it reads is set.",
+		)
+	})
+
 	it("is accepted by secret request fields and sent as a plain JSON string", async () => {
 		const bodies: Array<unknown> = []
 		const client = new Checkfu({
