@@ -250,3 +250,66 @@ it(
 		}
 	},
 )
+
+it("archives the subagent sessions of a run that needs no session kept after it", async () => {
+	const opened: Array<string> = []
+	let duringRun = () => {}
+	const world = makePiDurableTestLayer(
+		async (model) => {
+			duringRun()
+			return makeAssistantReply(model, null, "Ready", 1, 1)
+		},
+		{
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						init: (input) => {
+							opened.push(input.sessionId)
+							return stub.init(input)
+						},
+					}
+				},
+			}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const read = (id: string) =>
+					Effect.flatMap(call("GET", `/v1/sessions/${id}`), (response) =>
+						Effect.promise(() => response.json() as Promise<Session>),
+					)
+				const child = yield* read((yield* createIdleSession(fetch)).id)
+				let parent = ""
+				duringRun = () => {
+					parent = opened.at(-1) ?? ""
+					world.sessionClient.storeFor(parent).recordSubagentSession(child.id, 1)
+				}
+				const answered = yield* call("POST", "/v1/runs", {
+					agent: child.agent.id,
+					environment_id: child.environment_id,
+					prompt: "Work on it",
+				})
+				expect(answered.status).toBe(200)
+				expect(parent).not.toBe(child.id)
+				expect((yield* call("GET", `/v1/sessions/${parent}`)).status).toBe(404)
+				expect(yield* read(child.id)).toMatchObject({
+					status: "terminated",
+					archived_at: expect.any(String),
+				})
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})

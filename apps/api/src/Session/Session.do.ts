@@ -77,6 +77,7 @@ import type {
 } from "./SessionEventBus.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
+import { archiveSubagentsOf, archiveWithSubagents } from "./SubagentArchive.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
@@ -1152,6 +1153,10 @@ export const makeSessionObjectController = (
 		},
 	}
 
+	/** Archives this session here and any other in its own object. */
+	const archiveInOwnObject = (sessionId: SessionId, workspaceId: WorkspaceId) =>
+		selfSessionClient.forSession(sessionId).runnerArchiveSession(sessionId, workspaceId)
+
 	const provideInDoCallContext = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> => {
 		let out = effect.pipe(
 			Effect.provideService(SessionClient, selfSessionClient),
@@ -1822,6 +1827,17 @@ export const makeSessionObjectController = (
 					) {
 						return
 					}
+					const meta = currentStore.getSnapshot()?.meta
+					if (meta !== undefined) {
+						await runEffect(
+							archiveSubagentsOf(
+								selfSessionClient,
+								archiveInOwnObject,
+								SessionId.make(meta.sessionId),
+								WorkspaceId.make(meta.tenantId),
+							),
+						)
+					}
 					if (
 						(await startDeletion({ workspaceId: value.workspace_id, retireId: true }, nowMs))
 							.status === "not_found"
@@ -1856,8 +1872,11 @@ export const makeSessionObjectController = (
 				}
 				localSessionId = meta.sessionId
 				await runEffect(
-					withInDoRunner((runner) =>
-						runner.archiveSession(SessionId.make(meta.sessionId), WorkspaceId.make(meta.tenantId)),
+					archiveWithSubagents(
+						selfSessionClient,
+						archiveInOwnObject,
+						SessionId.make(meta.sessionId),
+						WorkspaceId.make(meta.tenantId),
 					),
 				)
 			},

@@ -19,7 +19,7 @@ import * as Stream from "effect/Stream"
 import { describe, expect, it, vi } from "vitest"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
-import type { SessionObjectShape } from "../src/Session/Session.do.ts"
+import type { SessionObjectController, SessionObjectShape } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService, SessionStub } from "../src/Session/SessionClient.ts"
 import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
@@ -572,6 +572,89 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			)
 		} finally {
 			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("archives the subagents of a session its timer ends, again after a restart, and before the timer deletes it", async () => {
+		let clockMs = 1_700_900_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const databases = new Map<string, DatabaseSync>()
+		const objects = new Map<string, SessionObjectController>()
+		let unreachable: SessionId | undefined
+		const boot = (id: SessionId) => {
+			const db = databases.get(id) ?? new DatabaseSync(":memory:")
+			databases.set(id, db)
+			const object = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness(() => Effect.never),
+				sessionClient: {
+					forSession: (other) => {
+						const target = objects.get(other)
+						if (target === undefined || other === unreachable) {
+							throw new Error(`${other} is out of reach`)
+						}
+						return target
+					},
+				},
+			})
+			objects.set(id, object)
+			return object
+		}
+		const parent = SessionId.make("sesn_timer_parent")
+		const child = SessionId.make("sesn_timer_child")
+		const nested = SessionId.make("sesn_timer_nested")
+		const late = SessionId.make("sesn_timer_late")
+		const rpc = makeSimulatedDoRpcClient((id) => objects.get(id) ?? boot(SessionId.make(id)))
+		const archiveAt = clockMs + 90_000
+		const deleteAt = clockMs + 24 * 60 * 60 * 1000
+		const fireParentAt = (atMs: number) =>
+			Effect.promise(() => {
+				clockMs = atMs
+				return objects.get(parent)?.fireAlarm(atMs) ?? Promise.resolve()
+			})
+		const slotOf = (id: SessionId) => objects.get(id)?.slot() ?? Effect.succeed(null)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					for (const id of [parent, child, nested, late]) {
+						yield* runner.openSession({
+							...makeOpenSessionInput(id),
+							...(id === parent ? { ends: { archive_at: archiveAt, delete_at: deleteAt } } : {}),
+						})
+					}
+					yield* boot(parent).recordSubagentSession(child, 1)
+					yield* boot(child).recordSubagentSession(nested, 1)
+
+					unreachable = child
+					yield* fireParentAt(archiveAt)
+					expect(yield* slotOf(parent)).toBe("archived")
+					expect(yield* slotOf(child)).toBe("live")
+
+					unreachable = undefined
+					boot(parent)
+					yield* fireParentAt(archiveAt + 60 * 60 * 1000)
+					expect(yield* slotOf(child)).toBe("archived")
+					expect(yield* slotOf(nested)).toBe("archived")
+					expect(yield* slotOf(late)).toBe("live")
+
+					yield* boot(parent).recordSubagentSession(late, 1)
+					yield* fireParentAt(deleteAt)
+					expect(yield* slotOf(late)).toBe("archived")
+					expect(yield* slotOf(parent)).toBe("deleted")
+				}).pipe(Effect.scoped),
+			)
+		} finally {
+			for (const db of databases.values()) {
+				db.close()
+			}
 			tenantMem.close()
 			repoMem.close()
 		}

@@ -269,6 +269,7 @@ import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
+import { archiveWithSubagents, deleteWithSubagents } from "../Session/SubagentArchive.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import { makeSessionConfiguration, withConfiguration } from "./SessionConfiguration.ts"
@@ -1836,7 +1837,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 			}
 			run = yield* readRun
 			if (run !== null && isGoing(run)) {
-				yield* runner.archiveSession(sessionId, workspaceId)
+				yield* archiveWithSubagents(sessions, runner.archiveSession, sessionId, workspaceId)
 				run = yield* readRun
 			}
 		}
@@ -2689,23 +2690,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			400,
 			`Metadata key ${SUBAGENT_PARENT_KEY} is set by Checkfu on a subagent session and cannot be written.`,
 		)
-		// Archiving a session archives the subagent sessions its turns started, and theirs.
-		const archiveWithSubagents = (
-			sessionId: SessionId,
-			workspaceId: WorkspaceId,
-		): Effect.Effect<SessionViewSnapshot | null> =>
-			Effect.gen(function* () {
-				const result = yield* runner.archiveSession(sessionId, workspaceId)
-				if (result !== null) {
-					const subagents = yield* sessions.forSession(sessionId).listSubagentSessions()
-					yield* Effect.forEach(
-						subagents,
-						(child) => archiveWithSubagents(SessionId.make(child.sessionId), workspaceId),
-						{ discard: true },
-					)
-				}
-				return result
-			})
 		const taskBaseline = Effect.fn(function* (
 			sourceTask: SessionId,
 			id: SessionId,
@@ -4129,7 +4113,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("archive", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const result = yield* archiveWithSubagents(params.session_id, workspaceId)
+					const result = yield* archiveWithSubagents(
+						sessions,
+						runner.archiveSession,
+						params.session_id,
+						workspaceId,
+					)
 					if (result === null) {
 						return yield* reject(404, `Session ${params.session_id} not found.`, {
 							resource_id: params.session_id,
@@ -4148,15 +4137,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					const { status } = yield* existing(id)
-					// Deletion erases the list of subagent sessions, which a request sent again still needs.
-					// A running turn can add to the list until the session is archived.
-					if (
-						status === "running" ||
-						(yield* sessions.forSession(id).listSubagentSessions()).length > 0
-					) {
-						yield* archiveWithSubagents(id, workspaceId)
-					}
-					if (!(yield* runner.deleteSession(id, workspaceId))) {
+					const session = { id, running: status === "running" }
+					if (!(yield* deleteWithSubagents(sessions, runner, session, workspaceId))) {
 						return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 					}
 					return { id, type: "session_deleted" as const }
@@ -5220,7 +5202,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						// request that died without an answer leaves its session to a repeat, or to the session's own end.
 						return yield* Effect.onExit(answered, (exit) =>
 							key === undefined || Exit.isSuccess(exit) || (isFirst && Cause.hasFails(exit.cause))
-								? Effect.ignore(runner.deleteSession(sessionId, workspaceId))
+								? Effect.ignore(
+										deleteWithSubagents(
+											sessions,
+											runner,
+											{ id: sessionId, running: !Exit.isSuccess(exit) },
+											workspaceId,
+										),
+									)
 								: Effect.void,
 						)
 					})
