@@ -26,6 +26,7 @@ import {
 	sendRequest,
 	TestRuntimeContext,
 	TEST_API_KEY,
+	runSessionTurn,
 } from "./helpers/ApiHarness.ts"
 import {
 	createInMemoryPiDurableBackend,
@@ -454,7 +455,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					const provider = yield* Harness
 
 					const missingVersionErr = yield* Effect.flip(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sess_lagging_agent"),
