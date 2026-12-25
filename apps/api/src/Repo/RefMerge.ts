@@ -114,7 +114,15 @@ export const mergeTrees = async (input: {
 		return true
 	}
 	const placeBeside = (theirs: TreeEntry, reason: "changed_apart" | "deleted_here"): void => {
-		const incoming = `${theirs.path}.${input.label}`
+		const beside = `${theirs.path}.${input.label}`
+		const taken = (path: string): boolean => {
+			const held = files.get(path)
+			return folders.has(path) || after.has(path) || (held !== undefined && !sameFile(held, theirs))
+		}
+		let incoming = beside
+		for (let copy = 2; taken(incoming); copy += 1) {
+			incoming = `${beside}.${copy}`
+		}
 		conflicts.push(
 			place(incoming, theirs)
 				? { path: theirs.path, reason, incoming }
