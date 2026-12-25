@@ -391,6 +391,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
  * with `stopReason: "requires_action"`, unless `onRequiresAction` is given: that is told the waiting
  * calls once each, and the turn is followed until someone answers them.
  *
+ * A prompt never answers a waiting call. Sent while the session waits, even "yes" ends that wait and
+ * the waiting calls never run: approve one with a `user.tool_confirmation` event instead.
+ *
  * When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
  * session's next message. It then returns with that turn's `stopReason` and no `text`.
  */

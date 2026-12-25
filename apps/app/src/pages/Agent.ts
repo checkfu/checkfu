@@ -305,6 +305,9 @@ const PinnedCredential = Html.component({
 const RetirementNote = Component.lazy("RetirementNote", () =>
 	import("./RetirementNote.ts").then((module) => module.RetirementNote),
 )
+const DefaultModelProblem = Component.lazy("DefaultModelProblem", () =>
+	import("./RetirementNote.ts").then((module) => module.DefaultModelProblem),
+)
 const retirementNote = <M>(h: Html.H<M>, id: string) =>
 	RetirementNote(h, { props: { id }, fallback: () => h.span.attr("hidden", "") })
 
@@ -331,14 +334,23 @@ const WorkspaceModel = Html.component({
 					errorOf(h.queries.models) === undefined ? "…" : "Could not read the workspace.",
 				)
 			}
-			const now = models[h.props.alias].id
+			const choice = models[h.props.alias]
+			const now = choice.id
 			return h.div.children(
 				now === "" ? "Not set." : h.span.attrs(sx(ui.code)).children(now),
 				" ",
 				routeLink(h, defaultModels, WorkspaceModelMessage.Change())
 					.attrs(sx(ui.underlined))
 					.children("Change default models"),
-				now === "" ? null : retirementNote(h, now),
+				now === ""
+					? null
+					: [
+							retirementNote(h, now),
+							DefaultModelProblem(h, {
+								props: choice,
+								fallback: () => h.span.attr("hidden", ""),
+							}),
+						],
 			)
 		},
 	})
