@@ -2,7 +2,8 @@ import { setTimeout } from "node:timers/promises"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { afterEach, vi } from "vitest"
-import type { Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
+import type { Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
 import type { MachineUse } from "../src/Workspace/MachineUse.ts"
 import { PROCESS_DIRECTORY, PROCESS_TIMES_SCRIPT } from "../src/Workspace/ProcessTools.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -18,6 +19,7 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const BEGAN = 1_800_000_000_000
 const TURN = { turn: 1 }
+const NO_HOST = new SandboxError({ message: "No runner is polling." })
 
 interface FakeProcess {
 	readonly from: number
@@ -31,6 +33,10 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 	const machine = {
 		up: true,
 		answers: true,
+		/** Whether anything can be asked of the machine's host. */
+		reachable: true,
+		incarnation: 1,
+		opened: 0,
 		commandMs: 0,
 		/** What happens while the next command runs. */
 		during: () => {},
@@ -79,25 +85,40 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		}
 		return script.includes("kill -KILL") ? "missing" : script.includes("tar -c") ? "1\n" : ""
 	}
+	const sandbox = (): Sandbox => ({
+		incarnation: String(machine.incarnation),
+		exec: (command: string | ReadonlyArray<string>) =>
+			Effect.sync(() => {
+				const script = typeof command === "string" ? command : (command[2] ?? "")
+				if (command[4] === "list") {
+					return { exitCode: 0, stdout: "[]", stderr: "" }
+				}
+				return machine.answers || script !== PROCESS_TIMES_SCRIPT
+					? { exitCode: 0, stdout: answer(script), stderr: "0" }
+					: { exitCode: 1, stdout: "", stderr: "" }
+			}),
+		readFile: () => Effect.succeed(new Uint8Array([1])),
+		readTextFile: () => Effect.succeed(""),
+		writeFile: () => Effect.void,
+	})
 	const sandboxes: (typeof Sandboxes)["Service"] = {
 		open: () =>
-			Effect.succeed({
-				incarnation: "1",
-				exec: (command: string | ReadonlyArray<string>) =>
-					Effect.sync(() => {
-						const script = typeof command === "string" ? command : (command[2] ?? "")
-						return machine.answers || script !== PROCESS_TIMES_SCRIPT
-							? { exitCode: 0, stdout: answer(script), stderr: "0" }
-							: { exitCode: 1, stdout: "", stderr: "" }
-					}),
-				readFile: () => Effect.succeed(new Uint8Array([1])),
-				readTextFile: () => Effect.succeed(""),
-				writeFile: () => Effect.void,
+			Effect.suspend((): Effect.Effect<Sandbox, SandboxError> => {
+				machine.opened += 1
+				return machine.reachable ? Effect.succeed(sandbox()) : Effect.fail(NO_HOST)
 			}),
 		remove: () =>
-			Effect.sync(() => {
+			Effect.suspend(() => {
+				if (!machine.reachable) {
+					return Effect.fail(NO_HOST)
+				}
 				machine.up = false
+				return Effect.void
 			}),
+		gone: (_, incarnation) =>
+			machine.reachable
+				? Effect.succeed(incarnation !== String(machine.incarnation))
+				: Effect.fail(NO_HOST),
 	}
 	const harness = makeWorkspaceHarness(sessionId, {
 		sandboxes,
@@ -125,7 +146,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		config: { type: "cloud", networking: { type: "unrestricted" } },
 		environment_id: "env_1",
 	})
-	const workspace = await harness.boot()
+	let workspace = await harness.boot()
 	/** Lets what an alarm or a call started in the background finish. */
 	const settle = () => setTimeout(2)
 	return {
@@ -133,7 +154,12 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		api,
 		uses,
 		wakes,
-		workspace,
+		get workspace() {
+			return workspace
+		},
+		restart: async () => {
+			workspace = await harness.boot()
+		},
 		/** A command that takes `ms` in the machine. */
 		command: async (ms: number) => {
 			machine.commandMs = ms
@@ -390,6 +416,41 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await session.until(BEGAN + HOUR)
 		expect(session.uses).toEqual([])
 		expect(session.machine.up).toBe(false)
+	})
+
+	it("is asked for less and less while its host is away, and sleeps on time once a command ran again", async () => {
+		using session = await awakeSession("sess_host_away")
+		await session.command(1000)
+		session.machine.reachable = false
+		await session.restart()
+		await session.until(BEGAN + 24 * HOUR)
+		const { opened } = session.machine
+		await session.until(BEGAN + 48 * HOUR)
+		expect(session.machine.opened - opened).toBeGreaterThan(0)
+		expect(session.machine.opened - opened).toBeLessThan(20)
+
+		session.machine.reachable = true
+		await session.command(1000)
+		expect(session.machine.up).toBe(true)
+		await session.until(Date.now() + 11 * MINUTE)
+		expect(session.machine.up).toBe(false)
+	})
+
+	it("is started once to list the outputs after one was lost, not for each turn without a command", async () => {
+		using session = await awakeSession("sess_lost_outputs")
+		await session.command(1000)
+		session.machine.incarnation = 2
+		await session.until(BEGAN + 15 * MINUTE)
+		const opened: Array<boolean> = []
+		for (const turn of [2, 3, 4]) {
+			const before = session.machine.opened
+			expect(await Effect.runPromise(session.workspace.listOutputs(turn))).toMatchObject({
+				ok: true,
+			})
+			opened.push(session.machine.opened > before)
+			await session.until(Date.now() + 15 * MINUTE)
+		}
+		expect(opened).toEqual([true, false, false])
 	})
 
 	it("reports what is left when the session is archived, though the first try fails", async () => {

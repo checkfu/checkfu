@@ -315,6 +315,7 @@ const AGENT_ABSENT = "machine-agent-absent"
 const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
+const SLEEP_RETRY_MAX_MS = 6 * 60 * 60_000
 
 interface StoredSetup {
 	readonly incarnation: string
@@ -1350,11 +1351,7 @@ export const makeWorkspaceMachine = (options: {
 			await setupTurn
 		},
 		engaged: (): boolean => record().phase !== "local",
-		/** Asleep with every change saved, so what it held when it stopped is what the next one starts with. */
-		asleep: (): boolean => {
-			const { phase, notice } = record()
-			return phase === "asleep" && notice !== true
-		},
+		asleep: (): boolean => record().phase === "asleep",
 		busy,
 		gone,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
@@ -1535,10 +1532,21 @@ export const makeWorkspaceMachine = (options: {
 				await then?.(awake)
 				return awake
 			}),
-		/** How long to wait before the next try at sleep after one failed, at most the idle time. */
+		/**
+		 * How long to wait before the next try at sleep after one failed: at most the idle time, and longer
+		 * each time once the machine could not even be let go, as when its runner stopped.
+		 */
 		sleepRetryMs: (idleMs: number): number => {
 			const failures = options.store.get<number>(SLEEP_FAILURES) ?? 0
-			return failures === 0 ? idleMs : Math.min(idleMs, SLEEP_RETRY_MS * 2 ** (failures - 1))
+			if (failures === 0) {
+				return idleMs
+			}
+			return failures < SLEEP_SAVE_ATTEMPTS
+				? Math.min(idleMs, SLEEP_RETRY_MS * 2 ** (failures - 1))
+				: Math.max(
+						idleMs,
+						Math.min(SLEEP_RETRY_MAX_MS, idleMs * 2 ** (failures - SLEEP_SAVE_ATTEMPTS)),
+					)
 		},
 		remove: (): Promise<boolean> =>
 			inTurn(async () => {
