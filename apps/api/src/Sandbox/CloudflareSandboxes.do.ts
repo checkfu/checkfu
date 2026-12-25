@@ -48,7 +48,7 @@ export const sandboxMachineProps = Effect.gen(function* () {
 	return { schedulingPolicy: "durable_object" as const, context, dockerfile }
 })
 
-export class SandboxMachine extends Cloudflare.Container<SandboxMachine>()(
+class SandboxMachine extends Cloudflare.Container<SandboxMachine>()(
 	"SandboxMachine",
 	sandboxMachineProps,
 ) {}
@@ -115,7 +115,7 @@ const TRUSTED = {
 	REQUESTS_CA_BUNDLE: CERTIFICATES,
 }
 
-export const CONTAINER_DESTROY_DEADLINE_MS = 15_000
+const CONTAINER_DESTROY_DEADLINE_MS = 15_000
 export const ORPHAN_DESTROY_RETRY_MS = 30_000
 const ORPHAN_DESTROY = "orphan-destroy"
 
@@ -265,7 +265,7 @@ const run = (
 		)
 	})
 
-export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
+class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 	"SessionSandbox",
 	Effect.map(
 		Effect.all({

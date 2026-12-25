@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema"
 import type { SessionEventRow } from "../Session/SessionStore.ts"
 
 /** The most cases a suggestion offers. */
-export const MAX_SUGGESTED_CASES = 10
+const MAX_SUGGESTED_CASES = 10
 /** How far back suggestions read the agent's runs. */
 export const SUGGESTION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 /** The most failed and completed runs whose turns a suggestion reads, each. */
@@ -55,7 +55,7 @@ export const turnExchange = (events: ReadonlyArray<SessionEventRow>): TurnExchan
 }
 
 /** Where a suggested case came from. */
-export type SuggestionSource =
+type SuggestionSource =
 	| {
 			readonly type: "failed"
 			readonly error_type: string | null

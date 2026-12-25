@@ -195,7 +195,18 @@ const signIn = async (request: Request, env: Env, now: number): Promise<Response
 	if (utf8.encode(key).byteLength > MAX_KEY_BYTES) {
 		return new Response(null, { status: 413 })
 	}
-	const result = await sessionCommand(env, { type: "open", key })
+	const address = request.headers.get("cf-connecting-ip")
+	const result = await sessionCommand(env, {
+		type: "open",
+		key,
+		...(address === null ? {} : { address }),
+	})
+	if (result?.type === "limited") {
+		return new Response(null, {
+			status: 429,
+			headers: { "retry-after": String(result.retry_after_seconds) },
+		})
+	}
 	if (result?.type !== "opened") {
 		return new Response(null, { status: 401 })
 	}

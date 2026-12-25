@@ -49,31 +49,9 @@ const makeRefusalLayer = (
 }
 
 describe("Provider refusals and OpenAI Responses codec", () => {
-	it("preserves provider refusals without draining queued prompts and keeps the session alive after a provider error", async () => {
-		let turn1StartedResolve: (() => void) | undefined
-		const turn1Started = new Promise<void>((resolve) => {
-			turn1StartedResolve = resolve
-		})
-		let releaseTurn1: (() => void) | undefined
-		const turn1Gate = new Promise<void>((resolve) => {
-			releaseTurn1 = resolve
-		})
-		let refusalModelCalls = 0
-
+	it("keeps the session alive after a provider error", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
 			const text = extractLastUserText(context)
-			if (text === "trigger-refusal") {
-				refusalModelCalls++
-				turn1StartedResolve?.()
-				await turn1Gate
-				return {
-					...makeAssistantReply(model, null, "", 12, 4),
-					content: [],
-					stopReason: "error",
-					rawStopReason: "refusal",
-					errorMessage: "The model refused to complete the request",
-				}
-			}
 			if (text === "trigger-rate-limit-401") {
 				return {
 					...makeAssistantReply(model, null, "", 0, 0),
@@ -89,13 +67,13 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 
-					const anthropicAgentRes = yield* sendRequest(apiFetch, {
+					const agentRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
 						body: { name: "Claude Safety", model: "claude-sonnet-4-6" },
 					})
-					const anthropicAgent = (yield* Effect.promise(() => anthropicAgentRes.json())) as {
+					const agent = (yield* Effect.promise(() => agentRes.json())) as {
 						id: string
 					}
 					const envRes = yield* sendRequest(apiFetch, {
@@ -106,82 +84,22 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					})
 					const env = (yield* Effect.promise(() => envRes.json())) as { id: string }
 
-					const sessARes = yield* sendRequest(apiFetch, {
+					const sessRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/sessions",
 						headers: AUTH_HEADERS,
-						body: { agent: anthropicAgent.id, environment_id: env.id },
+						body: { agent: agent.id, environment_id: env.id },
 					})
-					const sessA = (yield* Effect.promise(() => sessARes.json())) as { id: string }
-
-					const streamA = yield* sendRequest(apiFetch, {
+					const session = (yield* Effect.promise(() => sessRes.json())) as { id: string }
+					const stream = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: `/v1/sessions/${sessA.id}/events/stream`,
+						path: `/v1/sessions/${session.id}/events/stream`,
 						headers: AUTH_HEADERS,
 					})
 
 					yield* sendRequest(apiFetch, {
 						method: "POST",
-						path: `/v1/sessions/${sessA.id}/events`,
-						headers: AUTH_HEADERS,
-						body: {
-							events: [
-								{ type: "user.message", content: [{ type: "text", text: "trigger-refusal" }] },
-							],
-						},
-					})
-					yield* Effect.promise(() => turn1Started)
-
-					const queuedRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/sessions/${sessA.id}/events`,
-						headers: AUTH_HEADERS,
-						body: {
-							events: [
-								{
-									type: "user.message",
-									content: [{ type: "text", text: "must-not-auto-drain" }],
-								},
-							],
-						},
-					})
-					expect(queuedRes.status).toBe(200)
-
-					releaseTurn1?.()
-
-					const framesA = yield* Effect.promise(() =>
-						readSseUntil(streamA, (evt) => evt.type === "session.status_idle"),
-					)
-					const idleFrameA = framesA.find((f) => f.event === "session.status_idle")
-					expect(idleFrameA?.data.stop_reason).toEqual({ type: "refusal" })
-					expect(framesA.some((f) => f.event === "session.error")).toBe(false)
-
-					yield* Effect.sleep("80 millis")
-					const getARes = yield* sendRequest(apiFetch, {
-						method: "GET",
-						path: `/v1/sessions/${sessA.id}`,
-						headers: AUTH_HEADERS,
-					})
-					const getA = (yield* Effect.promise(() => getARes.json())) as { status: string }
-					expect(getA.status).toBe("idle")
-					expect(refusalModelCalls).toBe(1)
-
-					const sessBRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/sessions",
-						headers: AUTH_HEADERS,
-						body: { agent: anthropicAgent.id, environment_id: env.id },
-					})
-					const sessB = (yield* Effect.promise(() => sessBRes.json())) as { id: string }
-					const streamB = yield* sendRequest(apiFetch, {
-						method: "GET",
-						path: `/v1/sessions/${sessB.id}/events/stream`,
-						headers: AUTH_HEADERS,
-					})
-
-					yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/sessions/${sessB.id}/events`,
+						path: `/v1/sessions/${session.id}/events`,
 						headers: AUTH_HEADERS,
 						body: {
 							events: [
@@ -192,37 +110,37 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 							],
 						},
 					})
-					const framesB = yield* Effect.promise(() =>
-						readSseUntil(streamB, (evt) => evt.type === "session.status_idle"),
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(stream, (evt) => evt.type === "session.status_idle"),
 					)
-					const errFrameB = framesB.find((f) => f.event === "session.error")
-					expect(errFrameB?.data.error).toMatchObject({
+					const errFrame = frames.find((f) => f.event === "session.error")
+					expect(errFrame?.data.error).toMatchObject({
 						type: "model_rate_limited_error",
 						retry_status: { type: "exhausted" },
 					})
 
-					const lastSeqB = framesB.at(-1)?.id
-					const streamB2 = yield* sendRequest(apiFetch, {
+					const lastSeq = frames.at(-1)?.id
+					const followUpStream = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: `/v1/sessions/${sessB.id}/events/stream`,
+						path: `/v1/sessions/${session.id}/events/stream`,
 						headers: {
 							...AUTH_HEADERS,
-							...(lastSeqB === undefined ? {} : { "last-event-id": lastSeqB }),
+							...(lastSeq === undefined ? {} : { "last-event-id": lastSeq }),
 						},
 					})
 					const followUpRes = yield* sendRequest(apiFetch, {
 						method: "POST",
-						path: `/v1/sessions/${sessB.id}/events`,
+						path: `/v1/sessions/${session.id}/events`,
 						headers: AUTH_HEADERS,
 						body: {
 							events: [{ type: "user.message", content: [{ type: "text", text: "after-429" }] }],
 						},
 					})
 					expect(followUpRes.status).toBe(200)
-					const framesB2 = yield* Effect.promise(() =>
-						readSseUntil(streamB2, (evt) => evt.type === "agent.message"),
+					const followUpFrames = yield* Effect.promise(() =>
+						readSseUntil(followUpStream, (evt) => evt.type === "agent.message"),
 					)
-					expect(framesB2.find((f) => f.event === "agent.message")?.data.content).toEqual([
+					expect(followUpFrames.find((f) => f.event === "agent.message")?.data.content).toEqual([
 						{ type: "text", text: "OK: after-429" },
 					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),

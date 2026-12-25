@@ -14,6 +14,7 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as HttpEffect from "effect/http/HttpEffect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import { FileStore } from "../src/Files/FileStore.ts"
@@ -1162,8 +1163,14 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					yield* releaseTurn.open
 					expect((yield* c.runnerWaitForTurnSettlement(sid, 1, 5000)).settled).toBe(true)
 					yield* waitOutputs(c, 1)
+					const delivered = yield* deliveryStore.listDeliveries(webhookId, { limit: 20 }).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("5 millis"),
+							times: 400,
+							until: ({ data }) => data.length > 0,
+						}),
+					)
 					expect(counted.countOf("listWebhookEndpoints")).toBe(1)
-					const delivered = yield* deliveryStore.listDeliveries(webhookId, { limit: 20 })
 					expect(delivered.data.map((d) => d.event_type)).toEqual(["session.status_idled"])
 
 					dispatchAllowed = false

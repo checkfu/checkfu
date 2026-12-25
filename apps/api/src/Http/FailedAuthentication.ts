@@ -10,7 +10,7 @@ import * as Option from "effect/Option"
 import { rateLimited, reject } from "./HttpHelpers.ts"
 import { rateLimitNamespace } from "./WorkspaceRateLimit.ts"
 
-export const FAILED_KEYS_PER_MINUTE = 100
+const FAILED_KEYS_PER_MINUTE = 100
 const REFUSE_MS = 60_000
 export const LOOKUP_SECONDS = 10
 const REMEMBERED = 1000

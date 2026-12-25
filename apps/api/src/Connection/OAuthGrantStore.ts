@@ -78,7 +78,7 @@ export const StoredOAuthGrant = Schema.Struct({
 export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
 
 const GrantJson = Schema.fromJsonString(StoredOAuthGrant)
-export const OAUTH_GRANTS_TABLE =
+const OAUTH_GRANTS_TABLE =
 	"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)"
 const decodeRawRow = Schema.decodeUnknownOption(Schema.Struct({ grant: Schema.String }))
 const decodeRawIdRow = Schema.decodeUnknownOption(

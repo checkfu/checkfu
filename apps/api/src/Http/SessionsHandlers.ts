@@ -310,8 +310,8 @@ import {
 } from "../Tenant/TenantResourceHelpers.ts"
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
-export const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
-export const DEFAULT_SSE_MAX_CONNECTION_DURATION: Duration.Input = "4 minutes"
+const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
+const DEFAULT_SSE_MAX_CONNECTION_DURATION: Duration.Input = "4 minutes"
 
 export const SseKeepaliveInterval = Context.Reference<Duration.Input>(
 	"@checkfu/api/SseKeepaliveInterval",
@@ -1528,7 +1528,7 @@ const askedResource = (resource: CreateSessionResource) => {
 }
 
 /** The tools that hand a run to a person, as the session's agent version names them; none when unread. */
-export const sessionHandoffTools = (
+const sessionHandoffTools = (
 	sessions: SessionClient["Service"],
 	tenants: TenantClient["Service"],
 	sessionId: SessionId,
@@ -5083,6 +5083,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						sessionId: created.id,
 						workspaceId,
 						prompt: payload.input,
+						...(payload.actor === undefined ? {} : { actor: payload.actor }),
 						eventId: submittedSessionEventId(created.id, yield* randomId(random, "msg")),
 						...(payload.wait === false ? {} : { waitMs: payload.timeout_ms ?? 60_000 }),
 					})

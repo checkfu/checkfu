@@ -51,7 +51,7 @@ const pollUrl = (url: string, parameter: string | undefined, cursor: string | nu
 }
 
 /** The last poll of the Automation's current polling configuration, if it has polled. */
-export const readPollState = (
+const readPollState = (
 	stub: AutomationStub,
 	pollingJson: string | null,
 ): Effect.Effect<PollState | undefined> =>
