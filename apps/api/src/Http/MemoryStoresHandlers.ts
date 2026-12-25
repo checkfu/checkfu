@@ -28,7 +28,7 @@ import { MemoryAccess, eraseMemoryVersions } from "../MemoryAccess.ts"
 import type { MemoryVersionSummary } from "../Memory/VersionedMemoryStore.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
-import { makeResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -91,6 +91,7 @@ const storeResource = (record: TenantMemoryStoreRecord) => ({
 	type: "memory_store" as const,
 	name: record.name,
 	description: record.description,
+	memory_count: record.memory_count,
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
 	archived_at: record.archived_at === null ? null : recordedAt(record.archived_at),
@@ -103,7 +104,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const access = yield* MemoryAccess
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const publishEvent = yield* makeResourceEvents
+		const publishEvent = yield* ResourceEvents
 
 		const repos = yield* RepoClient
 		const requireStore = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
@@ -259,6 +260,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							type: "memory_store" as const,
 							name,
 							description,
+							memory_count: 0,
 							created_at: recordedAt(created.store.created_at),
 							updated_at: recordedAt(created.store.created_at),
 							archived_at: null,

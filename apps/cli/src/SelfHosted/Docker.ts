@@ -7,9 +7,12 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import * as Semaphore from "effect/Semaphore"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
+import { DOCKER_WAITING, waitForDocker } from "./DockerWait.ts"
+import type { DockerWaiting } from "./DockerWait.ts"
 import { WORKSPACE_RELAY_ORIGIN } from "./EgressProxy.ts"
 import { hostMountArgs, hostMountsDigest, WRITE_AS_SCRIPT } from "./HostMounts.ts"
 import type { HostMount } from "./HostMounts.ts"
@@ -19,6 +22,9 @@ const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
 
 const text = new TextDecoder()
 const empty = new Uint8Array()
+
+/** What a start that was given up may take to clean up; what is left is removed by the next start. */
+const CLEANUP_TIMEOUT = "15 seconds"
 
 interface CollectedOutput {
 	readonly bytes: Uint8Array
@@ -273,12 +279,18 @@ export const dockerMachines = (options: {
 	readonly writeAs?: number
 	readonly maxStdoutBytes?: number
 	readonly maxStderrBytes?: number
+	readonly waiting?: DockerWaiting
 }): Effect.Effect<DockerMachines, never, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES
 		const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES
-		const docker = (args: ReadonlyArray<string | Redacted.Redacted<string>>, stdin?: Uint8Array) =>
+		const waiting = options.waiting ?? DOCKER_WAITING
+		const execute = (
+			args: ReadonlyArray<string | Redacted.Redacted<string>>,
+			heard: (stderr: Uint8Array) => Effect.Effect<void>,
+			stdin?: Uint8Array,
+		) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const handle = yield* spawner.spawn(
@@ -288,12 +300,13 @@ export const dockerMachines = (options: {
 							stdin: stdin === undefined ? "ignore" : Stream.succeed(stdin),
 							stdout: "pipe",
 							stderr: "pipe",
+							forceKillAfter: waiting.stop,
 						}),
 					)
 					const [stdout, stderr, exitCode] = yield* Effect.all(
 						[
 							collectHead(handle.stdout, maxStdoutBytes),
-							collectTail(handle.stderr, maxStderrBytes),
+							collectTail(Stream.tap(handle.stderr, heard), maxStderrBytes),
 							handle.exitCode,
 						],
 						{ concurrency: "unbounded" },
@@ -312,9 +325,15 @@ export const dockerMachines = (options: {
 				),
 			)
 
+		const docker = (args: ReadonlyArray<string | Redacted.Redacted<string>>) =>
+			waitForDocker(waiting, args, (heard) => execute(args, heard))
+
 		let execs = 0
 		/** Sessions whose machine this run started, found or removed. */
 		const settled = new Set<string>()
+		/** Sessions whose last start was given up, so a container Docker made after all is replaced. */
+		const abandoned = new Set<string>()
+		const starts = new Map<string, Semaphore.Semaphore>()
 		const ownLabels = [
 			`checkfu.runner=${options.runnerId}`,
 			`checkfu.environment=${options.environmentId}`,
@@ -423,7 +442,7 @@ export const dockerMachines = (options: {
 					}
 				} else if (state.stdoutTruncated || (running !== "true" && running !== "false")) {
 					return yield* new MachineFailed({ message: "docker inspect: invalid machine state" })
-				} else if (running === "true") {
+				} else if (running === "true" && !abandoned.has(session)) {
 					yield* reconnect(session)
 					return { exitCode: 0, stdout: empty, stderr: empty }
 				}
@@ -501,16 +520,28 @@ export const dockerMachines = (options: {
 						(ran) => ran.exitCode !== 0,
 						() => writeAs(container),
 					),
-					Effect.onExit((exit) =>
-						Exit.isFailure(exit) || exit.value.exitCode !== 0 ? afterRemoval(session) : Effect.void,
-					),
+					Effect.onExit((exit) => {
+						if (Exit.isSuccess(exit)) {
+							if (exit.value.exitCode !== 0) {
+								return afterRemoval(session)
+							}
+							abandoned.delete(session)
+							return Effect.void
+						}
+						abandoned.add(session)
+						return docker(["rm", "-f", container]).pipe(
+							Effect.timeout(CLEANUP_TIMEOUT),
+							Effect.ignore,
+							Effect.andThen(afterRemoval(session)),
+						)
+					}),
 				)
 			})
 
 		const exec = (session: string, command: MachineCommand) =>
 			Effect.suspend(() => {
 				const group = `/run/checkfu-exec-${(execs += 1)}`
-				return docker(
+				return execute(
 					[
 						"exec",
 						...(command.stdin === undefined ? [] : ["-i"]),
@@ -526,6 +557,7 @@ export const dockerMachines = (options: {
 						group,
 						...command.argv.map((arg) => Redacted.make(arg)),
 					],
+					() => Effect.void,
 					command.stdin,
 				).pipe(
 					Effect.onInterrupt(() =>
@@ -596,13 +628,27 @@ export const dockerMachines = (options: {
 		const removeOutdated = Effect.flatMap(
 			listOwn(["-a", "--format", `{{.ID}} {{.Label "${MOUNTS_LABEL}"}}`]),
 			(lines) =>
-				removeContainers(
-					lines.flatMap((line) => {
+				Effect.forEach(
+					lines,
+					(line) => {
 						const [id = "", digest = ""] = line.split(" ")
-						return digest === mountsDigest ? [] : [id]
-					}),
+						return digest === mountsDigest ? Effect.void : removeContainers([id])
+					},
+					{ discard: true },
 				),
 		)
 
-		return { start, exec, remove, removeAll, removeOutdated } satisfies DockerMachines
+		return {
+			// One at a time for a session: a start that was given up still removes its container.
+			start: (session) =>
+				Effect.suspend(() => {
+					const turn = starts.get(session) ?? Semaphore.makeUnsafe(1)
+					starts.set(session, turn)
+					return turn.withPermits(1)(start(session))
+				}),
+			exec,
+			remove,
+			removeAll,
+			removeOutdated,
+		} satisfies DockerMachines
 	})

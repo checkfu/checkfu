@@ -28,7 +28,11 @@ import {
 import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
-import { escapeTerminalControlCharacters, writeStdoutLine } from "../TerminalOutput.ts"
+import {
+	escapeTerminalControlCharacters,
+	writeStderrLine,
+	writeStdoutLine,
+} from "../TerminalOutput.ts"
 
 const DEFAULT_AGENT_NAME = "default"
 const AGENT_ID_PREFIX = "agent_"
@@ -114,21 +118,27 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 }
 
 /** Ends the command as `run` ended: quietly after a reply, and otherwise with a message and an exit code. */
-export const endWithRun = (run: SessionRunResource): Effect.Effect<void, CliFailure> => {
+export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) {
+	if (run.warning) {
+		const { mcp_server_name: server, message, type } = run.warning
+		yield* writeStderrLine(
+			server === undefined
+				? `Warning: the run went on after ${type}: ${message}`
+				: `Warning: the run went on without ${server}: ${message}`,
+		)
+	}
 	const ending = runEnding(run)
 	switch (ending._tag) {
 		case "Replied":
-			return Effect.void
+			return
 		case "Paused":
-			return Effect.fail(
-				actionRequired(
-					`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
-				),
+			return yield* actionRequired(
+				`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
 			)
 		case "Failed":
-			return Effect.fail(new CliFailure({ message: ending.message, exitCode: ending.exitCode }))
+			return yield* new CliFailure({ message: ending.message, exitCode: ending.exitCode })
 	}
-}
+})
 
 const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
 

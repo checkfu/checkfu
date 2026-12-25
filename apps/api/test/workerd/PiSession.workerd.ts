@@ -2665,7 +2665,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		}
 		const end = { type: "end", result: "{{trigger.body.resource.id}}" }
 		const copier = await automation("Copy reports", {
-			first: { type: "agent", then: { out: "done", error: null } },
+			first: { type: "agent", then: { done: "done", needs_action: null, error: null } },
 			done: end,
 		})
 		const observer = await automation("Observe files", { first: end })

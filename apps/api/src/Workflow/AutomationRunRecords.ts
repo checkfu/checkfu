@@ -848,8 +848,7 @@ export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<nu
 export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
 
 /** The key a run stores one visit of a node under. */
-export const nodeVisitKey = (node: string, visit: number): string =>
-	visit === 1 ? node : `${node}/${visit}`
+export { nodeVisitKey } from "@checkfu/domain/Automation"
 
 /** How a run ended, as its parent hears it. */
 export interface ChildRunOutcome {

@@ -24,7 +24,7 @@ import type {
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
-import { makeResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type { TenantObjectShape } from "../Tenant/Tenant.do.ts"
@@ -491,7 +491,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		const store = yield* ArtifactStore
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const publishEvent = yield* makeResourceEvents
+		const publishEvent = yield* ResourceEvents
 		const { requireActive, missingBytes, loadManifest, retrieve } = yield* artifactReads
 
 		const { build, fromFiles, copyIn, stage, releaseUnfinished, keptIn } = yield* artifactWrites

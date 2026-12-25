@@ -658,7 +658,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						}),
 				})
 
-				const eventsLayer = makeWebhookEventsLive(undefined, { pageSize: 4 }).pipe(
+				const eventsLayer = makeWebhookEventsLive(4).pipe(
 					Layer.provide(tenantClient.layer),
 					Layer.provide(deliveriesLayer),
 					Layer.provide(continuationLayer),

@@ -3,6 +3,7 @@ export {
 	AutomationId,
 	automationRunId,
 	automationRunPosition,
+	runOfWorkflowMessage,
 	sessionIdOfNextRun,
 } from "./Automation/Automation.id.ts"
 export type { AutomationRunPosition } from "./Automation/Automation.id.ts"
@@ -156,7 +157,7 @@ export {
 export type { WorkflowCodeRequest } from "./Automation/WorkflowCode.external.ts"
 export { WorkflowHttp, WorkflowHttpRefused } from "./Automation/WorkflowHttp.external.ts"
 export type { WorkflowHttpRequest } from "./Automation/WorkflowHttp.external.ts"
-export { branchExits } from "./Automation/WorkflowLoop.ts"
+export { branchExits, nodeVisitKey } from "./Automation/WorkflowLoop.ts"
 export {
 	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 	WorkflowModel,
