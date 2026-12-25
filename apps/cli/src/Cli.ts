@@ -124,6 +124,12 @@ const forReading = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
 	}
 }
 
+/** Without the flags of an unknown command, which are only unknown because the command is. */
+const causes = (errors: ReadonlyArray<CliError.CliError>): ReadonlyArray<CliError.CliError> => {
+	const unknown = errors.filter((error) => error._tag === "UnknownSubcommand")
+	return unknown.length === 0 ? errors : unknown
+}
+
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
 	Stream.make(text).pipe(Stream.run(sink), Effect.ignore)
 
@@ -160,7 +166,7 @@ const StdioPresenterLive = Layer.effect(
 							const formatter = CliOutput.defaultFormatter({ colors: false })
 							yield* writeToSink(
 								stdio.stderr({ endOnDone: false }),
-								`${escapeTerminalControlCharacters(formatter.formatErrors(event.errors))}\n`,
+								`${escapeTerminalControlCharacters(formatter.formatErrors(causes(event.errors)))}\n`,
 							)
 							return
 						}
@@ -248,10 +254,9 @@ export const runCli = (
 	return Effect.gen(function* () {
 		const given = args ?? (yield* (yield* Stdio.Stdio).args)
 		if (givesVersionValue(given)) {
-			const message =
-				"--version prints the version of checkfu and takes no value. The command's --help lists the flag for a version, such as --current-version."
-			yield* writeStderrLine(`Error: ${message}`)
-			return yield* usageError(message)
+			return yield* usageError(
+				"--version prints the version of checkfu and takes no value. The command's --help lists the flag for a version, such as --current-version.",
+			)
 		}
 		return yield* Command.runWith(CheckfuCli, { version: CLI_VERSION })(given)
 	}).pipe(
@@ -271,7 +276,11 @@ export const runCli = (
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
 						}
-						return yield* usageError(error.errors.map((e) => e.message).join("; "))
+						return yield* usageError(
+							causes(error.errors)
+								.map((e) => e.message)
+								.join("; "),
+						)
 					}
 					yield* writeStderrLine(`Error: ${error.message}`)
 					return yield* usageError(error.message)
