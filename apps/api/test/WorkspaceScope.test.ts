@@ -2,6 +2,7 @@ import { DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE } from "@checkfu/sdk/Limits"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import type * as HttpApiGroup from "effect/http-api/HttpApiGroup"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -61,7 +62,7 @@ const answer = (
 		const { agents } = CheckfuApi.groups
 		const result = yield* scope(
 			Effect.map(CurrentWorkspace, (workspace) => HttpServerResponse.text(workspace)),
-			{ group: agents, endpoint: agents.endpoints.list },
+			{ group: agents as unknown as HttpApiGroup.Top, endpoint: agents.endpoints.list },
 		).pipe(
 			Effect.map((response) => ({ workspace: HttpServerResponse.toWeb(response) })),
 			Effect.catch((error) => Effect.succeed({ refusal: error })),
