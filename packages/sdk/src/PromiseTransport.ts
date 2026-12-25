@@ -19,6 +19,7 @@ import { durationMillis, formatMillis } from "./TimeoutInput.ts"
 import type { DurationInput } from "./TimeoutInput.ts"
 import {
 	computeRetryDelayMs,
+	connectionFailureMessage,
 	idempotencyKeyRefusal,
 	isRedirectStatus,
 	keyFunctionAnswerError,
@@ -560,7 +561,7 @@ export const fetchOnce = async (
 		}
 		throw new TransportFailure(
 			new APIConnectionError({
-				message: `Request failed: Transport error (${describe})`,
+				message: connectionFailureMessage(error, describe),
 				cause: error,
 			}),
 		)

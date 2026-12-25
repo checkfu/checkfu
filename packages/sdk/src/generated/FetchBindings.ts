@@ -7732,7 +7732,7 @@ export type JsonAutomationNode =
 						readonly type: "artifact"
 						readonly artifact_id: string
 						readonly action: "save"
-						readonly expected_version: number
+						readonly expected_version: number | string
 						readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>
 						readonly then?: never
 						readonly guard?: never
@@ -7824,7 +7824,7 @@ export type JsonAutomationNode =
 			readonly type: "artifact"
 			readonly artifact_id: string
 			readonly action: "save"
-			readonly expected_version: number
+			readonly expected_version: number | string
 			readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>
 			readonly then: {
 				readonly out: JsonAutomationTarget
@@ -8388,7 +8388,7 @@ export type JsonAutomationNodeInput =
 						readonly type: "artifact"
 						readonly artifact_id: string
 						readonly action: "save"
-						readonly expected_version: number
+						readonly expected_version: number | string
 						readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>
 						readonly then?: never | undefined
 						readonly guard?: never | undefined
@@ -8489,7 +8489,7 @@ export type JsonAutomationNodeInput =
 			readonly type: "artifact"
 			readonly artifact_id: string
 			readonly action: "save"
-			readonly expected_version: number
+			readonly expected_version: number | string
 			readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }>
 			readonly then: {
 				readonly out: JsonAutomationTargetInput

@@ -13,6 +13,7 @@ import {
 	statusOfApiErrorType,
 } from "./ErrorClasses.ts"
 import type { ApiErrorEnvelope, CheckfuSdkError } from "./ErrorClasses.ts"
+import { connectionFailureMessage } from "./TransportCore.ts"
 
 export * from "./ErrorClasses.ts"
 
@@ -67,7 +68,7 @@ export const mapRawClientError = (
 		}
 		if (reason._tag === "TransportError") {
 			return new APIConnectionError({
-				message: `Request failed: ${error.message}`,
+				message: connectionFailureMessage(reason.cause, reason.methodAndUrl),
 				cause: error,
 			})
 		}

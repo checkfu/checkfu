@@ -1,6 +1,15 @@
 import { Command, Component, Mount, Renderer } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 
+const CONTROL = "a, button, input, select, textarea, summary, [tabindex='0']"
+
+/**
+ * Whether a page may place the focus: no control has it.
+ *
+ * `KeepFocus` parks a lost focus on an element that is not a control, so that is not the person's choice.
+ */
+export const focusIsFree = (document: Document) => document.activeElement?.matches(CONTROL) !== true
+
 export const FocusOnMount = Mount.make(
 	"dashboard/FocusOnMount",
 	{
@@ -17,12 +26,11 @@ export const FocusOnMount = Mount.make(
 				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
 					const document = element.ownerDocument
 					const focused = document.activeElement
-					const formHasFocus = preserveFormFocus && element.closest("form")?.contains(focused)
+					const free = focusIsFree(document)
+					const formHasFocus =
+						preserveFormFocus && !free && element.closest("form")?.contains(focused)
 					const canFocus =
-						!onlyWhenUnfocused ||
-						focused === null ||
-						focused === document.body ||
-						(fromId !== undefined && focused.id === fromId)
+						!onlyWhenUnfocused || free || (fromId !== undefined && focused?.id === fromId)
 					if (element.isConnected && canFocus && !formHasFocus) {
 						element.focus()
 					}
@@ -42,11 +50,7 @@ const FocusWhenLost = Command.make(
 		})
 		const refs = yield* Renderer.Refs
 		const element = Option.getOrUndefined<HTMLElement>(yield* refs.lookup(ref))
-		const active = document.activeElement
-		if (
-			element !== undefined &&
-			(active === null || active.contains(element) || active.matches("main h1"))
-		) {
+		if (element !== undefined && focusIsFree(document)) {
 			element.focus()
 		}
 	}),
