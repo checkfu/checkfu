@@ -30,6 +30,12 @@ const PARTS: ReadonlyArray<ReadonlyArray<string>> = [
 	["release-notes/"],
 ]
 
+/** A change here can alter what the Dashboard's browser journeys see. */
+const DASHBOARD = ["apps/app/", "packages/ui/", "tools/release/Journeys.ts"]
+
+export const changesDashboard = (changed: ReadonlyArray<string>) =>
+	changed.some((file) => DASHBOARD.some((path) => file.startsWith(path)))
+
 const FULL_STACK = "alchemy.run.ts"
 
 interface Scan {
@@ -109,5 +115,7 @@ export const lanesFor = (changed: ReadonlyArray<string>) => {
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
 	const changed = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD")
-	process.stdout.write(`lanes=${JSON.stringify(lanesFor(changed))}\n`)
+	process.stdout.write(
+		`lanes=${JSON.stringify(lanesFor(changed))}\ndashboard=${changesDashboard(changed)}\n`,
+	)
 }
