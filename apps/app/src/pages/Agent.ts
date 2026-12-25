@@ -17,6 +17,7 @@ import { toolStyles } from "../agent-tool-styles.ts"
 import {
 	Agent,
 	AgentCredentials,
+	WorkspaceModels,
 	AgentKey,
 	GetAgent,
 	RefreshAgent,
@@ -298,6 +299,34 @@ const PinnedCredential = Html.component({
 		},
 	})
 	.pipe(Component.provide(AgentCredentials.layer))
+
+// The SDK's own check brings its whole schema module into this page's code.
+const WorkspaceModelAlias = Schema.Literals(["workspace-default", "workspace-fast"])
+const isWorkspaceModelAlias = Schema.is(WorkspaceModelAlias)
+
+const WorkspaceModel = Html.component({
+	name: "WorkspaceModel",
+	props: Schema.Struct({ alias: WorkspaceModelAlias }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+	queries: { models: { query: WorkspaceModels, args: () => ({}) } },
+})
+	.make({
+		init: () => null,
+		update: {},
+		view: (h) => {
+			const models = valueOf(h.queries.models)
+			if (models === undefined) {
+				return h.span.children(
+					errorOf(h.queries.models) === undefined ? "…" : "Could not read the workspace.",
+				)
+			}
+			const now = models[h.props.alias]
+			return now === null ? h.span.children("Not set.") : h.span.attrs(sx(ui.code)).children(now)
+		},
+	})
+	.pipe(Component.provide(WorkspaceModels.layer))
 
 const AgentDetail = Html.component({
 	name: "AgentDetail",
@@ -964,6 +993,11 @@ function configuration(
 						h.h2.attrs(sx(styles.sectionTitle)).children("Runtime"),
 						DescriptionList(h, [
 							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+							...(isWorkspaceModelAlias(agent.model.id)
+								? Description(h, "New sessions run on", [
+										WorkspaceModel(h, { props: { alias: agent.model.id } }),
+									])
+								: []),
 							...(agent.model.provider_credential_id
 								? Description(h, "Model credential", [
 										PinnedCredential(h, { props: { id: agent.model.provider_credential_id } }),

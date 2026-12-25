@@ -14,6 +14,11 @@ import { SessionDetail } from "../src/pages/SessionDetail.ts"
 import { button, settle, stubApi } from "./native-dom.ts"
 import type { Request } from "./native-dom.ts"
 
+// The code of the title field does not load in this file.
+vi.mock("../src/pages/SessionRename.ts", () => {
+	throw new Error("Failed to fetch dynamically imported module")
+})
+
 const AT = "2026-11-24T00:00:00.000Z"
 
 const session = {
@@ -978,6 +983,25 @@ describe("sending a message from a session's page", () => {
 					.filter(({ method, path }) => method === "POST" && path.includes("/inputs"))
 					.map(({ path }) => path),
 			).toEqual(Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_3/steer`))
+		} finally {
+			await page.unmount()
+		}
+	})
+	it("says that the title field could not be loaded, and keeps the draft", async () => {
+		const page = await open(settled)
+		try {
+			const message = page.container.querySelector<HTMLTextAreaElement>("textarea")
+			if (message === null) {
+				throw new Error("Missing the message box.")
+			}
+			fireEvent.input(message, { target: { value: "A draft" } })
+			button(page.container, "Rename").click()
+			const failure = await within(page.container).findByText(
+				"Could not load the title field. Reload the page.",
+			)
+			expect(failure.getAttribute("role")).toBe("alert")
+			expect(within(page.container).queryByText("Loading title field…")).toBeNull()
+			expect(message.value).toBe("A draft")
 		} finally {
 			await page.unmount()
 		}
