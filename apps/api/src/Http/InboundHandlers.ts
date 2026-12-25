@@ -827,6 +827,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							workspaceId: workspace,
 							prompt: payload.text,
 							eventId: submittedSessionEventId(session, yield* randomId(random, "run")),
+							admission: "reject",
 							waitMs: payload.timeout_ms ?? 30_000,
 						})
 					}),

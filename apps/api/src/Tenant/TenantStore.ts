@@ -910,6 +910,9 @@ ORDER BY 1 LIMIT ?`,
 				}
 			}
 			for (const row of rows) {
+				if (row.kind === "session" && row.status === 2) {
+					sql.exec("DELETE FROM admission_queue WHERE session_id = ?", row.id)
+				}
 				if (
 					row.kind === "session" &&
 					row.status === 2 &&
@@ -1969,18 +1972,20 @@ ORDER BY 1 LIMIT ?`,
 
 	const runningClaims = new Map<string, PendingRunningClaim>()
 
-	const admissionAhead = (workspaceId: string, sessionId: string): number => {
+	/** Places past their hour count for nobody: their session drops the message when it next looks. */
+	const admissionAhead = (workspaceId: string, sessionId: string, nowMs: number): number => {
 		const row = sqlOne(
 			sql,
-			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ?
+			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ? AND expires_at > ?
 			AND seq < COALESCE((SELECT seq FROM admission_queue WHERE session_id = ?), 9223372036854775807)`,
 			workspaceId,
+			nowMs,
 			sessionId,
 		)
 		return row === undefined ? 0 : rowNumber(row, "n")
 	}
 
-	const admissionPlace = (sessionId: string): TenantAdmissionPlace | null => {
+	const admissionPlace = (sessionId: string, nowMs: number): TenantAdmissionPlace | null => {
 		const row = sqlOne(
 			sql,
 			"SELECT workspace_id, queued_at, expires_at FROM admission_queue WHERE session_id = ?",
@@ -1990,7 +1995,7 @@ ORDER BY 1 LIMIT ?`,
 			return null
 		}
 		return {
-			position: admissionAhead(rowString(row, "workspace_id"), sessionId) + 1,
+			position: admissionAhead(rowString(row, "workspace_id"), sessionId, nowMs) + 1,
 			queued_at: rowNumber(row, "queued_at"),
 			expires_at: rowNumber(row, "expires_at"),
 		}
@@ -2009,7 +2014,9 @@ ORDER BY 1 LIMIT ?`,
 			nowMs,
 			expiresAt,
 		)
-		return admissionPlace(sessionId) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+		return (
+			admissionPlace(sessionId, nowMs) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+		)
 	}
 
 	/** Leaves the admission queue; true when the session was waiting in it. */
@@ -2058,7 +2065,7 @@ ORDER BY 1 LIMIT ?`,
 			return { ok: true, seq: null, at_limit: running >= limit }
 		}
 		// Slots that free up go to the sessions waiting in line first, in the order they joined it.
-		const ahead = admissionAhead(workspaceId, claim.session_id)
+		const ahead = admissionAhead(workspaceId, claim.session_id, nowMs)
 		if (running + ahead >= limit) {
 			return { ok: false, seq: null, at_limit: true }
 		}

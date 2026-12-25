@@ -4949,6 +4949,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						prompt: payload.prompt,
 						blocks,
 						eventId,
+						admission: "reject",
 						...(payload.output_schema === undefined
 							? {}
 							: {

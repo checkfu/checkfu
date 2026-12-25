@@ -381,13 +381,13 @@ it(
 )
 
 it.each(["the message was taken back", "the session was deleted"] as const)(
-	"does not ask for the message again when %s while it waited",
+	"does not ask for the message again, or keep its place, when %s while it waited",
 	{ timeout: 60_000 },
 	async (why) => {
 		const model = gatedModel()
-		await inWorld(model.handler, (call) =>
+		await inWorld(model.handler, (call, hosted) =>
 			Effect.gen(function* () {
-				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				const [first = "", second = "", third = ""] = yield* setUp(call, 1, 3)
 				yield* call("POST", `/v1/sessions/${first}/events`, { events: [message("one")] })
 				yield* waitFor(call, first, "running", 1)
 				const waiting = yield* Effect.forkChild(
@@ -409,6 +409,14 @@ it.each(["the message was taken back", "the session was deleted"] as const)(
 				expect((yield* Fiber.join(waiting)).status).toBe(404)
 				model.release("one")
 				yield* waitFor(call, first, "idle", 1)
+				yield* tick(hosted, [first])
+				const next = yield* call("POST", `/v1/sessions/${third}/events`, {
+					events: [message("three")],
+				})
+				expect(next.status, JSON.stringify(next.body)).toBe(200)
+				yield* waitFor(call, third, "running", 1)
+				model.release("three")
+				yield* waitFor(call, third, "idle", 1)
 			}),
 		)
 	},
@@ -490,6 +498,7 @@ it.each(["default", "created"] as const)(
 					within("POST", `/v1/sessions/${session}/events`, { events: [body] })
 				yield* send(first, message("one"))
 				yield* waitFor(within, first, "running", 1)
+				expect(yield* within("POST", "/v1/runs", { agent, prompt: "once" })).toMatchObject(LIMITED)
 				expect(yield* send(second, message("two", "reject"))).toMatchObject(LIMITED)
 				expect((yield* send(second, message("two"))).status).toBe(200)
 				model.release("one")
