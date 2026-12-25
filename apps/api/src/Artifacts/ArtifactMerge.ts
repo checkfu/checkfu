@@ -5,7 +5,7 @@ interface FileCopy {
 	readonly sha256: string
 }
 
-const MAX_OLDER_COPIES = 1024
+export const MAX_OLDER_COPIES = 1024
 const copyKey = ({ path, sha256 }: FileCopy) => JSON.stringify([path, sha256])
 
 /**
@@ -48,6 +48,6 @@ export const mergeArtifactChanges = <File extends FileCopy>(
 			...new Map(
 				replacedElsewhere.map(({ path, sha256 }) => [copyKey({ path, sha256 }), { path, sha256 }]),
 			).values(),
-		].slice(-MAX_OLDER_COPIES),
+		],
 	}
 }
