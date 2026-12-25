@@ -36,6 +36,7 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import {
+	isContextChangeRequest,
 	ASK_USER_TOOL,
 	conversationName,
 	turnOperationId,
@@ -114,6 +115,7 @@ import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
 import {
 	SessionRecoveryTickMs,
+	acceptsModelRequest,
 	checkSpendAdmission,
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
@@ -397,6 +399,8 @@ export interface SessionRunnerService {
 		| { readonly status: "running" }
 		| { readonly status: "no_context" }
 		| { readonly status: "unavailable" }
+		| { readonly status: "budget_reached" }
+		| { readonly status: "budget_unavailable" }
 	>
 	readonly sendUserInterrupt: (input: {
 		readonly session_id: SessionId
@@ -3249,7 +3253,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (snapshot === null) {
 				return yield* Effect.die(new Error("SessionDO has not been initialized"))
 			}
-			if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+			if (!acceptsModelRequest(snapshot.state, input)) {
 				return { allowed: false as const, reason: "turn_ended" as const }
 			}
 			const { agentId } = snapshot.meta
@@ -3259,12 +3263,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId: input.session_id,
 				nowMs,
 			})
-			// Refusing the call ends the turn through its failure; calls already sent finish.
+			// Refusing a turn's call ends the turn through its failure; calls already sent finish.
 			const refuse = (reason: "budget_reached" | "budget_unavailable") =>
-				Effect.as(stub.applyAction({ type: "spend_refused", reason }), {
-					allowed: false as const,
-					reason,
-				})
+				Effect.as(
+					isContextChangeRequest(input.request_id)
+						? Effect.void
+						: stub.applyAction({ type: "spend_refused", reason }),
+					{ allowed: false as const, reason },
+				)
 			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
 				return yield* refuse(budget === "blocked" ? "budget_reached" : "budget_unavailable")
 			}

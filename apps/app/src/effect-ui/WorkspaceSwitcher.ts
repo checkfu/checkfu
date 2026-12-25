@@ -197,15 +197,15 @@ export const WorkspaceTransition = Html.component({
 	.pipe(Component.provide(ApplyWorkspace.layer))
 
 class CreateWorkspace extends Command.Service<CreateWorkspace>()("dashboard/CreateWorkspace", {
-	args: { name: Schema.String },
+	args: { name: Schema.String, key: Schema.String },
 	success: WorkspaceSwitcherMessage,
 }) {
-	static readonly layer = this.toLayer(({ name }) =>
+	static readonly layer = this.toLayer(({ name, key }) =>
 		Effect.tryPromise({
 			try: () =>
 				apiRequest(workspacesCreate, {
 					body: { name },
-					idempotencyKey: newIdempotencyKey(),
+					idempotencyKey: key,
 				}),
 			catch: errorMessage,
 		}).pipe(
@@ -226,6 +226,7 @@ export const WorkspaceSwitcher = Html.component({
 		currentName: Schema.String,
 		open: Schema.Boolean,
 		creating: Schema.Boolean,
+		attempt: Schema.NullOr(Schema.Struct({ name: Schema.String, key: Schema.String })),
 		workspaces: Schema.Array(WorkspaceOption),
 		confirmSwitch: Schema.NullOr(WorkspaceOption),
 		error: Schema.NullOr(Schema.String),
@@ -242,6 +243,7 @@ export const WorkspaceSwitcher = Html.component({
 				currentName: getActiveWorkspaceName(current),
 				open: false,
 				creating: false,
+				attempt: null,
 				workspaces: [],
 				confirmSwitch: null,
 				error: null,
@@ -268,7 +270,7 @@ export const WorkspaceSwitcher = Html.component({
 			FailedLoad: ($, { message }) => $.evolve({ error: message }),
 			SelectedWorkspace: ($, workspace) => {
 				const { id, name } = workspace
-				const closed = $.evolve({ open: false, creating: false, error: null })
+				const closed = $.evolve({ open: false, creating: false, attempt: null, error: null })
 				if (id === $.model.current) {
 					return $.evolve({ open: false, creating: false, currentName: name, error: null })
 				}
@@ -276,6 +278,7 @@ export const WorkspaceSwitcher = Html.component({
 					return $.evolve({
 						open: false,
 						creating: false,
+						attempt: null,
 						confirmSwitch: { id, name },
 						error: null,
 					})
@@ -294,7 +297,10 @@ export const WorkspaceSwitcher = Html.component({
 				if (trimmed.length === 0) {
 					return $.evolve({ error: "Enter a workspace name." })
 				}
-				return $.evolve({ error: null }).run(CreateWorkspace.make({ name: trimmed }))
+				const { attempt } = $.model
+				const submission =
+					attempt?.name === trimmed ? attempt : { name: trimmed, key: newIdempotencyKey() }
+				return $.evolve({ attempt: submission, error: null }).run(CreateWorkspace.make(submission))
 			},
 			FailedCreate: ($, { message }) => $.evolve({ error: message }),
 			SwitchedElsewhere: ($, { name }) => $.evolve({ open: false, switchedElsewhereTo: name }),

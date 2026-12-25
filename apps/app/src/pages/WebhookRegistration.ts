@@ -1,9 +1,5 @@
 import { webhooksCreate } from "@checkfu/sdk/fetch"
-import {
-	WEBHOOK_EVENT_TYPES,
-	WebhookDescription,
-	WebhookEventSubscription,
-} from "@checkfu/sdk/Schemas"
+import { WebhookDescription, WebhookEventSubscription } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
@@ -17,10 +13,10 @@ import { Effect, Redacted, Schema } from "effect"
 import { ApiError, apiRequest, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { DestinationInput } from "./WebhookDestinationInput.ts"
+import { WebhookEventPicker } from "./WebhookEventPicker.ts"
 
 const styles = stylex.create({
 	setup: { maxWidth: "36rem", display: "flex", flexDirection: "column", rowGap: space.lg },
-	eventOption: { display: "flex", alignItems: "center", gap: space.sm },
 	secret: { overflowWrap: "anywhere" },
 	toolbar: {
 		display: "flex",
@@ -43,7 +39,7 @@ const Message = UiSchema.TaggedEnum({
 	ClickedCloseSetup: {},
 	ChangedDestination: { value: Schema.String },
 	ChangedDescription: { value: Schema.String },
-	ToggledEvent: { event: WebhookEventSubscription },
+	ChangedEvents: { events: Schema.Array(WebhookEventSubscription) },
 	SubmittedSetup: {},
 	CreatedEndpoint: { receipt: SetupReceipt },
 	FailedSetup: { ...SetupFailure.fields, retry: Schema.Boolean },
@@ -118,18 +114,10 @@ export const WebhookRegistration = Html.component({
 				$.model.setupKey !== null
 					? $.model
 					: $.evolve({ setup: { ...$.model.setup, description: value }, setupError: null }),
-			ToggledEvent: ($, { event }) => {
-				const { setup, setupKey } = $.model
-				if (setupKey !== null) {
-					return $.model
-				}
-				const events = setup.events.includes(event)
-					? setup.events.filter((choice) => choice !== event)
-					: event === "*"
-						? [event]
-						: [...setup.events.filter((choice) => choice !== "*"), event]
-				return $.evolve({ setup: { ...setup, events }, setupError: null })
-			},
+			ChangedEvents: ($, { events }) =>
+				$.model.setupKey !== null
+					? $.model
+					: $.evolve({ setup: { ...$.model.setup, events }, setupError: null }),
 			SubmittedSetup: ($) => {
 				const { setup, creating, setupKey } = $.model
 				if (creating || setup.events.length === 0) {
@@ -220,21 +208,10 @@ export const WebhookRegistration = Html.component({
 								.on("input", ({ value }) => Message.ChangedDescription({ value })),
 						],
 					),
-					h.details.attr("open", "").children(
-						h.summary.children(
-							`Events (${setup.events.includes("*") ? "all" : setup.events.length || "choose at least one"})`,
-						),
-						...(["*", ...WEBHOOK_EVENT_TYPES] as const).map((event) =>
-							h.label.attrs(sx(styles.eventOption)).children(
-								h.input
-									.attr("type", "checkbox")
-									.checked(setup.events.includes(event))
-									.disabled(setupKey !== null)
-									.on("change", Message.ToggledEvent({ event })),
-								event === "*" ? "All events" : event,
-							),
-						),
-					),
+					WebhookEventPicker(h, {
+						props: { events: setup.events, disabled: setupKey !== null },
+						onEmit: { Changed: Message.ChangedEvents },
+					}),
 					setupSignedOut
 						? Callout(h, "error", [
 								setupKey === null

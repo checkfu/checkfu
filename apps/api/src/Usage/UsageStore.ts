@@ -55,7 +55,7 @@ export interface UsageStorageCount {
 	readonly memories_bytes: number
 }
 
-interface UsageListResult {
+export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
 	readonly agent_ms: number
@@ -174,6 +174,7 @@ const groupKey = (row: UsageLedgerRow, groupBy: UsageGroupBy): string =>
 const buildGroups = (
 	rows: ReadonlyArray<UsageLedgerRow>,
 	groupBy: UsageGroupBy,
+	limit: number,
 ): ReadonlyArray<UsageGroup> => {
 	const byKey = new Map<string, Array<UsageLedgerRow>>()
 	for (const row of rows) {
@@ -188,7 +189,7 @@ const buildGroups = (
 				b.total_tokens - a.total_tokens ||
 				a.key.localeCompare(b.key),
 		)
-		.slice(0, MAX_USAGE_GROUPS)
+		.slice(0, limit)
 }
 
 const formatUsageCursor = (row: UsageLedgerRow): string => `${row.occurred_at_ms}:${row.id}`
@@ -242,7 +243,13 @@ export const makeUsageStoreMemory = () => {
 					entries,
 					...(options?.group_by === undefined
 						? {}
-						: { groups: buildGroups(matching, options.group_by) }),
+						: {
+								groups: buildGroups(
+									matching,
+									options.group_by,
+									filter.session_ids?.length ?? MAX_USAGE_GROUPS,
+								),
+							}),
 					next_page: after.length > limit && last !== undefined ? formatUsageCursor(last) : null,
 				}
 			}),
