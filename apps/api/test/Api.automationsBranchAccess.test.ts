@@ -97,6 +97,8 @@ const run = async <A>(
 			updating: Set<string>
 			/** runs read as v0.0.9 left them when their delivery was deleted: marked, with all they held */
 			marked: Set<string>
+			/** the keys an automation object stored values under */
+			cursors: Set<string>
 		},
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	outputs?: WorkflowOutputs["Service"],
@@ -111,10 +113,21 @@ const run = async <A>(
 				const reads = { id: "", meta: 0, details: 0 }
 				const updating = new Set<string>()
 				const marked = new Set<string>()
+				const cursors = new Set<string>()
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					outputs === undefined ? identity : Effect.provideService(WorkflowOutputs, outputs),
 					Effect.provideService(AutomationClient, {
 						...client,
+						forAutomation: (id) => {
+							const stub = client.forAutomation(id)
+							return {
+								...stub,
+								setPollingCursor: (key, value) => {
+									cursors.add(key)
+									return stub.setPollingCursor(key, value)
+								},
+							}
+						},
 						forRun: (id) => {
 							const stub = client.forRun(id)
 							return {
@@ -151,7 +164,7 @@ const run = async <A>(
 						},
 					}),
 				)
-				return yield* body({ ...makeClient(apiFetch), reads, updating, marked })
+				return yield* body({ ...makeClient(apiFetch), reads, updating, marked, cursors })
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
@@ -290,18 +303,56 @@ describe("Automation branch access and top-level run node validation", () => {
 					},
 				})
 				expect(automation.status, JSON.stringify(automation.body)).toBe(201)
-				const started = yield* api.post<RunBody>(
-					`/v1/automations/${automation.body.id}/run_with_input`,
-					{ input: { items: ["private"] } },
-				)
+				const input = { items: ["private"] }
+				const start = (sent: unknown) =>
+					api.post<RunBody>(
+						`/v1/automations/${automation.body.id}/run_with_input`,
+						{ input: sent },
+						{ "idempotency-key": "deleted-run" },
+					)
+				const started = yield* start(input)
 				const path = `/v1/automation_runs/${started.body.id}`
+				const stored = (yield* AutomationClient).forAutomation(automation.body.id)
+				const [keyed = ""] = [...api.cursors].filter((key) => key.includes("with-input"))
+				const record = (yield* stored.getPollingCursor(keyed)) ?? ""
+				expect(record).toContain("fingerprint")
+				expect(record).not.toContain("private")
+				// as v0.0.9 stored both
+				yield* stored.setPollingCursor(
+					keyed,
+					JSON.stringify({ ...JSON.parse(record), fingerprint: JSON.stringify(input) }),
+				)
+				yield* stored.recordMcpEventFiring({
+					firing_id: "firing",
+					subscription_id: "subscription",
+					event_id: "event",
+					run_id: started.body.id,
+					payload_json: JSON.stringify({ body: "private" }),
+					status: "fired",
+				})
+				const sameRequest = Effect.gen(function* () {
+					expect((yield* start(input)).body.id).toBe(started.body.id)
+					expect((yield* start({ items: ["other"] })).status).toBe(409)
+				})
+				yield* sameRequest
 				const before = (yield* pollUntil(
 					api.get<RunBody>(path),
 					({ body }) => body.status === "succeeded",
 				)).body
 				const left = before.steps?.find(({ node }) => node === "fork")?.branch_runs?.["left"] ?? ""
+				const session = "session_00000000000000000000000000000001"
+				for (const [index, state] of [
+					{ type: "done", sessionId: session, output: "private" } as const,
+					{ type: "failed", sessionId: null, errorType: "failed", message: "private" } as const,
+				].entries()) {
+					yield* (yield* AutomationClient)
+						.forRun(started.body.id)
+						.putBatchItem("produce", 1, { index, state })
+				}
 				const reads = [
 					path,
+					`${path}/steps/produce/batch_items?status=done`,
+					`${path}/steps/produce/batch_items?status=failed`,
 					`${path}?branch_id=${left}`,
 					`/v1/automations/${automation.body.id}/runs`,
 					"/v1/automation_runs",
@@ -330,6 +381,12 @@ describe("Automation branch access and top-level run node validation", () => {
 					expect((yield* api.delete(`${path}/delivery`)).status).toBe(200)
 				}
 				yield* showsNothing
+				expect(yield* stored.getPollingCursor(keyed)).not.toContain("private")
+				expect(yield* stored.getMcpEventFiring("firing")).toMatchObject({
+					run_id: started.body.id,
+					payload_json: "{}",
+				})
+				yield* sameRequest
 				expect((yield* api.get<RunBody>(path)).body.steps).toEqual(
 					before.steps?.map(({ output: _output, ...step }) => step),
 				)
@@ -343,7 +400,7 @@ describe("Automation branch access and top-level run node validation", () => {
 			}),
 		))
 
-	it("keeps a finished child's result until the run that waits for it has taken it", () =>
+	it("keeps a finished child's result until the run that started it has finished", () =>
 		run((api) =>
 			Effect.gen(function* () {
 				const child = yield* api.post<{ readonly id: string }>("/v1/automations", {
@@ -370,7 +427,7 @@ describe("Automation branch access and top-level run node validation", () => {
 						},
 					},
 				})
-				yield* api.post(`/v1/automations/${parent.body.id}/run`)
+				const started = yield* api.post<RunBody>(`/v1/automations/${parent.body.id}/run`)
 				const list = yield* pollUntil(
 					api.get<{ readonly data: ReadonlyArray<RunBody> }>(
 						`/v1/automations/${child.body.id}/runs`,
@@ -379,7 +436,24 @@ describe("Automation branch access and top-level run node validation", () => {
 				)
 				const path = `/v1/automation_runs/${list.body.data[0]?.id ?? ""}`
 				expect((yield* api.delete(`${path}/delivery`)).status).toBe(409)
+				// as a parent cut between the child's start and its own wait
+				const parentRun = (yield* AutomationClient).forRun(started.body.id)
+				const { position_json } = yield* parentRun.getDetails()
+				yield* parentRun.patchDetails({
+					position_json: JSON.stringify({
+						...parseRunPosition(position_json),
+						pending_join: undefined,
+					}),
+				})
+				expect((yield* api.delete(`${path}/delivery`)).status).toBe(409)
 				expect((yield* api.get(path)).body).toMatchObject({ result: "kept" })
+				yield* parentRun.patchDetails({ position_json })
+				yield* api.post(`/v1/automation_runs/${started.body.id}/cancel`)
+				yield* pollUntil(
+					api.get<RunBody>(`/v1/automation_runs/${started.body.id}`),
+					({ body }) => body.status === "cancelled",
+				)
+				expect((yield* api.delete(`${path}/delivery`)).status).toBe(200)
 			}),
 		))
 

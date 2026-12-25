@@ -2135,7 +2135,23 @@ describe("Automation run recovery after its driver goes silent", () => {
 		readonly v009?: true
 		/** when the fork's kept results are erased: before the resumed run goes on, or once its drive is cut past the fork */
 		readonly erased?: "at once" | "past the fork"
+		/** the first run's delivery is deleted before the run that resumed it is resumed */
+		readonly deleted?: true
+		readonly result?: string
 	}> = [
+		{
+			name: "takes the kept result of a branch whose own run was deleted",
+			nodes: {
+				fork: fork({ left: inline("fails"), right: inline("other") }, "done"),
+				other: fetchPath("other", "told"),
+				told: { type: "end", result: "kept" },
+				done: { type: "end", result: "{{nodes.fork.output.right.result}}" },
+			},
+			failsAt: [1, 2],
+			sent: { seed: 1, other: 1, fails: 3 },
+			deleted: true,
+			result: "kept",
+		},
 		{
 			name: "goes on inside a fork within a branch",
 			nodes: {
@@ -2199,7 +2215,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 	]
 	it.each(resumes)(
 		"$name without a finished step run twice",
-		async ({ nodes, failsAt, sent: expected, v009, erased }) => {
+		async ({ nodes, failsAt, sent: expected, v009, erased, deleted, result = "seed" }) => {
 			let clockMs = 1_700_009_970_000
 			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 			const automationId = AutomationId.make("auto_resume_once")
@@ -2302,9 +2318,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 								}),
 							})
 						}
+						const first = automationRunId(automationId, 1)
+						const eraseContents = (id: string): void =>
+							cluster.getRunEntry(id).controller.store.eraseContents().forEach(eraseContents)
 						let { run_id } = yield* startByHand(executor, automationId)
 						for (const _failure of failsAt) {
 							expect(yield* outcomeOf(run_id)).toMatchObject({ public_status: "failed" })
+							if (deleted === true && run_id !== first) {
+								eraseContents(first)
+							}
 							if (v009 === true) {
 								const { store } = cluster.getRunEntry(run_id).controller
 								const { steps, ...progress } = parseRunProgress(store.getDetails().progress_json)
@@ -2352,7 +2374,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						expect(yield* outcomeOf(run_id)).toMatchObject(
 							erased === "at once"
 								? { public_status: "failed", error: { type: "workflow_output_erased" } }
-								: { public_status: "succeeded", result: "seed" },
+								: { public_status: "succeeded", result },
 						)
 						expect(sent).toEqual(expected)
 						expect(stored.size).toBe(1)

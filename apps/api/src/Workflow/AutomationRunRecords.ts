@@ -15,6 +15,7 @@ import { stateRevision } from "./AutomationRuntimeStore.ts"
 import type { AutomationRunDetailsRecord } from "./AutomationRuntimeStore.ts"
 import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { AutomationRunMeta } from "./AutomationStore.ts"
 
@@ -668,7 +669,7 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 	}
 }
 
-const ERASED_MESSAGE = "The message was deleted with the run's delivery."
+export const ERASED_MESSAGE = "The message was deleted with the run's delivery."
 
 /** A step as a deleted run keeps it: where it went, when, how large its output was, and what kind of error it met. */
 export const withoutStepContents = ({
@@ -705,6 +706,20 @@ const withoutJoinContents = (join: StoredPendingJoin): StoredPendingJoin => {
 				),
 			}
 }
+
+/** Each run started with an Idempotency-Key has a row under this key on its automation. */
+export const RUN_IDEM_KEY = "$internal:run_idem"
+export const RUN_WITH_INPUT_SCOPE = "run-automation-with-input"
+
+const INPUT_DIGEST = "sha256:"
+
+/** What such a row keeps of the input, to tell a repeated request from another one. */
+export const runInputFingerprint = async (body: string): Promise<string> =>
+	`${INPUT_DIGEST}${await sha256Hex(body)}`
+
+/** v0.0.9 kept the input itself, which is JSON and so never starts this way. */
+export const isRunInputFingerprint = (fingerprint: string): boolean =>
+	fingerprint.startsWith(INPUT_DIGEST)
 
 /** A run as its deletion leaves it: no trigger body, output, result, answer or error message. */
 export const withoutRunContents = (

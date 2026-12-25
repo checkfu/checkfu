@@ -229,12 +229,12 @@ export type AutomationRunObjectShape = {
 	readonly settled: () => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
 	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
+	/** Deletes the run's contents and keeps its history; answers its inline branches. */
+	readonly eraseContents: () => Effect.Effect<ReadonlyArray<string>>
 	/**
 	 * Erases the run, stops any drive of it, and returns the inline branches to erase with it. Not
 	 * named `erase`: an object still on the release before has one that drops the branches unnamed.
 	 */
-	/** Deletes the run's contents and keeps its history; answers its inline branches. */
-	readonly eraseContents: () => Effect.Effect<ReadonlyArray<string>>
 	readonly eraseWithBranches: () => Effect.Effect<ReadonlyArray<string>>
 }
 

@@ -70,6 +70,9 @@ import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
+	RUN_IDEM_KEY,
+	RUN_WITH_INPUT_SCOPE,
+	runInputFingerprint,
 	encodeAutomationScheduleJson,
 	parseAutomationScheduleJson,
 	parseRunOutcome,
@@ -88,7 +91,7 @@ import {
 	withoutStepContents,
 	nodeVisitKey,
 } from "../Workflow/AutomationRunRecords.ts"
-import { deterministicScheduleSlotId } from "../Workflow/AutomationStore.ts"
+import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -178,7 +181,6 @@ const MAX_DECISION_LABELS = 500
 const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
-const RUN_IDEM_KEY = "$internal:run_idem"
 
 const AUTOMATION_LIMIT_MESSAGE =
 	"The limit of automations is reached. Archive one to create another."
@@ -296,8 +298,6 @@ const receipt = (id: AutomationId, graphJson: string, run: number) =>
 const decodeRunIdempotencyRecordJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(RunIdempotencyRecordSchema),
 )
-
-const RUN_WITH_INPUT_SCOPE = "run-automation-with-input"
 
 /** Each keyed run's record is its own row, so however many runs follow, a retry finds it. */
 const runIdempotencyKey = (commandId: string): string => `${RUN_IDEM_KEY}:${commandId}`
@@ -1012,20 +1012,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 			}
 			if (trigger?.parent_run_id !== undefined) {
-				const parent = automations.forRun(trigger.parent_run_id)
-				const parentMeta = yield* parent.getRun()
+				const parentMeta = yield* automations.forRun(trigger.parent_run_id).getRun()
+				// a parent cut after it started this run comes back for its result, and holds a copy until it ends
 				if (parentMeta?.status === "running" || parentMeta?.status === "waiting") {
-					const join = parseRunPosition((yield* parent.getDetails()).position_json).pending_join
-					const awaited =
-						join?.kind === "parallel"
-							? join.branches.map(({ run_id }) => run_id)
-							: [join?.child_run_id]
-					if (awaited.includes(raw)) {
-						return yield* reject(
-							409,
-							"Wait for the run that started this one to go on before deleting its delivery.",
-						)
-					}
+					return yield* reject(
+						409,
+						"Wait for the run that started this one to finish before deleting its delivery.",
+					)
 				}
 			}
 			if (outputs !== undefined) {
@@ -1042,6 +1035,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					)
 			}
 			yield* eraseContents(raw)
+			yield* automations.forAutomation(position.id).forgetRunInput(raw)
 			yield* automations.forRun(raw).patchDetails({ delivery_erased: true })
 			yield* patchAutomationStats(automations.forAutomation(position.id), (cur) => ({
 				...cur,
@@ -2024,6 +2018,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			readonly idempotencyKey: string | undefined
 			readonly scopePrefix: string
 			readonly fingerprint: string
+			/** what v0.0.9 stored for the same request */
+			readonly previousFingerprint?: string
 			readonly graphJson: string
 			/** Starts the run; a keyed start passes its command as the run's slot, so it starts once. */
 			readonly start: (slot: string | null) => ReturnType<typeof executor.startRun>
@@ -2039,7 +2035,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (commandId !== undefined) {
 				const prev = yield* readRunIdempotency(stub, commandId)
 				if (prev !== undefined) {
-					if (prev.fingerprint !== params.fingerprint) {
+					if (
+						prev.fingerprint !== params.fingerprint &&
+						prev.fingerprint !== params.previousFingerprint
+					) {
 						return yield* reusedKey
 					}
 					return receipt(params.id, params.graphJson, prev.run)
@@ -2133,7 +2132,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: RUN_WITH_INPUT_SCOPE,
-				fingerprint: body,
+				fingerprint: yield* Effect.promise(() => runInputFingerprint(body)),
+				previousFingerprint: body,
 				graphJson: config.graphJson,
 				start: (slot) =>
 					executor.startRun({
@@ -2756,7 +2756,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("listBatchItems", ({ params, query }) =>
 				Effect.gen(function* () {
-					yield* loadRunRecord(params.automation_run_id)
+					const { details } = yield* loadRunRecord(params.automation_run_id)
 					const stub = automations.forRun(params.automation_run_id)
 					const after = query.page === undefined ? undefined : Number(query.page)
 					if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0)) {
@@ -2771,7 +2771,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						...(after === undefined ? {} : { afterIndex: after }),
 						limit: limit + 1,
 					})
-					const page = items.slice(0, limit)
+					const kept = items.slice(0, limit)
+					const page = details.delivery_sealed ? kept.map(withoutItemContents) : kept
 					const last = page.at(-1)
 					return {
 						data: page.map(({ index, state }) =>

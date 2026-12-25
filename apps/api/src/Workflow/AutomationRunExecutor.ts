@@ -782,7 +782,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				subscription_id: input.subscription_id,
 				event_id: input.delivery_digest,
 				run_id: started.run_id,
-				payload_json: JSON.stringify(input.delivery),
+				payload_json: "{}",
 				status: "fired",
 			})
 			return { status: "fired" as const, run_id: started.run_id }

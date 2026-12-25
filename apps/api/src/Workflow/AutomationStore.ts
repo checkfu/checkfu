@@ -43,7 +43,14 @@ import {
 	makeAutomationRuntimeStore,
 } from "./AutomationRuntimeStore.ts"
 
-import { withoutRunContents } from "./AutomationRunRecords.ts"
+import {
+	ERASED_MESSAGE,
+	RUN_IDEM_KEY,
+	RUN_WITH_INPUT_SCOPE,
+	isRunInputFingerprint,
+	runInputFingerprint,
+	withoutRunContents,
+} from "./AutomationRunRecords.ts"
 
 export * from "./AutomationRuntimeStore.ts"
 
@@ -478,6 +485,26 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		)
 	}
 
+	/** Deletes what this automation holds of a run's input, beside the run itself. */
+	const forgetRunInput = async (runId: string): Promise<void> => {
+		sql.exec("UPDATE mcp_event_firings SET payload_json = '{}' WHERE run_id = ?", runId)
+		for (const row of sqlAll(
+			sql,
+			"SELECT cursor_key, json_extract(cursor_value, '$.fingerprint') AS fingerprint FROM polling_cursors WHERE cursor_key GLOB ? AND json_extract(cursor_value, '$.run') = ?",
+			`${RUN_IDEM_KEY}:${RUN_WITH_INPUT_SCOPE}:*`,
+			automationRunPosition(runId)?.run ?? null,
+		)) {
+			const fingerprint = rowString(row, "fingerprint")
+			if (!isRunInputFingerprint(fingerprint)) {
+				sql.exec(
+					"UPDATE polling_cursors SET cursor_value = json_set(cursor_value, '$.fingerprint', ?) WHERE cursor_key = ?",
+					await runInputFingerprint(fingerprint),
+					rowString(row, "cursor_key"),
+				)
+			}
+		}
+	}
+
 	const pruneAdmissions = () => {
 		for (const row of sqlAll(
 			sql,
@@ -726,6 +753,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		}),
 		getPollingCursor,
 		setPollingCursor,
+		forgetRunInput,
 		admitRun,
 		runOfSlot,
 		releaseRun,
@@ -878,6 +906,16 @@ const batchItemRow = (row: SqlRow): RunBatchItem => {
 			message: rowNullableString(row, "error_message") ?? "This item's outcome could not be read.",
 		},
 	}
+}
+
+/** An item of a deleted run: how it ended, without what it said. */
+export const withoutItemContents = (item: RunBatchItem): RunBatchItem => {
+	const { state } = item
+	return state.type === "done"
+		? { ...item, state: { ...state, output: "" } }
+		: state.type === "failed"
+			? { ...item, state: { ...state, message: ERASED_MESSAGE } }
+			: item
 }
 
 export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now) => {
