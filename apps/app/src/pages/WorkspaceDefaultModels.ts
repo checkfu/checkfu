@@ -60,6 +60,7 @@ const Message = UiSchema.TaggedEnum({
 	KeptEditing: {},
 	Discarded: {},
 	RetryBlocked: {},
+	WorkspaceRead: {},
 })
 
 class SaveModel extends Command.Service<SaveModel>()("dashboard/SaveWorkspaceModel", {
@@ -99,6 +100,11 @@ class SaveModel extends Command.Service<SaveModel>()("dashboard/SaveWorkspaceMod
 	)
 }
 
+const isStored = (
+	{ id, credential }: typeof WorkspaceModelChoice.Type,
+	stored: typeof WorkspaceModelChoice.Type,
+) => id.trim() === stored.id && credential === stored.credential
+
 const DefaultModelForm = Html.component({
 	name: "DefaultModelForm",
 	props: Schema.Struct({ alias: WorkspaceModelAlias, current: WorkspaceModelChoice }),
@@ -107,6 +113,8 @@ const DefaultModelForm = Html.component({
 		credential: Schema.String,
 		saving: Schema.Boolean,
 		saved: Schema.Boolean,
+		/** The choice saved here, until the workspace is read again. */
+		last: Schema.NullOr(WorkspaceModelChoice),
 		error: Schema.NullOr(Schema.String),
 		navigation: Schema.NullOr(Router.Attempt),
 		leaving: Schema.Boolean,
@@ -121,9 +129,18 @@ const DefaultModelForm = Html.component({
 			debounce: "150 millis",
 		},
 		keys: { query: AgentCredentials, args: () => ({}) },
+		workspace: {
+			query: WorkspaceModels,
+			args: () => ({}),
+			onChange: (result) =>
+				result.waiting || errorOf(result) !== undefined ? undefined : Message.WorkspaceRead(),
+		},
 		saved: {
 			query: ModelRetirement,
-			args: ({ props: { current } }) => (current.id === "" ? undefined : { id: current.id }),
+			args: ({ model, props }) => {
+				const { id } = model.last ?? props.current
+				return id === "" ? undefined : { id }
+			},
 			dropPrevious: true,
 		},
 	},
@@ -133,13 +150,14 @@ const DefaultModelForm = Html.component({
 			...props.current,
 			saving: false,
 			saved: false,
+			last: null,
 			error: null,
 			navigation: null,
 			leaving: false,
 		}),
 		subscriptions: ({ model, props: { alias, current } }) => [
 			!model.leaving &&
-				(model.id.trim() !== current.id || model.credential !== current.credential) &&
+				!isStored(model, model.last ?? current) &&
 				blockDraftNavigation(alias, (attempt) => Message.ReviewedNavigation({ attempt })),
 		],
 		update: {
@@ -156,7 +174,14 @@ const DefaultModelForm = Html.component({
 							SaveModel.make({ alias: $.props.alias, choice: { id: id.trim(), credential } }),
 						)
 			},
-			Saved: ($, { choice }) => $.evolve({ ...choice, saving: false, saved: true }),
+			Saved: ($, { choice }) =>
+				$.evolve({
+					...choice,
+					saving: false,
+					saved: true,
+					last: choice,
+					navigation: null,
+				}),
 			SaveFailed: ($, { message }) => $.evolve({ saving: false, error: message }),
 			ReviewedNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
 			KeptEditing: ($) => $.evolve({ navigation: null }),
@@ -173,19 +198,29 @@ const DefaultModelForm = Html.component({
 						)
 			},
 			RetryBlocked: ($) => $.evolve({ leaving: false }),
+			WorkspaceRead: ($) => $.evolve({ last: null }),
 		},
-		view: (h, { id, credential, saving, saved, error, navigation }) => {
-			const { alias, current } = h.props
+		view: (h, { id, credential, saving, saved, last, error, navigation }) => {
+			const { alias } = h.props
+			const stored = last ?? h.props.current
 			const keys = valueOf(h.queries.keys) ?? []
 			const labelFor = credentialLabels(keys)
 			const list = h.id("models")
-			const unchanged = id.trim() === current.id && credential === current.credential
+			const unchanged = isStored({ id, credential }, stored)
 			const problem = unchanged
-				? credentialProblem(current, valueOf(h.queries.keys), {
-						reason: valueOf(h.queries.saved)?.unusable_reason,
-						unlisted: errorOf(h.queries.saved)?.unavailable === true,
-					})
+				? credentialProblem(
+						stored,
+						valueOf(h.queries.keys),
+						valueOf(h.queries.saved)?.unusable_reason,
+					)
 				: null
+			// The deployment's own key, or a provider the workspace describes, may serve a model that no list names.
+			const unlisted =
+				unchanged &&
+				credential === "" &&
+				errorOf(h.queries.saved)?.unavailable === true &&
+				valueOf(h.queries.keys)?.some(({ provider }) => stored.id.startsWith(`${provider}/`)) ===
+					false
 			return h.form
 				.attrs({ "aria-label": labels[alias], ...sx(styles.form) })
 				.on("submit", Message.Submitted())
@@ -240,7 +275,12 @@ const DefaultModelForm = Html.component({
 									),
 							]),
 					problem === null ? null : Callout(h, "error", [problem]),
-					unchanged && id !== "" ? RetirementNote(h, { props: { id: current.id } }) : null,
+					unlisted
+						? Callout(h, "info", [
+								"This model is not in the model list. It can still run. Check its ID.",
+							])
+						: null,
+					unchanged && id !== "" ? RetirementNote(h, { props: { id: stored.id } }) : null,
 					error === null
 						? null
 						: h.div
@@ -266,6 +306,7 @@ const DefaultModelForm = Html.component({
 			ListModels.layer,
 			AgentCredentials.layer,
 			ModelRetirement.layer,
+			WorkspaceModels.layer,
 			SaveModel.layer,
 			RetryDiscardedNavigation.layer,
 		]),

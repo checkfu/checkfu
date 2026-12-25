@@ -4,7 +4,16 @@ import { Effect } from "effect"
 import { BrowserHost } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
 import { WorkspaceDefaultModels } from "../src/pages/WorkspaceDefaultModels.ts"
-import { choose, click, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
+import {
+	choose,
+	click,
+	mountRoute,
+	mountView,
+	refreshFromVisibility,
+	stubApi,
+	submit,
+	type,
+} from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -23,17 +32,28 @@ interface Facts {
 
 interface Setup {
 	readonly refusal?: string
+	/** Holds the answer to a change until it settles. */
+	readonly answer?: Promise<void>
+	/** Refuses to read the workspace again once it has changed. */
+	readonly unread?: boolean
 	readonly main?: Model
 	/** What the API says of a model by its ID; it knows no other. */
 	readonly facts?: Readonly<Record<string, Facts>>
 }
 
-const open = async ({ refusal, main, facts = { "openai/gpt-6": {} } }: Setup = {}) => {
+const open = async ({
+	refusal,
+	answer,
+	unread,
+	main,
+	facts = { "openai/gpt-6": {} },
+}: Setup = {}) => {
+	let changed = false
 	let workspace: Record<"default_model" | "default_fast_model", Model | null> = {
 		default_model: main ?? { id: "openai/gpt-6", provider_credential_id: null },
 		default_fast_model: null,
 	}
-	const sent = stubApi(({ method, path, body }) => {
+	const sent = stubApi(async ({ method, path, body }) => {
 		const { pathname } = new URL(path, "https://dashboard.test")
 		if (pathname === "/v1/models") {
 			return { body: { data: [], next_page: null } }
@@ -55,7 +75,12 @@ const open = async ({ refusal, main, facts = { "openai/gpt-6": {} } }: Setup = {
 		if (pathname !== "/v1/workspaces/ws_default") {
 			throw new Error(`Unexpected request ${method} ${path}`)
 		}
+		if (method === "GET" && changed && unread === true) {
+			return { status: 500, body: { error: { type: "api_error", message: "Not read." } } }
+		}
 		if (method === "POST") {
+			await answer
+			changed = true
 			if (refusal !== undefined) {
 				return { status: 403, body: { error: { type: "permission_error", message: refusal } } }
 			}
@@ -82,6 +107,12 @@ const open = async ({ refusal, main, facts = { "openai/gpt-6": {} } }: Setup = {
 	return {
 		view,
 		form,
+		change: (model: Model) => {
+			workspace = { ...workspace, default_model: model }
+		},
+		reads: () =>
+			sent.filter(({ method, path }) => method === "GET" && path.startsWith("/v1/workspaces/"))
+				.length,
 		changes: () => sent.filter(({ method }) => method === "POST").map(({ body }) => body),
 	}
 }
@@ -151,7 +182,7 @@ it.each([
 		"no list has it and its provider has no saved key",
 		{ id: "openai/gpt-6", provider_credential_id: null },
 		undefined,
-		/not in the list of models/u,
+		/not in the model list\. It can still run/u,
 	],
 	[
 		"its saved key was revoked",
@@ -238,4 +269,41 @@ it("does not say Saved beside a default model that sessions cannot run on", asyn
 	await submit(main.element)
 	await main.findByText(/provider has no credential/u)
 	expect(main.queryByText("Saved.")).toBeNull()
+})
+
+it.each([
+	["", false],
+	[", though the workspace cannot be read again", true],
+])("asks nothing about a default model that was saved while it was left%s", async (_, unread) => {
+	const { promise: answer, resolve } = Promise.withResolvers<void>()
+	const { form, view, reads } = await open({ answer, unread })
+	const main = await form("Default model")
+	const before = reads()
+	await type(main.getByLabelText<HTMLInputElement>("Default model"), "openai/gpt-7")
+	await submit(main.element)
+	void view.navigate("/usage")
+	await view.findByRole("button", { name: "Keep editing", hidden: true })
+	resolve()
+	await waitFor(() => expect(view.queryByRole("dialog", { hidden: true })).toBeNull())
+	await waitFor(() => expect(reads()).toBeGreaterThan(before))
+	await main.findByText("Saved.")
+	expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true)
+	void view.navigate("/usage")
+	await waitFor(() => expect(view.location().url).toBe("/usage"))
+})
+
+it("offers to save a default model again after it was changed back elsewhere", async () => {
+	const { form, change, reads } = await open()
+	const main = await form("Default model")
+	const input = main.getByLabelText<HTMLInputElement>("Default model")
+	const before = reads()
+	await type(input, "openai/gpt-7")
+	await submit(main.element)
+	await main.findByText("Saved.")
+	await waitFor(() => expect(reads()).toBeGreaterThan(before))
+	change({ id: "openai/gpt-6", provider_credential_id: null })
+	await refreshFromVisibility()
+	await waitFor(() =>
+		expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
+	)
 })
