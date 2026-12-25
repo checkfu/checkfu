@@ -30,8 +30,8 @@ const PARTS: ReadonlyArray<ReadonlyArray<string>> = [
 	["release-notes/"],
 ]
 
-/** Tests, and what the CLI's tests share. A lane runs for a change in one only when it loads that very file. */
-const LOADED_BY_NAME = /^apps\/cli\/test\/|\.(?:test|workerd)\.tsx?$/u
+/** A test file. A lane runs for a change in one only when it loads that very file. */
+const TEST_FILE = /\.(?:test|workerd)\.tsx?$/u
 
 /** A change here can alter what the Dashboard's browser journeys see. */
 const DASHBOARD = ["apps/app/", "packages/ui/", "tools/release/Journeys.ts"]
@@ -109,7 +109,7 @@ const loadedBy = (testFile: string): ReadonlySet<string> => {
 }
 
 const reaches = (changed: string, testFile: string) => {
-	if (LOADED_BY_NAME.test(changed)) {
+	if (TEST_FILE.test(changed)) {
 		return loadedBy(testFile).has(changed)
 	}
 	const part = PARTS.find((paths) => paths.some((path) => changed.startsWith(path)))
