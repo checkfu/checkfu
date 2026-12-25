@@ -241864,6 +241864,24 @@
 										"properties": {
 											"type": {
 												"type": "string",
+												"enum": ["requires_action"]
+											},
+											"event_ids": {
+												"type": "array",
+												"items": {
+													"type": "string"
+												},
+												"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
+											}
+										},
+										"required": ["type", "event_ids"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
 												"enum": [
 													"end_turn",
 													"interrupted",
@@ -241876,24 +241894,6 @@
 											}
 										},
 										"required": ["type"],
-										"additionalProperties": false
-									},
-									{
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
-												"enum": ["requires_action"]
-											},
-											"event_ids": {
-												"type": "array",
-												"items": {
-													"type": "string"
-												},
-												"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
-											}
-										},
-										"required": ["type", "event_ids"],
 										"additionalProperties": false
 									}
 								]
@@ -243025,6 +243025,24 @@
 								"properties": {
 									"type": {
 										"type": "string",
+										"enum": ["requires_action"]
+									},
+									"event_ids": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
+									}
+								},
+								"required": ["type", "event_ids"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
 										"enum": [
 											"end_turn",
 											"interrupted",
@@ -243037,24 +243055,6 @@
 									}
 								},
 								"required": ["type"],
-								"additionalProperties": false
-							},
-							{
-								"type": "object",
-								"properties": {
-									"type": {
-										"type": "string",
-										"enum": ["requires_action"]
-									},
-									"event_ids": {
-										"type": "array",
-										"items": {
-											"type": "string"
-										},
-										"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
-									}
-								},
-								"required": ["type", "event_ids"],
 								"additionalProperties": false
 							},
 							{
