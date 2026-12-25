@@ -87,6 +87,8 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | Tool calls per turn                       | 500                                                                                              |
 | Tool calls per turn, set by the Agent     | 1 to 1,000 (`max_tool_calls_per_turn`)                                                           |
 | `bash` timeout                            | 120 seconds default, 600 max                                                                     |
+| `bash` with `wait_seconds`                | Waits up to 600 seconds; the command then runs for up to 1 hour in all                           |
+| Commands waiting to start a turn          | 8 a Session; 20 turns in a row without a message from anyone                                     |
 | Image returned to the model               | 1,048,576 bytes                                                                                  |
 | Turn deadline                             | 60 minutes from start or resume, or the Agent's `turn_timeout_seconds` (`model_request_timeout`) |
 | MCP response / tool list per server       | 4,194,304 / 262,144 bytes                                                                        |
