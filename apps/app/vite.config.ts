@@ -61,7 +61,7 @@ const browserRuntime = (id: string) => {
 			!/node_modules\/effect\/dist\/(?:http-api\/|http\/Http|net\/|ui\/html\/Html(?:Files|Subscription)\.js$)/u.test(
 				path,
 			)) ||
-		/\/src\/(?:api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
+		/\/src\/(?:api|return-to|session-early|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|KeepFocus|entry|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
 		/\/(?:src\/(?:Boundary|ErrorBodyLimit|ErrorCodes|Fetch|IdempotencyKey|JsonParse|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
