@@ -26983,7 +26983,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -29447,7 +29447,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -50247,7 +50247,7 @@
 						"items": {
 							"$ref": "#/components/schemas/AutomationPlatformTrigger"
 						},
-						"maxItems": 16,
+						"maxItems": 17,
 						"description": "Platform events that start this automation. Send an empty list to clear them."
 					},
 					"polling": {
@@ -58039,6 +58039,7 @@
 						"enum": [
 							"session.status_idled",
 							"session.status_terminated",
+							"session.outputs_recorded",
 							"automation_run.succeeded",
 							"automation_run.failed",
 							"automation_run.skipped",
@@ -58070,7 +58071,7 @@
 				"items": {
 					"$ref": "#/components/schemas/AutomationPlatformTrigger"
 				},
-				"maxItems": 16
+				"maxItems": 17
 			},
 			"AutomationRepositoryParams": {
 				"type": "object",

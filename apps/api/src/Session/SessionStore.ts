@@ -15,6 +15,7 @@ import type {
 	TurnOutputContract,
 	TurnReplayCall,
 } from "@checkfu/pi/session-protocol"
+import { decodeSavedOutputs } from "@checkfu/domain/Outputs"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
 import { MessageRepeat } from "@checkfu/sdk/Schemas"
 import type {
@@ -342,6 +343,7 @@ export const decodeOutputsWebhook = Schema.decodeUnknownSync(
 			sessionId: Schema.String,
 			turn: Schema.Int,
 			occurred_at: Schema.Int,
+			saved_files: Schema.optionalKey(Schema.Boolean),
 		}),
 	),
 )
@@ -5112,6 +5114,9 @@ FROM session_meta WHERE id=1`,
 				workspaceId: ids.tenantId,
 				turn: record.turn,
 				occurred_at: record.saved_at,
+				saved_files: decodeSavedOutputs(record.saved_json).some(
+					(file) => file.turn === record.turn,
+				),
 			}
 			return {
 				record,
