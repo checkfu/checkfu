@@ -115,6 +115,21 @@ Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; 
 - **Dry-run test** (`POST /v1/inbound_channels/{id}/test` / `checkfu inbound-channels test`): Runs `{ "text": "..." }` through a fresh Session configured like the channel without posting to the chat platform, waiting up to `timeout_ms` (default 30s, max 120s). The Session is titled `Test of channel <id>` and carries the metadata `inbound_channel_id` and `channel_test: "true"`, so test Sessions can be told apart from conversations. A conversation's Session is titled with the channel type and space, such as `telegram · 654321`, and carries `inbound_channel_id` and its `channel_conversation_id`, so `GET /v1/sessions?metadata=inbound_channel_id=<id>` finds a channel's conversations.
 - **Event log** (`GET /v1/inbound_channels/{id}/events` / `checkfu inbound-channels list-events`): Records delivery outcomes (`received`, `deduplicated`, `ignored`, `replied`, `failed`) and reasons without storing message text. Retained 14 days (latest 1,000 events per channel). Failed deliveries also emit the `inbound_channel.delivery_failed` [webhook](/concepts/webhooks#events).
 
+An `ignored` or `failed` event carries the reason:
+
+| `reason`                 | Outcome   | Meaning                                                                                                                                             |
+| :----------------------- | :-------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sender_not_admitted`    | `ignored` | The channel's `senders` setting does not admit whoever wrote the message, or the message names no sender in a conversation a Session already holds. |
+| `not_covered`            | `ignored` | The sender is admitted, but the message is not in a conversation this channel answers.                                                              |
+| `queue_full`             | `failed`  | The channel already holds 32 pending messages, or the conversation 8. The delivery is answered with `429`.                                          |
+| `session_unavailable`    | `failed`  | The conversation's Session is terminated or could not be found or started, or its Workspace is paused.                                              |
+| `credential_unavailable` | `failed`  | The credential the channel replies with is gone or no longer the one the channel was given, or the chat platform answered `401`.                    |
+| `message_expired`        | `failed`  | The message could not be handed to a Session within 10 minutes of arriving, or its reply could not be sent within 24 hours.                         |
+| `reply_refused`          | `failed`  | The chat platform refused the reply with another `4xx`.                                                                                             |
+| `reply_throttled`        | `failed`  | The chat platform kept answering `429`. A reply is tried 5 more times, within 24 hours of the message.                                              |
+| `reply_unavailable`      | `failed`  | The chat platform kept answering `5xx`, through the same tries.                                                                                     |
+| `reply_unconfirmed`      | `failed`  | The send got no answer. The reply may have arrived, so it is not sent again.                                                                        |
+
 ## Custom channels and signed bridges
 
 Use `type: "custom"` when integrating your own chat backend:
