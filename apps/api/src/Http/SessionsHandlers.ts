@@ -2931,9 +2931,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				})
 
-				if (retryKey !== undefined) {
-					const existingSnap = yield* runner.getSession(id, workspaceId)
-					if (existingSnap !== null && payload.if_exists === "fail") {
+				/** Answers for the session that is there. Before its first turn it still takes the request's messages and tokens. */
+				const answerExisting = Effect.fnUntraced(function* (existingSnap: SessionViewSnapshot) {
+					if (payload.if_exists === "fail") {
 						return yield* reject(409, `A session already holds the key ${key}: ${id}.`)
 					}
 					const resendInitial = Effect.fnUntraced(function* () {
@@ -2967,53 +2967,58 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							return yield* rejectRefusedMessage(runner, id, workspaceId, resent.refused)
 						}
 					})
-					if (existingSnap !== null && idempotencyKey === undefined) {
+					if (idempotencyKey === undefined) {
 						if (existingSnap.turn === 0 && existingSnap.status === "idle") {
 							yield* storeTokens(existingSnap.resources)
 							yield* resendInitial()
 						}
 						return yield* retrieve(id)
 					}
-					if (existingSnap !== null && idempotencyKey !== undefined) {
-						const claim = yield* sessions.forSession(id).claimIdempotency({
-							key_hash: sessionCreateKey(idempotencyKey),
-							fingerprint: bodyFingerprint,
-							result_json: "{}",
-						})
-						if (claim.status === "conflict") {
-							return yield* reusedKey
+					const claim = yield* sessions.forSession(id).claimIdempotency({
+						key_hash: sessionCreateKey(idempotencyKey),
+						fingerprint: bodyFingerprint,
+						result_json: "{}",
+					})
+					if (claim.status === "conflict") {
+						return yield* reusedKey
+					}
+					yield* storeTokens(existingSnap.resources)
+					if (claim.status === "reused" && claim.result_json !== "{}") {
+						const cached = decodeSessionCreateReceipt(claim.result_json)
+						if (cached !== null) {
+							return cached
 						}
-						yield* storeTokens(existingSnap.resources)
-						if (claim.status === "reused" && claim.result_json !== "{}") {
-							const cached = decodeSessionCreateReceipt(claim.result_json)
-							if (cached !== null) {
-								return cached
-							}
-						}
-						// Another create with this key applies nothing to a session that has run.
-						if (claim.status === "reused" || existingSnap.turn === 0) {
-							yield* resendInitial()
-						}
-						const pinned = yield* resolvePinnedAgent(
-							existingSnap.agent_id,
-							existingSnap.agent_version,
-							workspaceId,
-						)
-						const creationReceipt = {
-							...(yield* sessionView(existingSnap, pinned)),
-							status: messages.length === 0 ? ("idle" as const) : ("running" as const),
-							requires_action: false,
-							turn: messages.length === 0 ? 0 : 1,
-							usage: { input_tokens: 0, output_tokens: 0 },
-							updated_at: existingSnap.created_at,
-							archived_at: null,
-						}
-						yield* sessions.forSession(id).claimIdempotency({
-							key_hash: sessionCreateKey(idempotencyKey),
-							fingerprint: bodyFingerprint,
-							result_json: encodeSessionCreateReceipt(creationReceipt),
-						})
-						return creationReceipt
+					}
+					// Another create with this key applies nothing to a session that has run.
+					if (claim.status === "reused" || existingSnap.turn === 0) {
+						yield* resendInitial()
+					}
+					const pinned = yield* resolvePinnedAgent(
+						existingSnap.agent_id,
+						existingSnap.agent_version,
+						workspaceId,
+					)
+					const creationReceipt = {
+						...(yield* sessionView(existingSnap, pinned)),
+						status: messages.length === 0 ? ("idle" as const) : ("running" as const),
+						requires_action: false,
+						turn: messages.length === 0 ? 0 : 1,
+						usage: { input_tokens: 0, output_tokens: 0 },
+						updated_at: existingSnap.created_at,
+						archived_at: null,
+					}
+					yield* sessions.forSession(id).claimIdempotency({
+						key_hash: sessionCreateKey(idempotencyKey),
+						fingerprint: bodyFingerprint,
+						result_json: encodeSessionCreateReceipt(creationReceipt),
+					})
+					return creationReceipt
+				})
+
+				if (retryKey !== undefined) {
+					const existingSnap = yield* runner.getSession(id, workspaceId)
+					if (existingSnap !== null) {
+						return yield* answerExisting(existingSnap)
 					}
 				}
 
@@ -3180,6 +3185,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								: Effect.die(defect),
 						),
 					)
+				if (opened.existed) {
+					return yield* answerExisting(opened)
+				}
 
 				yield* storeTokens(resources)
 
