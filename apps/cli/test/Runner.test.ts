@@ -509,6 +509,7 @@ describe("checkfu runner", () => {
 					mkdirSync(join(folder, "docs"))
 					const sigint = makeSigintController()
 					const mounts: Array<string> = []
+					const named: Array<unknown> = []
 					let leases = 0
 					const cli = yield* makeTestServer()
 					const outcome = yield* cli.run(
@@ -548,6 +549,7 @@ describe("checkfu runner", () => {
 								const path = new URL(request.url).pathname
 								if (path.endsWith("/work/lease")) {
 									leases += 1
+									named.push(((await request.clone().json()) as { mounts?: unknown }).mounts)
 									if (leases > 1) {
 										await new Promise((resolve) => {
 											setTimeout(resolve, 20)
@@ -575,6 +577,7 @@ describe("checkfu runner", () => {
 						`type=bind,source=${join(folder, "docs")},target=/mnt/host/docs,bind-propagation=rprivate,readonly,bind-recursive=readonly`,
 					])
 					expect(outcome.stderr).toContain(`${join(folder, "docs")} at /mnt/host/docs, read-only`)
+					expect(named[0]).toEqual([{ name: "docs", access: "read_only" }])
 				}),
 			),
 		),
