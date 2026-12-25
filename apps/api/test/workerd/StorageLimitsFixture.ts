@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -6,6 +7,7 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
 import { makeRepoStore, putStreamBuffered } from "../../src/Repo/RepoStore.ts"
 import type { RepoR2Port } from "../../src/Repo/RepoStore.ts"
+import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../../src/Sqlite/AlarmJobs.ts"
 import { sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding } from "../../src/Sqlite/SqlStorage.ts"
 import { makeAutomationRunStore } from "../../src/Workflow/AutomationStore.ts"
@@ -129,11 +131,54 @@ const readTree = async (sql: DoSql) => {
 	}
 }
 
+/** Jobs on the object's own alarm: "first" schedules "second", already due, while the alarm runs. */
+const makeJobs = (
+	sql: DoSql,
+	storage: Cloudflare.DurableObjectState["Service"]["raw"]["storage"],
+) => {
+	for (const statement of ALARM_JOBS_STATEMENTS) {
+		sql.exec(statement)
+	}
+	sql.exec("CREATE TABLE IF NOT EXISTS ran (seq INTEGER PRIMARY KEY, job_id TEXT NOT NULL)")
+	const jobs = makeAlarmJobs(sql, {
+		setAlarm: (at) => storage.setAlarm(at),
+		deleteAlarm: () => storage.deleteAlarm(),
+	})
+	const schedule = (jobId: string, dueAt: number) =>
+		jobs.schedule({ jobId, kind: "record", dueAt, policy: "retry" })
+	return {
+		schedule,
+		run: (nowMs: number) =>
+			jobs.runDue(nowMs, {
+				record: async ({ jobId }) => {
+					sql.exec("INSERT INTO ran (job_id) VALUES (?)", jobId)
+					if (jobId === "first") {
+						await schedule("second", nowMs)
+					}
+				},
+			}),
+		state: async () => ({
+			ran: sqlAll(sql, "SELECT job_id FROM ran ORDER BY seq").map(({ job_id }) => job_id),
+			alarm: await storage.getAlarm(),
+		}),
+	}
+}
+
 class StorageLimitsObject extends Cloudflare.DurableObject<StorageLimitsObject>()(
 	"StorageLimitsObject",
 	Effect.map(Cloudflare.DurableObjectState, ({ raw }) => {
 		const sql = wrapDurableObjectSql(raw.storage)
+		const jobs = makeJobs(sql, raw.storage)
 		return Effect.succeed({
+			alarm: () =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.asVoid(Effect.promise(() => jobs.run(nowMs))),
+				),
+			schedule: (jobId: string, delayMs: number) =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(() => jobs.schedule(jobId, nowMs + delayMs)),
+				),
+			jobs: () => Effect.promise(() => jobs.state()),
 			nestTransactions: () => Effect.sync(() => nestTransactions(sql)),
 			storedItems: () => Effect.sync(() => storedItems(sql)),
 			keepProgress: () => Effect.sync(() => keepProgress(sql)),
@@ -163,6 +208,16 @@ export default StorageLimitsWorker.make(
 				switch (new URL(request.url, "http://fixture.test").pathname) {
 					case "/health":
 						return HttpServerResponse.empty({ status: 200 })
+					case "/alarms/write":
+						return HttpServerResponse.jsonUnsafe(
+							yield* object("waiting-alarm").schedule("later", 3_600_000),
+						)
+					case "/alarms/start":
+						return HttpServerResponse.jsonUnsafe(yield* object("busy-alarm").schedule("first", 100))
+					case "/alarms/busy":
+						return HttpServerResponse.jsonUnsafe(yield* object("busy-alarm").jobs())
+					case "/alarms/waiting":
+						return HttpServerResponse.jsonUnsafe(yield* object("waiting-alarm").jobs())
 					case "/transactions/write":
 						return HttpServerResponse.jsonUnsafe(yield* object("transactions").nestTransactions())
 					case "/transactions/read":

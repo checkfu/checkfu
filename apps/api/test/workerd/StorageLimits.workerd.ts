@@ -27,7 +27,7 @@ describe("what a Durable Object's own storage allows", () => {
 	// Every case writes before the one kill and reads after it.
 	beforeAll(async () => {
 		worker = await start()
-		for (const name of ["transactions", "progress", "tree"]) {
+		for (const name of ["alarms", "transactions", "progress", "tree"]) {
 			written.set(name, await call(`/${name}/write`))
 		}
 		const { stage } = worker
@@ -40,6 +40,15 @@ describe("what a Durable Object's own storage allows", () => {
 		expect(written.get("transactions")).toEqual({ inner: true, outer: true })
 		expect(await call("/transactions/read")).toEqual(["a-before", "c-second", "d-after", "f-later"])
 	})
+
+	it("runs a job scheduled while the alarm runs, and leaves the alarm of another object alone", async () => {
+		await call("/alarms/start")
+		await expect
+			.poll(() => call("/alarms/busy"), { timeout: 30_000 })
+			.toEqual({ ran: ["first", "second"], alarm: null })
+		expect(written.get("alarms")).toBeTypeOf("number")
+		expect(await call("/alarms/waiting")).toEqual({ ran: [], alarm: written.get("alarms") })
+	}, 60_000)
 
 	it("keeps a run's progress that is too large for one value, and erases all of it", async () => {
 		expect(written.get("progress")).toEqual({ refusedInOneValue: true, kept: true })
