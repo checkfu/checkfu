@@ -1716,6 +1716,93 @@
 					}
 				}
 			},
+			"GET /v1/activity": {
+				"operationId": "activity.list",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "actor",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "agent_id",
+						"required": false,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "from",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "include",
+						"required": false,
+						"schemaHash": "04ec49955ff559cd58e5ef72877943656bb8a67da5a0fa8087a4b21f655c1dca"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "session_id",
+						"required": false,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "to",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "6143c63be55c0f44b59492df89995ad3275b73a7a13a62051fb05be1215d2071"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/agents": {
 				"operationId": "agents.list",
 				"parameters": [
@@ -21938,6 +22025,44 @@
 			}
 		},
 		"schemas": {
+			"ActivityToolCall": {
+				"fields": [
+					"actor",
+					"agent_id",
+					"agent_version",
+					"approved",
+					"approved_by",
+					"created_at",
+					"id",
+					"input",
+					"is_error",
+					"mcp_server_name",
+					"name",
+					"permission",
+					"permission_source",
+					"run_id",
+					"session_id",
+					"type"
+				],
+				"required": [
+					"actor",
+					"agent_id",
+					"agent_version",
+					"approved",
+					"approved_by",
+					"created_at",
+					"id",
+					"is_error",
+					"mcp_server_name",
+					"name",
+					"permission",
+					"permission_source",
+					"run_id",
+					"session_id",
+					"type"
+				],
+				"schemaHash": "148ffc0d36637acb1a47251c3232662555ece642255ad127ed4745e4c5b60c42"
+			},
 			"AgentDraft": {
 				"fields": ["base_version", "changes", "updated_at"],
 				"required": ["base_version", "changes", "updated_at"],
@@ -22652,6 +22777,11 @@
 					"type"
 				],
 				"schemaHash": "b112e50706b67a6a1e3090cdb1b26f0bf9f59c163f7ed0da33798323b980d239"
+			},
+			"ListActivityResponse": {
+				"fields": ["data", "next_page"],
+				"required": ["data", "next_page"],
+				"schemaHash": "473052927d60177b5961fc525d04a04d64d52f0c5bfdf767e881173c55560f63"
 			},
 			"OAuthClient": {
 				"fields": [
@@ -23628,6 +23758,7 @@
 					"WebhookVerificationError"
 				],
 				"types": [
+					"ActivityListParams",
 					"Agent",
 					"AgentArchiveParams",
 					"AgentChangeExperimentParams",
@@ -23928,6 +24059,7 @@
 			},
 			"./api": {
 				"values": [
+					"ActivityToolCall",
 					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
@@ -24077,6 +24209,7 @@
 					"IssueResource",
 					"IssueStatus",
 					"LeaseWorkBody",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListAgentVersionsResponse",
 					"ListArtifactsResponse",
@@ -24262,6 +24395,7 @@
 					"WriteWorkspaceFileBody"
 				],
 				"types": [
+					"ActivityToolCall",
 					"Admission",
 					"Agent",
 					"AgentDraft",
@@ -24358,6 +24492,7 @@
 					"IssueId",
 					"IssueResource",
 					"IssueStatus",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListArtifactsResponse",
 					"ListArtifactVersionsResponse",
@@ -24477,6 +24612,7 @@
 			},
 			"./Api": {
 				"values": [
+					"ActivityToolCall",
 					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
@@ -24626,6 +24762,7 @@
 					"IssueResource",
 					"IssueStatus",
 					"LeaseWorkBody",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListAgentVersionsResponse",
 					"ListArtifactsResponse",
@@ -24811,6 +24948,7 @@
 					"WriteWorkspaceFileBody"
 				],
 				"types": [
+					"ActivityToolCall",
 					"Admission",
 					"Agent",
 					"AgentDraft",
@@ -24907,6 +25045,7 @@
 					"IssueId",
 					"IssueResource",
 					"IssueStatus",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListArtifactsResponse",
 					"ListArtifactVersionsResponse",
@@ -25753,6 +25892,7 @@
 					"WritePrecondition"
 				],
 				"types": [
+					"ActivityListParams",
 					"Agent",
 					"AgentArchiveParams",
 					"AgentChangeExperimentParams",
@@ -26277,6 +26417,7 @@
 			},
 			"./fetch": {
 				"values": [
+					"activityList",
 					"agentsArchive",
 					"agentsChangeExperiment",
 					"agentsCreate",
@@ -26586,6 +26727,8 @@
 					"FILE_PART_BYTES",
 					"FILE_UPLOAD_WINDOW_SECONDS",
 					"IMAGE_MEDIA_TYPES",
+					"MAX_ACTIVITY_DAYS",
+					"MAX_ACTIVITY_INPUT_LENGTH",
 					"MAX_AGENT_SYSTEM_LENGTH",
 					"MAX_APPROVAL_SUMMARY_LENGTH",
 					"MAX_ARTIFACT_CONTENT_TYPE_LENGTH",
@@ -27634,6 +27777,11 @@
 			}
 		},
 		"resources": {
+			"activity.list": {
+				"httpMethod": "GET",
+				"path": "/v1/activity",
+				"kind": "paginated"
+			},
 			"agents.archive": {
 				"httpMethod": "POST",
 				"path": "/v1/agents/{agent_id}/archive",
@@ -29069,6 +29217,59 @@
 					"aliases": [],
 					"required": false,
 					"type": "EXPR"
+				}
+			]
+		},
+		"checkfu activity": {
+			"command": "checkfu activity",
+			"args": [],
+			"flags": []
+		},
+		"checkfu activity list": {
+			"command": "checkfu activity list",
+			"args": [],
+			"flags": [
+				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "from",
+					"aliases": [],
+					"required": true,
+					"type": "string"
+				},
+				{
+					"name": "include",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "to",
+					"aliases": [],
+					"required": true,
+					"type": "string"
 				}
 			]
 		},

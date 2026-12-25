@@ -30,6 +30,36 @@ export type SdkFetchRoute<Id extends string = string> = string & {
 	readonly [routeOperation]?: Id
 }
 
+export class ActivityResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
+	list(
+		params: PromiseOperationTypes["activity.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["activity.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["activity.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "activity.list",
+				method: "GET",
+				path: "/v1/activity",
+				safety: "idempotent",
+				query: ["from", "to", "agent_id", "session_id", "actor", "include", "page"],
+			},
+			{ query: params },
+			options,
+		)
+	}
+}
+
 export class AgentsVersionsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -6054,6 +6084,7 @@ export class WorkspacesResource {
 }
 
 export class PromiseResources {
+	readonly activity: ActivityResource
 	readonly agents: AgentsResource
 	readonly apiKeys: ApiKeysResource
 	readonly artifacts: ArtifactsResource
@@ -6089,6 +6120,7 @@ export class PromiseResources {
 	readonly workspaces: WorkspacesResource
 
 	constructor(runtime: PromiseSdkRuntime) {
+		this.activity = new ActivityResource(runtime)
 		this.agents = new AgentsResource(runtime)
 		this.apiKeys = new ApiKeysResource(runtime)
 		this.artifacts = new ArtifactsResource(runtime)
@@ -10668,6 +10700,40 @@ export type JsonMemoryStoreSnapshot = {
 }
 /** The plain path, query, body and result types of every operation, by operation ID. */
 export interface PromiseOperationTypes {
+	"activity.list": {
+		readonly path: never
+		readonly query: {
+			readonly from: string
+			readonly to: string
+			readonly agent_id?: string | undefined
+			readonly session_id?: string | undefined
+			readonly actor?: string | undefined
+			readonly include?: "inputs" | undefined
+			readonly page?: string | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "tool_call"
+				readonly id: string
+				readonly created_at: string
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly session_id: string
+				readonly run_id: string
+				readonly actor: string | null
+				readonly name: string
+				readonly mcp_server_name: string | null
+				readonly permission: "allow" | "ask" | null
+				readonly permission_source: "configured" | "default" | "annotation" | "method" | null
+				readonly approved: boolean | null
+				readonly approved_by: string | null
+				readonly is_error: boolean | null
+				readonly input?: string
+			}>
+			readonly next_page: string | null
+		}
+	}
 	"agents.archive": {
 		readonly path: { readonly agent_id: string }
 		readonly query: { readonly version?: number | undefined }

@@ -25,6 +25,24 @@ export interface SdkOperationBinding {
 
 export const SDK_OPERATION_BINDINGS = [
 	{
+		operationId: "activity.list",
+		apiGroup: "activity",
+		apiEndpoint: "list",
+		member: "activity.list",
+		cliCommand: "activity list",
+		httpMethod: "GET",
+		path: "/v1/activity",
+		pathParams: [],
+		queryParams: ["from", "to", "agent_id", "session_id", "actor", "include", "page"],
+		requiredQueryParams: ["from", "to"],
+		kind: "paginated",
+		retrySafety: "idempotent",
+		supportsIdempotencyKey: false,
+		requiresIdempotencyKey: false,
+		hasBody: false,
+		bodyRequired: false,
+	},
+	{
 		operationId: "agents.archive",
 		apiGroup: "agents",
 		apiEndpoint: "archive",

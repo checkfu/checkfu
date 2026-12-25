@@ -23,6 +23,114 @@ import {
 import { invokeGeneratedOperation, invokeGeneratedStream } from "../GeneratedRuntime.ts"
 import type { GeneratedOperationDescriptor } from "../GeneratedRuntime.ts"
 
+const activityListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "activity list",
+	apiGroup: "activity",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const activityListCommand = CommandMake(
+	"list",
+	{
+		from: FlagString("from").pipe(
+			FlagWithDescription(
+				"Required. Calls of runs that finished at or after this RFC 3339 UTC time.",
+			),
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Required. Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from.",
+			),
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only the calls of this agent."),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only the calls of this session."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription("Only the calls of runs for this person."),
+			FlagOptional,
+		),
+		include: FlagLiterals("include", ["inputs"]).pipe(
+			FlagWithDescription("inputs adds each call's input. Outputs are never included."),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(activityListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log.",
+	),
+)
+
 const agentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents archive",
 	apiGroup: "agents",
@@ -18105,6 +18213,7 @@ export const stdinOnlyFields = {
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 export const buildGeneratedResourceCommands = <
+	const ActivityExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ApiKeysExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18165,6 +18274,7 @@ export const buildGeneratedResourceCommands = <
 	const WorkspacesInvitesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesMembersExtras extends ReadonlyArray<Command.Any> = readonly [],
 >(extras?: {
+	readonly activity?: ActivityExtras
 	readonly agents?: AgentsExtras
 	readonly "agents:versions"?: AgentsVersionsExtras
 	readonly "api-keys"?: ApiKeysExtras
@@ -18226,6 +18336,10 @@ export const buildGeneratedResourceCommands = <
 	readonly "workspaces:members"?: WorkspacesMembersExtras
 }) =>
 	[
+		CommandMake("activity").pipe(
+			CommandWithDescription("List what agents did across sessions"),
+			CommandWithSubcommands([activityListCommand, ...(extras?.["activity"] ?? ([] as const))]),
+		),
 		CommandMake("agents").pipe(
 			CommandWithDescription("Create, list, update and archive agents"),
 			CommandWithSubcommands([

@@ -33,6 +33,7 @@ import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
 import { AuthenticationLive } from "./ApiKeyAuth.ts"
+import { ActivityLive } from "./ActivityHandlers.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
@@ -216,6 +217,7 @@ const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 		BudgetsLive,
 		UsageLive,
 		AuditLive,
+		ActivityLive,
 	]),
 	Layer.provide([
 		WorkspaceScopeLive,
