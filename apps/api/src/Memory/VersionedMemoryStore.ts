@@ -293,5 +293,3 @@ export const makeVersionedMemoryStoreFromStub = (
 		listFiles,
 	}
 }
-
-export type VersionedMemoryStore = ReturnType<typeof makeVersionedMemoryStoreFromStub>

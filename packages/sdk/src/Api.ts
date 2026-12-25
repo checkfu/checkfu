@@ -221,6 +221,7 @@ import {
 	AgentDefaultModelSpendLimit,
 	AgentMemoryStores,
 	AgentMaxIdenticalToolCalls,
+	AgentMaxToolCallsPerTurn,
 	AgentStreamIdleTimeoutSeconds,
 	AgentTurnTimeoutSeconds,
 	MAX_AGENT_MEMORY_STORES,
@@ -1119,6 +1120,7 @@ export const CreateAgentBody = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
 	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
 	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
+	max_tool_calls_per_turn: Schema.optionalKey(AgentMaxToolCallsPerTurn),
 	handoff_tools: Schema.optionalKey(
 		HandoffTools.annotate({ description: HANDOFF_TOOLS_DESCRIPTION }),
 	),
@@ -1214,6 +1216,12 @@ export const UpdateAgentBody = Schema.Struct({
 	max_identical_tool_calls: Schema.optionalKey(
 		Schema.NullOr(AgentMaxIdenticalToolCalls).annotate({
 			description: "Replacement limit of identical tool calls in a row. null turns it off.",
+		}),
+	),
+	max_tool_calls_per_turn: Schema.optionalKey(
+		Schema.NullOr(AgentMaxToolCallsPerTurn).annotate({
+			description:
+				"Replacement limit of tool calls in a turn. null gives turns the usual limit again.",
 		}),
 	),
 	handoff_tools: Schema.optionalKey(
@@ -1844,7 +1852,7 @@ export type WhileRunning = typeof WhileRunning.Type
 /** Schema for what a message does when the workspace already runs as many sessions as it may. */
 export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 	description:
-		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
@@ -2307,6 +2315,7 @@ export const MessageAgentBody = Schema.Struct({
 				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
 		}),
 	),
+	actor: Schema.optionalKey(Actor),
 	wait: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -13234,6 +13243,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
 			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+			when_full: Schema.optionalKey(Schema.Literals(["reject", "queue"])),
 		}).annotate({
 			description:
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",

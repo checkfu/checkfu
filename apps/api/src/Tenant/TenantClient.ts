@@ -12,7 +12,7 @@ import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemet
 import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
-import { sha256Hex } from "./TenantStore.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type {
 	TenantAgentRecord,
 	TenantArtifactRecord,
@@ -95,6 +95,7 @@ export interface TenantClientService {
 export interface TenantWorkspaceAdmission {
 	readonly paused: boolean
 	readonly max_running_sessions: number
+	readonly queue_when_full: boolean
 	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
 	readonly event_archive_after_turns: number | null
 }
@@ -153,6 +154,7 @@ const makeClientService = (
 				paused: startsNoWork(workspace),
 				max_running_sessions:
 					workspace?.max_running_sessions ?? DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+				queue_when_full: workspace?.queue_when_full === true,
 				event_archive_after_turns: workspace?.event_archive_after_turns ?? null,
 			})),
 		getWebhookById: (webhookId) =>

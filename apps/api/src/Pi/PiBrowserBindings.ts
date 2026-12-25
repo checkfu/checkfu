@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 
 /** Set to `true` to give sessions a browser. Browser Run needs the Workers Paid plan. */
-export const BROWSER_ENABLED_ENV = "CHECKFU_BROWSER_ENABLED"
+const BROWSER_ENABLED_ENV = "CHECKFU_BROWSER_ENABLED"
 const BROWSER_BINDING = "BROWSER" as const
 const LOADER_BINDING = "BROWSER_LOADER" as const
 
@@ -56,7 +56,7 @@ const isWorkerLoader = (value: unknown): value is PiBrowserBindings["loader"] =>
 	typeof value === "object" && value !== null && "get" in value && typeof value.get === "function"
 
 /** The Browser Run and Worker Loader bindings in a Worker environment, or `undefined` unless both are bound. */
-export const extractBrowserBindings = (workerEnv: unknown): PiBrowserBindings | undefined => {
+const extractBrowserBindings = (workerEnv: unknown): PiBrowserBindings | undefined => {
 	if (
 		typeof workerEnv !== "object" ||
 		workerEnv === null ||

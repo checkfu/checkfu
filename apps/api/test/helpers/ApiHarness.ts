@@ -1043,7 +1043,9 @@ export const makePiDurableTestLayer = (
 				}),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				Effect.gen(function* (): Effect.fn.Return<WorkspacePreparation> {
-					workspaceCalls.push(`prepare ${sessionId} ${token.turn}`)
+					workspaceCalls.push(
+						`prepare ${sessionId} ${token.turn}${token.first === true ? " first" : ""}`,
+					)
 					yield* beforePrepare?.(token.turn) ?? Effect.void
 					if (refusedWorkspaces.has(sessionId)) {
 						return { ok: false, interrupted: true }
@@ -1211,6 +1213,7 @@ export const makePiDurableTestLayer = (
 		layer: Layer.succeed(AutomationClient, automationService),
 	}
 	const admission = lateAdmissionRunner()
+	let liveWebhookEvents: WebhookEvents["Service"] | undefined
 	const evalSettlement = makeEvalSettlement()
 	const sessionClientMem = makeSessionClientMemory(undefined, {
 		evalSettlement,
@@ -1219,6 +1222,9 @@ export const makePiDurableTestLayer = (
 		teardown: late.teardown,
 		automations: automationClient.service,
 		admissionRunner: admission.runner,
+		webhookEvents: {
+			publish: (event) => Effect.suspend(() => liveWebhookEvents?.publish(event) ?? Effect.void),
+		},
 	})
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
@@ -1253,15 +1259,16 @@ export const makePiDurableTestLayer = (
 				).pipe(Layer.provide(webhookEvents))
 	// The run object delivers its usage to the workspace and publishes the alerts the debit raised.
 	const RunUsageDeliveryLive = Layer.effectDiscard(
-		Effect.map(WebhookEvents, (events) =>
+		Effect.map(WebhookEvents, (events) => {
+			liveWebhookEvents = events
 			automationClient.setUsageDelivery((usage) => {
 				const workspaceId = WorkspaceId.make(usage.workspace_id)
 				return tenantClient.service
 					.forTenant(workspaceId)
 					.recordUsageSettlement(usage)
 					.pipe(Effect.flatMap((alerts) => publishBudgetAlerts(events, workspaceId, alerts)))
-			}),
-		),
+			})
+		}),
 	).pipe(Layer.provide(WebhookEventsRuntimeLive))
 	const wrappedSessionService: SessionClientService = (() => {
 		const baseService: SessionClientService = {

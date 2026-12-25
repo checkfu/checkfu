@@ -2,7 +2,7 @@ import { clearAgentCreateDraftOnSignOut } from "./agent-create-draft-state.ts"
 
 export const signIn = async (
 	key: string,
-): Promise<"ok" | "empty" | "rejected" | "oversized" | "failed"> => {
+): Promise<"ok" | "empty" | "rejected" | "oversized" | "limited" | "failed"> => {
 	const response = await fetch("/auth/sign-in", {
 		method: "POST",
 		body: new URLSearchParams({ key }),
@@ -17,6 +17,8 @@ export const signIn = async (
 			return "rejected"
 		case 413:
 			return "oversized"
+		case 429:
+			return "limited"
 		default:
 			return "failed"
 	}

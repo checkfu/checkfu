@@ -5,11 +5,13 @@ import { fileContentKey } from "../../src/Files/FileStore.ts"
 import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
 import { storageScope, placedStub, placement } from "../../src/Placement.ts"
-import { wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
+import { rowString, sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
+import type { DoSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
@@ -26,6 +28,7 @@ import {
 } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
+import { decodeSessionExtendedContext } from "../../src/Session/SessionSnapshotCodec.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
 import { TenantDO, TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
@@ -40,6 +43,19 @@ const CHILD_ID = "sess_workerd_child"
 const FORK_SRC_ID = SessionId.make("sess_workerd_fork_src")
 const FORK_DST_ID = SessionId.make("sess_workerd_fork_dst")
 const FORK_WORKSPACE_ID = WorkspaceId.make(WORKSPACE_ID)
+
+const ENDED_SEGMENT = {
+	turn: 1,
+	segment: 1,
+	openRequestId: "req_ending",
+	usage: { input_tokens: 5, output_tokens: 3 },
+}
+const REPLIED = {
+	type: "replied" as const,
+	stopReason: "end_turn" as const,
+	input: ["Hello"],
+	text: "Hi",
+}
 
 export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Record<never, never>>()(
 	"OutboxCrashWorker",
@@ -76,6 +92,30 @@ type ProbeShape = {
 		readonly original: number | null
 		readonly restored: number | null
 	}>
+	/** Ends a turn in an object that dies as soon as the step which commits the ending is over. */
+	readonly cutEnding: (kind: "reply" | "failure") => Effect.Effect<{
+		readonly alarmBefore: number | null
+		readonly died: boolean
+	}>
+	/** Ends one segment with a wrong request id, then twice with the right one. */
+	readonly repeatEnding: (type: "replied" | "parked" | "aborted") => Effect.Effect<{
+		readonly results: ReadonlyArray<string | null>
+		readonly events: ReadonlyArray<string>
+		readonly queued: ReadonlyArray<number>
+		readonly usage: unknown
+	}>
+	/** Runs a turn whose webhook is delivered as told; `settled` says whether it ended in two seconds. */
+	readonly runTurn: (turn: number, delivery: Delivery) => Effect.Effect<boolean>
+	readonly deliveries: () => Effect.Effect<Deliveries>
+	readonly repairDelivery: () => Effect.Effect<void>
+	readonly publishedWebhooks: () => Effect.Effect<ReadonlyArray<string>>
+}
+type Delivery = "succeeds" | "hangs" | "fails"
+export type Deliveries = {
+	readonly attempts: number
+	readonly webhooks: ReadonlyArray<string>
+	readonly traces: ReadonlyArray<string>
+	readonly pending: number
 }
 class OutboxWakeProbe extends Cloudflare.DurableObject<OutboxWakeProbe, ProbeShape>()(
 	"OutboxWakeProbe",
@@ -87,45 +127,256 @@ const probeLive = OutboxWakeProbe.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const tenants = yield* TenantClient
 			const { storage } = state.raw
-			const sql = wrapDurableObjectSql(storage)
+			const inner = wrapDurableObjectSql(storage)
+			let life: "uncut" | "armed" | "dead" = "uncut"
+			let delivery: Delivery = "succeeds"
+			let attempts = 0
+			const traces: Array<string> = []
+			const alive = () => {
+				if (life === "dead") {
+					throw new Error("The object was killed")
+				}
+				return storage
+			}
+			const sql: DoSql = {
+				exec: (query, ...bindings) => {
+					alive()
+					return inner.exec(query, ...bindings)
+				},
+				transaction: (run) => {
+					alive()
+					const result = inner.transaction(run)
+					if (life === "armed") {
+						queueMicrotask(() => {
+							life = "dead"
+						})
+					}
+					return result
+				},
+			}
 			const open = () =>
 				makeSessionObjectController({
 					sql,
 					tenants,
 					alarmPlatform: {
-						getAlarm: () => storage.getAlarm(),
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
+						getAlarm: () => alive().getAlarm(),
+						setAlarm: (at) => alive().setAlarm(at),
+						deleteAlarm: () => alive().deleteAlarm(),
+					},
+					waitUntil: (promise) => state.raw.waitUntil(promise),
+					harness: {
+						runTurn: ({ turn }) =>
+							Effect.succeed({
+								thinking: null,
+								text: `Answer ${turn}`,
+								input_tokens: 12,
+								output_tokens: 8,
+								stop_reason: { type: "end_turn" },
+							}),
+						interrupt: () => Effect.void,
+						storeRepositoryToken: () => Effect.void,
+						discardWorkspace: () => Effect.void,
+						eraseSession: () => Effect.void,
+					},
+					traces: {
+						sealTraceHeaders: () => Effect.succeed(null),
+						sendTrace: (_workspace, id) =>
+							Effect.sync(() => {
+								traces.push(id)
+								return 200
+							}),
+					},
+					webhookEvents: {
+						publish: ({ event_id, event_type }) =>
+							Effect.suspend(() => {
+								if (event_type !== "session.status_idled") {
+									return Effect.void
+								}
+								attempts += 1
+								if (delivery === "hangs") {
+									return Effect.never
+								}
+								if (delivery === "fails") {
+									return Effect.die(new Error("The delivery queue is down"))
+								}
+								sql.exec("INSERT INTO published (event_id) VALUES (?)", event_id)
+								return Effect.void
+							}),
 					},
 				})
-			return { open, storage }
+			const arm = () => {
+				life = "armed"
+			}
+			const published = () =>
+				sqlAll(inner, "SELECT event_id FROM published").map((row) => rowString(row, "event_id"))
+			const deliver = (next: Delivery) => {
+				delivery = next
+			}
+			// The store arms nothing, so only an ending can leave an alarm behind.
+			const startEnding = (name: string) => {
+				const controller = open()
+				controller.store.initSession({
+					sessionId: `sess_ending_${name}`,
+					tenantId: "ws_ending",
+					agentId: "agnt_ending",
+					agentVersion: 1,
+					environmentId: "env_ending",
+					harness: "pi",
+					model: "openai/gpt-5.4-mini",
+				})
+				controller.store.applyAction({ type: "start_turn", runId: "run_ending" })
+				controller.store.patchDetails({
+					open_model_request_id: "req_ending",
+					model_requests_started: 1,
+				})
+				return controller
+			}
+			return {
+				arm,
+				deliver,
+				inner,
+				open,
+				published,
+				startEnding,
+				storage,
+				tenants,
+				tried: () => ({ attempts, traces: [...traces] }),
+			}
 		}),
-		({ open, storage }) =>
-			Effect.succeed<ProbeShape & Cloudflare.DurableObjectShape>({
-				alarm: () => Effect.promise(() => open().fireAlarm()),
-				reconstruct: () =>
-					Effect.gen(function* () {
-						const initial = open()
-						yield* initial.init({
-							sessionId: "sess_early",
-							tenantId: "ws_early",
-							agentId: "agnt_early",
-							agentVersion: 1,
-							environmentId: "env_early",
-							harness: "pi",
-							model: "openai/gpt-5.4-mini",
-						})
-						yield* initial.applyAction({ type: "start_turn", runId: "run_early" })
+		({ arm, deliver, inner, open, published, startEnding, storage, tenants, tried }) =>
+			Effect.sync(() => {
+				inner.exec("CREATE TABLE IF NOT EXISTS published (event_id TEXT NOT NULL)")
+			}).pipe(
+				Effect.as<ProbeShape & Cloudflare.DurableObjectShape>({
+					alarm: () => Effect.promise(() => open().fireAlarm()),
+					reconstruct: () =>
+						Effect.gen(function* () {
+							const initial = open()
+							yield* initial.init({
+								sessionId: "sess_early",
+								tenantId: "ws_early",
+								agentId: "agnt_early",
+								agentVersion: 1,
+								environmentId: "env_early",
+								harness: "pi",
+								model: "openai/gpt-5.4-mini",
+							})
+							yield* initial.applyAction({ type: "start_turn", runId: "run_early" })
 
-						const now = yield* Clock.currentTimeMillis
-						return yield* Effect.promise(async () => {
-							const original = await storage.getAlarm()
-							await storage.deleteAlarm()
-							await open().resume(now)
-							return { original, restored: await storage.getAlarm() }
-						})
-					}),
-			}),
+							const now = yield* Clock.currentTimeMillis
+							return yield* Effect.promise(async () => {
+								const original = await storage.getAlarm()
+								await storage.deleteAlarm()
+								await open().resume(now)
+								return { original, restored: await storage.getAlarm() }
+							})
+						}),
+					cutEnding: (kind) =>
+						Effect.gen(function* () {
+							const controller = startEnding(kind)
+							const alarmBefore = yield* Effect.promise(() => storage.getAlarm())
+							arm()
+							const ending = yield* Effect.exit(
+								controller.endTurnSegment({
+									...ENDED_SEGMENT,
+									ending:
+										kind === "reply"
+											? REPLIED
+											: {
+													type: "failed",
+													error: { type: "api_error", message: "Failed." },
+													terminal: true,
+												},
+								}),
+							)
+							yield* Effect.promise(() => storage.sync())
+							return { alarmBefore, died: Exit.isFailure(ending) }
+						}),
+					repeatEnding: (type) =>
+						Effect.gen(function* () {
+							const controller = startEnding(type)
+							const { store } = controller
+							store.putToolConfirmation({
+								id: "confirmation",
+								turn: 1,
+								tool_use_id: "call_1",
+								tool_name: "deploy",
+								input_json: "{}",
+								kind: "confirmation",
+							})
+							const input = { ...ENDED_SEGMENT, ending: type === "replied" ? REPLIED : { type } }
+							const results: Array<string | null> = []
+							const queued: Array<number> = []
+							for (const attempt of [{ ...input, openRequestId: "req_other" }, input, input]) {
+								results.push((yield* controller.endTurnSegment(attempt))?.type ?? null)
+								queued.push(store.countPendingOutbox())
+							}
+							return {
+								results,
+								queued,
+								events: store.listEvents({ limit: 10 }).data.map((row) => row.type),
+								usage: decodeSessionExtendedContext(store.getDetails().system_context_json).usage,
+							}
+						}),
+					runTurn: (turn, next) =>
+						Effect.gen(function* () {
+							const controller = open()
+							const sessionId = SessionId.make(`sess_delivery_${next}`)
+							const workspaceId = WorkspaceId.make(`ws_delivery_${next}`)
+							deliver(next)
+							if (turn === 1) {
+								yield* tenants.forTenant(workspaceId).createExporter(
+									workspaceId,
+									"collector",
+									{
+										name: "Collector",
+										protocol: "otlp_http_json",
+										endpoint: "https://collector.example.test",
+										enabled: true,
+										sample_rate: 1,
+									},
+									"ciphertext",
+									1,
+								)
+								yield* controller.runnerOpenSession({
+									session_id: sessionId,
+									workspace_id: workspaceId,
+									agent_id: "agnt_delivery",
+									agent_version: 1,
+									environment_id: "env_delivery",
+									harness: "pi",
+									agent_default_model_spend_limit_micro_usd: null,
+									model: "openai/gpt-5.4-mini",
+									title: "Delivery",
+									metadata_json: "{}",
+									resources: [],
+									mcp_server_credentials: [],
+									machine_credentials: [],
+									vault_ids: [],
+								})
+							}
+							yield* controller.runnerSendUserMessage({
+								session_id: sessionId,
+								workspace_id: workspaceId,
+								text: `Message ${turn}`,
+							})
+							const { settled } = yield* controller.runnerWaitForTurnSettlement(
+								sessionId,
+								turn,
+								2000,
+							)
+							return settled
+						}),
+					deliveries: () =>
+						Effect.sync(() => ({
+							...tried(),
+							webhooks: published(),
+							pending: open().store.countPendingOutbox(),
+						})),
+					repairDelivery: () => Effect.sync(() => deliver("succeeds")),
+					publishedWebhooks: () => Effect.sync(published),
+				}),
+			),
 	),
 ).pipe(Layer.provide(TenantLocalRuntimeLive), Layer.provide(PlacedObjectHost))
 
@@ -385,6 +636,45 @@ export default OutboxCrashWorker.make(
 
 				if (url.pathname === "/early/reconstruct" && request.method === "POST") {
 					return HttpServerResponse.jsonUnsafe(yield* probes("early").reconstruct())
+				}
+				const kind = url.searchParams.get("kind") ?? ""
+				if (url.pathname === "/ending/cut" && (kind === "reply" || kind === "failure")) {
+					return HttpServerResponse.jsonUnsafe(yield* probes(`ending-${kind}`).cutEnding(kind))
+				}
+				if (url.pathname === "/ending/delivered") {
+					const listed = yield* tenants.forTenant("ws_ending").pageListingRows(
+						{
+							kind: "session",
+							workspace_id: "ws_ending",
+							include_archived: true,
+							agent_id: null,
+							statuses: ["terminated"],
+							order: "desc",
+						},
+						undefined,
+						10,
+					)
+					return HttpServerResponse.jsonUnsafe({
+						webhooks: yield* probes("ending-reply").publishedWebhooks(),
+						terminated: listed.map((row) => row.id),
+					})
+				}
+				if (
+					url.pathname === "/ending/repeat" &&
+					(kind === "replied" || kind === "parked" || kind === "aborted")
+				) {
+					return HttpServerResponse.jsonUnsafe(yield* probes(`repeat-${kind}`).repeatEnding(kind))
+				}
+				if (kind === "succeeds" || kind === "hangs" || kind === "fails") {
+					const probe = probes(`delivery-${kind}`)
+					if (url.pathname === "/delivery/turn") {
+						const turn = Number(url.searchParams.get("turn"))
+						return HttpServerResponse.jsonUnsafe(yield* probe.runTurn(turn, kind))
+					}
+					if (url.pathname === "/delivery/repair") {
+						yield* probe.repairDelivery()
+					}
+					return HttpServerResponse.jsonUnsafe(yield* probe.deliveries())
 				}
 				if (url.pathname === "/early/status") {
 					const rows = yield* tenants.forTenant("ws_early").pageListingRows(

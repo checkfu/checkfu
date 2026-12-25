@@ -63,6 +63,20 @@ describe("transcript view", () => {
 			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
 		])
 	})
+	it("names the person a message is from, and says You when it names no one", async () => {
+		const message = (seq: number, actor?: string): JsonSessionEvent => ({
+			id: `evt_${seq}`,
+			seq,
+			type: "user.message",
+			created_at: "2026-11-24T00:00:00.000Z",
+			processed_at: "2026-11-24T00:00:00.000Z",
+			content: [{ type: "text", text: `message ${seq}` }],
+			...(actor === undefined ? {} : { actor }),
+		})
+		const html = await renderTranscript([message(1, "user_42"), message(2), reply(3, false)])
+		const text = html.replaceAll(/<[^>]+>/gu, " ").replaceAll(/\s+/gu, " ")
+		expect(text).toContain("user_42 message 1 You message 2 Agent")
+	})
 	it("marks only the replies reported as incomplete", async () => {
 		const html = await renderTranscript([reply(1, false), reply(2, true)])
 		expect(html.match(/This reply is incomplete\./gu)).toHaveLength(1)

@@ -7,8 +7,8 @@ import { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 
 export const INLINE_WORK_BYTES = 1024 * 1024
 
-export const MAX_LEASE_WAIT = Duration.seconds(25)
-export const MAX_LEASE_CAPACITY = 16
+const MAX_LEASE_WAIT = Duration.seconds(25)
+const MAX_LEASE_CAPACITY = 16
 
 export const WorkItem = RunnerWorkItem
 export type WorkItem = typeof WorkItem.Type

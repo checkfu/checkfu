@@ -6902,7 +6902,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -7710,7 +7715,12 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 10000,
-																"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+																"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+															},
+															"when_full": {
+																"type": "string",
+																"enum": ["reject", "queue"],
+																"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 															}
 														},
 														"required": ["requests_per_minute", "max_running_sessions"],
@@ -8355,7 +8365,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -8974,7 +8989,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -9628,6 +9648,10 @@
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 10000
+											},
+											"when_full": {
+												"type": "string",
+												"enum": ["reject", "queue"]
 											}
 										},
 										"additionalProperties": false,
@@ -10268,7 +10292,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -10889,7 +10918,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -27115,6 +27149,12 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+										},
 										"handoff_tools": {
 											"type": "array",
 											"items": {
@@ -29161,6 +29201,12 @@
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 									},
+									"max_tool_calls_per_turn": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -30459,6 +30505,12 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"max_tool_calls_per_turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 1000,
+														"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 													},
 													"handoff_tools": {
 														"type": "array",
@@ -32177,6 +32229,12 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+										},
 										"handoff_tools": {
 											"type": "array",
 											"items": {
@@ -33864,6 +33922,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -35983,6 +36047,20 @@
 										],
 										"description": "Replacement limit of identical tool calls in a row. null turns it off."
 									},
+									"max_tool_calls_per_turn": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 1000,
+												"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Replacement limit of tool calls in a turn. null gives turns the usual limit again."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -37250,6 +37328,12 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"max_tool_calls_per_turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 1000,
+														"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 													},
 													"handoff_tools": {
 														"type": "array",
@@ -38962,6 +39046,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -41009,6 +41099,12 @@
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 									},
+									"max_tool_calls_per_turn": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -42226,6 +42322,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -43908,6 +44010,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -45705,6 +45813,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -47520,6 +47634,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -107647,7 +107767,7 @@
 									"admission": {
 										"type": "string",
 										"enum": ["reject", "queue"],
-										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 									},
 									"output_schema": {
 										"type": "object",
@@ -111907,6 +112027,12 @@
 										"minLength": 1,
 										"maxLength": 255,
 										"description": "Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session."
+									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 									},
 									"wait": {
 										"type": "boolean",
@@ -144314,7 +144440,7 @@
 														"admission": {
 															"type": "string",
 															"enum": ["reject", "queue"],
-															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 														},
 														"scheduled_for": {
 															"type": "string",
@@ -245710,6 +245836,20 @@
 									}
 								],
 								"description": "Replacement limit of identical tool calls in a row. null turns it off."
+							},
+							"max_tool_calls_per_turn": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement limit of tool calls in a turn. null gives turns the usual limit again."
 							},
 							"handoff_tools": {
 								"type": "array",

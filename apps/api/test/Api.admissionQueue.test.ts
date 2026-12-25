@@ -1,5 +1,5 @@
 import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -35,7 +35,12 @@ const Events = Schema.Struct({
 })
 
 type Reply = { readonly status: number; readonly body: unknown }
-type Call = (method: string, path: string, payload?: unknown) => Effect.Effect<Reply>
+type Call = (
+	method: string,
+	path: string,
+	payload?: unknown,
+	headers?: Readonly<Record<string, string>>,
+) => Effect.Effect<Reply>
 type Hosted = ReturnType<typeof makePiDurableTestLayer>
 
 const OUTPUT_SCHEMA = {
@@ -111,13 +116,13 @@ const inWorld = async (
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
 				yield* body(
-					(method, path, payload) =>
+					(method, path, payload, headers) =>
 						Effect.gen(function* () {
 							const res = yield* sendRequest(apiFetch, {
 								method,
 								path,
 								...(payload === undefined ? {} : { body: payload }),
-								headers: { ...AUTH_HEADERS },
+								headers: { ...AUTH_HEADERS, ...headers },
 							})
 							return { status: res.status, body: yield* Effect.promise(() => res.json()) }
 						}),
@@ -456,6 +461,48 @@ it(
 	},
 )
 
+it.each(["default", "created"] as const)(
+	"lets a message that does not say wait when the %s workspace queues, and still refuses one that asks for it",
+	{ timeout: 60_000 },
+	async (which) => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call, hosted) =>
+			Effect.gen(function* () {
+				const workspace =
+					which === "default"
+						? DEFAULT_WORKSPACE_ID
+						: idOf((yield* call("POST", "/v1/workspaces", { name: "Alpha" })).body)
+				const within: Call = (method, path, payload) =>
+					call(method, path, payload, { [WORKSPACE_HEADER]: workspace })
+				const limits = { max_running_sessions: 1, when_full: "queue" }
+				const set = yield* call("POST", `/v1/workspaces/${workspace}`, { limits })
+				expect(set).toMatchObject({ status: 200, body: { limits } })
+				const agent = idOf(
+					(yield* within("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })).body,
+				)
+				const environment_id = idOf((yield* within("POST", "/v1/environments", { name: "E" })).body)
+				const open = within("POST", "/v1/sessions", { agent, environment_id }).pipe(
+					Effect.map(({ body }) => idOf(body)),
+				)
+				const first = yield* open
+				const second = yield* open
+				const send = (session: string, body: ReturnType<typeof message>) =>
+					within("POST", `/v1/sessions/${session}/events`, { events: [body] })
+				yield* send(first, message("one"))
+				yield* waitFor(within, first, "running", 1)
+				expect(yield* send(second, message("two", "reject"))).toMatchObject(LIMITED)
+				expect((yield* send(second, message("two"))).status).toBe(200)
+				model.release("one")
+				yield* waitFor(within, first, "idle", 1)
+				yield* tick(hosted, [first, second])
+				yield* waitFor(within, second, "running", 1)
+				model.release("two")
+				yield* waitFor(within, second, "idle", 1)
+			}),
+		)
+	},
+)
+
 const Runs = Schema.Struct({
 	data: Schema.Array(
 		Schema.Struct({
@@ -552,6 +599,34 @@ it(
 					[2, "completed", "bob", false],
 				])
 				expect(model.asked).toEqual(["one", "a", "b"])
+			}),
+		)
+	},
+)
+
+it(
+	"is not settled while a message waits behind a turn whose message was taken back",
+	{ timeout: 60_000 },
+	async () => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* ask(call, first, "one")
+				yield* waitFor(call, first, "running", 1)
+				yield* ask(call, second, "a", "alice", { admission: "queue" })
+				const input = yield* waitingInput(call, second)
+				yield* ask(call, second, "b", "bob", { admission: "queue" })
+				yield* call("DELETE", `/v1/sessions/${second}/inputs/${input}`)
+				const queued = yield* runsOf(call, second)
+				const read = call("GET", `/v1/sessions/${second}`)
+				const behind = (yield* read).body
+				yield* call("DELETE", `/v1/sessions/${second}/inputs/${yield* waitingInput(call, second)}`)
+				const empty = (yield* read).body
+				model.releaseAll()
+				expect(queued).toEqual([[2, "queued", "bob", false]])
+				expect(behind).toMatchObject({ status: "idle", settled: false })
+				expect(empty).toMatchObject({ status: "idle", settled: true })
 			}),
 		)
 	},

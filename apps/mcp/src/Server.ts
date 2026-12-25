@@ -428,6 +428,7 @@ const makeCodeMode = (
 							body: {
 								input: args.input,
 								...(args.key === undefined ? {} : { key: args.key }),
+								...(args.actor === undefined ? {} : { actor: args.actor }),
 								...(args.timeout_ms === undefined ? {} : { timeout_ms: args.timeout_ms }),
 							},
 						},

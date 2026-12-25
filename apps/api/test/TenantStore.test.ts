@@ -38,9 +38,9 @@ import {
 	makeTenantStore,
 	parseTenantApiKey,
 	runTenantAlarmJobs,
-	sha256Hex,
 } from "../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../src/Usage/UsageStore.ts"
+import { sha256Hex } from "../src/Sha256Hex.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("TenantDO SQLite store", () => {
@@ -722,7 +722,7 @@ describe("TenantDO SQLite store", () => {
 		try {
 			applyMigrations(
 				sql,
-				TENANT_MIGRATIONS.filter(({ name }) => name !== "time_usage_by_day"),
+				TENANT_MIGRATIONS.filter(({ version }) => version < 69),
 			)
 			insert("machine", "before", today - DAY + 1000, 100)
 			insert("agent", "before", today - DAY + 2000, 1000)

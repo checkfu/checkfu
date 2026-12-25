@@ -657,8 +657,21 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		],
 	},
 	{
-		// Each day's machine and agent time, in rows whose model is empty. Triggers keep them, so rows an older release writes count too.
 		version: 67,
+		name: "agent_max_tool_calls_per_turn",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN max_tool_calls_per_turn INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN max_tool_calls_per_turn INTEGER",
+		],
+	},
+	{
+		version: 68,
+		name: "workspace_queue_when_full",
+		statements: ["ALTER TABLE workspaces ADD COLUMN queue_when_full INTEGER NOT NULL DEFAULT 0"],
+	},
+	{
+		// Each day's machine and agent time, in rows whose model is empty. Triggers keep them, so rows an older release writes count too.
+		version: 69,
 		name: "time_usage_by_day",
 		statements: [
 			"ALTER TABLE usage_day_totals ADD COLUMN machine_ms INTEGER NOT NULL DEFAULT 0",
