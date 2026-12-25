@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { RECOVERY_JOB_KIND } from "../src/Session/Session.do.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { forgottenReceipts } from "./helpers/ForgottenReceipts.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -121,8 +122,9 @@ const gatedModel = () => {
 const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
 	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionRunner>,
+	options?: Parameters<typeof makePiDurableTestLayer>[1],
 ): Promise<void> => {
-	const base = makePiDurableTestLayer(handler)
+	const base = makePiDurableTestLayer(handler, options)
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -448,6 +450,56 @@ it(
 					]),
 				})
 			}),
+		)
+	},
+)
+
+it.each(["just after it", "once its receipt is gone"] as const)(
+	"says that a repeated message was dropped from the queue, %s, and takes it under a new ID",
+	{ timeout: 60_000 },
+	async (when) => {
+		const model = gatedModel()
+		const { forget, wrapSessionClient } = forgottenReceipts()
+		await inWorld(
+			model.handler,
+			(call, hosted) =>
+				Effect.gen(function* () {
+					const [first = "", second = ""] = yield* setUp(call, 1, 2)
+					const send = (session: string, id: string) =>
+						call("POST", `/v1/sessions/${session}/events`, {
+							events: [{ id, ...message(id, "queue") }],
+						})
+					expect((yield* send(first, "one")).status).toBe(200)
+					yield* waitFor(call, first, "running", 1)
+					const queuedAt = yield* Clock.currentTimeMillis
+					expect((yield* send(second, "late")).status).toBe(200)
+					yield* Effect.promise(() =>
+						hosted.sessionClient
+							.controllerFor(second)
+							.fireAlarm(queuedAt + ADMISSION_WAIT_MS + 60_000),
+					)
+					if (when === "once its receipt is gone") {
+						forget()
+					}
+					expect(yield* send(second, "late")).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								code: "admission_timeout",
+								message:
+									"The message waited too long for a running slot and was dropped. Send it again as a new message.",
+							},
+						},
+					})
+					model.release("one")
+					yield* waitFor(call, first, "idle", 1)
+					yield* tick(hosted, [first])
+					model.release("again")
+					expect((yield* send(second, "again")).status).toBe(200)
+					yield* waitFor(call, second, "idle", 1)
+					expect(model.asked).toEqual(["one", "again"])
+				}).pipe(Effect.ensuring(Effect.sync(() => model.release("one")))),
+			{ wrapSessionClient },
 		)
 	},
 )
