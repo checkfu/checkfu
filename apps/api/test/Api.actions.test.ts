@@ -450,6 +450,17 @@ it("records an unreachable MCP server as a retrying session.error before each tu
 			const reported = first.findIndex((e) => e.type === "session.error")
 			expect(reported).toBeLessThan(first.findIndex((e) => e.type === "agent.message"))
 			expect(lastMessage(first)).toBe("echo first")
+			const warning = {
+				type: "mcp_connection_failed_error",
+				message: expect.any(String),
+				mcp_server_name: "offline",
+			}
+			const [run] = (yield* call("GET", `/v1/sessions/${id}/runs`)).body.data
+			expect(run).toMatchObject({ status: "completed", error: null, warning })
+			const { body: answer } = yield* call("POST", `/v1/agents/${agent.body.id}/message`, {
+				input: "hello",
+			})
+			expect(answer).toMatchObject({ status: "completed", error: null, warning })
 
 			expect((yield* send(call, id, [message("second")])).status).toBe(200)
 			const second = yield* until(

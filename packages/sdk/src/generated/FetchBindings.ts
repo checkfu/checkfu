@@ -7025,6 +7025,12 @@ export type JsonAgentMessageResource = {
 	readonly run_id: string
 	readonly status: JsonSessionRunStatus
 	readonly text: string | null
+	readonly error?: { readonly type: string; readonly message: string } | null
+	readonly warning?: {
+		readonly type: string
+		readonly message: string
+		readonly mcp_server_name?: string
+	} | null
 }
 export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
 export type JsonRollbackAgentBodyInput = { readonly version: number; readonly to_version: number }
@@ -14810,6 +14816,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
@@ -15604,6 +15615,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
@@ -17688,6 +17704,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
@@ -17738,6 +17759,11 @@ export interface PromiseOperationTypes {
 				readonly tool_call_count: number
 				readonly handed_off: boolean
 				readonly error: { readonly type: string; readonly message: string } | null
+				readonly warning?: {
+					readonly type: string
+					readonly message: string
+					readonly mcp_server_name?: string
+				} | null
 				readonly first_event_seq: number | null
 				readonly last_event_seq: number | null
 				readonly started_at: string | null
@@ -17778,6 +17804,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
