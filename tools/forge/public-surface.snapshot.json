@@ -285,6 +285,7 @@
 							"id",
 							"metadata",
 							"name",
+							"runner",
 							"runner_key",
 							"type",
 							"updated_at",
@@ -303,7 +304,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "925326276055300bd854d698a645ab2e10efd645fdd894bdae5730129546add0"
+						"schemaHash": "ff6514395d8af6906d5cae0e12d30804c1d0e73389e9ea0f1663610d5e67c19d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4953,7 +4954,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "7877b07a504fd4ea1f6932bc14cc4f2467c0f300ce7a804e0c4f016ccd8123cb"
+						"schemaHash": "55b3207d8ebf4dbf44ccdbd8ad0280becde42fd43b44149194ee9552c7d401e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5011,6 +5012,7 @@
 							"id",
 							"metadata",
 							"name",
+							"runner",
 							"runner_key",
 							"type",
 							"updated_at",
@@ -5029,7 +5031,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "925326276055300bd854d698a645ab2e10efd645fdd894bdae5730129546add0"
+						"schemaHash": "ff6514395d8af6906d5cae0e12d30804c1d0e73389e9ea0f1663610d5e67c19d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14224,6 +14226,7 @@
 							"id",
 							"metadata",
 							"name",
+							"runner",
 							"runner_key",
 							"type",
 							"updated_at",
@@ -14242,7 +14245,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "925326276055300bd854d698a645ab2e10efd645fdd894bdae5730129546add0"
+						"schemaHash": "ff6514395d8af6906d5cae0e12d30804c1d0e73389e9ea0f1663610d5e67c19d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14315,6 +14318,7 @@
 							"id",
 							"metadata",
 							"name",
+							"runner",
 							"runner_key",
 							"type",
 							"updated_at",
@@ -14333,7 +14337,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "925326276055300bd854d698a645ab2e10efd645fdd894bdae5730129546add0"
+						"schemaHash": "ff6514395d8af6906d5cae0e12d30804c1d0e73389e9ea0f1663610d5e67c19d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14405,6 +14409,7 @@
 							"id",
 							"metadata",
 							"name",
+							"runner",
 							"runner_key",
 							"type",
 							"updated_at",
@@ -14423,7 +14428,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "925326276055300bd854d698a645ab2e10efd645fdd894bdae5730129546add0"
+						"schemaHash": "ff6514395d8af6906d5cae0e12d30804c1d0e73389e9ea0f1663610d5e67c19d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14772,9 +14777,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["capacity", "runner_id", "wait_seconds"],
+					"fields": ["capacity", "mounts", "runner_id", "wait_seconds"],
 					"requiredFields": ["runner_id"],
-					"schemaHash": "4fa366065a19d62508b5b990ad223c70d2bcf46a8418bbf542c04c61c72c1e9b"
+					"schemaHash": "33da840c1c4ffd910a641b119a5e92d319148847c3a78b401b954f2139e41f15"
 				},
 				"responses": {
 					"200": {
@@ -25294,6 +25299,7 @@
 					"EnvironmentNetworking",
 					"EnvironmentNetworkingInput",
 					"EnvironmentPackages",
+					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
 					"EnvironmentServiceStatus",
@@ -25636,6 +25642,8 @@
 					"ResourceMetadataPatch",
 					"RetryStatus",
 					"RunModelSpendLimit",
+					"RunnerMount",
+					"RunnerMounts",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SDK_OPERATION_BINDINGS",
@@ -25940,6 +25948,7 @@
 					"EnvironmentMachine",
 					"EnvironmentNetworking",
 					"EnvironmentPackages",
+					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
 					"EnvironmentServiceStatus",
@@ -26086,6 +26095,8 @@
 					"RetryStatus",
 					"RunCreateParams",
 					"RunListParams",
+					"RunnerMount",
+					"RunnerMounts",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SdkOperationBinding",
@@ -26933,6 +26944,7 @@
 					"EnvironmentNetworking",
 					"EnvironmentNetworkingInput",
 					"EnvironmentPackages",
+					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
 					"EnvironmentServiceStatus",
@@ -27249,6 +27261,8 @@
 					"ResourceMetadataPatch",
 					"RetryStatus",
 					"RunModelSpendLimit",
+					"RunnerMount",
+					"RunnerMounts",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SESSION_AUTOMATION_MCP_SERVER",
@@ -27430,6 +27444,7 @@
 					"EnvironmentMachine",
 					"EnvironmentNetworking",
 					"EnvironmentPackages",
+					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
 					"EnvironmentServiceStatus",
@@ -27497,6 +27512,8 @@
 					"RequiresActionStopReason",
 					"ResourceMetadata",
 					"RetryStatus",
+					"RunnerMount",
+					"RunnerMounts",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SessionAgentOverrides",

@@ -3,7 +3,7 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
+import { RunnerMounts, RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 
 export const INLINE_WORK_BYTES = 1024 * 1024
 
@@ -29,6 +29,10 @@ export const Heartbeat = Schema.Struct({
 	expired: Schema.Array(Schema.String),
 })
 export type Heartbeat = typeof Heartbeat.Type
+
+/** The runner heard from last, and the folders it gives sessions. */
+export const ConnectedRunner = Schema.Struct({ mounts: RunnerMounts, seenAt: Schema.Finite })
+export type ConnectedRunner = typeof ConnectedRunner.Type
 
 export const ResultReceipt = Schema.Union([
 	Schema.TaggedStruct("accepted", { result: WorkResult }),
@@ -81,7 +85,9 @@ export interface WorkQueue {
 		runner: string,
 		capacity: number,
 		wait: Duration.Input,
+		mounts?: RunnerMounts,
 	) => Effect.Effect<ReadonlyArray<WorkItem>>
+	readonly runner: Effect.Effect<ConnectedRunner | null>
 	readonly heartbeat: (runner: string, leased: ReadonlyArray<string>) => Effect.Effect<Heartbeat>
 	readonly leased: (item: string) => Effect.Effect<WorkItem | null>
 	readonly result: (
@@ -103,6 +109,7 @@ export const makeWorkQueue = (
 		// A runner polls one lease at a time, so its newer poll means an older one still waiting was left by a runner
 		// that stopped: that one takes nothing, and ends empty when its wait runs out.
 		const polls = new Map<string, number>()
+		const mounts = new Map<string, RunnerMounts>()
 		const bindings = new Map<string, string>()
 		let wake = Deferred.makeUnsafe<void>()
 		const notify = () => {
@@ -145,6 +152,7 @@ export const makeWorkQueue = (
 				if (now - seen > ms(timings.runnerSilence)) {
 					runners.delete(runner)
 					polls.delete(runner)
+					mounts.delete(runner)
 					for (const [session, bound] of bindings) {
 						if (bound === runner) {
 							bindings.delete(session)
@@ -230,8 +238,14 @@ export const makeWorkQueue = (
 				)
 			})
 
-		const lease = (runner: string, capacity: number, wait: Duration.Input) =>
+		const lease = (
+			runner: string,
+			capacity: number,
+			wait: Duration.Input,
+			folders: RunnerMounts = [],
+		) =>
 			Effect.gen(function* () {
+				mounts.set(runner, folders)
 				const until =
 					(yield* now) + Math.min(ms(Duration.fromInputUnsafe(wait)), ms(MAX_LEASE_WAIT))
 				const limit = Math.max(1, Math.min(capacity, MAX_LEASE_CAPACITY))
@@ -309,5 +323,16 @@ export const makeWorkQueue = (
 				return entry?.state === "leased" ? entry.item : null
 			})
 
-		return { submit, lease, heartbeat, leased, result } satisfies WorkQueue
+		const runner = Effect.map(now, (at): ConnectedRunner | null => {
+			sweep(at)
+			let last: ConnectedRunner | null = null
+			for (const [id, seenAt] of runners) {
+				if (last === null || seenAt >= last.seenAt) {
+					last = { mounts: mounts.get(id) ?? [], seenAt }
+				}
+			}
+			return last
+		})
+
+		return { submit, lease, runner, heartbeat, leased, result } satisfies WorkQueue
 	})

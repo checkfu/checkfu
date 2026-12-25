@@ -74563,6 +74563,49 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -76049,6 +76092,49 @@
 														"allOf": [
 															{
 																"description": "Latest setup build, included when retrieving a cloud environment with setup."
+															}
+														]
+													},
+													"runner": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"mounts": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																					"description": "The folder is at /mnt/host/<name> in the machine"
+																				},
+																				"access": {
+																					"type": "string",
+																					"enum": ["read_write", "read_only"]
+																				}
+																			},
+																			"required": ["name", "access"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 8,
+																		"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+																	},
+																	"seen_at": {
+																		"type": "string"
+																	}
+																},
+																"required": ["mounts", "seen_at"],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														],
+														"allOf": [
+															{
+																"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 															}
 														]
 													},
@@ -77988,6 +78074,49 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -78956,6 +79085,49 @@
 											"allOf": [
 												{
 													"description": "Latest setup build, included when retrieving a cloud environment with setup."
+												}
+											]
+										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 												}
 											]
 										},
@@ -81389,6 +81561,49 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -82888,6 +83103,49 @@
 											"allOf": [
 												{
 													"description": "Latest setup build, included when retrieving a cloud environment with setup."
+												}
+											]
+										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 												}
 											]
 										},
@@ -227888,6 +228146,27 @@
 										"minimum": 0,
 										"maximum": 25,
 										"description": "Seconds to wait for work before answering with no items (default 25)"
+									},
+									"mounts": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"name": {
+													"type": "string",
+													"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+													"description": "The folder is at /mnt/host/<name> in the machine"
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write", "read_only"]
+												}
+											},
+											"required": ["name", "access"],
+											"additionalProperties": false
+										},
+										"maxItems": 8,
+										"description": "Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)"
 									}
 								},
 								"required": ["runner_id"],

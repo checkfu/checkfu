@@ -8919,6 +8919,8 @@ export type JsonDecisionsResponse = {
 	readonly model: string
 	readonly decisions: ReadonlyArray<JsonDecisionAnswer>
 }
+export type JsonMemoryAccess = "read_write" | "read_only"
+export type JsonRunnerMount = { readonly name: string; readonly access: JsonMemoryAccess }
 export type JsonEnvironmentType = "cloud" | "self_hosted"
 export type JsonEnvironmentNetworking =
 	| { readonly type: "unrestricted" }
@@ -9569,7 +9571,6 @@ export type JsonMachineCredential = {
 	readonly env: string | null
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
-export type JsonMemoryAccess = "read_write" | "read_only"
 export type JsonSessionFileStatus = "available" | "deleted"
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
 export type JsonSessionContextChanged = {
@@ -13205,6 +13206,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13235,6 +13240,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13282,6 +13291,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13325,6 +13338,10 @@ export interface PromiseOperationTypes {
 							readonly error_code: string
 							readonly log_tail: string
 					  }
+				readonly runner?: {
+					readonly mounts: ReadonlyArray<JsonRunnerMount>
+					readonly seen_at: string
+				} | null
 				readonly id: string
 				readonly type: "environment"
 				readonly version: number
@@ -13363,6 +13380,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -13393,6 +13414,10 @@ export interface PromiseOperationTypes {
 						readonly error_code: string
 						readonly log_tail: string
 				  }
+			readonly runner?: {
+				readonly mounts: ReadonlyArray<JsonRunnerMount>
+				readonly seen_at: string
+			} | null
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
