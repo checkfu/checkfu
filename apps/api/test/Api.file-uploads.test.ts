@@ -984,6 +984,43 @@ describe("Files API", () => {
 			}),
 		))
 
+	it("answers 503 to every step of an upload in parts while storage fails, and completes it after", () =>
+		withFiles(({ call, send, store }) =>
+			Effect.gen(function* () {
+				const data = bytesOf(100)
+				const start = () =>
+					send({
+						method: "POST",
+						path: "/v1/files/uploads",
+						body: { filename: "a.bin", size: data.byteLength },
+					})
+				const upload = yield* json<UploadBody>(yield* start())
+				const part = () =>
+					send({ method: "PUT", path: `/v1/files/${upload.id}/parts/1`, bytes: data })
+				const complete = () =>
+					send({
+						method: "POST",
+						path: `/v1/files/${upload.id}/complete`,
+						body: { sha256: sha256(data) },
+					})
+				const read = () => call("GET", `/v1/files/${upload.id}/upload`)
+
+				store.setFailing(true)
+				for (const step of [start, read, part, complete]) {
+					const refused = yield* step()
+					expect(refused.status).toBe(503)
+					expect((yield* json<ErrorBody>(refused)).error.message).toBe(
+						"File storage is unavailable. Retry the request.",
+					)
+				}
+				store.setFailing(false)
+				expect((yield* part()).status).toBe(200)
+				const done = yield* complete()
+				expect(done.status).toBe(201)
+				expect((yield* json<FileBody>(done)).sha256).toBe(sha256(data))
+			}),
+		))
+
 	it("releases R2 bytes and expires reservations when StoreFile aborts in beforeCommit, verify, or size mismatch", async () => {
 		const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
