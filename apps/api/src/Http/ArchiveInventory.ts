@@ -15,6 +15,12 @@ export type ArchiveResource =
 	| { readonly field: "agent_id"; readonly id: AgentId }
 	| { readonly field: "environment_id"; readonly id: EnvironmentId }
 
+export const rejectInUse = (automationId: string) =>
+	reject(409, `Automation ${automationId} still references this resource.`, {
+		code: ERROR_CODES.automationDependencyInUse,
+		automation_id: AutomationId.make(automationId),
+	})
+
 const graphReferencesResource = (graphJson: string, resource: ArchiveResource): boolean => {
 	const graph = Option.getOrNull(decodeGraph(graphJson))
 	if (graph === null) {
@@ -85,10 +91,7 @@ export const checkAutomationArchiveConflict = (
 			)
 			const conflictId = conflicts.find((id): id is string => id !== null)
 			if (conflictId !== undefined) {
-				return yield* reject(409, `Automation ${conflictId} still references this resource.`, {
-					code: ERROR_CODES.automationDependencyInUse,
-					automation_id: AutomationId.make(conflictId),
-				})
+				return yield* rejectInUse(conflictId)
 			}
 			if (rows.length < pageSize) {
 				break

@@ -45,7 +45,6 @@ import { keyedAgent } from "./KeyedAgent.ts"
 import type { AgentDraft, CreateAgentBody, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
 	AgentEffort,
-	AutomationId,
 	BROWSER_TOOL_NAMES,
 	ProviderCredentialId,
 	isWorkspaceModelAlias,
@@ -84,7 +83,7 @@ import {
 import { CheckfuApi } from "./Api.ts"
 import { LIST_MODELS, makeModelCheck } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
-import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
+import { checkAutomationArchiveConflict, rejectInUse } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
 import {
 	handled,
@@ -1562,14 +1561,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(409, "Agent version does not match.")
 					}
 					if (archived.status === "in_use") {
-						return yield* reject(
-							409,
-							`Automation ${archived.automation_id} still references this resource.`,
-							{
-								code: ERROR_CODES.automationDependencyInUse,
-								automation_id: AutomationId.make(archived.automation_id),
-							},
-						)
+						return yield* rejectInUse(archived.automation_id)
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")

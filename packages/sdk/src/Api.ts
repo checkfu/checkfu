@@ -8634,7 +8634,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.delete("delete", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			success: EnvironmentDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an environment")
 			.annotate(OpenApi.Description, "Delete an environment")
