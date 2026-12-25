@@ -60,6 +60,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			failInterruptedTurn: (fence) =>
 				call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
 			endTurnSegment: (input) => call("endTurnSegment", (s) => s.endTurnSegment(input)),
+			archive: () => call("archive", (s) => s.archive()),
 			applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
 			submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
 			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
@@ -219,6 +220,7 @@ export const makeSessionClientFromStores = (
 			endTurnSegment: (input) => Effect.sync(() => s().endTurnSegment(input)),
 			failInterruptedTurn: (fence) =>
 				Effect.sync(() => s().failRunningTurn(fence, "abandon_interrupted_turn") !== null),
+			archive: () => Effect.sync(() => s().archive()),
 			applyAction: (action) => Effect.sync(() => s().applyAction(action)),
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),

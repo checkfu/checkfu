@@ -235,10 +235,22 @@ export const mapAssistantMessageToOutcome = (
 	}
 }
 
+const withKeyOrigin = (message: string, savedCredential: string | null | undefined): string => {
+	if (savedCredential === undefined) {
+		return message
+	}
+	const origin =
+		savedCredential === null
+			? "The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace."
+			: `The request used the saved provider credential ${savedCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${savedCredential}.`
+	return `${message}${/[.!?]$/.test(message) ? "" : "."} ${origin}`
+}
+
 /** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. */
 export const mapUnansweredToError = (
 	reason: string | undefined,
 	failed?: AssistantMessage,
+	savedCredential?: (provider: string) => string | null | undefined,
 ): TurnFailed => {
 	if (reason === "no_model") {
 		return {
@@ -253,7 +265,10 @@ export const mapUnansweredToError = (
 	return {
 		_tag: "TurnFailed",
 		error_type: failure?.error_type ?? "model_request_failed_error",
-		message: failure?.message ?? PROVIDER_FAILURE_MESSAGE,
+		message:
+			failure?.error_type === "model_authentication_error" && failed !== undefined
+				? withKeyOrigin(failure.message, savedCredential?.(failed.provider))
+				: (failure?.message ?? PROVIDER_FAILURE_MESSAGE),
 		terminal: false,
 	}
 }

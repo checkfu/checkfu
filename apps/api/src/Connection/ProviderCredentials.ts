@@ -345,14 +345,12 @@ export const makeProviderCredentials = (
 		id: ProviderCredentialId,
 		provider: string,
 	): CatalogProvider | undefined => {
-		const stored = Option.getOrUndefined(
-			decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
-		)
-		return stored === undefined
+		const definition = storedDefinition(id)
+		return definition === undefined
 			? undefined
-			: stored.definition === null
+			: definition === null
 				? CATALOG_PROVIDERS.get(provider)
-				: deriveStoredProvider(provider, stored.definition)
+				: deriveStoredProvider(provider, definition)
 	}
 
 	const checkReplacementKey = async (
@@ -453,10 +451,6 @@ export const makeProviderCredentials = (
 
 	return {
 		get,
-		/** Checks a key before it is saved for a new credential, reading a saved provider's models. */
-		checkNewKey: checkKey,
-		/** Checks a key that would replace a saved credential's key, reading its models again. */
-		checkReplacementKey,
 		create,
 		update,
 		/** Saves a new credential unless its provider refuses the key, with the models its list returned. */

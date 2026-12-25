@@ -36,6 +36,7 @@ const sessionWithMemory = async (sessionId: string) => {
 		/** Whether the next look at the memory folder never answers. */
 		hangs: false,
 		up: true,
+		opened: 0,
 		/** Another number is another machine: calls to the one before it fail. */
 		incarnation: 1,
 		/** What each command does, by its text. */
@@ -93,6 +94,7 @@ const sessionWithMemory = async (sessionId: string) => {
 		open: () =>
 			Effect.sync((): Sandbox => {
 				const { incarnation } = machine
+				machine.opened += 1
 				return {
 					incarnation: String(incarnation),
 					exec: (command, options) =>
@@ -111,6 +113,7 @@ const sessionWithMemory = async (sessionId: string) => {
 				machine.up = false
 				folder.clear()
 			}),
+		gone: (_, incarnation) => Effect.sync(() => incarnation !== String(machine.incarnation)),
 	}
 	const write = (path: string, content: string, admitted: boolean): MemoryOutcome => {
 		if (busy.changes > 0) {
@@ -333,6 +336,26 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		}
 		expect(said.filter((text) => text.includes("went with it"))).toHaveLength(1)
 		expect(said.join("\n")).not.toContain("could not be read")
+	})
+
+	it("start no machine to be saved from one that is gone, and the next command says so", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		using session = await sessionWithMemory("sess_memory_gone")
+		await session.bash("true")
+		session.machine.incarnation = 2
+		session.folder.clear()
+		await session.restart()
+		const { opened } = session.machine
+		await session.nextCheck()
+		await session.nextCheck()
+		expect(session.machine.opened).toBe(opened)
+		const said: Array<string> = []
+		for (let command = 0; command < 3; command += 1) {
+			said.push(JSON.stringify((await session.bash("true")).content))
+		}
+		expect(said[0]).toContain("The session's machine was replaced.")
+		expect(said.filter((text) => text.includes("went with it"))).toHaveLength(1)
+		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
 
 	it("are refreshed by the second command when they can never be read", async () => {

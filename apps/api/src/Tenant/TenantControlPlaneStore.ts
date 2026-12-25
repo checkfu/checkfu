@@ -10,6 +10,7 @@ import { WorkspaceModel } from "@checkfu/sdk/WorkspaceModel"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
+	containsText,
 	rowNullableNumber,
 	rowNullableString,
 	rowNumber,
@@ -279,12 +280,12 @@ export type TenantWorkspaceBudgetPage = {
 /** Outcome of creating, updating, or archiving a workspace budget. */
 export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
-	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
+	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" }
 
 /** Outcome of creating a workspace budget; `created` is false when the same key made it before. */
 export type TenantBudgetCreateResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord; readonly created: boolean }
-	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
+	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" }
 
 /** Operational status of a workspace webhook endpoint. */
 type TenantWebhookStatus =
@@ -373,8 +374,6 @@ export type TenantWebhookRotateResult =
 
 const normalizeSearchKey = (text: string): string =>
 	text.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
-
-const escapeLike = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
 
 const formatPositionCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
 
@@ -1067,8 +1066,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		]
 		const bindings: Array<SqlBinding> = []
 		if (options?.name_contains !== undefined && options.name_contains.length > 0) {
-			clauses.push("name_search LIKE ? ESCAPE '!'")
-			bindings.push(escapeLike(normalizeSearchKey(options.name_contains)))
+			clauses.push(containsText("name_search"))
+			bindings.push(normalizeSearchKey(options.name_contains))
 		}
 		if (cur !== null) {
 			const op = order === "asc" ? ">" : "<"
@@ -1390,16 +1389,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			if (getWorkspaceBudget(input.id) !== null) {
 				return { ok: false as const, error: "already_exists" as const }
 			}
-			if (input.hard_limit < 1 || input.soft_limit < 0 || input.soft_limit > input.hard_limit) {
-				return { ok: false as const, error: "invalid" as const }
-			}
-			const validScope =
-				input.scope_kind === "workspace"
-					? input.scope_resource_id === ""
-					: input.scope_resource_id !== ""
-			if (!validScope) {
-				return { ok: false as const, error: "invalid" as const }
-			}
 			const ts = input.now_ms ?? now()
 			const periodOrder = computeCalendarPeriodOrder(input.period_key)
 			const startingSpent =
@@ -1478,9 +1467,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			if (existing.status === "archived") {
 				return { ok: false as const, error: "archived" as const }
-			}
-			if (input.hard_limit < 1 || input.soft_limit < 0 || input.soft_limit > input.hard_limit) {
-				return { ok: false as const, error: "invalid" as const }
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(

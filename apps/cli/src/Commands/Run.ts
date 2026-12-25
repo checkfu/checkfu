@@ -255,7 +255,7 @@ const executeRun = (
 	const failed = (error: Parameters<typeof formatClientError>[0]) => {
 		const failure = formatClientError(error)
 		return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError"
-			? networkFailure(`${failure.message}. ${advice}`)
+			? networkFailure(`${failure.message} ${advice}`)
 			: failure
 	}
 	return Effect.gen(function* () {
