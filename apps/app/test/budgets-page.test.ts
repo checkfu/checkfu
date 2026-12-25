@@ -7,7 +7,17 @@ import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { BUDGET_METRICS, editBudgetLimit, parseBudgetLimit } from "../src/budget-format.ts"
 import { Budgets } from "../src/pages/Budgets.ts"
-import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
+import {
+	choose,
+	click,
+	mountRoute,
+	mountView,
+	press,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -44,11 +54,19 @@ const agents = {
 	next_page: null,
 }
 
+interface Reply {
+	readonly status?: number
+	readonly body: unknown
+}
+
 const serve = (
 	budgets: ReadonlyArray<Budget>,
-	write: (path: string, body: unknown) => { readonly status?: number; readonly body: unknown },
+	write: (path: string, body: unknown) => Reply | Promise<Reply>,
 ) =>
 	stubApi(({ method, path, body }) => {
+		if (path.startsWith("/auth/session")) {
+			return { body: {} }
+		}
 		if (method === "GET" && path.startsWith("/v1/budgets?")) {
 			return { body: { data: budgets, next_page: null } }
 		}
@@ -65,6 +83,11 @@ const open = () =>
 	mountView("/budgets", (container) =>
 		BrowserHost.mountEffect(Budgets, Effect.succeed({}), container),
 	)
+const openInDashboard = async () => {
+	const page = await mountRoute("/budgets")
+	await page.findByRole("table", { name: "Budgets" }, { timeout: 15_000 })
+	return page
+}
 const writes = (sent: ReturnType<typeof stubApi>) =>
 	sent.filter(({ method }) => method === "POST").map(({ path, body }) => ({ path, body }))
 
@@ -282,22 +305,42 @@ it("pauses a budget at once, archives it only after a confirmation, and returns 
 		)
 		return { body: budget("bdg_all", "Everything") }
 	})
-	const page = await open()
-	await click(await page.findByRole("button", { name: "Pause Everything" }))
+	const page = await openInDashboard()
+	await press(await page.findByRole("button", { name: "Pause Everything" }))
 	const resume = await page.findByRole("button", { name: "Resume Everything" })
 	await waitFor(() => expect(document.activeElement).toBe(resume))
-	await click(page.getByRole("button", { name: "Archive Everything" }))
+	await press(page.getByRole("button", { name: "Archive Everything" }))
 	expect(page.getByText(/Archiving is permanent/u)).toBeTruthy()
 	expect(writes(sent).map(({ path }) => path)).toEqual(["/v1/budgets/bdg_all/pause"])
-	await click(page.getByRole("button", { name: "Archive budget" }))
+	await press(page.getByRole("button", { name: "Archive budget" }))
 	await waitFor(() => expect(page.queryByText(/Archiving is permanent/u)).toBeNull())
 	expect(writes(sent).map(({ path }) => path)).toEqual([
 		"/v1/budgets/bdg_all/pause",
 		"/v1/budgets/bdg_all/archive",
 	])
-	await waitFor(() =>
-		expect(document.activeElement).toBe(page.getByRole("button", { name: "Create budget" })),
-	)
+	await waitFor(() => {
+		expect(document.activeElement?.closest("#dashboard-main")).toBeTruthy()
+		expect(document.activeElement?.tagName).not.toBe("BUTTON")
+	})
+})
+
+it("leaves the focus where the person went while a budget was paused", async () => {
+	let answer = () => {}
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve
+	})
+	serve([budget("bdg_all", "Everything")], async () => {
+		await answered
+		return { status: 503, body: { error: { type: "api_error", message: "Try later" } } }
+	})
+	const page = await openInDashboard()
+	await press(await page.findByRole("button", { name: "Pause Everything" }))
+	const runs = page.getByRole("link", { name: "Runs" })
+	runs.focus()
+	answer()
+	await page.findByText("Try later")
+	await settle()
+	expect(document.activeElement).toBe(runs)
 })
 
 it("asks before it resumes a budget that stops requests at once", async () => {
@@ -310,17 +353,21 @@ it("asks before it resumes a budget that stops requests at once", async () => {
 		],
 		() => ({ body: budget("bdg_stop", "Stops") }),
 	)
-	const page = await open()
+	const page = await openInDashboard()
 	const resume = await page.findByRole("button", { name: "Resume Stops" })
-	await click(resume)
+	await press(resume)
 	expect(page.getByText(/new model requests stop at once/u)).toBeTruthy()
-	await click(page.getByRole("button", { name: "Cancel" }))
+	await press(page.getByRole("button", { name: "Cancel" }))
 	await waitFor(() => expect(document.activeElement).toBe(resume))
 	expect(writes(sent)).toEqual([])
 
-	await click(resume)
-	await click(page.getByRole("button", { name: "Resume and stop requests" }))
+	await press(resume)
+	await waitFor(() =>
+		expect(document.activeElement).toBe(page.getByRole("button", { name: "Cancel" })),
+	)
+	await press(page.getByRole("button", { name: "Resume and stop requests" }))
 	await waitFor(() => expect(page.queryByText(/new model requests stop at once/u)).toBeNull())
+	await waitFor(() => expect(document.activeElement).toBe(resume))
 	await click(page.getByRole("button", { name: "Resume Alerts" }))
 	const room = page.getByRole<HTMLButtonElement>("button", { name: "Resume Has room" })
 	await waitFor(() => expect(room.disabled).toBe(false))

@@ -77,6 +77,14 @@ export const SessionVersionFilter = Html.component({
 				version === current ? `Version ${version} (current)` : `Version ${version}`
 			const versions = valueOf(h.queries.versions)
 			const options = versions?.items.map(({ version }) => version) ?? []
+			const unlisted =
+				current === undefined ||
+				versions === undefined ||
+				current === selected ||
+				options.includes(current)
+					? null
+					: h.option.attr("value", String(current)).attr("disabled", "").children(nameOf(current))
+			const newer = current !== undefined && current > (options[0] ?? 0)
 			const more = versions?.more
 			const error = errorOf(h.queries.versions)
 			return h.div.attrs(sx(styles.root)).children(
@@ -97,12 +105,14 @@ export const SessionVersionFilter = Html.component({
 								selected === undefined || options.includes(selected)
 									? null
 									: h.option.attr("value", String(selected)).children(nameOf(selected)),
+								newer ? unlisted : null,
 								options.map((version) =>
 									h.option
 										.key(String(version))
 										.attr("value", String(version))
 										.children(nameOf(version)),
 								),
+								newer ? null : unlisted,
 							),
 					],
 				),

@@ -142,7 +142,7 @@ export const SessionVersionMove = Html.component({
 												.disabled(chosen === null || chosen === version)
 												.children(pending ? "Moving session…" : "Use from the next turn"),
 										),
-									available
+									available || error !== null
 										? null
 										: h.p
 												.attrs(sx(ui.hint))

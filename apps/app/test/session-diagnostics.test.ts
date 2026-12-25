@@ -3,12 +3,13 @@ import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { keepFocus } from "../src/effect-ui/KeepFocus.ts"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { SessionTurnInspector } from "../src/pages/SessionTurnInspector.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf } from "../src/session-model-requests.ts"
 import { toolElapsedOf, turnElapsedOf } from "../src/session-timing.ts"
-import { button, choose, mountView, stubApi } from "./native-dom.ts"
+import { button, choose, mountView, press, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -460,20 +461,63 @@ it("moves an idle session to another version of its agent, and shows what left i
 		expect(view.queryByText(/Moved to version 3/u)).toBeNull()
 		button(container, "Use from the next turn").click()
 		const reason = await view.findByText(refusal)
-		await waitFor(() => expect(document.activeElement?.contains(reason)).toBe(true))
-		expect(document.activeElement).not.toBe(document.body)
+		await waitFor(() => expect(document.activeElement?.textContent).toBe(reason.textContent))
 		expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
 			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 3 } },
 			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 1 } },
 		])
 
 		setProps({ session: moved, canChange: false })
-		await view.findByText("Finish the current turn before changing the agent version.")
-		expect(versions.closest("fieldset")?.disabled).toBe(true)
+		await waitFor(() => expect(versions.closest("fieldset")?.disabled).toBe(true))
 		expect(view.getByText(refusal)).toBeDefined()
+		expect(view.queryByText(/^Finish the current turn before changing the agent/u)).toBeNull()
 
 		setProps({ session: moved, canChange: true })
 		await waitFor(() => expect(view.queryByText(refusal)).toBeNull())
+		setProps({ session: moved, canChange: false })
+		await view.findByText("Finish the current turn before changing the agent version.")
+	})
+})
+
+it("gives the focus back to the button when the turn that refused a move ends", async () => {
+	const refusal = "A turn is running."
+	stubApi(({ path, method }) =>
+		path.includes("/versions")
+			? {
+					body: {
+						data: [3, 2].map((version) => ({ version, updated_at: at })),
+						next_page: null,
+					},
+				}
+			: path.includes("/events")
+				? { body: { data: [], next_page: null } }
+				: method === "POST"
+					? { status: 409, body: { error: { type: "conflict_error", message: refusal } } }
+					: { body: session },
+	)
+	await withDiagnostics({ session, canChange: true }, async (container, setProps) => {
+		const { stop } = keepFocus(container)
+		try {
+			const view = within(container)
+			view.getByText("Change agent version").click()
+			await view.findByRole("option", { name: "Version 3" })
+			await choose(view.getByLabelText<HTMLSelectElement>("Agent version"), "3")
+			const move = button(container, "Use from the next turn")
+			const pressed = press(move)
+			// A browser drops the focus of a button that its fieldset disables; happy-dom keeps it.
+			await waitFor(() => expect(move.closest("fieldset")?.disabled).toBe(true))
+			move.blur()
+			await pressed
+			const reason = await view.findByText(refusal)
+			await waitFor(() => expect(document.activeElement?.textContent).toBe(reason.textContent))
+			setProps({ session, canChange: false })
+			await waitFor(() => expect(move.closest("fieldset")?.disabled).toBe(true))
+			setProps({ session, canChange: true })
+			await waitFor(() => expect(view.queryByText(refusal)).toBeNull())
+			await waitFor(() => expect(document.activeElement).toBe(move))
+		} finally {
+			stop()
+		}
 	})
 })
 
@@ -501,6 +545,11 @@ it("drops the note of a move once the session is on another version", async () =
 		setProps({ session: onVersion(1), canChange: true })
 		await view.findByRole("option", { name: "Version 1 (current)" })
 		expect(view.queryByText(/Moved to version/u)).toBeNull()
+		setProps({ session: onVersion(4), canChange: true })
+		const newer = await view.findByRole<HTMLOptionElement>("option", {
+			name: "Version 4 (current)",
+		})
+		expect(newer.disabled).toBe(true)
 	})
 })
 
