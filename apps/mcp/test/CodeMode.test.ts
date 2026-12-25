@@ -81,6 +81,61 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(await endpoint("agents_archiveAgent")).not.toHaveProperty("idempotencyKey")
 	})
 
+	it("says which query parameters and body each endpoint takes", async () => {
+		const endpoint = async (name: string) => {
+			const { result } = await callServedTool("search", { query: name, limit: 1 })
+			return (result.structuredContent as { endpoints: Array<{ query?: string; body?: string }> })
+				.endpoints[0]
+		}
+		expect((await endpoint("agents_listAgents"))?.query).toMatch(
+			/^\{ .*limit\?: string, order\?: "asc" \| "desc"/u,
+		)
+		expect((await endpoint("sessions_getWorkspaceFile"))?.query).toBe(
+			"{ path: string, at_commit?: string }",
+		)
+		const agent = await endpoint("agents_createAgent")
+		expect(agent).not.toHaveProperty("query")
+		expect(agent?.body).toMatch(/^\{ name: string, .*system\?: string \| null/u)
+		expect(await endpoint("agents_archiveAgent")).not.toHaveProperty("body")
+	})
+
+	it("cuts a long body short in a list and shows it whole when searched by name", async () => {
+		const body = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 25 })
+			const { endpoints } = result.structuredContent as {
+				endpoints: Array<{ name: string; body?: string }>
+			}
+			return endpoints.find(({ name }) => name === "automations_createAutomation")?.body ?? ""
+		}
+		const listed = await body("create automation")
+		expect(listed.length).toBeLessThanOrEqual(2000)
+		expect(listed).toMatch(/^\{ name: string, .*\{\.\.\.\}.* \}$/u)
+		const whole = await body("automations_createAutomation")
+		expect(whole).not.toContain("{...}")
+		expect(whole).toContain('type: "agent"')
+	})
+
+	it("finds endpoints under a prefix that names a resource or leaves out /v1", async () => {
+		const names = async (path_prefix: string) => {
+			const { result } = await callServedTool("search", { path_prefix, limit: 25 })
+			return (
+				result.structuredContent as { readonly endpoints: ReadonlyArray<{ readonly name: string }> }
+			).endpoints.map(({ name }) => name)
+		}
+		const versions = await names("/v1/agents/{agent_id}/versions")
+		expect(versions).toEqual(["agents_listVersions"])
+		expect(await names("/v1/agents/agent_1/versions")).toEqual(versions)
+		expect(await names("agents/agent_1/versions/")).toEqual(versions)
+		expect(await names("v1/agents")).toEqual(await names("/v1/agents"))
+		expect(await names("/v1/zzznoentry")).toEqual([])
+	})
+
+	it("says to remove a slash at the end of a path", () => {
+		expect(() => normalizeApiPath("/v1/agents/")).toThrow(
+			'Remove the slash at the end of "/v1/agents/".',
+		)
+	})
+
 	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", async () => {
 		const { result } = await callServedTool("search", {
 			query: "session",

@@ -18,7 +18,7 @@ import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
 import { withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
-import { liveWebhook, remoteBody } from "../Project/Resources.ts"
+import { automationDependencyIds, liveWebhook, remoteBody } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, fileType } from "../Project/Source.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
@@ -150,9 +150,27 @@ const stepWithReferences = (
 	step: Schema.JsonObject,
 	files: ReadonlyMap<string, Exported>,
 ): Schema.JsonObject => {
-	const action = step["do"]
+	const { do: action, branches } = step
+	const child = (value: Schema.JsonObject) =>
+		withField(value, "automation_id", idReference(value["automation_id"], files))
 	switch (step["type"]) {
+		case "run":
+			return child(step)
+		case "parallel":
+			return isJsonObject(branches)
+				? withField(
+						step,
+						"branches",
+						Object.fromEntries(
+							Object.entries(branches).map(([name, branch]) => [
+								name,
+								isJsonObject(branch) ? child(branch) : branch,
+							]),
+						),
+					)
+				: step
 		case "agent":
+		case "batch":
 			return withField(step, "agent", agentReference(step["agent"], files))
 		case "memory":
 			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
@@ -333,13 +351,35 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				resources.push({ file, kind, resource })
 			}
 		}
+		const uses = new Map<string, ReadonlyArray<string>>(
+			resources.flatMap(({ resource }) =>
+				resource.type === "automation"
+					? [[resource.id, automationDependencyIds(resource)] as const]
+					: [],
+			),
+		)
+		// apply creates a named file first, so automations that start each other keep their IDs.
+		const filesFor = (id: string) => {
+			const circular = (uses.get(id) ?? []).filter((used) => {
+				const reached = new Set([used])
+				for (const from of reached) {
+					for (const next of uses.get(from) ?? []) {
+						reached.add(next)
+					}
+				}
+				return reached.has(id)
+			})
+			return circular.length === 0
+				? files
+				: new Map([...files].filter(([other]) => !circular.includes(other)))
+		}
 		const planned = resources.map(({ file, kind, resource }): PlannedFile => {
 			const { body } = remoteBody(resource)
 			const document: Schema.JsonObject = Object.fromEntries([
 				["type", kind],
 				...Object.entries(toJsonObject(body)),
 			])
-			const contents = stringify(withFileReferences(kind, document, files))
+			const contents = stringify(withFileReferences(kind, document, filesFor(resource.id)))
 			return { file, contents, entry: { kind, id: resource.id, hash: hashOf(resource) } }
 		})
 		if (named.includes("channels")) {

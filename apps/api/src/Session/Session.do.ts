@@ -1706,6 +1706,8 @@ export const makeSessionObjectController = (
 				) {
 					return
 				}
+				// The calls below reach a harness that may not answer; what the session has yet to report goes first.
+				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
 			[RECOVERY_JOB_KIND]: async () => {
@@ -1856,6 +1858,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
+		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2621,6 +2624,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
+					getSettledSpend: controller.getSettledSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,

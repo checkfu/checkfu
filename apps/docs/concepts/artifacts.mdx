@@ -44,7 +44,7 @@ Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `
 ## Versions and downloads
 
 - **List versions**: `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`) returns versions newest first with `file_count`, `total_bytes`, and `made_from`.
-- **Download files**: Fetch one file as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream its raw bytes with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
+- **Download files**: Fetch one file of up to 1 MiB as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream the raw bytes of a file of any size with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
 
 ## Share a file of a version
 

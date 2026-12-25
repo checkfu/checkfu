@@ -29,7 +29,7 @@ console.log(webhook.id, webhook.signing_secret)
 ```sh CLI
 checkfu webhooks create \
   --url https://hooks.example.com/checkfu \
-  --event-types session.status_idled --event-types automation_run.failed
+  --event-types '["session.status_idled","automation_run.failed"]'
 ```
 
 </CodeGroup>
@@ -70,6 +70,7 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **Session**          | `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`, `session.forked`, `workspace.checkpoint`, `workspace.restored` |
 | **Automation**       | `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`                                                                 |
 | **Automation run**   | `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled`                 |
+| **Eval run**         | `eval_run.completed`                                                                                                                                                          |
 | **Inbound channel**  | `inbound_channel.delivery_failed` (includes `reason` and optional `conversation_id`)                                                                                          |
 | **Artifact**         | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                                                                                              |
 | **Agent**            | `agent.created`, `agent.updated`, `agent.archived`                                                                                                                            |
@@ -81,7 +82,7 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **Budget**           | `budget.threshold_reached`, `budget.exceeded`                                                                                                                                 |
 | **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                                           |
 
-Payloads carry the event ID, timestamp, resource type, resource ID, and parent ID (`automation_id`, `vault_id`) — fetch the resource from the API for full state:
+Payloads carry the event ID, timestamp, event type, resource ID, a parent ID where there is one (`automation_id`, `vault_id`), and the few event-specific fields named above. Fetch the resource from the API for full state:
 
 ```json
 {
@@ -104,7 +105,7 @@ flowchart LR
   Retry -->|"24h sustained failure"| FailOff["Disabled automatically\n(disabled_sustained_failure)"]
 ```
 
-Completed deliveries are retained for 14 days (up to 500 per Webhook). Test or redeliver anytime:
+Completed deliveries are kept for 14 days: the latest 500 delivered or skipped and the latest 500 failed, per Webhook. Test or redeliver while the Webhook is active; a paused or disabled one answers `409`. `WEBHOOK_ID` is the `id` from the create response, and `DELIVERY_ID` is an `id` from the deliveries list:
 
 ```sh
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"
@@ -114,7 +115,7 @@ checkfu webhooks:deliveries redeliver --webhook-id "$WEBHOOK_ID" --delivery-id "
 
 ### Recover from a redirect
 
-`3xx` responses are never followed and disable the endpoint (`disabled_redirect`). Update the destination to its final non-redirecting HTTPS URL, resume deliveries, and confirm with a test delivery (`checkfu webhooks test`). Use `webhooks:deliveries redeliver` to replay missed events.
+`3xx` responses are never followed and disable the endpoint (`disabled_redirect`). Update the destination to its final non-redirecting HTTPS URL, resume deliveries, and confirm with a test delivery (`checkfu webhooks test`). Use `checkfu webhooks:deliveries redeliver` to send a failed delivery again. Events that happened while the endpoint was disabled were not queued for it, so read those resources from the API.
 
 ## Rotate the signing secret
 
