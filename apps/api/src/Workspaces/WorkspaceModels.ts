@@ -3,12 +3,20 @@ import { WORKSPACE_FAST_MODEL, isWorkspaceModelAlias } from "@checkfu/sdk/Schema
 import type { WorkspaceModel, WorkspaceModelAlias } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import type { TenantWorkspaceRecord } from "../Tenant/TenantControlPlaneStore.ts"
 
 const settingOf = (alias: WorkspaceModelAlias) =>
 	alias === WORKSPACE_FAST_MODEL ? "default_fast_model" : "default_model"
 
 export const unsetWorkspaceModelMessage = (alias: WorkspaceModelAlias) =>
 	`The agent runs on "${alias}", and this workspace has no ${settingOf(alias)}. Set it with POST /v1/workspaces/{workspace_id}.`
+
+/** The model a workspace names for an agent that runs on it; undefined for any other agent, or when it names none. */
+export const workspaceModelIn = (
+	workspace: Pick<TenantWorkspaceRecord, "default_model" | "default_fast_model"> | null,
+	modelId: string,
+): WorkspaceModel | undefined =>
+	isWorkspaceModelAlias(modelId) ? (workspace?.[settingOf(modelId)] ?? undefined) : undefined
 
 /** The model the workspace names now, for an agent that runs on it; undefined for any other agent, or when the workspace names none. */
 export const workspaceModelFor = (
@@ -17,9 +25,8 @@ export const workspaceModelFor = (
 	modelId: string,
 ): Effect.Effect<WorkspaceModel | undefined> =>
 	isWorkspaceModelAlias(modelId)
-		? Effect.map(
-				tenants.directory.getWorkspace(workspaceId),
-				(workspace) => workspace?.[settingOf(modelId)] ?? undefined,
+		? Effect.map(tenants.directory.getWorkspace(workspaceId), (workspace) =>
+				workspaceModelIn(workspace, modelId),
 			)
 		: Effect.undefined
 
