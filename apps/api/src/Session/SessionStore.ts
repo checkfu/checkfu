@@ -1228,6 +1228,15 @@ export const makeSessionStore = (
 		return decodeMeta(row)
 	}
 
+	/** The model spend settled so far, 0 for a session that was never opened. */
+	const getSettledSpend = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
+		)
+		return row === undefined ? 0 : rowNumber(row, "settled")
+	}
+
 	const getState = (): SessionCoreState => {
 		const row = sqlOne(sql, "SELECT state_json FROM session_meta WHERE id = 1")
 		if (row === undefined) {
@@ -4136,6 +4145,7 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
+		getSettledSpend,
 		getSnapshot,
 		applyAction,
 		admitModelRequest,

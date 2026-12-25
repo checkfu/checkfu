@@ -55,13 +55,13 @@ A configured `permission_policy` overrides the default: `always_allow` or `alway
 | `ask_user`                                                                                               | Ask the person a question and wait for the answer. Off until enabled by name.                                                                                                                                                           |
 | `send_channel_message`                                                                                   | Post to a stored [chat channel](/concepts/channels) conversation.                                                                                                                                                                       |
 | `codemode`                                                                                               | Run a QuickJS script chaining auto-allowed tools without bloating context.                                                                                                                                                              |
-| `tool_search`                                                                                            | Search MCP and OpenAPI tools by name or purpose (added automatically when external toolsets are configured).                                                                                                                            |
+| `tool_search`                                                                                            | Search MCP tools, OpenAPI tools and [deferred custom tools](#defer-a-custom-tool) by name or purpose (added automatically when the Agent has any).                                                                                      |
 | `subagent_start`, `subagent_read`, `subagent_message`, `subagent_wait`, `subagent_stop`, `subagent_list` | Start [subagent](/concepts/agents#subagents) Sessions on their own copy of the workspace, follow them, message them, wait for them and stop them.                                                                                       |
 | `request_connection`                                                                                     | Send a user a connect link in direct [channel](/concepts/channels#per-sender-vaults-and-connect-links) conversations.                                                                                                                   |
 
 A `codemode` script runs for five minutes by default. It can ask for more with `// @options: {"timeout_ms": 900000}` on its first line, up to 15 minutes, and never past the end of its turn. A script that runs out of time is stopped and the result names the deadline; one cut short by its turn's time limit stops early enough, a quarter of the time left (5 to 60 seconds), for the model to answer. Raise the agent's `turn_timeout_seconds` for turns that need longer scripts.
 
-MCP and OpenAPI tools are offered to the model only after `tool_search` loads them. A call made by name before that answers that the tool is not loaded yet and to call `tool_search` first; a `codemode` script can call them without loading.
+MCP tools, OpenAPI tools and custom tools with `deferred: true` are offered to the model only after `tool_search` loads them. A call made by name before that answers that the tool is not loaded yet and to call `tool_search` first; a `codemode` script can call them without loading.
 
 `grep` matches its `query` as written. Pass `regex: true` to read it as a JavaScript regular expression. An invalid pattern is refused with the parser's error. A pattern over 1,000 characters, or one that repeats a group holding a repeat or a choice, such as `(a+)+` or `(a|b)*`, is refused too. So is one with two repeats in a row that can match the same characters and have nothing required between them, such as `\d*\d*x` or `.*.*x`. A regular-expression search returns as much as a literal one: the same byte, line and match limits apply.
 
@@ -258,7 +258,7 @@ Save as `catalog-agent.json`:
 ```json catalog-agent.json
 {
 	"name": "Catalog reader",
-	"model": "openai/gpt-4o-mini",
+	"model": "openai/gpt-6-luna",
 	"tools": [
 		{
 			"type": "openapi_toolset",
@@ -341,6 +341,10 @@ Omit `action` to include the service's read actions (or `document_url` for OpenA
 ## Custom tools
 
 Declare custom tools with a name, description, and JSON Schema `input_schema`. Either point the tool at a public HTTPS `url` for Checkfu to call directly, or omit `url` so your application handles it.
+
+### Defer a custom tool
+
+Set `deferred: true` on a custom tool to keep its description and `input_schema` out of the model's context until `tool_search` finds it by name or description. Use it for an Agent with many custom tools, of which a turn needs few. Leave it out for a tool that most turns call: finding one costs an extra model step.
 
 ### Webhook-backed custom tools (`url`)
 
