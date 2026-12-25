@@ -403,6 +403,10 @@ def _needs_async(name):
     return TypeError(f"The function for {name} is async: use AsyncCheckfu, or give a function that is not")
 
 
+# A turn that ends otherwise, such as with a refusal, holds the messages that wait behind it.
+_STARTS_WAITING_MESSAGE = ("end_turn", "interrupted", "retries_exhausted", "tool_limit")
+
+
 class _LocalTurn:
     """Follows the turn that answers one sent message, and says which calls to answer."""
 
@@ -410,7 +414,7 @@ class _LocalTurn:
         message = next(item for item in receipt["data"] if item["type"] == "user.message")
         self._message, self._turn = message["id"], message["turn"]
         self._tools = tools
-        self._running = None
+        self._running = self._requeued = None
         self._calls = {}
         self._answered = set()
         self._text = ""
@@ -424,6 +428,8 @@ class _LocalTurn:
             raise RuntimeError("The message was taken back before its turn started")
         if kind == "user.message_steered" and event["steered_event_id"] == self._message:
             self._turn = self._running = event["turn"]
+        if kind == "user.message_requeued" and event["requeued_event_id"] == self._message:
+            self._requeued = event["turn"]
         if kind in ("session.status_running", "session.status_idle"):
             self._running = event["turn"]
             if self._running > self._turn:
@@ -448,6 +454,9 @@ class _LocalTurn:
         return {}
 
     def _idle(self, reason):
+        if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
+            self._turn, self._requeued, self._text = self._requeued, None, ""
+            return {}
         waiting = [call for call in reason.get("event_ids", ()) if call not in self._answered]
         mine = {call: self._calls[call] for call in waiting if call in self._calls}
         self._answered.update(mine)
