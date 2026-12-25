@@ -123,7 +123,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
   -d '{"admission": {"new_work": "paused", "reason": "maintenance"}}'
 ```
 
-- While `paused`, new Session turns, Automation starts/resumes, connect-link submissions, incoming deliveries, and new Linux machine boots return `409 workspace_paused` (nothing is queued). A one-time Automation run that comes due starts once, within 15 minutes after the resume. In-flight turns finish; reads, cancels, interrupts, tool answers, and config changes still work.
+- While `paused`, new Session turns, `compact` requests, `POST /v1/decisions`, Automation starts/resumes, connect-link submissions, incoming deliveries, and new Linux machine boots return `409 workspace_paused` (nothing is queued). A one-time Automation run that comes due starts once, within 15 minutes after the resume. In-flight turns finish, and an Automation run that is already going still gets its decisions; reads, cancels, interrupts, tool answers, and config changes still work.
 - Add `"stop_running_work": true` to interrupt every running turn and cancel every queued, running, or waiting Automation run asynchronously. Poll the workspace until `admission.stop.status` changes from `"in_progress"` to `"completed"`.
 - Send `"new_work": "allowed"` to resume (cannot be combined with `stop_running_work`).
 
