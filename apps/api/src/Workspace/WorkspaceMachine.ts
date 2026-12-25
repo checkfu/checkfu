@@ -978,6 +978,11 @@ export const makeWorkspaceMachine = (options: {
 		}
 		if (await gone()) {
 			attached = undefined
+			// One that still lives would be the next machine, with its files under the restored ones.
+			const removed = await run(options.sandboxes.remove(options.key)).then(
+				() => true,
+				() => false,
+			)
 			options.store.delete(SLEEP_FAILURES)
 			write({ ...machineSlept(now), notice: true })
 			emit({
@@ -987,6 +992,7 @@ export const makeWorkspaceMachine = (options: {
 					session_id: options.key,
 					incarnation: now.incarnation,
 					last_saved_at: storedSave()?.lastSavedAt ?? null,
+					removed,
 				},
 			})
 			return

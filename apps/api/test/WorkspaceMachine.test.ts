@@ -1267,6 +1267,40 @@ describe("workspace machine", () => {
 		expect(savedContent()).toBe("later work")
 	})
 
+	it.each([false, true])(
+		"leaves nothing of a machine wrongly taken for gone beside the restored save (its removal fails: %s)",
+		async (failRemove) => {
+			const events: Array<WorkspaceMachineEvent> = []
+			const { machine, state, content, lifecycle } = makeMachine(undefined, {
+				onEvent: (event) => {
+					events.push(event)
+				},
+			})
+			await content(machine)
+			state.disk!.content = "saved"
+			await machine.sleep()
+			await content(machine)
+			const old = state.disk!
+			old.content = "changed later"
+			old.staged.set("/workspace/old.txt", new Uint8Array([1]))
+			state.gone = () => Promise.resolve(true)
+			state.failRemove = failRemove
+			expect(await machine.sleep()).toBe(true)
+			expect(lifecycle()).toEqual({ phase: "asleep", incarnation: "", notice: true })
+			expect(state.opened).toHaveLength(2)
+			if (!failRemove) {
+				await expect(content(machine)).rejects.toThrow("The session's machine was replaced")
+				expect(await content(machine)).toBe("saved")
+				expect(lifecycle()).toMatchObject({ phase: "awake", incarnation: "3" })
+				expect(state.disk).not.toBe(old)
+				expect([...state.disk!.staged.keys()]).not.toContain("/workspace/old.txt")
+			}
+			expect(events.find(({ event }) => event === "workspace.machine.gone")).toMatchObject({
+				fields: { incarnation: "2", removed: !failRemove },
+			})
+		},
+	)
+
 	it("records a lost machine as asleep after a replacement cannot restore its disk", async () => {
 		const { machine, state, content, kill, lifecycle, savedContent } = makeMachine()
 		await content(machine)
