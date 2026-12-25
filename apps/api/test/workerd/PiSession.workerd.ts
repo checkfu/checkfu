@@ -3988,6 +3988,95 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await storedMemories(store.id)).toEqual({ "/notes": "Now the directory is a file." })
 	}, 120_000)
 
+	const startAutomation = async (
+		body: Readonly<Record<string, Schema.Json>>,
+		input: Schema.JsonObject,
+	) => {
+		const automation = await createResource<{ readonly id: string }>("/v1/automations", {
+			agent: agentId,
+			environment_id: environmentId,
+			...body,
+		})
+		const queued = await apiJson<{ readonly id: string }>(
+			`/v1/automations/${automation.id}/run_with_input`,
+			{ method: "POST", body: { input } },
+		)
+		expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+		return queued.body.id
+	}
+
+	it("stops a run's Sessions once together they have spent its budget, also after the run has ended", async () => {
+		// 20,000 input tokens of gpt-4o-mini cost 3,000 millionths of a dollar.
+		const COST = 3000
+		fakeOpenAI.setHandler((request) =>
+			request.lastUserText.startsWith("Classify")
+				? { kind: "reply", text: "Done.", inputTokens: 20_000, outputTokens: 0 }
+				: request.lastUserText === "Look twice." && request.toolOutputs.length === 0
+					? { kind: "tool_call", name: "ls", arguments: {} }
+					: { kind: "reply", text: `Echo: ${request.lastUserText}` },
+		)
+		try {
+			const run = await startAutomation(
+				{
+					name: "Classify within a budget",
+					start: "classify",
+					run_budget_micro_usd: 5 * COST,
+					nodes: {
+						classify: {
+							type: "batch",
+							items: "{{trigger.body.items}}",
+							prompt: "Classify {{trigger.item}}.",
+							concurrency: 3,
+							then: { out: "done", error: null },
+						},
+						done: { type: "end", result: "{{nodes.classify.output.done}}" },
+					},
+				},
+				{ items: Array.from({ length: 20 }, (_, index) => `item ${index}`) },
+			)
+			await pollResourceReady<{ readonly status: string }>(
+				`/v1/automation_runs/${run}`,
+				({ status }) => status !== "queued" && status !== "running",
+				180_000,
+			)
+			const items = `/v1/automation_runs/${run}/steps/classify/batch_items`
+			const { body } = await apiJson<BatchItemPage>(`${items}?limit=20`)
+			expect(body.summary.started).toBe(20)
+			expect(body.summary.done).toBeGreaterThanOrEqual(5)
+			expect(body.summary.done).toBeLessThanOrEqual(7)
+			expect(body.data.at(-1)).toMatchObject({
+				index: 19,
+				session_id: null,
+				error: { type: "budget_reached" },
+			})
+
+			const single = await startAutomation(
+				{
+					name: "One agent within a budget",
+					initial_events: [userMessage("Look twice.")],
+					run_budget_micro_usd: 1,
+				},
+				{},
+			)
+			const ended = await pollResourceReady<{
+				readonly status: string
+				readonly session_id: string
+			}>(`/v1/automation_runs/${single}`, ({ status }) => status === "succeeded", 60_000)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(ended.session_id)).findLast(
+							(event) => event.type === "session.status_idle",
+						)?.stop_reason?.type,
+					{ timeout: 60_000 },
+				)
+				.toBe("budget_reached")
+			expect(await replyAfterTurn(ended.session_id, "Go on.", 2)).toBe("Echo: Go on.")
+		} finally {
+			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
+		}
+	}, 420_000)
+
 	it("spreads a batch over Sessions a few at a time, and across a Worker restart sends each item's message once", async () => {
 		let running = 0
 		let most = 0

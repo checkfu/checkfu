@@ -4160,10 +4160,16 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 		description: "Named public HTTPS servers used by workflow tools.",
 	})
 
+export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
+	description:
+		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+})
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 

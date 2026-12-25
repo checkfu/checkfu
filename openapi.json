@@ -154507,6 +154507,18 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "Millionths of one US dollar",
+										"allOf": [
+											{
+												"exclusiveMinimum": 0,
+												"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+											}
+										]
+									},
 									"start": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
@@ -155152,6 +155164,18 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "Millionths of one US dollar",
+										"allOf": [
+											{
+												"exclusiveMinimum": 0,
+												"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+											}
+										]
+									},
 									"start": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
@@ -155752,6 +155776,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -157086,6 +157122,18 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "Millionths of one US dollar",
+										"allOf": [
+											{
+												"exclusiveMinimum": 0,
+												"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+											}
+										]
+									},
 									"platform_triggers": {
 										"type": "array",
 										"items": {
@@ -157882,6 +157930,18 @@
 													},
 													"connections": {
 														"$ref": "#/components/schemas/AutomationConnections"
+													},
+													"run_budget_micro_usd": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 999999999999999,
+														"description": "Millionths of one US dollar",
+														"allOf": [
+															{
+																"exclusiveMinimum": 0,
+																"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+															}
+														]
 													},
 													"platform_triggers": {
 														"type": "array",
@@ -159233,6 +159293,18 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
+										},
 										"platform_triggers": {
 											"type": "array",
 											"items": {
@@ -160549,6 +160621,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -161918,6 +162002,26 @@
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
+									},
+									"run_budget_micro_usd": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 999999999999999,
+												"description": "Millionths of one US dollar",
+												"allOf": [
+													{
+														"exclusiveMinimum": 0,
+														"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+													}
+												]
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The most each later run may spend on models, or null to remove the budget."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -167779,6 +167883,18 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
+										},
 										"platform_triggers": {
 											"type": "array",
 											"items": {
@@ -169097,6 +169213,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -170426,6 +170554,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -237039,6 +237179,18 @@
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
 					},
+					"run_budget_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "Millionths of one US dollar",
+						"allOf": [
+							{
+								"exclusiveMinimum": 0,
+								"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+							}
+						]
+					},
 					"platform_triggers": {
 						"type": "array",
 						"items": {
@@ -240388,6 +240540,18 @@
 					},
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
+					},
+					"run_budget_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "Millionths of one US dollar",
+						"allOf": [
+							{
+								"exclusiveMinimum": 0,
+								"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+							}
+						]
 					},
 					"platform_triggers": {
 						"type": "array",

@@ -112,7 +112,7 @@ import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
-import { AutomationClient } from "./AutomationClient.ts"
+import { AutomationClient, runBudgetStanding } from "./AutomationClient.ts"
 import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
 import { makeAutomationPoll } from "./AutomationPolling.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
@@ -227,6 +227,10 @@ const MODEL_BUDGET_REACHED = {
 const MODEL_BUDGETS_UNREADABLE = {
 	error_type: "budget_unavailable",
 	message: "The workspace's budgets could not be read, so the model call was refused.",
+}
+const RUN_BUDGET_REACHED = {
+	error_type: "budget_reached",
+	message: "The run has spent its budget, so the model call was refused.",
 }
 const MODEL_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
@@ -732,6 +736,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 	}
 
+	const refusedByRunBudget = (rootRunId: string) =>
+		Effect.map(runBudgetStanding(automations, rootRunId), (standing) =>
+			standing === "budget_reached"
+				? RUN_BUDGET_REACHED
+				: standing === "budget_unavailable"
+					? MODEL_PRICE_UNKNOWN
+					: undefined,
+		)
+
 	const openAgentSession = Effect.fnUntraced(function* (params: {
 		readonly workspaceId: WorkspaceId
 		readonly automationId: AutomationId
@@ -750,6 +763,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly itemPrompt?: string
 		/** The model spend limit each batch item's Session starts with, in place of the Agent's default. */
 		readonly itemSpendLimit?: number
+		readonly budgeted: boolean
 	}): Effect.fn.Return<
 		| {
 				readonly opened: true
@@ -771,6 +785,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				message: "The workspace is paused and is not starting new work.",
 				unrecoverable: false,
 			}
+		}
+		const refused = params.budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined
+		if (refused !== undefined) {
+			return { opened: false as const, ...refused, unrecoverable: false }
 		}
 		const agentId = params.node?.agent?.id ?? (params.details.agent_id || null)
 		const agentVersion =
@@ -839,6 +857,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				: (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
 						sessions.forSession(id).slot(),
 					).pipe(Effect.orDie)).id
+		// A Session reused by key spends for several runs, so no one run's budget holds it.
+		const budgetedRun =
+			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
 			if (existing !== null && existing.status !== "terminated") {
@@ -942,6 +963,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
 							node: params.nodeId,
 						},
+						...budgetedRun,
 						agent_id: agentId,
 						agent_version: agentVersion,
 						environment_id: environmentId,
@@ -1046,6 +1068,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
 				node: params.nodeId,
 			},
+			...budgetedRun,
 		})
 		return yield* startFirstTurn()
 	})
@@ -1425,6 +1448,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			// The run's own model and decision calls are held to the workspace's budgets as a session's
 			// are. Their spend is kept on the run they belong to and debited from the budgets.
 			const rootStub = automations.forRun(params.rootRunId)
+			const decodedGraph = decodeGraph(params.graphJson || undefined)
+			const budgetAbove = params.trigger.parent_budget_run_id
+			const nearestBudget = Option.exists(
+				decodedGraph,
+				({ run_budget_micro_usd }) => run_budget_micro_usd !== undefined,
+			)
+				? params.rootRunId
+				: budgetAbove
+			const budgeted = nearestBudget !== undefined
+			const childBudget = budgeted ? { parent_budget_run_id: nearestBudget } : {}
 			const workspaceBudgets = { workspace_id: params.workspaceId, agent_id: "", session_id: "" }
 			const admitModelCall = Effect.gen(function* () {
 				const admission = yield* tenants
@@ -1446,7 +1479,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				) {
 					return yield* Effect.fail(MODEL_PRICE_UNKNOWN)
 				}
-				return admission
+				const refused = budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined
+				return refused === undefined ? admission : yield* Effect.fail(refused)
 			})
 			// Usage the provider did not report at all is a request of unknown price. Only a blocking
 			// budget can stop a run that spends past it.
@@ -1478,6 +1512,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						},
 						priced,
 					)
+					if (budgetAbove !== undefined) {
+						yield* runBudgetStanding(automations, params.rootRunId)
+					}
 					if (admission === "open") {
 						return
 					}
@@ -1564,7 +1601,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							askMany: (args) => judged(args.model, judgmentService.askMany(args)),
 						}
 
-			const decodedGraph = decodeGraph(params.graphJson || undefined)
 			if (Option.isNone(decodedGraph)) {
 				// Fallback for lightweight custom graphs containing set_state / fork / wait / end
 				const rawGraph = Option.getOrUndefined(decodeLightweightGraphJson(params.graphJson))
@@ -2012,6 +2048,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										node: agentNode,
 										steps,
 										candidateSessionId: sessionId,
+										budgeted,
 										itemPrompt: prompt(index),
 										...(node.item_spend_limit_micro_usd === undefined
 											? {}
@@ -2096,6 +2133,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									node,
 									steps,
 									candidateSessionId,
+									budgeted,
 								}))
 							if (!opened.opened) {
 								return {
@@ -2829,6 +2867,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									parent_wait_id: waitId,
 									parent_join_kind: joinKind,
 									ancestors,
+									...childBudget,
 								},
 							)
 							if (prepared.status !== "started") {
@@ -3147,6 +3186,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										parent_branch_name: branch.name,
 										parent_join_kind: "parallel",
 										ancestors,
+										...childBudget,
 									},
 								)
 								if (prepared.status !== "started") {
@@ -3266,6 +3306,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					node: agentNode,
 					steps: [...(hydratedInheritedSteps ?? []), ...recordedSteps],
 					candidateSessionId: SessionId.make(params.trigger.session_id),
+					budgeted,
 				})
 				if (!opened.opened) {
 					yield* settleRunOutcome(
@@ -3771,6 +3812,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly parent_branch_name?: string
 		readonly parent_join_kind?: "child" | "parallel" | "each_child"
 		readonly ancestors?: ReadonlyArray<string>
+		readonly parent_budget_run_id?: string
 		readonly recovery?: StoredRunRecoverySource
 		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 		readonly overrideGraphJson?: string
@@ -3977,6 +4019,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { parent_join_kind: extra.parent_join_kind }),
 				...(extra?.ancestors === undefined ? {} : { ancestors: extra.ancestors }),
+				...(extra?.parent_budget_run_id === undefined
+					? {}
+					: { parent_budget_run_id: extra.parent_budget_run_id }),
 				...(input.start_node === undefined ? {} : { start_node: input.start_node }),
 				...(extra?.recovery === undefined ? {} : { recovery: extra.recovery }),
 				...(input.platform_origin === undefined ? {} : { platform_origin: input.platform_origin }),

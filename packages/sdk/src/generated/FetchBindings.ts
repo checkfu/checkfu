@@ -8548,6 +8548,7 @@ export type JsonCreateAutomationBodyInput = {
 	readonly start?: string | undefined
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
+	readonly run_budget_micro_usd?: number | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
 	readonly polling?:
 		| JsonAutomationCatalogPollingInput
@@ -8617,6 +8618,7 @@ export type JsonAutomationDraftDocument = {
 	readonly start?: string
 	readonly nodes?: { readonly [key: string]: JsonAutomationNode }
 	readonly connections?: { readonly [key: string]: string }
+	readonly run_budget_micro_usd?: number
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 	readonly polling?:
 		| JsonAutomationCatalogPolling
@@ -8691,6 +8693,7 @@ export type JsonAutomationDraftDocumentInput = {
 	readonly start?: string | undefined
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
+	readonly run_budget_micro_usd?: number | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
 	readonly polling?:
 		| JsonAutomationCatalogPollingInput
@@ -8802,6 +8805,7 @@ export type JsonUpdateAutomationBodyInput = {
 	readonly start?: string | undefined
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
+	readonly run_budget_micro_usd?: number | null | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
 	readonly polling?:
 		| JsonAutomationCatalogPollingInput
@@ -11845,6 +11849,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -11929,6 +11934,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12027,6 +12033,7 @@ export interface PromiseOperationTypes {
 				readonly start: string
 				readonly nodes: { readonly [key: string]: JsonAutomationNode }
 				readonly connections?: { readonly [key: string]: string }
+				readonly run_budget_micro_usd?: number
 				readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling?:
 					| JsonAutomationCatalogPolling
@@ -12101,6 +12108,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12207,6 +12215,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12298,6 +12307,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12359,6 +12369,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: {
 			readonly connections?: { readonly [key: string]: string } | undefined
+			readonly run_budget_micro_usd?: number | undefined
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNodeInput }
 			readonly automation_id?: string | undefined
@@ -12393,6 +12404,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: {
 			readonly connections?: { readonly [key: string]: string } | undefined
+			readonly run_budget_micro_usd?: number | undefined
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNodeInput }
 		}
@@ -12442,6 +12454,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12514,6 +12527,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling

@@ -4053,6 +4053,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "platformTriggers",
 			flagName: "platform-triggers",
 			wireName: "platform_triggers",
@@ -4177,6 +4185,11 @@ const automationsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
 			FlagOptional,
 		),
 		platformTriggers: FlagString("platform-triggers").pipe(
@@ -4888,6 +4901,14 @@ const automationsTestCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "start",
 			flagName: "start",
 			wireName: "start",
@@ -4946,6 +4967,11 @@ const automationsTestCommand = CommandMake(
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
@@ -5011,6 +5037,14 @@ const automationsTestToolsCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "start",
 			flagName: "start",
 			wireName: "start",
@@ -5037,6 +5071,11 @@ const automationsTestToolsCommand = CommandMake(
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
@@ -5245,6 +5284,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "platformTriggers",
 			flagName: "platform-triggers",
 			wireName: "platform_triggers",
@@ -5370,6 +5417,13 @@ const automationsUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The most each later run may spend on models, or null to remove the budget.",
 			),
 			FlagOptional,
 		),
