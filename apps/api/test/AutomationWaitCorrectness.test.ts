@@ -3151,7 +3151,156 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	for (const cut of ["releasing its slot", "clearing its settlement"] as const) {
+	it("counts two runs that settle at the same moment", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_count_together")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Count", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		// A read takes long enough for the other run's settlement to read the same totals.
+		const client: AutomationClientService = {
+			...cluster.client,
+			forAutomation: (id) => {
+				const object = cluster.client.forAutomation(id)
+				return {
+					...object,
+					getPollingCursor: (key) => Effect.tap(object.getPollingCursor(key), Effect.sleep(50)),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const runs = yield* Effect.forEach([1, 2], () => startByHand(executor, automationId), {
+						concurrency: "unbounded",
+					})
+					yield* waitUntil(
+						() =>
+							runs.every(({ run_id }) => {
+								const { controller, listAlarmJobs } = cluster.getRunEntry(run_id)
+								return (
+									controller.store.getRun()?.status === "completed" && listAlarmJobs().length === 0
+								)
+							}),
+						"both runs to settle",
+					)
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					expect(stats.workflow_usage).toEqual({ metered_runs: 2, steps: 2, tool_calls: 0 })
+				}),
+			{ client },
+		)
+	})
+
+	it("counts the steps of a run stopped before it goes on", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_count_stopped")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Count", {
+			start: "hold",
+			nodes: {
+				hold: { type: "wait", for: 600, then: { out: "last" } },
+				last: { type: "wait", for: 600, then: { out: null } },
+			},
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => store.getRun()?.status === "waiting", "the run to wait")
+					yield* executor.resumeAfterWait({
+						runId: run_id,
+						waitId: "hold",
+						resolution: "elapsed",
+						timedOut: true,
+					})
+					yield* waitUntil(
+						() => parseRunProgress(store.getDetails().progress_json).steps.length === 1,
+						"the first step",
+					)
+					yield* executor.requestCancel(run_id)
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					expect(stats.workflow_usage).toEqual({ metered_runs: 1, steps: 1, tool_calls: 0 })
+				}),
+		)
+	})
+
+	it("cancels a run while the object of a path it joined is out of reach", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_cancel_unread_path")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cancel", {
+			start: "outer",
+			nodes: {
+				outer: {
+					type: "parallel",
+					branches: {
+						left: { type: "inline", start: "inner" },
+						right: { type: "inline", start: "right" },
+					},
+					then: { out: "hold", error: null },
+				},
+				inner: {
+					type: "parallel",
+					branches: {
+						one: { type: "inline", start: "one" },
+						two: { type: "inline", start: "two" },
+					},
+					then: { out: null, error: null },
+				},
+				one: { type: "end", result: "one" },
+				two: { type: "end", result: "two" },
+				right: { type: "end", result: "right" },
+				hold: { type: "wait", for: 600, then: { out: null } },
+			},
+		})
+		let ended = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const run = cluster.client.forRun(id)
+				return {
+					...run,
+					getDetails: () =>
+						Effect.suspend(() =>
+							ended && id.startsWith("wfbranch_")
+								? Effect.die(new Error("object unreachable"))
+								: run.getDetails(),
+						),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(
+						() =>
+							store.getRun()?.status === "waiting" &&
+							parseRunProgress(store.getDetails().progress_json).steps.length === 1,
+						"the run to wait after its join",
+					)
+					ended = true
+					yield* executor.requestCancel(run_id)
+					expect(store.getRun()?.status).toBe("cancelled")
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					// the outer fork and one step of each of its paths
+					expect(stats.workflow_usage).toMatchObject({ metered_runs: 1, steps: 3 })
+				}),
+			{ client },
+		)
+	})
+
+	for (const cut of ["releasing its slot", "counting it", "clearing its settlement"] as const) {
 		it(`settles an ended run from its alarm when ${cut} failed, and counts it once`, async () => {
 			let clockMs = 1_700_013_000_000
 			const cluster = makeSharedAutomationCluster(() => clockMs)
@@ -3177,6 +3326,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						...stub,
 						releaseRun: (runId, status) =>
 							failOnce("releasing its slot", stub.releaseRun(runId, status)),
+						countRun: (...args) => failOnce("counting it", stub.countRun(...args)),
 					}
 				},
 				forRun: (runId) => {

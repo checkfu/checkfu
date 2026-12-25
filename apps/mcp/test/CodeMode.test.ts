@@ -1,3 +1,5 @@
+import { CheckfuApi } from "@checkfu/sdk/Api"
+import * as OpenApi from "effect/http-api/OpenApi"
 import { describe, expect, it } from "vitest"
 import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "../src/CodeMode.ts"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
@@ -356,6 +358,56 @@ describe("Code Mode MCP", () => {
 		expect(empty.calls).toHaveLength(1)
 	})
 
+	it("refuses a query parameter the endpoint does not take, before any call is sent", async () => {
+		const agents = { method: "GET", path: "/v1/agents" }
+		const refused = await callServedTool("execute_read", {
+			calls: [agents, { ...agents, query: { model: "x", limit: 5 } }],
+		})
+		expect(refused.result.isError).toBe(true)
+		expect(JSON.stringify(refused.result)).toContain(
+			"GET /v1/agents takes no query parameter model. It takes { page?: string, limit?: string,",
+		)
+		expect(refused.calls).toEqual([])
+
+		const pause = { method: "POST", path: "/v1/automations/auto_1/pause" }
+		const write = await callServedTool("execute_write", {
+			endpoints: [pause],
+			calls: [{ ...pause, query: { until: "2027-01-01" } }],
+		})
+		expect(JSON.stringify(write.result)).toContain(
+			"takes no query parameter until. It takes none. Nothing was sent.",
+		)
+		expect(write.calls).toEqual([])
+
+		const listed = await callServedTool("execute_read", {
+			calls: [{ method: "GET", path: "/v1/sessions", query: { "statuses[]": ["idle"] } }],
+		})
+		expect(listed.calls).toHaveLength(1)
+	})
+
+	it("sends every query parameter the API declares for a read", async () => {
+		const reads = Object.entries(OpenApi.fromApi(CheckfuApi).paths).flatMap(([path, { get }]) => {
+			const names = (get?.parameters ?? []).flatMap((parameter) =>
+				parameter.in === "query" ? [parameter.name] : [],
+			)
+			const offered = GENERATED_TOOLS.some((tool) => tool.method === "GET" && tool.path === path)
+			return offered && names.length > 0 ? [{ path, names }] : []
+		})
+		expect(reads.length).toBeGreaterThan(40)
+		for (const { path, names } of reads) {
+			const { calls } = await callServedTool("execute_read", {
+				calls: [
+					{
+						method: "GET",
+						path: path.replaceAll("{", "").replaceAll("}", ""),
+						query: Object.fromEntries(names.map((name) => [name, "1"])),
+					},
+				],
+			})
+			expect(calls, path).toHaveLength(1)
+		}
+	})
+
 	it.each(SEARCH_REQUESTS)(
 		"lists the endpoint among the first five for $found requests of the $set set",
 		async ({ found, requests }) => {
@@ -439,6 +491,8 @@ describe("Code Mode MCP", () => {
 		expect(ok.result.structuredContent).toEqual({
 			results: [{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }],
 		})
+		const unnamed = await callServedTool("execute_read", { calls: [{ path: "/v1/sessions" }] })
+		expect(unnamed.calls).toEqual([{ method: "GET", path: "/v1/sessions" }])
 		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
 			const refused = await callServedTool("execute_read", {
 				calls: [{ method: writeMethod, path: "/v1/sessions" }],
@@ -451,12 +505,12 @@ describe("Code Mode MCP", () => {
 
 	it("forwards separate scalar and repeated query values", async () => {
 		const read = await callServedTool("execute_read", {
-			calls: [{ method: "GET", path: "/v1/sessions", query: { status: ["idle", "running"] } }],
+			calls: [{ method: "GET", path: "/v1/sessions", query: { statuses: ["idle", "running"] } }],
 		})
 		expect(read.queries).toEqual([
 			[
-				["status", "idle"],
-				["status", "running"],
+				["statuses", "idle"],
+				["statuses", "running"],
 			],
 		])
 		const archive = { method: "POST", path: "/v1/agents/agnt_1/archive" }

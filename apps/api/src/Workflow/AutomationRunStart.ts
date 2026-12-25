@@ -15,7 +15,7 @@ import type {
 } from "./AutomationRunExecutorService.ts"
 import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type { RunDetailsPatch } from "./AutomationStore.ts"
-import { patchAutomationStats, parseRunTrigger } from "./AutomationRunRecords.ts"
+import { parseRunTrigger } from "./AutomationRunRecords.ts"
 import type {
 	PublicRunStatus,
 	StoredRunTrigger,
@@ -245,7 +245,6 @@ export const makeRunStart = ({
 			if (admission.runNumber === undefined) {
 				yield* autoStub.patchDetails({ runs_count: runNumber })
 			}
-			yield* patchAutomationStats(autoStub, (cur) => ({ ...cur, last_run_at: nowMs }))
 
 			const sessionId = sessionIdOfNextRun(input.automation_id, runNumber - 1)
 			const storedTrigger: StoredRunTrigger = {

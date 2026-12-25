@@ -150,6 +150,7 @@ export const AutomationClientLive = Layer.effect(
 				runOfSlot: (slotId) =>
 					call("runOfSlot", (s) => s.runOfSlot(slotId)).pipe(whenUpdating(Effect.succeed(null))),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
+				countRun: (runId, settlement) => call("countRun", (s) => s.countRun(runId, settlement)),
 				pauseAfterRun: (runId, reason) =>
 					call("pauseAfterRun", (s) => s.pauseAfterRun(runId, reason)),
 				// An object still on the release before this one keeps no outcome; its next run gives it one.
@@ -374,6 +375,7 @@ export const makeAutomationClientFromStores = (
 			forgetRunInput: (runId) => Effect.promise(() => s().forgetRunInput(runId)),
 			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
+			countRun: (runId, settlement) => runSync(() => s().countRun(runId, settlement)),
 			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
 			recordRunEnd: (runId, outcome) => runSync(() => s().recordRunEnd(runId, outcome)),
 			getDetails: () => runSync(() => s().getDetails()),

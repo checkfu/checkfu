@@ -5926,7 +5926,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						[
 							...waiting.map((input) => item(input.payload, input.createdAt, null, null)),
 							...scheduled.map((input) =>
-								item(input.payload, input.createdAt, input.scheduledFor, input.repeat),
+								// Rows of a session object of v0.0.9 have no `repeat`.
+								item(input.payload, input.createdAt, input.scheduledFor, input.repeat ?? null),
 							),
 						],
 						null,
