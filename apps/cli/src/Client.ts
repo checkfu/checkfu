@@ -18,6 +18,7 @@ import type {
 } from "@checkfu/sdk/Sse"
 import {
 	DEFAULT_API_URL,
+	DEFAULT_TIMEOUT_MS,
 	generateIdempotencyKey as sdkGenerateIdempotencyKey,
 	makeAuthorizedHttpClient,
 	normalizeApiUrl as sdkNormalizeApiUrl,
@@ -366,13 +367,10 @@ const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 const streamApiSse = <Event>(config: ApiSseStreamConfig<Event>): Stream.Stream<Event, CliFailure> =>
 	sdkStreamApiSse(config).pipe(Stream.mapError(mapSdkStreamError))
 
-/**
- * How long a request may stay without the start of an answer. The API holds a request for two minutes
- * at most, while it waits for a run.
- */
+/** How long a request may stay without the start of an answer: as long as an attempt of the SDK. */
 export const FirstAnswerLimit = Context.Reference<Duration.Duration>(
 	"@checkfu/cli/FirstAnswerLimit",
-	{ defaultValue: () => Duration.minutes(3) },
+	{ defaultValue: () => Duration.millis(DEFAULT_TIMEOUT_MS) },
 )
 
 const SLOWEST_UPLOAD_BYTES_PER_SECOND = 32 * 1024

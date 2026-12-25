@@ -152,6 +152,6 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 
 After exit code `7`, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
 
-A request that gets no answer for three minutes ends with exit code `7`. The time grows with what is uploaded, and a stream or a wait that has started is not cut.
+A request that gets no answer for ten minutes ends with exit code `7`. The time grows with what is uploaded, and a stream or a wait that has started is not cut.
 
 API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.
