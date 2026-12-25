@@ -13,7 +13,7 @@ const CUT_OFF = "Say it across a restart."
 const ABANDONED = "Say it to nobody."
 
 it(
-	"runs a keyed POST /v1/runs once across a killed Worker, and ends the session of a run nobody asks for again",
+	"answers a repeated keyed POST /v1/runs with the run a killed Worker stopped, and ends the session of a run nobody asks for again",
 	{ tags: ["acceptance"], timeout: 540_000 },
 	async ({ signal }) => {
 		let restarted = false
@@ -80,17 +80,24 @@ it(
 			restarted = true
 			worker = await startJudgmentWorker(model.baseUrl, model.baseUrl, signal, worker.stage)
 
+			// The model may have answered the request that was cut off, so it is not sent again.
 			const repeated = await run(CUT_OFF, 120_000, "cut-off")
 			expect(repeated, JSON.stringify(repeated.body)).toMatchObject({
 				status: 200,
-				body: { status: "completed", text: "Said.", turn: 1 },
+				body: { status: "stopped", stop_reason: { type: "interrupted" }, text: null, turn: 1 },
 			})
 			expect(started).toContain(repeated.body.session_id)
-			const answers = asked(CUT_OFF)
 			expect(await run(CUT_OFF, 120_000, "cut-off")).toEqual(repeated)
 			expect(await run(FINISHED, 60_000, "finished")).toEqual(first)
-			expect([asked(CUT_OFF), asked(FINISHED)]).toEqual([answers, 1])
+			expect([asked(CUT_OFF), asked(FINISHED)]).toEqual([1, 1])
 			expect(await sessionStatus(repeated.body.session_id)).toBe(404)
+
+			const anew = await run(CUT_OFF, 60_000, "cut-off again")
+			expect(anew, JSON.stringify(anew.body)).toMatchObject({
+				status: 200,
+				body: { status: "completed", text: "Said.", turn: 1 },
+			})
+			expect(asked(CUT_OFF)).toBe(2)
 
 			// Nobody sends this run again: its session is deleted by the end it was made with.
 			const abandoned = started.find((id) => id !== repeated.body.session_id) ?? ""

@@ -73,6 +73,7 @@ import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { SessionInputsLive } from "./Session/SessionInputs.ts"
+import { TokenSigningLive, tokenSigningEnv } from "./Session/TokenSigning.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { apiWorkerBrowserEnv } from "./Pi/PiBrowserBindings.ts"
 import { AutomationDOLive } from "./Workflow/Automation.do.ts"
@@ -108,6 +109,7 @@ import {
 } from "./Tenant/TenantDataStores.ts"
 import { ResizeMessageImage } from "./Http/MessageImages.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
+import { SessionVersionMoverLive } from "./Http/SessionVersionMoverLive.ts"
 import { dashboardSession } from "./Http/ApiKeyAuth.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { FailedKeyLimiterLive } from "./Http/FailedAuthentication.ts"
@@ -162,6 +164,10 @@ const UsageStoreLive = TenantUsageStore.pipe(Layer.provide(TenantClientLive))
 const AuditStoreLive = TenantAuditStore.pipe(Layer.provide(TenantClientLive))
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
+
+const TokenSigningRuntimeLive = TokenSigningLive.pipe(
+	Layer.provide([WebhookMasterKeyLive, Mac.layerWebCrypto]),
+)
 
 const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
 	Effect.map(Effect.serviceOption(Cloudflare.DurableObjectState), (native) =>
@@ -357,6 +363,7 @@ export const apiWorkerEnvProps = Effect.gen(function* () {
 		...(yield* turnTelemetryWorkerEnv),
 		...(yield* lifecycleKillWorkerEnv),
 		...(yield* apiWorkerBrowserEnv),
+		...(yield* tokenSigningEnv),
 	}
 	return {
 		...api,
@@ -376,6 +383,7 @@ const apiWorkerGraph = Layer.mergeAll(
 	WebhookDeliveriesLive,
 	WebhookEventsRuntimeLive,
 	WebhookMasterKeyLive,
+	TokenSigningRuntimeLive,
 	BrowserSourceLive,
 	PreviewSourceLive,
 	RunnerWorkLive,
@@ -436,8 +444,17 @@ const apiWorkerGraph = Layer.mergeAll(
 			TenantClientLive,
 			SessionClientRuntimeLive,
 			SessionRunnerRuntimeLive,
-			SessionEventBusRuntimeLive,
-			ProviderCredentialRegistryLive,
+			SessionVersionMoverLive.pipe(
+				Layer.provide([
+					TenantClientLive,
+					SessionClientRuntimeLive,
+					SessionEventBusRuntimeLive,
+					ProviderCredentialRegistryLive,
+					ArtifactStoreLive,
+					FileStoreLive,
+					AuditStoreLive,
+				]),
+			),
 			ArtifactStoreLive,
 			FileStoreLive,
 			ModelImageSupportLive,

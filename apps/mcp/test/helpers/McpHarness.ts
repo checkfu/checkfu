@@ -15,7 +15,7 @@ import { FileBytesLive } from "@checkfu/api/Files/FileBytesLive"
 import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
 import { dashboardSession } from "@checkfu/api/Http/ApiKeyAuth"
-import { SessionTokenSigningSecret } from "@checkfu/api/Http/SessionTokenAuth"
+import { TokenSigningTest } from "@checkfu/api/Session/TokenSigning"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
@@ -282,7 +282,7 @@ export const makeTestServer = Effect.gen(function* () {
 	)
 	const apiContext = yield* Layer.build(ApiLayer)
 	const api = yield* makeApiHandler.pipe(
-		Effect.provideService(SessionTokenSigningSecret, "test-harness-download-signing"),
+		Effect.provide(TokenSigningTest),
 		Effect.provideService(ProviderCredentialRegistry, providerCredentials),
 		Effect.provide(apiContext),
 	)

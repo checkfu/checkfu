@@ -186,6 +186,12 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	settledAt: Schema.Int,
 })
 
+/** A model request that this call settled, with the session's state after its cost. */
+export interface SettledModelRequest {
+	readonly settledAt: number
+	readonly transition: SessionTransitionResult
+}
+
 /** A session's spend so far, for the Automation run whose budget holds it. */
 export interface SessionRunBudgetReport {
 	readonly runId: string
@@ -3420,24 +3426,43 @@ FROM session_meta WHERE id=1`,
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
-	const { claimIdempotencyInTx, ...runtimeStore } = makeSessionRuntimeStore(sql, now, {
-		initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null,
-		onModelRequestSettled: (settled, ts) => {
-			sql.exec(
-				`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
-				settled.turn,
-				settled.request_id,
-				usageModelId(settled.provider, settled.model),
-				settled.input_tokens,
-				settled.output_tokens,
-				settled.total_tokens,
-				settled.priced ? settled.cost_micro_usd : null,
-				settled.settled_at ?? ts,
-				ts,
-				ts,
+	const { claimIdempotencyInTx, settleModelRequestInTx, ...runtimeStore } = makeSessionRuntimeStore(
+		sql,
+		now,
+		{ initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null },
+	)
+
+	/** Settles a request once: its record, its cost in the session's spend and its debit commit together. */
+	const settleModelRequest = (
+		input: Parameters<typeof settleModelRequestInTx>[0],
+	): SettledModelRequest | null =>
+		sql.transaction(() => {
+			const settled = settleModelRequestInTx(input)
+			if (settled === null) {
+				return null
+			}
+			const settledAt = settled.settled_at ?? now()
+			if (settled.status === "settled") {
+				sql.exec(
+					`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+					settled.turn,
+					settled.request_id,
+					usageModelId(settled.provider, settled.model),
+					settled.input_tokens,
+					settled.output_tokens,
+					settled.total_tokens,
+					settled.priced ? settled.cost_micro_usd : null,
+					settledAt,
+					settledAt,
+					settledAt,
+				)
+			}
+			const transition = applyActionInTx(
+				{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
+				settledAt,
 			)
-		},
-	})
+			return { settledAt, transition }
+		})
 
 	const getSnapshot = (): SessionSnapshot | null => {
 		const row = sqlOne(sql, SNAPSHOT_SELECT_SQL)
@@ -4522,6 +4547,7 @@ FROM session_meta WHERE id=1`,
 
 	return {
 		...runtimeStore,
+		settleModelRequest,
 		changeMount,
 		putSessionOutputs,
 		commitToolAnswer,

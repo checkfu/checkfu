@@ -4,6 +4,7 @@ import {
 	encodePersistedMountState,
 	hasMaterializedMounts,
 	materializeSandboxMounts,
+	memoryLeftOut,
 	syncMemoryMountsBack,
 } from "./MountMaterializer.ts"
 import type {
@@ -69,6 +70,8 @@ export const makeMachineMounts = (options: {
 			kv.delete(LOST_CHANGES)
 		}
 	}
+	let leftOut: ReadonlyArray<string> = []
+	const leftOutTold = new Set<string>()
 	/** Whether the last refresh was left out because the folders held changes that may still be saved. */
 	let keptOnce = false
 	let last: Promise<unknown> = Promise.resolve()
@@ -122,9 +125,12 @@ export const makeMachineMounts = (options: {
 	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
 		signal.throwIfAborted()
 		// A process left running may have written memory since the last command saved it.
-		const { notSaved, unanswered } = await saveMemory(signal).catch(() => {
+		const { notSaved, unanswered } = await saveMemory(signal).catch(async () => {
 			signal.throwIfAborted()
-			return { notSaved: [MEMORY_UNREAD], unanswered: true }
+			// Asked of a machine that is gone, the first try fails; the second finds the one after it.
+			return (await sameMachine(signal))
+				? { notSaved: [MEMORY_UNREAD], unanswered: true }
+				: saveMemory(signal)
 		})
 		const unsaved = notTold(notSaved)
 		// Once only: a folder that can never be read, as when the agent took its own access away, is
@@ -134,6 +140,7 @@ export const makeMachineMounts = (options: {
 			return [...unsaved, KEPT]
 		}
 		const plan = await options.load(signal)
+		leftOut = memoryLeftOut(plan)
 		const hasAny = hasMaterializedMounts(plan)
 		const { materialized } = state()
 		if (!hasAny && !materialized) {
@@ -172,11 +179,11 @@ export const makeMachineMounts = (options: {
 		},
 		/**
 		 * Runs `work` with the mounts in place; it is told which earlier memory changes were not
-		 * saved, and the next is told again when `work` fails.
+		 * saved and which memory the machine lacks, and the next is told again when `work` fails.
 		 */
 		use: async <A>(
 			signal: AbortSignal,
-			work: (unsaved: ReadonlyArray<string>) => Promise<A>,
+			work: (unsaved: ReadonlyArray<string>, leftOut: ReadonlyArray<string>) => Promise<A>,
 		): Promise<A> => {
 			const unsaved = await inTurn(async () => {
 				const reasons = users === 0 ? await place(signal) : []
@@ -184,8 +191,10 @@ export const makeMachineMounts = (options: {
 				return [...new Set([...lostChanges(), ...reasons])]
 			})
 			try {
-				const answer = await work(unsaved)
+				const untold = leftOut.filter((path) => !leftOutTold.has(path))
+				const answer = await work(unsaved, untold)
 				setLostChanges(lostChanges().filter((reason) => !unsaved.includes(reason)))
+				untold.forEach((path) => leftOutTold.add(path))
 				return answer
 			} finally {
 				users -= 1

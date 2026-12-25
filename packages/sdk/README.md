@@ -215,7 +215,7 @@ Both examples return control when the stream reports an idle or terminated sessi
 
 Other idle stop reasons settle the turn, including an interrupt. A `session.error` event reports a failure or a retry, with details in `error.retry_status`. A terminal failure emits `session.status_terminated` and may leave the stream open. For an archived session the stream closes after any remaining events. If the cursor already covers those events, it closes immediately.
 
-A newer server can send event types that this SDK version does not know. Such an event has `type: "unknown_event"`, its original `event_type`, and its full payload under `raw`. Ignore the ones you do not handle. The stream advances using the event's `seq` when reconnecting. Fields such as a stop reason can also hold values added later, so give a `switch` over one a default branch.
+A newer server can send event types that this SDK version does not know. Such an event has `type: "unknown_event"`, its original `event_type`, and its full payload under `raw`. Ignore the ones you do not handle. The Effect client's `sessions.events.list` reads such an event the same way; the Promise client's `sessions.events.list` returns every event as it was sent. The stream advances using the event's `seq` when reconnecting. Fields such as a stop reason can also hold values added later, so give a `switch` over one a default branch.
 
 ## Sending session events
 

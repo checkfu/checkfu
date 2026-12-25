@@ -2501,6 +2501,61 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it.effect(
+			"lists past an event of a later type and refuses a known event with a broken shape",
+			() =>
+				Effect.gen(function* () {
+					const future = {
+						type: "agent.future_update",
+						id: "sevt_future",
+						seq: 2,
+						payload: { count: 2 },
+					}
+					const { content: _, ...broken } = sampleUserMessageEvent(2)
+					const pages: Array<string | null> = []
+					const fetch: typeof globalThis.fetch = async (input, init) => {
+						const url = new URL(toWebRequest(input, init).url)
+						if (url.pathname.includes("sess_broken")) {
+							return jsonResponse({
+								data: [sampleUserMessageEvent(1), broken, sampleUserMessageEvent(3)],
+								next_page: null,
+							})
+						}
+						const page = url.searchParams.get("page")
+						pages.push(page)
+						return page === null
+							? jsonResponse({
+									data: [sampleUserMessageEvent(1), future, sampleUserMessageEvent(3)],
+									next_page: "3",
+								})
+							: jsonResponse({ data: [sampleArchivedEvent(4)], next_page: null })
+					}
+					yield* Effect.gen(function* () {
+						const client = yield* CheckfuClient
+						const first = yield* client.sessions.events.list("sess_1")
+						expect(first.data.map(({ seq, type }) => [seq, type])).toEqual([
+							[1, "user.message"],
+							[2, "unknown_event"],
+							[3, "user.message"],
+						])
+						expect(first.data[1]).toEqual({
+							type: "unknown_event",
+							id: "sevt_future",
+							seq: 2,
+							event_type: "agent.future_update",
+							raw: future,
+						})
+						const next = yield* client.sessions.events.list("sess_1", { page: first.next_page! })
+						expect(next.data.map(({ seq }) => seq)).toEqual([4])
+						expect(pages).toEqual([null, "3"])
+
+						const refused = yield* Effect.flip(client.sessions.events.list("sess_broken"))
+						expect(refused._tag).toBe("APIConnectionError")
+						expect(refused.message).toContain("Response validation failed")
+					}).pipe(Effect.provide(makeEffectLayer(fetch)))
+				}),
+		)
+
 		it("supports PagePromise single-page await, auto-paginating for-await, and cursor cycle fencing", async () => {
 			const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = new URL(toWebRequest(input, init).url)

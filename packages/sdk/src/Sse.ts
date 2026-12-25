@@ -10,8 +10,20 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { CursorFromString, SessionStreamEvent, statusOfErrorType } from "./Api.ts"
-import type { ApiError, CheckfuHttpApiClient, SessionEvent, SessionPreviewType } from "./Api.ts"
+import {
+	CursorFromString,
+	SessionEventOrLater,
+	SessionEventPreview,
+	statusOfErrorType,
+} from "./Api.ts"
+import type {
+	ApiError,
+	CheckfuHttpApiClient,
+	SessionEvent,
+	SessionPreviewType,
+	SessionStreamEvent,
+	UnknownSessionEvent,
+} from "./Api.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -21,7 +33,7 @@ import {
 	mapRawClientError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import { NonEmptyString, NonNegativeInt, SessionEventFields, SessionId } from "./Schemas.ts"
+import { SessionId } from "./Schemas.ts"
 import {
 	CurrentRequestTransportMeta,
 	cancelResponseBody,
@@ -80,13 +92,7 @@ export interface StreamSessionEventsOptions extends StreamSseOptions {
 	readonly idempotencyKey?: undefined
 }
 
-export interface UnknownSessionEvent {
-	readonly type: "unknown_event"
-	readonly id: string
-	readonly seq: number
-	readonly event_type: string
-	readonly raw: Schema.JsonObject
-}
+export type { UnknownSessionEvent }
 
 export const snapshotSessionStreamOptions = (
 	options: StreamSessionEventsOptions | undefined,
@@ -132,37 +138,17 @@ class SseTimeoutError extends Data.TaggedError("SseTimeoutError")<{
 type SseConnectionError = ApiSseError | IncompleteSseFrameError | SseTimeoutError
 
 const decodeCursorOption = Schema.decodeUnknownOption(CursorFromString)
-const decodeSessionEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(SessionStreamEvent))
+const decodeSessionEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(SessionEventOrLater))
+const decodePreview = Schema.decodeUnknownEffect(Schema.toCodecJson(SessionEventPreview))
 const decodeRawEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject))
-const decodeUnknownEventIdentity = Schema.decodeUnknownEffect(
-	Schema.Struct({
-		type: NonEmptyString,
-		id: NonEmptyString,
-		seq: NonNegativeInt,
-	}),
-)
 
 const decodeSessionStreamEvent = (raw: string) =>
 	Effect.flatMap(
 		decodeRawEvent(raw),
-		(event): Effect.Effect<SessionStreamEvent | UnknownSessionEvent, Schema.SchemaError> => {
-			const type = event["type"]
-			if (
-				typeof type !== "string" ||
-				Object.hasOwn(SessionEventFields, type) ||
-				type === "event_start" ||
-				type === "event_delta"
-			) {
-				return decodeSessionEvent(event)
-			}
-			return Effect.map(decodeUnknownEventIdentity(event), (identity) => ({
-				type: "unknown_event" as const,
-				id: identity.id,
-				seq: identity.seq,
-				event_type: identity.type,
-				raw: event,
-			}))
-		},
+		(event): Effect.Effect<SessionStreamEvent | UnknownSessionEvent, Schema.SchemaError> =>
+			event["type"] === "event_start" || event["type"] === "event_delta"
+				? decodePreview(event)
+				: decodeSessionEvent(event),
 	)
 
 const mapSseError = (

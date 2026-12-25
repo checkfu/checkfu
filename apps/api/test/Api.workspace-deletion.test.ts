@@ -4,6 +4,7 @@ import { vi } from "vitest"
 import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
+import { InboundChannels } from "../src/Incoming/InboundChannels.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
 import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -345,6 +346,7 @@ it(
 						"automations",
 						"run_records",
 						"memories",
+						"channels",
 						"vaults",
 						"records",
 					]),
@@ -407,6 +409,9 @@ it(
 									eraseAutomation: (...args) => cut(runs.eraseAutomation(...args)),
 									eraseRun: (id) => cut(runs.eraseRun(id)),
 								}),
+								Effect.provideService(InboundChannels, {
+									erasePage: () => cut(Effect.succeed(0)),
+								} as never),
 								Effect.provideService(RepoClient, {
 									forLineage: (id) => {
 										const versions = repos.forLineage(id)
@@ -451,7 +456,7 @@ it(
 				}
 				expect(resumedCursor).toBe(true)
 				expect(blockedSeal).toBe(true)
-				expect(tested.size).toBe(7)
+				expect(tested.size).toBe(8)
 				expect(yield* remaining(workspace)).toEqual(PURGED)
 			}),
 		)

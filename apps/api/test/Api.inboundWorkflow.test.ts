@@ -53,6 +53,7 @@ import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
 import { sessionChannelMessage } from "../src/Incoming/SessionChannelMessages.ts"
 import { sessionConnectionRequest } from "../src/Incoming/SessionConnectionRequests.ts"
+import { TokenSigningTest } from "../src/Session/TokenSigning.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
 import type { SentChannelMessage } from "../src/Workspace/ChannelMessageTool.ts"
 import type { ConnectionLink } from "../src/Workspace/ConnectionRequestTool.ts"
@@ -4459,7 +4460,7 @@ it(
 			yield* publish(agentId, {
 				memory_stores: [{ type: "memory_store", memory_store_id: store.id }],
 			})
-			yield* read("POST", `/v1/memory_stores/${store.id}/archive`, {})
+			yield* read("POST", `/v1/memory_stores/${store.id}/archive`)
 			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
 			yield* settle(2)
 			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Two`)
@@ -4981,7 +4982,7 @@ it(
 						run(
 							sessionConnectionRequest(session, turn, service).pipe(
 								Effect.provideService(InboundChannels, channels),
-								Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
+								Effect.provide(TokenSigningTest),
 							),
 						)
 					const { fetch } = yield* makeApiHandler.pipe(

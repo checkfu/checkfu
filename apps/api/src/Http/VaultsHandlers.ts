@@ -50,7 +50,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Struct from "effect/Struct"
 import { CheckfuApi } from "./Api.ts"
-import { connectSigningSecret, mintConnectToken } from "../Connection/ConnectToken.ts"
+import { mintConnectToken } from "../Connection/ConnectToken.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
@@ -59,6 +59,7 @@ import { VaultToolCaller, toolInputFits } from "../Connection/VaultToolCall.ts"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantCredentialRecord, TenantVaultRecord } from "../Tenant/TenantStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
@@ -537,7 +538,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const credentials = yield* CredentialCreator
-		const connectSecret = yield* connectSigningSecret
+		const connectKeys = (yield* TokenSigning)("connect")
 		const clients = yield* OAuthClientRegistry
 
 		const publishEvent = (input: Parameters<typeof publishVaultEvent>[1]) =>
@@ -987,7 +988,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const exp =
 						Math.floor((yield* Clock.currentTimeMillis) / 1000) +
 						(payload.expires_in_seconds ?? 900)
-					const secret = yield* connectSecret()
+					const keys = yield* connectKeys
 					const token = yield* Effect.promise(() =>
 						mintConnectToken(
 							{
@@ -997,7 +998,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								return_url: returnUrl,
 								exp,
 							},
-							secret,
+							keys,
 						),
 					)
 					return {

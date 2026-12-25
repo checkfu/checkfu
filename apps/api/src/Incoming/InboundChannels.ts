@@ -4,7 +4,7 @@ import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
+import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelActionLimits,
 	channelActionRequest,
@@ -48,8 +48,6 @@ import {
 	CreateChannelIdentity,
 	InboundChannel as InboundChannelSchema,
 	MAX_CHANNEL_SENDER_VAULTS,
-	RequestId,
-	statusOf,
 } from "@checkfu/sdk/Api"
 import type {
 	CreateInboundChannel,
@@ -88,11 +86,8 @@ import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Reso
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
-import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
-import { toApiError } from "../Http/HttpHelpers.ts"
-import { makeSessionConfiguration } from "../Http/SessionConfiguration.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -100,6 +95,7 @@ import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeSto
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { interruptedByUser } from "../Session/SessionRunStatus.ts"
 import type { SessionEventRow } from "../Session/SessionStore.ts"
+import { SessionVersionMover } from "../Session/SessionVersionMover.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
@@ -269,6 +265,11 @@ interface Service {
 		limit: number,
 	) => Effect.Effect<ChannelPage>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+	/**
+	 * Erases up to `limit` channels of a workspace being deleted, revoked ones too, and answers how many it found.
+	 * From the first call on the workspace takes no new channel.
+	 */
+	readonly erasePage: (workspace: WorkspaceId, limit: number) => Effect.Effect<number>
 	/** The first channel of the workspace that replies with the credential, or with any of the vault when it names none. */
 	readonly replyingWith: (
 		workspace: WorkspaceId,
@@ -598,6 +599,9 @@ const KEYS = "keys"
 const KEYS_REFETCHED = "keys-refetched"
 const KEY_REFETCH_MS = 5 * 60 * 1000
 const REVOKED = "revoked"
+/** Set once the channel is erased with its workspace: the object stores nothing more. */
+const ERASED = "erased"
+const ERASE_BATCH = 128
 const SETUP = "setup"
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
@@ -731,6 +735,11 @@ const EVENT_SWEEP = 8
 // A workspace's channels are listed from one object of this class that holds only their IDs.
 const ENROLLED = "enrolled:"
 const enrolledKey = (id: string) => `${ENROLLED}${id}`
+/** A revoked channel, kept in the directory so that its object is erased with the workspace. */
+const RETIRED = "retired:"
+const retiredKey = (id: string) => `${RETIRED}${id}`
+/** Set in the directory of a workspace being deleted: it lists no further channel. */
+const CLOSED = "closed"
 const directoryOf = (workspace: WorkspaceId) => `directory:${workspace}`
 const LIST_READS = 6
 const LIST_PAGE = 100
@@ -1029,8 +1038,7 @@ const channelObject = Effect.gen(function* () {
 	const subscription = yield* InboundSubscription
 	const pendingWindow = yield* PendingChannelWindow
 	const auditStore = yield* AuditStore
-	const providerCredentials = yield* ProviderCredentialRegistry
-	const { moveToVersion } = yield* makeSessionConfiguration
+	const mover = yield* SessionVersionMover
 
 	/** The audit helpers look their services up when they run, and write nothing where one is missing. */
 	const audited = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -1040,25 +1048,6 @@ const channelObject = Effect.gen(function* () {
 			Effect.provideService(Digest.Digest, digest),
 			Effect.provideService(SecureRandom.SecureRandom, random),
 		)
-
-	/** Moves a conversation's session to a version of its agent, or says why it cannot run there. */
-	const moveSession = (session: SessionViewSnapshot, version: number) => {
-		const requestId = `channel_${session.id}_${version}`
-		return audited(moveToVersion(session, version, {}, { patch: {}, context: {} })).pipe(
-			Effect.catch((error) =>
-				Effect.gen(function* () {
-					const mapped = toApiError(error, RequestId.make(requestId))
-					if (statusOf(mapped) < 500) {
-						return { type: "refused" as const, message: mapped.error.message }
-					}
-					yield* Effect.logWarning("A channel's session could not be moved now", error)
-					return { type: "unavailable" as const }
-				}),
-			),
-			Effect.provideService(ProviderCredentialRegistry, providerCredentials),
-			Effect.annotateLogs("request_id", requestId),
-		)
-	}
 
 	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
 	const registerWebhook = Effect.fnUntraced(function* (
@@ -1274,7 +1263,7 @@ const channelObject = Effect.gen(function* () {
 		pendingWindow,
 		audited,
 		auditStore,
-		moveSession,
+		mover,
 		sessionClient,
 	}
 }).pipe(
@@ -1302,10 +1291,18 @@ const channelObject = Effect.gen(function* () {
 				pendingWindow,
 				audited,
 				auditStore,
-				moveSession,
+				mover,
 				sessionClient,
 			} = services
-			const { storage } = yield* ObjectState
+			const { storage: stored } = yield* ObjectState
+			// A delivery or a send can still be at work when the channel is erased, so every write asks first.
+			const storage = {
+				...stored,
+				put: <T>(key: string, value: T) =>
+					Effect.flatMap(stored.get(ERASED), (erased) =>
+						erased === undefined ? stored.put(key, value) : Effect.void,
+					),
+			}
 			const hold = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
 
@@ -2716,19 +2713,19 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return
 				}
-				const outcome = yield* moveSession(session, agent.version)
+				const outcome = yield* mover.move(session, agent.version)
 				if (outcome.type !== "refused" && outcome.type !== "moved") {
 					return
 				}
 				const refused =
-					outcome.type === "moved"
-						? undefined
-						: {
+					outcome.type === "refused"
+						? {
 								session_id: sessionId,
 								agent_version: agent.version,
 								message: outcome.message,
 								refused_at: yield* Clock.currentTimeMillis,
 							}
+						: undefined
 				yield* storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* binding
@@ -5148,9 +5145,107 @@ const channelObject = Effect.gen(function* () {
 					takesReplies: recorded,
 				}
 			})
+
+			/**
+			 * Erases everything the object holds, first asking the vendor to stop delivering, as revoking does. What stays
+			 * is the workspace's ID, which refuses a creation or a write still under way. Safe to repeat.
+			 */
+			const erase = Effect.fnUntraced(function* (workspace: WorkspaceId) {
+				const owned = yield* binding
+				const owner =
+					owned?.workspaceId ??
+					(yield* storage.get<PendingChannel>(SETUP))?.workspaceId ??
+					(yield* storage.get<WorkspaceId>(REVOKED)) ??
+					workspace
+				if (owner !== workspace) {
+					return
+				}
+				if (owned !== undefined) {
+					yield* unregisterWebhook(owned).pipe(Effect.catchDefect(() => Effect.void))
+					if (owned.resource?.receipt !== undefined) {
+						yield* queueResourceCleanup(
+							owned,
+							owned.channel,
+							owned.resource,
+							owned.resource.receipt,
+						)
+					}
+				}
+				const subscriptions = yield* storage.list({ prefix: resourceCleanupKey("") })
+				for (const key of subscriptions.keys()) {
+					yield* cleanResource(key).pipe(
+						Effect.timeoutOption("10 seconds"),
+						Effect.ignore,
+						Effect.catchDefect(() => Effect.void),
+					)
+					yield* removeResource.cancel(key)
+				}
+				yield* renewResource.cancel(RESOURCE_RENEWAL)
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						yield* storage.put(REVOKED, workspace)
+						yield* storage.put(ERASED, true)
+					}),
+				)
+				while (true) {
+					const listed = yield* storage.list({ limit: ERASE_BATCH })
+					const keys = [...listed.keys()].filter((key) => key !== REVOKED && key !== ERASED)
+					if (keys.length === 0) {
+						return
+					}
+					yield* storage.delete(keys)
+				}
+			})
 			return {
-				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),
-				withdraw: (id: string) => reportDefects(Effect.orDie(storage.delete(enrolledKey(id)))),
+				enroll: (id: string) =>
+					reportDefects(
+						Effect.orDie(
+							storage.transaction(
+								Effect.gen(function* () {
+									if ((yield* storage.get(CLOSED)) !== undefined) {
+										return false
+									}
+									yield* storage.put(enrolledKey(id), true)
+									return true
+								}),
+							),
+						),
+					),
+				withdraw: (id: string, revoked = false) =>
+					reportDefects(
+						Effect.orDie(
+							storage.transaction(
+								Effect.gen(function* () {
+									yield* storage.delete(enrolledKey(id))
+									if (revoked) {
+										yield* storage.put(retiredKey(id), true)
+									}
+								}),
+							),
+						),
+					),
+				close: (limit: number) =>
+					reportDefects(
+						Effect.orDie(
+							storage.transaction(
+								Effect.gen(function* () {
+									yield* storage.put(CLOSED, true)
+									const live = yield* storage.list({ prefix: ENROLLED, limit })
+									const revoked = yield* storage.list({ prefix: RETIRED, limit })
+									return [
+										...[...live.keys()].map((key) => key.slice(ENROLLED.length)),
+										...[...revoked.keys()].map((key) => key.slice(RETIRED.length)),
+									].slice(0, limit)
+								}),
+							),
+						),
+					),
+				drop: (id: string) =>
+					reportDefects(
+						Effect.orDie(Effect.asVoid(storage.delete([enrolledKey(id), retiredKey(id)]))),
+					),
+				erase: (workspace: WorkspaceId) =>
+					reportDefects(Effect.orDie(hold.withPermits(1)(erase(workspace)))),
 				enrolled: (after: string | undefined, limit: number) =>
 					reportDefects(
 						Effect.orDie(
@@ -5388,8 +5483,11 @@ export const InboundChannelsLive = Layer.effect(
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		const get = (id: string, workspace: WorkspaceId) =>
 			callPlacedObject<ChannelRecord | null>(objects, id, "get", workspace)
-		const withdraw = (id: string, workspace: WorkspaceId) =>
-			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
+		// An object still on the release before this one answers nothing, and has enrolled the channel.
+		const enroll = (id: string, workspace: WorkspaceId) =>
+			callPlacedObject<boolean | undefined>(objects, directoryOf(workspace), "enroll", id)
+		const withdraw = (id: string, workspace: WorkspaceId, revoked: boolean) =>
+			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id, revoked)
 		return {
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
 			create: Effect.fnUntraced(
@@ -5403,7 +5501,9 @@ export const InboundChannelsLive = Layer.effect(
 					replySigningSecret,
 					connectOrigin,
 				) {
-					yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
+					if ((yield* enroll(id, workspace)) === false) {
+						return null
+					}
 					const created = yield* callPlacedObject<CreateChannelResult>(
 						objects,
 						id,
@@ -5418,13 +5518,15 @@ export const InboundChannelsLive = Layer.effect(
 						replySigningSecret,
 					)
 					if (created === null || typeof created === "string") {
-						yield* withdraw(id, workspace)
+						yield* withdraw(id, workspace, false)
 					}
 					return created
 				},
 			),
 			createPending: Effect.fnUntraced(function* (id, input, workspace, connectOrigin) {
-				yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
+				if ((yield* enroll(id, workspace)) === false) {
+					return null
+				}
 				const created = yield* callPlacedObject<ChannelRecord | null>(
 					objects,
 					id,
@@ -5434,7 +5536,7 @@ export const InboundChannelsLive = Layer.effect(
 					workspace,
 				)
 				if (created === null) {
-					yield* withdraw(id, workspace)
+					yield* withdraw(id, workspace, false)
 				}
 				return created
 			}),
@@ -5458,7 +5560,7 @@ export const InboundChannelsLive = Layer.effect(
 							true,
 						)
 						if (channel === "revoked") {
-							yield* withdraw(id, workspace)
+							yield* withdraw(id, workspace, true)
 							return null
 						}
 						return channel
@@ -5524,9 +5626,28 @@ export const InboundChannelsLive = Layer.effect(
 			revoke: Effect.fnUntraced(function* (id, workspace) {
 				const revoked = yield* callPlacedObject<boolean>(objects, id, "revoke", workspace)
 				if (revoked) {
-					yield* withdraw(id, workspace)
+					yield* withdraw(id, workspace, true)
 				}
 				return revoked
+			}),
+			erasePage: Effect.fnUntraced(function* (workspace, limit) {
+				const directory = directoryOf(workspace)
+				const ids = yield* callPlacedObject<ReadonlyArray<string>>(
+					objects,
+					directory,
+					"close",
+					limit,
+				)
+				yield* Effect.forEach(
+					ids,
+					(id) =>
+						Effect.andThen(
+							callPlacedObject<void>(objects, id, "erase", workspace),
+							callPlacedObject<void>(objects, directory, "drop", id),
+						),
+					{ concurrency: 4, discard: true },
+				)
+				return ids.length
 			}),
 			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
 			customVerificationHeaders: (id) =>
