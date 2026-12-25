@@ -5,8 +5,10 @@ import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
+import * as Console from "effect/Console"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as HttpClientError from "effect/http/HttpClientError"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import type { CheckfuClient } from "../Client.ts"
@@ -248,8 +250,15 @@ const executeRun = (
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
-): Effect.Effect<SessionRunResource, CliFailure> =>
-	Effect.gen(function* () {
+): Effect.Effect<SessionRunResource, CliFailure> => {
+	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
+	const failed = (error: Parameters<typeof formatClientError>[0]) => {
+		const failure = formatClientError(error)
+		return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError"
+			? networkFailure(`${failure.message} ${advice}`)
+			: failure
+	}
+	return Effect.gen(function* () {
 		const idempotencyKey = yield* client.generateIdempotencyKey
 		let run = yield* client.api.sessions
 			.createRun({
@@ -261,14 +270,14 @@ const executeRun = (
 					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
 				},
 			})
-			.pipe(Effect.mapError(formatClientError))
+			.pipe(Effect.mapError(failed))
 		while (!isSettled(run)) {
 			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
 				.getRun({ params: { session_id: sessionId, run_id: run.id } })
 				.pipe(
 					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
-					Effect.mapError(formatClientError),
+					Effect.mapError(failed),
 				)
 			if (polled !== null) {
 				run = polled
@@ -280,10 +289,12 @@ const executeRun = (
 			duration: Duration.seconds(timeoutSeconds),
 			orElse: () =>
 				networkFailure(
-					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`,
+					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. ${advice}`,
 				),
 		}),
+		Effect.onInterrupt(() => Console.error(`Stopped waiting. ${advice}`)),
 	)
+}
 
 export const runCommand = Command.make("run", runFlags, (input) =>
 	Effect.gen(function* () {

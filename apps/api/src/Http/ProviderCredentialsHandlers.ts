@@ -21,6 +21,7 @@ import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { canonicalJsonDigest, idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
+import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const PREFIX = "pcrd_"
@@ -230,7 +231,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 						}
 						return yield* result.status === "missing"
 							? notFound(params.credential_id)
-							: reject(400, "Metadata may contain up to 16 key/value pairs.")
+							: tooMuchMetadata
 					}),
 				)
 				.handle("delete", ({ params }) =>

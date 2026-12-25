@@ -41,6 +41,7 @@ import {
 	incomingEventText,
 	isWorkflowParked,
 	overrideAutomationSessionInputs,
+	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
 	retryWorkflowAction,
@@ -152,7 +153,6 @@ import type {
 	LightweightGraph,
 	PublicRunStatus,
 	DomainTriggerType,
-	StoredRunRecoverySource,
 	StoredRunTrigger,
 	StoredDecision,
 	StoredRunOutcome,
@@ -243,10 +243,36 @@ export const nodeVisitKey = (node: string, visit: number): string =>
 
 const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
-/** The inline paths that recorded steps joined. */
+const isBranchOutputs = Schema.is(Schema.Record(Schema.String, Schema.Json))
+
+const OUTPUT_ERASED = "workflow_output_erased"
+const outputUnread = (node: string) => ({
+	type: "workflow_output_unavailable",
+	message: `The stored output of step "${node}" could not be read.`,
+})
+const outputErased = (node: string) => ({
+	type: OUTPUT_ERASED,
+	message: `The stored output of step "${node}" was erased or is no longer kept.`,
+})
+
+/** A finished step's output that a drive needs and did not get. */
+const StepOutputMissing = Schema.TaggedStruct("StepOutputMissing", {
+	node: Schema.String,
+	erased: Schema.Boolean,
+})
+
+/** A finished branch of a resumed run, with the branch run it was done in. */
+interface ReusedBranch {
+	readonly output: Schema.Json
+	readonly branch_id?: string
+}
+
+/** The inline paths that recorded steps joined, without those an earlier run did. */
 const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
-	steps.flatMap(({ branch_runs }) =>
-		Object.values(branch_runs ?? {}).filter((id) => id.startsWith("wfbranch_")),
+	steps.flatMap(({ branch_runs, reused_branches }) =>
+		Object.entries(branch_runs ?? {}).flatMap(([name, id]) =>
+			id.startsWith("wfbranch_") && reused_branches?.includes(name) !== true ? [id] : [],
+		),
 	)
 
 const runDefaults = (
@@ -831,8 +857,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						stored === null
 							? Effect.fail(
 									WorkflowOutputRefused.make({
-										error_type: "workflow_output_unavailable",
-										message: "The stored workflow output is unavailable.",
+										error_type: OUTPUT_ERASED,
+										message: "The stored workflow output is no longer kept.",
 										unrecoverable: false,
 									}),
 								)
@@ -936,6 +962,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				message: "The agent node has no prompt.",
 				unrecoverable: false,
 			}
+		}
+		const erased =
+			params.itemPrompt === undefined ? erasedOutputRead([promptText], params.steps) : undefined
+		if (erased !== undefined) {
+			return { opened: false as const, ...erased }
 		}
 		const context = () =>
 			triggerContext({
@@ -1431,10 +1462,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		/** Every step of the run is recorded, and only its outcome is left to settle. */
 		readonly ended?: boolean
 		readonly branchStart?: string
-		readonly inheritedInputs?: ReadonlyArray<AutomationRunStep>
-		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 		readonly recoverySourceRunId?: string
-		readonly recoveryBranchLeaf?: NonNullable<StoredRunRecoverySource["branch"]>
 		readonly resumedWait?: {
 			readonly waitId: string
 			readonly node: string
@@ -1475,7 +1503,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
-			readonly reusedBranches?: Readonly<Record<string, Schema.Json>>
+			readonly reusedBranches?: Readonly<Record<string, ReusedBranch>>
 			readonly branches: ReadonlyArray<{
 				readonly name: string
 				readonly result: Result.Result<
@@ -1526,9 +1554,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return
 			}
 
+			const { unread_output: _retried, ...position } = existingPos
 			yield* runStub.patchDetails({
 				position_json: JSON.stringify({
-					...existingPos,
+					...position,
 					public_status: "running",
 					execution_deadline: executionDeadline,
 				} satisfies StoredRunPosition),
@@ -1555,7 +1584,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 			const existingProgress = parseRunProgress(existingDetails.progress_json)
 			const recordedSteps: Array<AutomationRunStep> = [...existingProgress.steps]
-			const persistedInheritedSteps = params.inheritedInputs ?? existingProgress.inherited_steps
+			const persistedInheritedSteps = existingProgress.inherited_steps
 			const recordedBranchSteps = new Map<string, ReadonlyArray<AutomationRunStep>>([
 				...Object.entries(existingProgress.branch_steps ?? {}),
 				...Object.entries(params.resumedBranchSteps ?? {}),
@@ -1566,50 +1595,75 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				params.rootRunId,
 				params.isInlineBranch ? params.runId : undefined,
 			)
-			// A recovery run carries the steps before its recovery point, whose outputs the source run stored.
-			const recoverySource =
-				params.trigger.recovery === undefined
-					? undefined
-					: makeOutputStorage(
-							params.workspaceId,
-							params.automationId,
-							params.trigger.recovery.run_id,
-						)
+			// A resumed run carries the steps finished before it, whose outputs earlier runs stored.
+			const earlierStorages = yield* Effect.cached(
+				Effect.gen(function* () {
+					const storages: Array<NonNullable<typeof outputStorage>> = []
+					let source = params.trigger.recovery?.run_id
+					while (source !== undefined) {
+						const storage = makeOutputStorage(params.workspaceId, params.automationId, source)
+						if (storage !== undefined) {
+							storages.push(storage)
+						}
+						const meta = yield* automations.forRun(source).getRun()
+						source = meta === null ? undefined : parseRunTrigger(meta.triggerJson)?.recovery?.run_id
+					}
+					return storages
+				}),
+			)
 			const hydrateSteps = (
 				stepsToHydrate: ReadonlyArray<AutomationRunStep>,
-			): Effect.Effect<ReadonlyArray<AutomationRunStep>> => {
+			): Effect.Effect<ReadonlyArray<AutomationRunStep>, typeof StepOutputMissing.Type> => {
 				if (outputStorage === undefined || stepsToHydrate.length === 0) {
 					return Effect.succeed(stepsToHydrate)
 				}
-				return Effect.forEach(stepsToHydrate, (step) => {
-					const stored = step.stored_output
-					if (stored === undefined || step.output !== undefined) {
-						return Effect.succeed(step)
-					}
-					const own = outputStorage.restore({ stored_output: stored })
-					return (
-						recoverySource === undefined
-							? own
-							: own.pipe(Effect.catch(() => recoverySource.restore({ stored_output: stored })))
-					).pipe(
-						Effect.map((restored): AutomationRunStep => ({ ...step, output: restored.output })),
-						Effect.orElseSucceed(() => step),
-					)
-				})
+				return Effect.forEach(stepsToHydrate, (step) =>
+					Effect.gen(function* () {
+						const { stored_output } = step
+						if (stored_output === undefined || step.output !== undefined) {
+							return step
+						}
+						let erased = true
+						for (const storages of [Effect.succeed([outputStorage]), earlierStorages]) {
+							for (const storage of yield* storages) {
+								const read = yield* Effect.exit(storage.restore({ stored_output }))
+								if (Exit.isSuccess(read)) {
+									return { ...step, output: read.value.output }
+								}
+								if (Cause.hasInterrupts(read.cause)) {
+									return yield* Effect.interrupt
+								}
+								const refused = Option.getOrUndefined(Cause.findErrorOption(read.cause))
+								if (refused?.error_type !== OUTPUT_ERASED) {
+									erased = false
+									yield* Effect.logWarning(
+										"Step output not read",
+										params.runId,
+										step.node,
+										read.cause,
+									)
+								}
+							}
+						}
+						// kept without its output: the run fails only at a step that reads it
+						return erased
+							? step
+							: yield* Effect.fail(StepOutputMissing.make({ node: step.node, erased: false }))
+					}),
+				)
 			}
 			const hydratedRecordedSteps = yield* hydrateSteps(recordedSteps)
 			const hydratedInheritedSteps =
 				persistedInheritedSteps === undefined
 					? undefined
 					: yield* hydrateSteps(persistedInheritedSteps)
-			const effectivePriorSteps =
-				recordedSteps.length > 0
-					? hydratedRecordedSteps
-					: params.priorSteps === undefined
-						? undefined
-						: yield* hydrateSteps(params.priorSteps)
+			// Every drive counts visits and the step limit from all the steps the run has behind it.
+			// A branch counts its own alone; what it inherited are its parent's.
+			const effectivePriorSteps = params.isInlineBranch
+				? hydratedRecordedSteps
+				: [...(hydratedInheritedSteps ?? []), ...hydratedRecordedSteps]
 			const stepPositionOffset = recordedSteps.length
-			let totalStepsBudget = Math.max(recordedSteps.length, params.priorSteps?.length ?? 0)
+			let totalStepsBudget = effectivePriorSteps.length
 			let anyStoredOutputs = recordedSteps.some((step) => step.stored_output !== undefined)
 			let parkedForWait = false
 			let consumedResumedWait = false
@@ -1950,8 +2004,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				)
 			}
 
-			const settledBranchesByNode = new Map<string, Record<string, Schema.Json>>()
-			let sourceFork: { readonly key: string; readonly id: string } | undefined
+			const settledBranchesByNode = new Map<string, Record<string, ReusedBranch>>()
+			// the failed branches of the fork this run resumes, each with the steps it took
+			let sourceFork:
+				| {
+						readonly key: string
+						readonly failed: Map<
+							string,
+							{ readonly run_id: string; readonly steps: ReadonlyArray<AutomationRunStep> }
+						>
+				  }
+				| undefined
 			// the visits whose cursor this drive has begun to read from: an `each` reads once per item
 			const cursorVisits = new Set<string>()
 			if (
@@ -1982,12 +2045,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							sourceProgress.steps.length,
 						)
 						const forkKey = nodeVisitKey(failedParallel.node, failedParallel.visit ?? 1)
-						sourceFork = { key: forkKey, id: sourceForkId }
-						const settledMap: Record<string, Schema.Json> = {}
+						const failed: NonNullable<typeof sourceFork>["failed"] = new Map()
+						sourceFork = { key: forkKey, failed }
+						const settledMap: Record<string, ReusedBranch> = {}
+						const isFork = (step: { readonly node: string; readonly visit?: number }) =>
+							nodeVisitKey(step.node, step.visit ?? 1) === forkKey
+						// false once the run waits at the fork or is past it: nothing of it is started again
+						const startsFork =
+							!recordedSteps.some(isFork) &&
+							(params.resumedParallel === undefined || !isFork(params.resumedParallel))
+						const [{ output: kept } = failedParallel] = startsFork
+							? yield* hydrateSteps([failedParallel])
+							: [failedParallel]
+						const keptOutputs = isBranchOutputs(kept) ? kept : {}
 						for (const [idx, [branchName, spec]] of Object.entries(
 							parallelNode.branches,
 						).entries()) {
-							if (spec === undefined || !("type" in spec) || spec.type !== "inline") {
+							// a child automation's result, or that of a branch kept no longer
+							const output = Object.hasOwn(keptOutputs, branchName)
+								? keptOutputs[branchName]
+								: undefined
+							if (failedParallel.branch_exits?.[branchName] === "out" && output !== undefined) {
+								settledMap[branchName] = { output }
+							}
+							if (spec === undefined || !("start" in spec)) {
 								continue
 							}
 							const sourceBranchRunId =
@@ -1999,19 +2080,49 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								)
 							const sourceBranchStub = automations.forRun(sourceBranchRunId)
 							const sourceBranchMeta = yield* sourceBranchStub.getRun()
-							if (sourceBranchMeta !== null && sourceBranchMeta.status === "completed") {
+							if (sourceBranchMeta === null) {
+								continue
+							}
+							const { steps } = parseRunProgress(
+								(yield* sourceBranchStub.getDetails()).progress_json,
+							)
+							if (sourceBranchMeta.status === "failed") {
+								failed.set(branchName, { run_id: sourceBranchRunId, steps })
+							} else if (sourceBranchMeta.status === "completed") {
 								const sourceOutcome = parseRunOutcome(sourceBranchMeta.outputsJson)
-								const sourceBranchDetails = yield* sourceBranchStub.getDetails()
-								const sourceBranchProgress = parseRunProgress(sourceBranchDetails.progress_json)
-								recordedBranchSteps.set(sourceBranchRunId, sourceBranchProgress.steps)
-								settledMap[branchName] =
-									sourceOutcome?.public_status === "succeeded"
-										? { status: "succeeded", result: sourceOutcome.result ?? null }
-										: { status: sourceOutcome?.public_status ?? "succeeded" }
+								recordedBranchSteps.set(sourceBranchRunId, steps)
+								settledMap[branchName] = {
+									branch_id: sourceBranchRunId,
+									output:
+										sourceOutcome?.public_status === "succeeded"
+											? { status: "succeeded", result: sourceOutcome.result ?? null }
+											: { status: sourceOutcome?.public_status ?? "succeeded" },
+								}
 							}
 						}
-						if (Object.keys(settledMap).length > 0) {
-							settledBranchesByNode.set(forkKey, settledMap)
+						// a branch whose result is gone since the run was resumed is not started again
+						const missing = Object.entries(parallelNode.branches).flatMap(([name, spec], index) =>
+							Object.hasOwn(settledMap, name) || failed.has(name) ? [] : [{ spec, index }],
+						)
+						if (startsFork && missing.length > 0) {
+							const forkId = workflowForkId(params.runId, recordedSteps.length + 1)
+							const startedBefore = new Set(
+								(yield* runStub.listForkBranches(forkKey)).map(({ branchId }) => branchId),
+							)
+							for (const { spec, index } of missing) {
+								const hash = yield* Effect.promise(() =>
+									sha256Hex(workflowForkBranchId(forkId, index + 1)),
+								)
+								if (!("start" in spec) || !startedBefore.has(inlineWorkflowRunId(hash))) {
+									return yield* Effect.fail(
+										StepOutputMissing.make({ node: failedParallel.node, erased: true }),
+									)
+								}
+							}
+						}
+						const reused = { ...settledMap, ...settledBranchesByNode.get(forkKey) }
+						if (Object.keys(reused).length > 0) {
+							settledBranchesByNode.set(forkKey, reused)
 						}
 					}
 				}
@@ -2028,7 +2139,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						: {
 								settledParallelBranches: (nodeId) => settledBranchesByNode.get(nodeId),
 							}),
-					...(effectivePriorSteps === undefined ? {} : { priorSteps: effectivePriorSteps }),
+					priorSteps: effectivePriorSteps,
 					...(params.ended === true ? { ended: true } : {}),
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
@@ -3324,73 +3435,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									storedBranches.push({
 										name: branch.name,
 										kind: "reused",
-										reused_output: branch.reused,
+										...(branch.reused.branch_id === undefined
+											? {}
+											: { run_id: branch.reused.branch_id }),
+										reused_output: branch.reused.output,
 									})
 									immediateResults.push({
 										name: branch.name,
-										result: Result.succeed(branch.reused),
+										...(branch.reused.branch_id === undefined
+											? {}
+											: { branch_id: branch.reused.branch_id }),
+										result: Result.succeed(branch.reused.output),
 									})
 									continue
 								}
 								if ("start" in branch.spec) {
-									let branchStart = branch.spec.start
-									let branchPriorSteps: ReadonlyArray<AutomationRunStep> | undefined
-									let childRecoverySourceRunId: string | undefined
-									let childRecoveryBranchLeaf:
-										| NonNullable<StoredRunRecoverySource["branch"]>
-										| undefined
-									let reusedFromRecovery:
-										| { readonly branchRunId: string; readonly output: Schema.Json }
-										| undefined
-									if (sourceFork?.key === forkWaitId) {
-										const sourceForkId = sourceFork.id
-										const sourceHash = yield* Effect.promise(() =>
-											sha256Hex(workflowForkBranchId(sourceForkId, branch.index)),
-										)
-										const sourceBranchRunId = inlineWorkflowRunId(sourceHash)
-										const sourceBranchStub = automations.forRun(sourceBranchRunId)
-										const sourceBranchMeta = yield* sourceBranchStub.getRun()
-										if (sourceBranchMeta !== null && sourceBranchMeta.status === "completed") {
-											const sourceOutcome = parseRunOutcome(sourceBranchMeta.outputsJson)
-											const sourceDetails = yield* sourceBranchStub.getDetails()
-											const sourceProgress = parseRunProgress(sourceDetails.progress_json)
-											recordedBranchSteps.set(sourceBranchRunId, sourceProgress.steps)
-											reusedFromRecovery = {
-												branchRunId: sourceBranchRunId,
-												output:
-													sourceOutcome?.public_status === "succeeded"
-														? { status: "succeeded", result: sourceOutcome.result ?? null }
-														: { status: sourceOutcome?.public_status ?? "succeeded" },
-											}
-										} else if (sourceBranchMeta !== null && sourceBranchMeta.status === "failed") {
-											const sourceDetails = yield* sourceBranchStub.getDetails()
-											const sourceProgress = parseRunProgress(sourceDetails.progress_json)
-											if (params.recoveryBranchLeaf?.branch_id === sourceBranchRunId) {
-												branchStart = params.recoveryBranchLeaf.node
-												branchPriorSteps = sourceProgress.steps.slice(
-													0,
-													Math.max(0, params.recoveryBranchLeaf.position - 1),
-												)
-											} else {
-												childRecoverySourceRunId = sourceBranchRunId
-												childRecoveryBranchLeaf = params.recoveryBranchLeaf
-											}
-										}
-									}
-									if (reusedFromRecovery !== undefined) {
-										storedBranches.push({
-											name: branch.name,
-											kind: "reused",
-											run_id: reusedFromRecovery.branchRunId,
-											reused_output: reusedFromRecovery.output,
-										})
-										immediateResults.push({
-											name: branch.name,
-											branch_id: reusedFromRecovery.branchRunId,
-											result: Result.succeed(reusedFromRecovery.output),
-										})
-										continue
-									}
+									// a branch that failed in the run this one resumes goes on at the step it failed at
+									const source =
+										sourceFork?.key === forkWaitId ? sourceFork.failed.get(branch.name) : undefined
+									const failedAt = source?.steps.at(-1)
+									const resumesBranch = failedAt?.exit === "error"
+									const branchStart = resumesBranch ? failedAt.node : branch.spec.start
+									const branchPriorSteps = resumesBranch ? source?.steps.slice(0, -1) : undefined
+									const childRecoverySourceRunId =
+										resumesBranch && failedAt.type === "parallel" ? source?.run_id : undefined
 									const forkId = workflowForkId(params.runId, forkInput.position)
 									const hash = yield* Effect.promise(() =>
 										sha256Hex(workflowForkBranchId(forkId, branch.index)),
@@ -3467,14 +3535,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										createdAt: branchNow,
 										isInlineBranch: true,
 										branchStart,
-										inheritedInputs: branchInputs,
-										...(branchPriorSteps === undefined ? {} : { priorSteps: branchPriorSteps }),
 										...(childRecoverySourceRunId === undefined
 											? {}
 											: { recoverySourceRunId: childRecoverySourceRunId }),
-										...(childRecoveryBranchLeaf === undefined
-											? {}
-											: { recoveryBranchLeaf: childRecoveryBranchLeaf }),
 									}).pipe(
 										Effect.ensuring(
 											Effect.sync(() => {
@@ -3652,7 +3715,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				params.isInlineBranch || params.trigger.parent_run_id !== undefined,
 				undefined,
-				hydratedInheritedSteps === undefined ? undefined : { inputs: hydratedInheritedSteps },
+				params.isInlineBranch && hydratedInheritedSteps !== undefined
+					? { inputs: hydratedInheritedSteps }
+					: undefined,
 			)
 
 			if (parkedForWait && outcome.kind === "waiting") {
@@ -3791,6 +3856,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 			)
 		}).pipe(
+			Effect.catchTag("StepOutputMissing", ({ node, erased }) =>
+				Effect.gen(function* () {
+					if (erased) {
+						const error = outputErased(node)
+						yield* settleRunOutcome(
+							params,
+							"failed",
+							"failed",
+							{ public_status: "failed", error },
+							error.message,
+						)
+						return
+					}
+					// left as a cut drive leaves it: the recovery alarm drives it again, a bounded number of times
+					const runStub = automations.forRun(params.runId)
+					const position = parseRunPosition((yield* runStub.getDetails()).position_json)
+					yield* runStub.patchDetails({
+						position_json: JSON.stringify({
+							...position,
+							unread_output: node,
+						} satisfies StoredRunPosition),
+					})
+				}),
+			),
 			Effect.catchDefect((defect) =>
 				Effect.gen(function* () {
 					// The run object's recovery alarm resumes from the last recorded step with bounded retries.
@@ -4343,10 +4432,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const runNumber = admission.runNumber ?? details.runs_count + 1
 
 			let sourceDelivery = runDeliveryFromInput(input)
-			let priorSteps = extra?.priorSteps
+			const priorSteps = extra?.priorSteps
 			let rerunOf = extra?.rerun_of
-			let graphJson = extra?.overrideGraphJson ?? config.graphJson
-			let revision = extra?.overrideRevision ?? details.revision
+			const graphJson = extra?.overrideGraphJson ?? config.graphJson
+			const revision = extra?.overrideRevision ?? details.revision
 
 			if (input.resume_from_run_id !== undefined) {
 				const sourceStub = automations.forRun(input.resume_from_run_id)
@@ -4365,12 +4454,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						) {
 							sourceDelivery = sourceTrigger.delivery
 						}
-					}
-					if (extra?.recovery !== undefined && priorSteps === undefined) {
-						const srcProgress = parseRunProgress(sourceDetails.progress_json)
-						priorSteps = srcProgress.steps.slice(0, Math.max(0, extra.recovery.position - 1))
-						graphJson = sourceMeta.graphJson
-						revision = sourceDetails.automation_version
 					}
 				}
 			}
@@ -4477,13 +4560,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch: false,
-				...(priorSteps === undefined ? {} : { priorSteps }),
 				...(extra?.recovery?.branch === undefined
 					? {}
-					: {
-							recoverySourceRunId: extra.recovery.run_id,
-							recoveryBranchLeaf: extra.recovery.branch,
-						}),
+					: { recoverySourceRunId: extra.recovery.run_id }),
 			}).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -4620,7 +4699,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)
-			const progress = parseRunProgress(details.progress_json)
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
@@ -4652,9 +4730,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					graphJson: meta.graphJson,
 					createdAt: meta.createdAt,
 					isInlineBranch,
-					...(progress.inherited_steps === undefined
-						? {}
-						: { inheritedInputs: progress.inherited_steps }),
 					resumedWait: {
 						waitId: activeWait.wait_id,
 						node: activeWait.node,
@@ -4707,9 +4782,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					graphJson: meta.graphJson,
 					createdAt: meta.createdAt,
 					isInlineBranch,
-					...(progress.inherited_steps === undefined
-						? {}
-						: { inheritedInputs: progress.inherited_steps }),
 					resumedChild: {
 						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
@@ -4755,9 +4827,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					graphJson: meta.graphJson,
 					createdAt: meta.createdAt,
 					isInlineBranch,
-					...(progress.inherited_steps === undefined
-						? {}
-						: { inheritedInputs: progress.inherited_steps }),
 					resumedEachChild: {
 						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
@@ -4868,7 +4937,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 
 			const branchStepsMap: Record<string, ReadonlyArray<AutomationRunStep>> = {}
-			const reusedBranchesMap: Record<string, Schema.Json> = {}
+			const reusedBranchesMap: Record<string, ReusedBranch> = {}
 			const resumedBranches: Array<{
 				readonly name: string
 				readonly result: Result.Result<
@@ -4881,10 +4950,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			for (const branch of pendingJoin.branches) {
 				if (branch.kind === "reused") {
 					const reusedOutput = branch.reused_output ?? null
-					reusedBranchesMap[branch.name] = reusedOutput
+					const doneIn = branch.run_id === undefined ? {} : { branch_id: branch.run_id }
+					reusedBranchesMap[branch.name] = { output: reusedOutput, ...doneIn }
 					resumedBranches.push({
 						name: branch.name,
-						...(branch.run_id === undefined ? {} : { branch_id: branch.run_id }),
+						...doneIn,
 						result: Result.succeed(reusedOutput),
 					})
 					continue
@@ -4936,9 +5006,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch,
-				...(progress.inherited_steps === undefined
-					? {}
-					: { inheritedInputs: progress.inherited_steps }),
 				resumedParallel: {
 					waitId,
 					node: pendingJoin.node,
@@ -5002,6 +5069,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return
 			}
+			const { position_json } = yield* automations.forRun(runId).getDetails()
+			const { unread_output } = parseRunPosition(position_json)
+			const error =
+				unread_output === undefined
+					? { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE }
+					: outputUnread(unread_output)
 			yield* settleRunOutcome(
 				{
 					runId,
@@ -5013,11 +5086,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				"failed",
 				"failed",
-				{
-					public_status: "failed",
-					error: { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE },
-				},
-				RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
+				{ public_status: "failed", error },
+				error.message,
 			)
 		})
 
@@ -5097,10 +5167,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return undefined
 			}
 			const join = position.pending_join
-			const sourceBranch = trigger.recovery?.branch
 			const forkSourceRunId = isInlineBranch
 				? trigger.fork_source_run_id
-				: sourceBranch && trigger.recovery?.run_id
+				: trigger.recovery?.branch && trigger.recovery.run_id
 			const params: ExecuteGraphRunParams = {
 				runId,
 				rootRunId: trigger.root_run_id ?? runId,
@@ -5113,20 +5182,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch,
-				...(progress.inherited_steps === undefined
-					? {}
-					: { inheritedInputs: progress.inherited_steps }),
-				// a resumed run cut before its first step was recorded starts as it did the first time
-				...(isInlineBranch ||
-				trigger.recovery === undefined ||
-				progress.steps.length > 0 ||
-				progress.inherited_steps === undefined
-					? {}
-					: { priorSteps: progress.inherited_steps }),
 				...(forkSourceRunId === undefined ? {} : { recoverySourceRunId: forkSourceRunId }),
-				...(forkSourceRunId === undefined || sourceBranch === undefined
-					? {}
-					: { recoveryBranchLeaf: sourceBranch }),
 				...(join?.kind === "each_child" && join.node === node
 					? {
 							resumedEachChild: {

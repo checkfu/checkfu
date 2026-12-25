@@ -4378,7 +4378,7 @@ const automationsCreateCommand = CommandMake(
 		polling: FlagString("polling").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file). Shape, with the required fields: {"kind":"catalog","source":"<source>","poll":"<poll>","every_seconds":1,"credential":{"vault_id":"<vault_id>","credential_id":"<credential_id>"}} or {"url":"<url>","every_seconds":1}',
+				'Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file). Shape, with the required fields: {"kind":"catalog","source":"<source>","poll":"<poll>","every_seconds":60,"credential":{"vault_id":"<vault_id>","credential_id":"<credential_id>"}} or {"url":"<url>","every_seconds":60}',
 			),
 			FlagOptional,
 		),
@@ -5638,7 +5638,7 @@ const automationsUpdateCommand = CommandMake(
 		polling: FlagString("polling").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file). Shape, with the required fields: {"kind":"catalog","source":"<source>","poll":"<poll>","every_seconds":1,"credential":{"vault_id":"<vault_id>","credential_id":"<credential_id>"}} or {"url":"<url>","every_seconds":1}',
+				'Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file). Shape, with the required fields: {"kind":"catalog","source":"<source>","poll":"<poll>","every_seconds":60,"credential":{"vault_id":"<vault_id>","credential_id":"<credential_id>"}} or {"url":"<url>","every_seconds":60}',
 			),
 			FlagOptional,
 		),
@@ -8251,7 +8251,7 @@ const goalsCreateCommand = CommandMake(
 		matcher: FlagString("matcher").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Match an event by event_type, such as user.message, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file). Shape, with the required fields: {"type":"event","event_type":"<event_type>"} or {"type":"output","path":["<path>"],"value":"<value>"}',
+				'Required. Match an event by event_type, such as agent.tool_use or session.error, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file). Shape, with the required fields: {"type":"event","event_type":"<event_type>"} or {"type":"output","path":["<path>"],"value":"<value>"}',
 			),
 			FlagOptional,
 		),

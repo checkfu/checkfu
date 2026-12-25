@@ -75,6 +75,7 @@ export {
 	isWorkflowParked,
 	isWorkflowResource,
 	questionExits,
+	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
 	renderTemplate,

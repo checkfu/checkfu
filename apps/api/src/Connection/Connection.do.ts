@@ -104,23 +104,33 @@ const rewrapPlaintextOAuthClients = (
 ): CustodyRewrapResult =>
 	sealPlaintext(sql, encryption, (flat) => [makeOAuthClients(flat, Date.now, encryption)])
 
+type OAuthAttempts = ReturnType<typeof makeOAuthAuthorizations>
+type Alarms = {
+	readonly getAlarm: () => Promise<number | null>
+	readonly setAlarm: (scheduledTime: number | Date) => Promise<void>
+}
+
+const armAttemptExpiry = async (
+	attempts: Pick<OAuthAttempts, "nextExpiry">,
+	alarms: Alarms,
+): Promise<void> => {
+	const due = attempts.nextExpiry()
+	if (due === null) {
+		return
+	}
+	const alarm = await alarms.getAlarm()
+	if (alarm === null || alarm > due) {
+		await alarms.setAlarm(due)
+	}
+}
+
 export const runAttemptExpiryAlarm = (
-	attempts: Pick<ReturnType<typeof makeOAuthAuthorizations>, "expire" | "nextExpiry">,
-	alarms: {
-		readonly getAlarm: () => Promise<number | null>
-		readonly setAlarm: (scheduledTime: number | Date) => Promise<void>
-	},
+	attempts: Pick<OAuthAttempts, "expire" | "nextExpiry">,
+	alarms: Alarms,
 ): Effect.Effect<void> =>
 	Effect.promise(async () => {
 		attempts.expire()
-		const due = attempts.nextExpiry()
-		if (due === null) {
-			return
-		}
-		const alarm = await alarms.getAlarm()
-		if (alarm === null || alarm > due) {
-			await alarms.setAlarm(due)
-		}
+		await armAttemptExpiry(attempts, alarms)
 	})
 
 const connectionInit = Effect.gen(function* () {
@@ -178,6 +188,7 @@ const makeConnection = connectionInit.pipe(
 					sealed: () => {
 						openGrants().sealed()
 						openAttempts().sealed()
+						signIns().sealed()
 					},
 				},
 				encryption(),
@@ -200,16 +211,6 @@ const makeConnection = connectionInit.pipe(
 		const credentialAccess = async (credentialId: string): Promise<CredentialAccess> => {
 			const vaultId = state.raw.id.name
 			return vaultId === undefined ? "ended" : run(ownerApi.credentialAccess(vaultId, credentialId))
-		}
-		const scheduleExpiry = async () => {
-			const due = attempts().nextExpiry()
-			if (due === null) {
-				return
-			}
-			const alarm = await storage.getAlarm()
-			if (alarm === null || alarm > due) {
-				await storage.setAlarm(due)
-			}
 		}
 		let credentialsMade: ReturnType<typeof makeOAuthCredentials> | undefined
 		const credentials = () =>
@@ -240,7 +241,7 @@ const makeConnection = connectionInit.pipe(
 					storage.transaction(async () => {
 						const reserved = write()
 						if (reserved) {
-							await scheduleExpiry()
+							await armAttemptExpiry(attempts(), storage)
 						}
 						return reserved
 					}),
@@ -464,7 +465,8 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => oauthClients().remove(workspaceId, id)),
 			oauthClientForService: (workspaceId: WorkspaceId, service: string) =>
 				Effect.sync(() => oauthClients().forService(workspaceId, service)),
-			beginConnectSignIn: (attempt: ConnectSignIn) => Effect.sync(() => signIns().begin(attempt)),
+			beginConnectSignIn: (attempt: ConnectSignIn) =>
+				Effect.sync(() => !openCustody().sealed() && signIns().begin(attempt)),
 			takeConnectSignIn: (id: string, nonce: string) =>
 				Effect.sync(() => signIns().take(id, nonce)),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>

@@ -8,7 +8,6 @@ import { Command, Component, Query, Router, Subscription, UiSchema } from "effec
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Clock, Effect, Schema, Stream } from "effect"
-import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
@@ -558,7 +557,7 @@ export const AutomationForm = Html.component({
 					: $.evolve({
 							setup: null,
 							draft: id === undefined ? $.model.draft : chooseWorkspace($.model.draft, kind, id),
-						}).run(focusWhenLost(SetupTrigger.at(kind)))
+						}).run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop))
 			},
 			ChangeWorkspace: ($, { workspace }) =>
 				$.evolve({ draft: withWorkspace($.model.draft, workspace) }),

@@ -8,7 +8,7 @@ None of a background process's time is lost between two checks, and time that a 
 
 When two checks of the machine a minute or more apart both see a process running, all of the time between them counts, whatever the files in the machine say. A machine that was already awake when a deployment is updated is counted from its first check after the update.
 
-A machine that does not answer a check is asked again a minute later and is put to sleep after three minutes without an answer.
+A machine that does not answer a check is asked again a minute later. After three minutes without an answer, Checkfu starts to put it to sleep.
 
 Before the machine sleeps, the Session is told of every process with `wake_on_exit` that ended, with its exit code. One that ended just before the machine slept used to be reported as "ended when the machine stopped".
 

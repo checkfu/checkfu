@@ -672,7 +672,7 @@ describe("agent revision navigation", () => {
 			{ name: "Change default models" },
 			routeRenderWait,
 		)
-		expect(change.getAttribute("href")).toBe("/vaults#workspace-default-models")
+		expect(change.getAttribute("href")).toBe("/models#workspace-default-models")
 		await runtime(linked, "New sessions run ongpt-5.4")
 		await runtime(
 			await open({ ...agent, model: { id: "workspace-fast" } }, models),

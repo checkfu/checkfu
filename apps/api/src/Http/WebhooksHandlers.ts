@@ -282,6 +282,8 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								? yield* newWebhookSecretSalt(random)
 								: (yield* sha256Json(digest, ["webhook-secret-salt", commandId])).slice(0, 32)
 
+						// Deliveries find the webhook through this row, so it is written before the webhook is.
+						yield* tenants.directory.registerWebhookDirectory(webhookId, workspaceId)
 						const created = yield* tenants.forTenant(workspaceId).createWebhookEndpoint({
 							id: webhookId,
 							workspace_id: workspaceId,
@@ -303,7 +305,6 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							return yield* reusedKey
 						}
 						if (created.created) {
-							yield* tenants.directory.registerWebhookDirectory(webhookId, workspaceId)
 							yield* appendWorkspaceAudit({
 								workspace_id: workspaceId,
 								action: "webhook.created",

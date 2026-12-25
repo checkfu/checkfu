@@ -35,6 +35,12 @@ export const wrapDurableObjectSql = (storage: DurableObjectSqlLike): DoSql => ({
 export const sqlAll = (sql: DoSql, query: string, ...bindings: ReadonlyArray<SqlBinding>) =>
 	Array.from(sql.exec(query, ...bindings))
 
+/**
+ * Matches rows whose `column` holds the bound text anywhere, ignoring ASCII case. A Durable Object
+ * refuses a LIKE or GLOB pattern over 50 bytes, so text a caller chose never becomes one.
+ */
+export const containsText = (column: string): string => `instr(lower(${column}), lower(?)) > 0`
+
 /** Executes a SQL query and returns the first row or `undefined` when empty. */
 export const sqlOne = (
 	sql: DoSql,

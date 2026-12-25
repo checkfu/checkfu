@@ -56,7 +56,7 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 					if (row === "conflict") {
 						return yield* reject(
 							409,
-							"Use a distinct identifier and up to 100 members and pending invitations.",
+							`${payload.identifier.toLowerCase()} is already a member or invited, or the workspace has 100 members and pending invitations.`,
 						)
 					}
 					yield* appendWorkspaceAudit({
