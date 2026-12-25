@@ -91,7 +91,7 @@ export const automationRunsList =
 export const automationRunsRecover =
 	"automationRuns.recover POST /v1/automation_runs/{automation_run_id}/recover 2" as SdkFetchRoute<"automationRuns.recover">
 export const automationRunsRerun =
-	"automationRuns.rerun POST /v1/automation_runs/{automation_run_id}/rerun 2 start" as SdkFetchRoute<"automationRuns.rerun">
+	"automationRuns.rerun POST /v1/automation_runs/{automation_run_id}/rerun 2 start items" as SdkFetchRoute<"automationRuns.rerun">
 export const automationRunsResolveApproval =
 	"automationRuns.resolveApproval POST /v1/automation_runs/{automation_run_id}/approval 24" as SdkFetchRoute<"automationRuns.resolveApproval">
 export const automationRunsResume =
@@ -307,6 +307,8 @@ export const inboundChannelsIdentitiesList =
 	"inboundChannels.identities.list GET /v1/inbound_channels/{channel_id}/identities 0 page limit" as SdkFetchRoute<"inboundChannels.identities.list">
 export const inboundChannelsIdentitiesRetrieve =
 	"inboundChannels.identities.retrieve GET /v1/inbound_channels/{channel_id}/identities/{identity_id} 0" as SdkFetchRoute<"inboundChannels.identities.retrieve">
+export const inboundChannelsPairingCodesCreate =
+	"inboundChannels.pairingCodes.create POST /v1/inbound_channels/{channel_id}/pairing_codes 24" as SdkFetchRoute<"inboundChannels.pairingCodes.create">
 export const issuesList =
 	"issues.list GET /v1/issues 0 agent_id agent_version status limit page" as SdkFetchRoute<"issues.list">
 export const issuesRetrieve =
@@ -376,6 +378,7 @@ export const providerCredentialsRetrieve =
 	"providerCredentials.retrieve GET /v1/provider_credentials/{credential_id} 0" as SdkFetchRoute<"providerCredentials.retrieve">
 export const providerCredentialsUpdate =
 	"providerCredentials.update POST /v1/provider_credentials/{credential_id} 24" as SdkFetchRoute<"providerCredentials.update">
+export const runsBatch = "runs.batch POST /v1/runs/batch 26" as SdkFetchRoute<"runs.batch">
 export const runsCreate = "runs.create POST /v1/runs 24" as SdkFetchRoute<"runs.create">
 export const runsList =
 	"runs.list GET /v1/runs 0 from to session_id agent_id agent_version status stop_reason error_type actor handed_off group_by limit page" as SdkFetchRoute<"runs.list">

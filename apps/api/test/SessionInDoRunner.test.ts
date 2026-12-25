@@ -2272,6 +2272,7 @@ describe("Model usage a harness reports to the session's own object", () => {
 
 			expect(await begin({ session_id: "sesn_someone_else" })).toEqual({ ok: false })
 			expect(await begin({ pricing_json: '{"type":"priced"}' })).toEqual({ ok: false })
+			expect(await begin({ turn: 2 })).toEqual({ ok: false, turn_ended: true })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
 			expect(await begin({})).toEqual({ ok: true })
 

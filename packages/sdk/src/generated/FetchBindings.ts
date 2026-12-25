@@ -1001,7 +1001,7 @@ export class AutomationRunsResource {
 				path: "/v1/automation_runs/{automation_run_id}/rerun",
 				safety: "idempotency-key-gated",
 				key: "optional",
-				query: ["start"],
+				query: ["start", "items"],
 			},
 			{ path: { automation_run_id: automationRunId }, query: params },
 			options,
@@ -3049,13 +3049,44 @@ export class InboundChannelsIdentitiesResource {
 	}
 }
 
+export class InboundChannelsPairingCodesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. */
+	create(
+		channelId: PromiseOperationTypes["inboundChannels.pairingCodes.create"]["path"]["channel_id"],
+		params: PromiseOperationTypes["inboundChannels.pairingCodes.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["inboundChannels.pairingCodes.create"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.pairingCodes.create",
+				method: "POST",
+				path: "/v1/inbound_channels/{channel_id}/pairing_codes",
+				safety: "pre-commit-only",
+			},
+			{ path: { channel_id: channelId }, body: params },
+			options,
+		)
+	}
+}
+
 export class InboundChannelsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly identities: InboundChannelsIdentitiesResource
+	readonly pairingCodes: InboundChannelsPairingCodesResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.identities = new InboundChannelsIdentitiesResource(runtime)
+		this.pairingCodes = new InboundChannelsPairingCodesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -3782,7 +3813,7 @@ export class OtelExportersResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	/** Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. */
 	create(
 		params: PromiseOperationTypes["otelExporters.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -4006,6 +4037,25 @@ export class RunsResource {
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. */
+	batch(
+		params: PromiseOperationTypes["runs.batch"]["body"],
+		options?: PromiseRequestOptions,
+	): APIPromise<WithRequestId<PromiseOperationTypes["runs.batch"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "runs.batch",
+				method: "POST",
+				path: "/v1/runs/batch",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
+			{ body: params },
+			options,
+		)
 	}
 
 	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
@@ -7458,6 +7508,7 @@ export type JsonAutomationBatchNode = {
 	readonly concurrency?: number
 	readonly timeout?: number
 	readonly item_spend_limit_micro_usd?: number
+	readonly output_schema?: { readonly [key: string]: JsonValue }
 	readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
 }
 export type JsonAutomationComparison = {
@@ -8084,6 +8135,7 @@ export type JsonAutomationBatchNodeInput = {
 	readonly concurrency?: number | undefined
 	readonly timeout?: number | undefined
 	readonly item_spend_limit_micro_usd?: number | undefined
+	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
 	readonly then: {
 		readonly out: JsonAutomationTargetInput
 		readonly error: JsonAutomationTargetInput
@@ -9489,6 +9541,10 @@ export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
 	readonly vault_ids: ReadonlyArray<string>
 }
+export type JsonCreateChannelPairingCodeInput = {
+	readonly vault_ids: ReadonlyArray<string>
+	readonly expires_in_seconds?: number | undefined
+}
 export type JsonIssueStatus = "open" | "resolved" | "ignored"
 export type JsonIssueStatusInput = "open" | "resolved" | "ignored"
 export type JsonUpdateIssueBodyInput = {
@@ -9557,6 +9613,25 @@ export type JsonProviderCredential = {
 export type JsonListProviderCredentialsResponse = {
 	readonly data: ReadonlyArray<JsonProviderCredential>
 	readonly next_page: string | null
+}
+export type JsonCreateBatchRunBodyInput = {
+	readonly name?: string | undefined
+	readonly agent:
+		| string
+		| {
+				readonly profile?: string | undefined
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number | undefined
+		  }
+	readonly environment_id: string
+	readonly prompt: string
+	readonly items: ReadonlyArray<JsonValue>
+	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
+	readonly concurrency?: number | undefined
+	readonly timeout?: number | undefined
+	readonly item_spend_limit_micro_usd?: number | undefined
+	readonly run_budget_micro_usd?: number | undefined
 }
 export type JsonAgentModelWithFallbacksInput = {
 	readonly id: string
@@ -11776,7 +11851,7 @@ export interface PromiseOperationTypes {
 	}
 	"automationRuns.rerun": {
 		readonly path: { readonly automation_run_id: string }
-		readonly query: { readonly start?: string | undefined }
+		readonly query: { readonly start?: string | undefined; readonly items?: "failed" | undefined }
 		readonly body: never
 		readonly result: JsonAutomationRunQueued
 	}
@@ -14455,6 +14530,7 @@ export interface PromiseOperationTypes {
 				readonly id: string
 				readonly channel_id: string
 				readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
+				readonly paired?: boolean
 				readonly reason?:
 					| "sender_not_admitted"
 					| "not_covered"
@@ -14603,6 +14679,17 @@ export interface PromiseOperationTypes {
 			readonly sender: string
 			readonly vault_ids: ReadonlyArray<string>
 			readonly created_at: string
+		}
+	}
+	"inboundChannels.pairingCodes.create": {
+		readonly path: { readonly channel_id: string }
+		readonly query: never
+		readonly body: JsonCreateChannelPairingCodeInput
+		readonly result: {
+			readonly type: "channel_pairing_code"
+			readonly channel_id: string
+			readonly code: string
+			readonly expires_at: string
 		}
 	}
 	"issues.list": {
@@ -15076,7 +15163,7 @@ export interface PromiseOperationTypes {
 		readonly body: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly headers?: { readonly [key: string]: string } | undefined
@@ -15084,7 +15171,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -15111,7 +15198,7 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly name: string
 				readonly endpoint: string
-				readonly protocol: "otlp_http_json"
+				readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 				readonly enabled: boolean
 				readonly sample_rate: number
 				readonly id: string
@@ -15132,7 +15219,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -15230,6 +15317,12 @@ export interface PromiseOperationTypes {
 			readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 		}
 		readonly result: JsonProviderCredential
+	}
+	"runs.batch": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateBatchRunBodyInput
+		readonly result: JsonAutomationRunQueued
 	}
 	"runs.create": {
 		readonly path: never

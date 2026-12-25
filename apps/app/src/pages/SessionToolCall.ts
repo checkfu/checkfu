@@ -462,7 +462,9 @@ function toolCard<M>(
 						: null,
 					waiting && !elicitation && call.inputTruncated
 						? Callout(h, "error", [
-								"The log keeps only part of this input, so you cannot allow the call here. You can deny it.",
+								call.kind === "custom"
+									? "The log keeps only part of this input."
+									: "The log keeps only part of this input, so you cannot allow the call here. You can deny it.",
 							])
 						: null,
 					call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting

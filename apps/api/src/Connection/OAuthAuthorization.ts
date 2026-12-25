@@ -10,6 +10,7 @@ import {
 	oauthScopes,
 	readableTokens,
 	refreshAt,
+	requestEndpoint,
 } from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
 import type { ApiAuthorization } from "./OAuthCalls.ts"
@@ -316,11 +317,7 @@ export const exchangeOAuthCode = async (
 		...(request.issuer === undefined ? {} : { iss: request.issuer }),
 		...(prepared.profile.resource === null ? {} : { resource: prepared.profile.resource }),
 		fetchFn: async (input, init) => {
-			const url = oauthEndpoint(
-				typeof input === "object" && "url" in input && typeof input.url === "string"
-					? input.url
-					: String(input),
-			)
+			const url = requestEndpoint(input)
 			if (
 				url.href !== prepared.profile.token_endpoint ||
 				dispatched ||

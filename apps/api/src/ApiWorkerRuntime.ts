@@ -118,6 +118,7 @@ import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import {
+	fileDrivers,
 	withRuntimeDrivers,
 	workspaceDrivers,
 	automationDrivers,
@@ -437,6 +438,7 @@ const apiWorkerGraph = Layer.mergeAll(
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
+			AuditStoreLive,
 			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
 			WebhookEventsRuntimeLive,
 		]),
@@ -461,7 +463,7 @@ const apiWorkerGraph = Layer.mergeAll(
 )
 
 export const ApiWorkerLive = withRuntimeDrivers(apiWorkerGraph, (ready) =>
-	Layer.merge(workspaceDrivers(ready), automationDrivers(ready)),
+	Layer.mergeAll(workspaceDrivers(ready), automationDrivers(ready), fileDrivers(ready)),
 )
 
 const schedulePriceRefresh = (runtime: RuntimeContext["Service"]) =>

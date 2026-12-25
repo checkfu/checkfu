@@ -3,7 +3,7 @@ title: "Budgets and usage"
 description: "Cap or alert on model spend, tokens, machine time and agent time per Workspace, Agent, or Session, and query usage rollups."
 ---
 
-Every model request made by a Session or Automation run is metered in its Workspace's usage. So is the time a Session's machine spends running tool calls, and the time its turns spend running. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
+Every model request made by a Session or Automation run is metered in its Workspace's usage. So is every question to the decision model, including an eval's `rubric` grader, a workflow preview, decision calibration and `POST /v1/decisions`. The time a Session's machine spends running tool calls and the time its turns spend running are metered too. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
 
 ## Create a budget
 
@@ -52,6 +52,8 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 `storage_bytes` counts the bytes the workspace stores in Files, Artifacts and Memories. It watches the whole workspace (`scope_kind` `workspace`) and only alerts (`action` `alert`); a request for another scope or for `block` answers 400, because stored bytes are counted once a day and a limit cannot refuse a write when it is reached. Each daily count sets the budget's `spent_units` to the bytes stored then, not a sum. When the count is at or past the soft or hard limit, the workspace raises `budget.threshold_reached` or `budget.exceeded` once for each window and limit; the webhook goes out with the workspace's next usage settlement. A budget created after a count starts at that count.
 
 Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
+
+In the Dashboard, open **Budgets** to create a budget, see how much of its limit is used, and change, pause or archive it. Before it saves a change that stops new model requests at once, it says so and asks again.
 
 ## How blocking budgets work
 

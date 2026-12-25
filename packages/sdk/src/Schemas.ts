@@ -677,6 +677,15 @@ export const BUILTIN_TOOL_NAMES = [
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type
 export const BUILTIN_TOOL_SERVER = "builtin"
+/** The tools an Agent with subagents gets besides the built-in ones. */
+export const SUBAGENT_TOOL_NAMES = [
+	"subagent_start",
+	"subagent_read",
+	"subagent_message",
+	"subagent_wait",
+	"subagent_stop",
+	"subagent_list",
+] as const
 
 export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
@@ -2734,6 +2743,10 @@ export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
 export const MAX_AUTOMATION_BATCH_ITEMS = 5000
 /** The most sessions one batch step keeps running at once. */
 export const MAX_AUTOMATION_BATCH_CONCURRENCY = 50
+/** The longest JSON value, as text, that a batch item with an output schema may answer. */
+export const MAX_BATCH_ITEM_JSON_LENGTH = 16_384
+/** Items one batch run request takes. */
+export const MAX_BATCH_RUN_ITEMS = 1000
 /** How many sessions a batch step keeps running at once when it does not say. */
 export const DEFAULT_AUTOMATION_BATCH_CONCURRENCY = 10
 export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
@@ -4132,6 +4145,11 @@ export const AutomationBatchNode = Schema.Struct({
 		SessionModelSpendLimit.annotate({
 			description:
 				"The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items.",
+		}),
+	),
+	output_schema: Schema.optionalKey(
+		Schema.JsonObject.annotate({
+			description: `A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to ${MAX_BATCH_ITEM_JSON_LENGTH.toLocaleString("en-US")} characters.`,
 		}),
 	),
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
