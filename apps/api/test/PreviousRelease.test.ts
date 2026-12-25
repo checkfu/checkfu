@@ -143,7 +143,7 @@ const liveAutomations = (
 									}),
 								)
 							: object.patchDetails(patch),
-					...lacking(["endRun", "settled", "eraseWithBranches"], refused),
+					...lacking(["endRun", "settled", "eraseWithBranches", "announced"], refused),
 				}
 	}
 	const objects = Layer.mergeAll(

@@ -55,6 +55,10 @@ export const RUN_SETTLE_JOB_ID = "automation-run:settle"
 
 const RUN_SETTLE_JOB_KIND = "automation_run_settle"
 
+/** Stable `alarm_jobs.job_id` for the alarm that announces a wait nobody was told of. */
+export const RUN_ANNOUNCE_JOB_ID = "automation-run:announce"
+const RUN_ANNOUNCE_JOB_KIND = "automation_run_announce"
+
 const RUN_USAGE_JOB_ID = "automation-run:usage"
 /** Stable `alarm_jobs.kind` for the alarm that delivers a run's model usage to its workspace. */
 const RUN_USAGE_JOB_KIND = "automation_run_usage"
@@ -113,6 +117,8 @@ export interface AutomationRunDriverService {
 	readonly resumeInterruptedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Settles a run its recovery strikes have just failed: its slot, listing, event and parent. */
 	readonly settleExhaustedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Announces the open wait of a run whose drive was cut or failed while doing so. */
+	readonly announceWait?: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Delivers the settlement of an ended run whose drive was cut or failed while doing so. */
 	readonly settleRun?: (input: {
 		readonly runId: string
@@ -174,7 +180,10 @@ export type AutomationRunObjectShape = {
 		readonly nodeId: string
 		readonly kind: string
 		readonly deadlineAt?: number | null
+		/** Has the alarm announce the wait unless `announced` comes first. */
+		readonly announce?: boolean
 	}) => Effect.Effect<RunWaitRecord>
+	readonly announced: () => Effect.Effect<void>
 	readonly resolveWait: (waitId: string, signalPayloadJson: string) => Effect.Effect<boolean>
 	readonly openForkBranch: (branchId: string, forkNodeId: string) => Effect.Effect<void>
 	readonly settleForkBranch: (
@@ -446,6 +455,12 @@ export const makeAutomationRunObjectController = (
 				}
 			},
 			[RUN_USAGE_JOB_KIND]: () => flushUsage(nowMs),
+			[RUN_ANNOUNCE_JOB_KIND]: async () => {
+				const meta = currentStore.getRun()
+				if (meta?.status === "waiting") {
+					await runDriver(meta.runId, (driver) => driver.announceWait?.({ runId: meta.runId }))
+				}
+			},
 			[RUN_SETTLE_JOB_KIND]: async (job) => {
 				const runId = currentStore.getRun()?.runId
 				if (runId === undefined) {
@@ -531,21 +546,32 @@ export const makeAutomationRunObjectController = (
 		recordStep: (input) => Effect.sync(() => store().recordStep(input)),
 		listSteps: (limit) => Effect.sync(() => store().listSteps(limit)),
 		getWait: (waitId) => Effect.sync(() => store().getWait(waitId)),
-		openWait: (input) =>
-			Effect.promise(async () => {
-				const wait = store().openWait(input)
-				await alarms().cancel(RUN_RECOVERY_JOB_ID)
-				if (input.deadlineAt !== undefined && input.deadlineAt !== null) {
-					await schedule({
-						jobId: `wait:${input.waitId}`,
-						kind: WAIT_TIMEOUT_JOB_KIND,
-						dueAt: input.deadlineAt,
-						policy: "retry",
-						payload: { waitId: input.waitId },
-					})
-				}
-				return wait
-			}),
+		openWait: ({ announce, ...input }) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const wait = store().openWait(input)
+					await alarms().cancel(RUN_RECOVERY_JOB_ID)
+					if (announce === true) {
+						await schedule({
+							jobId: RUN_ANNOUNCE_JOB_ID,
+							kind: RUN_ANNOUNCE_JOB_KIND,
+							dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
+							policy: "retry",
+						})
+					}
+					if (input.deadlineAt !== undefined && input.deadlineAt !== null) {
+						await schedule({
+							jobId: `wait:${input.waitId}`,
+							kind: WAIT_TIMEOUT_JOB_KIND,
+							dueAt: input.deadlineAt,
+							policy: "retry",
+							payload: { waitId: input.waitId },
+						})
+					}
+					return wait
+				}),
+			),
+		announced: () => Effect.promise(async () => void (await alarms().cancel(RUN_ANNOUNCE_JOB_ID))),
 		resolveWait: (waitId, signalPayloadJson) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -689,6 +715,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					listSteps: controller.listSteps,
 					getWait: controller.getWait,
 					openWait: controller.openWait,
+					announced: controller.announced,
 					resolveWait: controller.resolveWait,
 					openForkBranch: controller.openForkBranch,
 					settleForkBranch: controller.settleForkBranch,
