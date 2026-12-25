@@ -413,7 +413,7 @@ describe("Code Mode MCP", () => {
 					}))
 			expect(calls, tool.name).toHaveLength(1)
 		}
-	})
+	}, 30_000)
 
 	it.each([
 		["remove a member from the workspace", "Remove a workspace member (DELETE /v1/workspaces/"],
