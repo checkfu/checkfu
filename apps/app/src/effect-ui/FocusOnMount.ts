@@ -29,8 +29,12 @@ export const FocusOnMount = Mount.make(
 					const free = focusIsFree(document)
 					const formHasFocus =
 						preserveFormFocus && !free && element.closest("form")?.contains(focused)
+					// A page puts the focus on its title when it opens.
+					const onTitle = focused?.matches("main h1") === true
 					const canFocus =
-						!onlyWhenUnfocused || free || (fromId !== undefined && focused?.id === fromId)
+						!onlyWhenUnfocused ||
+						(free && !onTitle) ||
+						(fromId !== undefined && focused?.id === fromId)
 					if (element.isConnected && canFocus && !formHasFocus) {
 						element.focus()
 					}
