@@ -261,6 +261,7 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import { SessionBrowserSource } from "./SessionBrowserSource.ts"
 import {
+	movesPreview,
 	sessionPreviewOrder,
 	SessionPreviewSource,
 	keepSessionPreviews,
@@ -312,6 +313,12 @@ import {
 export const SSE_CATCHUP_PAGE_SIZE = 100
 const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
 const DEFAULT_SSE_MAX_CONNECTION_DURATION: Duration.Input = "4 minutes"
+
+/** The request a model request event belongs to. */
+const startIdOf = (row: SessionEventRow) => {
+	const id = parseJsonObj(row.payloadJson).model_request_start_id
+	return typeof id === "string" && id !== "" ? id : undefined
+}
 
 export const SseKeepaliveInterval = Context.Reference<Duration.Input>(
 	"@checkfu/api/SseKeepaliveInterval",
@@ -2444,6 +2451,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return defaultId
 			})
 
+		/** The event that started each model request a page ends, by request ID, read in one call. */
+		const pageStartEventIds = (sessionId: SessionId, rows: ReadonlyArray<SessionEventRow>) =>
+			Effect.gen(function* () {
+				const ids = new Map<string, string>()
+				const add = (row: SessionEventRow) => {
+					const id = startIdOf(row)
+					if (row.type === "span.model_request_start" && id !== undefined) {
+						ids.set(id, row.eventId)
+					}
+				}
+				rows.forEach(add)
+				const unmatched = rows.filter((row) => {
+					const id = row.type === "span.model_request_end" ? startIdOf(row) : undefined
+					return id !== undefined && !ids.has(id)
+				})
+				if (unmatched.length > 0) {
+					const page = yield* sessions.forSession(sessionId).listEvents({
+						afterSeq: Math.max(...unmatched.map(({ seq }) => seq)),
+						order: "desc",
+						limit: unmatched.length + 20,
+						types: ["span.model_request_start"],
+					})
+					page.data.forEach(add)
+				}
+				return ids
+			})
+
 		const hydrateStartEventId = (
 			sessionId: SessionId,
 			row: SessionEventRow,
@@ -2453,12 +2487,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (row.type !== "span.model_request_end") {
 					return undefined
 				}
-				const parsed = parseJsonObj(row.payloadJson)
-				const startId =
-					typeof parsed.model_request_start_id === "string"
-						? parsed.model_request_start_id
-						: undefined
-				if (startId === undefined || startId === "") {
+				const startId = startIdOf(row)
+				if (startId === undefined) {
 					return undefined
 				}
 				const cached = startEventIds?.get(startId)
@@ -2471,11 +2501,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					limit: 20,
 					types: ["span.model_request_start"],
 				})
-				const match = startPage.data.find((candidate) => {
-					const c = parseJsonObj(candidate.payloadJson)
-					return c.model_request_start_id === startId
-				})
-				return match === undefined ? undefined : match.eventId
+				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
@@ -4659,9 +4685,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						order: query.order ?? "asc",
 						...(types.length === 0 ? {} : { types }),
 					})
+					const startEventIds = yield* pageStartEventIds(params.session_id, page.data)
 					const readEvent = (row: SessionEventRow) =>
 						Effect.gen(function* () {
-							const startEventId = yield* hydrateStartEventId(params.session_id, row)
+							const startEventId = yield* hydrateStartEventId(params.session_id, row, startEventIds)
 							const completedMs =
 								row.type === "user.message" || row.type === "user.interrupt"
 									? turnCompletedAt[String(row.turn)]
@@ -6026,20 +6053,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										Stream.filter((row) => row.seq > from),
 										Stream.mapEffect((row) =>
 											Effect.gen(function* () {
-												if (row.type === "span.model_request_start") {
-													const parsedStart = parseJsonObj(row.payloadJson)
-													if (
-														typeof parsedStart.model_request_start_id === "string" &&
-														parsedStart.model_request_start_id !== ""
-													) {
-														if (startEventIds.size >= 256) {
-															const oldest = startEventIds.keys().next().value
-															if (oldest !== undefined) {
-																startEventIds.delete(oldest)
-															}
+												const started =
+													row.type === "span.model_request_start" ? startIdOf(row) : undefined
+												if (started !== undefined) {
+													if (startEventIds.size >= 256) {
+														const oldest = startEventIds.keys().next().value
+														if (oldest !== undefined) {
+															startEventIds.delete(oldest)
 														}
-														startEventIds.set(parsedStart.model_request_start_id, row.eventId)
 													}
+													startEventIds.set(started, row.eventId)
 												}
 												const startEventId = yield* hydrateStartEventId(id, row, startEventIds)
 												let completedAt: DateTime.Utc | null = null
@@ -6058,7 +6081,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												yield* noteUnreadable(id, payload)
 												const isLiveEvent = row.seq > headCursor
 												const snap =
-													deltaTypes.length > 0 && isLiveEvent
+													deltaTypes.length > 0 && isLiveEvent && movesPreview(row.type)
 														? yield* runner.getSession(id, workspaceId)
 														: null
 												if (
