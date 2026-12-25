@@ -340,7 +340,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		}
 	}, 240_000)
 
-	it("ends a model stream that sends nothing for the agent's stream idle timeout", async () => {
+	it("asks a model that sends nothing for the agent's stream idle timeout once more, then ends the turn", async () => {
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
 		const prompt = "stalled-stream"
 		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
@@ -367,12 +367,13 @@ describe("scripted recovery and spend invariants under workerd", () => {
 			(current) => current.status === "idle" && current.turn === 1,
 			60_000,
 		)
-		expect(Date.now() - startedAt).toBeGreaterThanOrEqual(5000)
+		expect(Date.now() - startedAt).toBeGreaterThanOrEqual(10_000)
 		expect(held.aborted()).toBe(true)
 		const events = await listAllEvents(session.id)
 		expect(events.find((event) => event.type === "session.error")).toMatchObject({
 			error: { type: "model_stream_idle" },
 		})
+		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(2)
 		expect(
 			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
 		).toMatchObject({ stop_reason: { type: "retries_exhausted" } })

@@ -20,6 +20,7 @@ import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import {
 	providerFailureOf,
 	retryAfterMs,
+	withProviderFailure,
 	withProviderStatus,
 } from "../src/Providers/ProviderFailures.ts"
 import { observedProviderFetch } from "../src/Providers/RequestObserver.ts"
@@ -37,6 +38,8 @@ type Step =
 	/** The request is refused before any send, as a blocked endpoint is. */
 	| { readonly kind: "unsent"; readonly message: string; readonly before?: () => void }
 	| { readonly kind: "partial"; readonly text: string }
+	/** Text, and then nothing until the idle limit ends the stream. */
+	| { readonly kind: "silent-after"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
 	| {
 			readonly kind: "rejected-then-resent"
@@ -62,6 +65,16 @@ const failed = (
 	stopReason: "error" as const,
 	errorMessage,
 })
+
+const idled = (from: Model<Api>, content: AssistantMessage["content"]) => {
+	const message = failed(from, "", content)
+	withProviderFailure(message, {
+		error_type: "model_stream_idle",
+		retryable: false,
+		message: "Nothing came.",
+	})
+	return message
+}
 
 const run = async (
 	steps: ReadonlyArray<Step>,
@@ -128,12 +141,14 @@ const run = async (
 			}
 			const reply = makeAssistantReply(from, null, step.text, 20, 5)
 			const ending: Array<AssistantMessageEvent> =
-				step.kind === "partial"
-					? [{ type: "error", reason: "error", error: failed(from, "terminated", reply.content) }]
-					: [
-							{ type: "text_end", contentIndex: 0, content: step.text, partial: reply },
-							{ type: "done", reason: "stop", message: reply },
-						]
+				step.kind === "silent-after"
+					? [{ type: "error", reason: "error", error: idled(from, reply.content) }]
+					: step.kind === "partial"
+						? [{ type: "error", reason: "error", error: failed(from, "terminated", reply.content) }]
+						: [
+								{ type: "text_end", contentIndex: 0, content: step.text, partial: reply },
+								{ type: "done", reason: "stop", message: reply },
+							]
 			const streamed: Array<AssistantMessageEvent> = [
 				{ type: "start", partial: { ...reply, content: [] } },
 				{ type: "text_start", contentIndex: 0, partial: reply },
@@ -312,15 +327,18 @@ describe("retryTransientModelFailures", () => {
 		})
 	})
 
-	it("never sends a request again after it streamed output", async () => {
-		const result = await run([
-			{ kind: "partial", text: "Half an ans" },
-			{ kind: "reply", text: "Unreachable." },
-		])
-		expect(result.requests).toHaveLength(1)
-		expect(result.message.stopReason).toBe("error")
-		expect(result.message.content).toEqual([{ type: "text", text: "Half an ans" }])
-	})
+	it.each(["partial", "silent-after"] as const)(
+		"never sends a request again after it streamed output (%s)",
+		async (kind) => {
+			const result = await run([
+				{ kind, text: "Half an ans" },
+				{ kind: "reply", text: "Unreachable." },
+			])
+			expect(result.requests).toHaveLength(1)
+			expect(result.message.stopReason).toBe("error")
+			expect(result.message.content).toEqual([{ type: "text", text: "Half an ans" }])
+		},
+	)
 
 	it("waits for a session it cannot reach, on the same model, and sends the request once", async () => {
 		const answers = ["lost", "lost", "lost", "admitted"] as const

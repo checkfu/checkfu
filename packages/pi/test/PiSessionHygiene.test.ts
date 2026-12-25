@@ -665,6 +665,109 @@ describe("PiSession turn setup", () => {
 	)
 
 	it.each([
+		{
+			name: "asks the same model once more",
+			silent: 1,
+			fallbacks: [],
+			asked: ["gpt-4o-mini", "gpt-4o-mini"],
+			outcome: { ok: true, reply: { text: "from gpt-4o-mini" } },
+		},
+		{
+			name: "fails when the second request is silent too",
+			silent: 2,
+			fallbacks: [],
+			asked: ["gpt-4o-mini", "gpt-4o-mini"],
+			outcome: {
+				ok: false,
+				error: {
+					error_type: "model_stream_idle",
+					message: expect.stringContaining("(2 attempts)"),
+				},
+			},
+		},
+		{
+			name: "moves to the backup model",
+			silent: 1,
+			fallbacks: [{ provider: "openai", modelId: "gpt-4.1" }],
+			asked: ["gpt-4o-mini", "gpt-4.1"],
+			outcome: {
+				ok: true,
+				reply: { text: "from gpt-4.1" },
+				model_fallbacks: [
+					{ from: "openai/gpt-4o-mini", to: "openai/gpt-4.1", error_type: "model_stream_idle" },
+				],
+			},
+		},
+	])(
+		"when a model sends nothing, $name",
+		async ({ silent, fallbacks, asked, outcome }) => {
+			const fakeDo = makeTestObjectState(`sess_silent_${silent}_${fallbacks.length}`)
+			const requests: Array<string> = []
+			const begun: Array<string> = []
+			const settled: Array<string> = []
+			const models = makeScriptedPiModels((model) => {
+				requests.push(model.id)
+				return requests.length > silent
+					? Promise.resolve(makeAssistantReply(model, null, `from ${model.id}`, 4, 2))
+					: Effect.runPromise(Effect.never)
+			})
+			const session = await Effect.runPromise(
+				makePiSession({
+					state: fakeDo.state,
+					providers: {
+						forSession: () =>
+							Effect.succeed({
+								createModels: () => models,
+								pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+								checkCredentials: () => ({ ok: true }) as const,
+							}),
+					},
+					workspace: () => ({
+						declarations: async () => [],
+						enter: async () => true,
+						call: async () => ({ content: [], isError: false }),
+						saveToolResultFiles: async () => true,
+						writeScriptOutput: async () => undefined,
+					}),
+					codeMode: () => ({ execute: async () => undefined }),
+					usage: {
+						begin: async (input) => {
+							begun.push(input.request_id)
+						},
+						settle: async (input) => {
+							settled.push(input.request_id)
+							return undefined
+						},
+					},
+				}),
+			)
+			try {
+				expect(
+					await Effect.runPromise(
+						session.runTurn({
+							operationId: "turn:1",
+							unpublishedOperationIds: [],
+							turn: 1,
+							provider: "openai",
+							modelId: "gpt-4o-mini",
+							...(fallbacks.length === 0 ? {} : { fallbacks }),
+							streamIdleTimeoutSeconds: 1,
+							system: null,
+							text: "Hello.",
+						}),
+					),
+				).toMatchObject(outcome)
+				expect(requests).toEqual(asked)
+				expect(settled).toEqual(begun)
+				expect(begun).toHaveLength(asked.length)
+			} finally {
+				fakeDo.close()
+			}
+		},
+		20_000,
+	)
+
+	it.each([
 		["a tool that runs", "bash", { n: 1 }],
 		["a tool that does not exist", "missing", { n: 1 }],
 		["arguments the tool does not take", "bash", { n: "one" }],

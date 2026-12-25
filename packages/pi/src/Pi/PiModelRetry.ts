@@ -63,6 +63,10 @@ const isProviderOutage = (message: AssistantMessage): boolean =>
 const isUnsent = (message: AssistantMessage): boolean =>
 	message.stopReason === "error" && providerFailureOf(message).error_type === "harness_unavailable"
 
+/** The model sent nothing for the turn's idle timeout. */
+const isSilence = (message: AssistantMessage): boolean =>
+	message.stopReason === "error" && providerFailureOf(message).error_type === "model_stream_idle"
+
 const isModelMissing = (message: AssistantMessage): boolean =>
 	message.stopReason === "error" &&
 	providerFailureStatus(message) === 404 &&
@@ -78,19 +82,22 @@ const isRetryableNotFound = (
 /**
  * The wait before retrying `message`, the failed attempt numbered `attempt`, or undefined when it is not retried:
  * only a failure classified retryable, with an HTTP status or a transient transport error, is. A request that never
- * reached the session also is, and once a 404, when the session's model had `answeredBefore`.
+ * reached the session also is, and once a 404, when the session's model had `answeredBefore`. The first silence is
+ * too, unless a backup is left: each one already took the turn's whole idle timeout.
  */
 export const modelRetryDelayMs = (
 	message: AssistantMessage,
 	attempt: number,
 	policy: ModelRetryPolicy,
 	answeredBefore = false,
+	firstSilence = false,
 ): number | undefined => {
 	if (
 		attempt > policy.maxRetries ||
 		!(
 			isProviderOutage(message) ||
 			isUnsent(message) ||
+			(firstSilence && isSilence(message)) ||
 			isRetryableNotFound(message, attempt, answeredBefore)
 		)
 	) {
@@ -163,8 +170,8 @@ const streamErrorEvent = (model: Model<Api>, error: unknown): AssistantMessageEv
 /**
  * Decorates a `MutableModels` registry to retry a request that failed transiently before streaming anything, with
  * jittered exponential backoff that honours `Retry-After`, and then to send it to the turn's next backup model. A
- * request that streamed output is never sent again. Each attempt goes through the decorated registry, so each is
- * admitted and recorded on its own.
+ * silent model is asked once more only when no backup is left. A request that streamed output is never sent again. Each
+ * attempt goes through the decorated registry, so each is admitted and recorded on its own.
  */
 export const retryTransientModelFailures = (
 	models: MutableModels,
@@ -186,6 +193,7 @@ export const retryTransientModelFailures = (
 		void (async () => {
 			let started = false
 			let terminal = false
+			let silent = false
 			let model = first
 			try {
 				for (let attempt = 1; ; attempt++) {
@@ -214,14 +222,18 @@ export const retryTransientModelFailures = (
 													maxRetries: Math.min(policy.maxRetries, RETRIES_BEFORE_BACKUP),
 												},
 										answered,
+										!silent && available === undefined,
 									)
 							if (delay !== undefined) {
+								silent ||= isSilence(event.error)
 								retry = { failed: event.error, delay }
 								continue
 							}
 							if (
 								available !== undefined &&
-								(isProviderOutage(event.error) || isModelMissing(event.error))
+								(isProviderOutage(event.error) ||
+									isSilence(event.error) ||
+									isModelMissing(event.error))
 							) {
 								backup?.moved(model, available, event.error)
 								next = available
