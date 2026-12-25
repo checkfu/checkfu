@@ -62,7 +62,8 @@ export type SettleUsageInput = (typeof ModelUsageCalls.settleModelUsage.args.Typ
 
 /** Interface recording model request admission and settlement against a usage ledger. */
 export interface ModelUsageRecorder {
-	readonly begin: (input: BeginUsageInput) => Promise<void>
+	/** Stops asking once `signal` aborts. */
+	readonly begin: (input: BeginUsageInput, signal?: AbortSignal) => Promise<void>
 	/** Answers `stopped` when spend stopped the turn. */
 	readonly settle: (input: SettleUsageInput) => Promise<"stopped" | undefined>
 }
@@ -71,13 +72,14 @@ export interface ModelUsageRecorder {
 export const makeModelUsageRecorder = (ledger: {
 	readonly begin: (
 		input: BeginUsageInput,
+		signal?: AbortSignal,
 	) => Promise<typeof ModelUsageCalls.beginModelUsage.result.Type>
 	readonly settle: (
 		input: SettleUsageInput,
 	) => Promise<typeof ModelUsageCalls.settleModelUsage.result.Type>
 }): ModelUsageRecorder => ({
-	begin: async (input) => {
-		const receipt = await reach(ledger.begin(input))
+	begin: async (input, signal) => {
+		const receipt = await reach(ledger.begin(input, signal))
 		if (!receipt.ok) {
 			if (receipt.stop_reason !== undefined) {
 				throw new ModelSpendRefused({ reason: receipt.stop_reason })

@@ -373,6 +373,25 @@ describe("retryTransientModelFailures", () => {
 		expect(result.elapsed).toBeLessThan(5000)
 	})
 
+	it("stops waiting for a session out of reach when the turn is interrupted", async () => {
+		const controller = new AbortController()
+		let asked = 0
+		const pending = run([{ kind: "reply", text: "Unreachable." }], {
+			baseDelayMs: 60_000,
+			signal: controller.signal,
+			begin: () => {
+				asked++
+				return "lost"
+			},
+		})
+		setTimeout(() => controller.abort(), 50)
+		const result = await pending
+		expect(result.message.stopReason).toBe("aborted")
+		expect(asked).toBe(1)
+		expect(result.requests).toEqual([])
+		expect(result.elapsed).toBeLessThan(5000)
+	})
+
 	it("retries a 404 once when the session was answered before, and answers the turn", async () => {
 		const result = await run(
 			[

@@ -199,7 +199,7 @@ export const recordModelRequests = (
 			}
 			try {
 				ensureActive()
-				await recorder.begin(input)
+				await recorder.begin(input, signal)
 				admitted = true
 				ensureActive()
 				const source = start(admittedModel, observe)
