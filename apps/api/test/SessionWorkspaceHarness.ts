@@ -57,17 +57,19 @@ export class SqliteMockWorkspace {
 				this.#s.sql.exec("INSERT OR IGNORE INTO vfs_nodes VALUES (?, 'dir', NULL)", cur)
 			}
 		}
+		const stat = async (raw: string) => {
+			const n = this.#req(raw)
+			return {
+				size: bytesOf(n).byteLength,
+				mtime: 0,
+				mode: n.kind === "dir" ? 0o755 : 0o644,
+				isFile: n.kind === "file",
+				isDirectory: n.kind === "dir",
+			}
+		}
 		this.fs = {
-			stat: async (raw: string) => {
-				const n = this.#req(raw)
-				return {
-					size: bytesOf(n).byteLength,
-					mtime: 0,
-					mode: n.kind === "dir" ? 0o755 : 0o644,
-					isFile: n.kind === "file",
-					isDirectory: n.kind === "dir",
-				}
-			},
+			stat,
+			lstat: stat,
 			mkdir: async (raw: string, _opts?: { readonly recursive?: boolean }) => mkdir(raw),
 			writeFile: async (raw: string, content: string | Uint8Array) => {
 				const p = norm(raw)

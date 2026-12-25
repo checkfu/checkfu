@@ -335,6 +335,67 @@ it(
 )
 
 it(
+	"reads the Sessions of an Automation step together, in order and none past its limit",
+	{ timeout: 20_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				for (let index = 0; index < 5; index += 1) {
+					const created = yield* call(apiFetch, "POST", "/v1/sessions", {
+						agent: agentId,
+						environment_id: environmentId,
+					})
+					expect(created.status).toBe(201)
+				}
+				const query = {
+					type: "sessions",
+					agent_id: agentId,
+					status: "idle",
+					limit: 3,
+					then: { out: null, none: null, error: null },
+				} as const
+				const idsOf = (page: { readonly output: unknown }) =>
+					(
+						page.output as { readonly sessions: ReadonlyArray<{ readonly id: string }> }
+					).sessions.map(({ id }) => id)
+				const sessions = yield* SessionClient
+				const read: Array<string> = []
+				let reading = 0
+				let most = 0
+				const list = yield* makeWorkflowSessions.pipe(
+					Effect.provideService(SessionClient, {
+						forSession: (key) => {
+							const stub = sessions.forSession(key)
+							return {
+								...stub,
+								getSnapshot: () =>
+									Effect.gen(function* () {
+										read.push(key)
+										most = Math.max(most, ++reading)
+										yield* Effect.yieldNow
+										reading -= 1
+										return yield* stub.getSnapshot()
+									}),
+							}
+						},
+					}),
+				)
+				const all = idsOf(yield* list(DEFAULT_WORKSPACE_ID, { ...query, limit: 10 }))
+				expect(all).toHaveLength(5)
+				expect(most).toBe(5)
+				expect((yield* call(apiFetch, "POST", `/v1/sessions/${all[0]}/archive`)).status).toBe(200)
+
+				read.length = 0
+				const first = yield* list(DEFAULT_WORKSPACE_ID, query)
+				expect(idsOf(first)).toEqual(all.slice(1, 4))
+				expect(read).toEqual(all.slice(0, 4))
+				expect(idsOf(yield* list(DEFAULT_WORKSPACE_ID, query, first.position))).toEqual([all[4]])
+			}).pipe(Effect.orDie),
+		),
+)
+
+it(
 	"rechecks hosted Session transcript access for IDs retained by an Automation cursor",
 	{ timeout: 20_000 },
 	() =>
@@ -5956,6 +6017,67 @@ it("prevents versioned archive of an agent or environment used only by a workflo
 		}),
 	))
 
+interface TokenBudget {
+	readonly id: string
+	readonly spent_units: number
+}
+
+const tokenBudget = (hard_limit: number) => ({
+	name: "Token cap",
+	scope_kind: "workspace",
+	metric: "total_tokens",
+	window_kind: "lifetime",
+	soft_limit: 0,
+	hard_limit,
+	action: "block",
+})
+
+it(
+	"counts a previewed decision once and asks none past a spent budget",
+	{ timeout: 30_000 },
+	() => {
+		let asked = 0
+		const judge: typeof fetch = async () => {
+			asked += 1
+			return Response.json({
+				answers: { answer: { type: "noul", noul: 0.93 } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const budget = yield* call<TokenBudget>(apiFetch, "POST", "/v1/budgets", tokenBudget(10))
+					expect(budget.status).toBe(201)
+					const preview = () =>
+						call(apiFetch, "POST", "/v1/automations/test", {
+							start: "gate",
+							nodes: {
+								gate: {
+									type: "decide",
+									input: "{{trigger.body.item}}",
+									question: { type: "yes_no", ask: "Keep this?" },
+									then: { yes: "done", no: null, unsure: null },
+								},
+								done: { type: "end", result: "Kept" },
+							},
+							trigger: { body: { item: "keep" } },
+						})
+					expect((yield* preview()).body).toMatchObject({ verdict: "completed", result: "Kept" })
+					const spent = yield* call<TokenBudget>(apiFetch, "GET", `/v1/budgets/${budget.body.id}`)
+					expect(spent.body.spent_units).toBe(10)
+
+					const refused = yield* preview()
+					expect(refused.status).toBe(200)
+					expect(refused.body).toMatchObject({ error: { type: "budget_reached" } })
+					expect(asked).toBe(1)
+				}),
+			undefined,
+			judge,
+		)
+	},
+)
+
 it(
 	"calibrates labelled decisions from saved predictions and replays them after a question edit",
 	{ timeout: 60_000 },
@@ -6027,9 +6149,27 @@ it(
 						},
 					})
 					expect(updated.status).toBe(200)
+					const budget = yield* call<TokenBudget>(
+						apiFetch,
+						"POST",
+						"/v1/budgets",
+						tokenBudget(1_000_000),
+					)
+					expect(budget.status).toBe(201)
+					const budgetPath = `/v1/budgets/${budget.body.id}`
+					const spent = () => call<TokenBudget>(apiFetch, "GET", budgetPath)
+					const before = (yield* spent()).body.spent_units
 					const replay = yield* call(apiFetch, "GET", route)
 					expect(replay.body).toEqual(calibrated.body)
 					expect(requests.slice(2).toSorted()).toEqual(["discard", "keep"])
+					expect((yield* spent()).body.spent_units).toBe(before + 20)
+
+					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1 })
+					const refused = yield* call<ErrorBody>(apiFetch, "GET", route)
+					expect(refused.status).toBe(429)
+					expect(refused.body.error.message).toContain("budget")
+					expect(requests).toHaveLength(4)
+					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1_000_000 })
 
 					const [first, second] = runPaths
 					const detail = yield* call(apiFetch, "GET", first!)

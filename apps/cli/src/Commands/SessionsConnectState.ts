@@ -5,7 +5,7 @@ import {
 	startsQueuedTurn,
 } from "@checkfu/sdk/SessionFold"
 import type { SessionFold, SessionFoldEvent } from "@checkfu/sdk/SessionFold"
-import type { WaitingCall } from "./SessionsConnectAnswer.ts"
+import type { ShownCall } from "./SessionsConnectAnswer.ts"
 
 interface TurnFailure {
 	readonly turn: number
@@ -60,7 +60,7 @@ export interface ConnectState {
 	readonly latestTurnError: TurnErrorSnapshot | undefined
 	readonly calls: SessionFold
 	/** The waiting calls printed since the last typed line. */
-	readonly shownCalls: ReadonlyMap<string, WaitingCall>
+	readonly shownCalls: ReadonlyMap<string, ShownCall>
 	readonly ended: boolean
 }
 
@@ -128,15 +128,11 @@ export const createInitialConnectState = (init: {
 
 export const markCallsShown = (
 	state: ConnectState,
-	calls: SessionFold,
-	toolUseIds: Iterable<string>,
+	printed: ReadonlyMap<string, ShownCall>,
 ): ConnectState => {
 	const shownCalls = new Map(state.shownCalls)
-	for (const id of toolUseIds) {
-		const call = calls.calls.get(id)
-		if (call !== undefined) {
-			shownCalls.set(id, call)
-		}
+	for (const [id, { call, whole }] of printed) {
+		shownCalls.set(id, { call, whole: whole || shownCalls.get(id)?.whole === true })
 	}
 	return { ...state, shownCalls }
 }

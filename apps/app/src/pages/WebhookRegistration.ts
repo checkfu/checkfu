@@ -220,7 +220,7 @@ export const WebhookRegistration = Html.component({
 								.on("input", ({ value }) => Message.ChangedDescription({ value })),
 						],
 					),
-					h.details.children(
+					h.details.attr("open", "").children(
 						h.summary.children(
 							`Events (${setup.events.includes("*") ? "all" : setup.events.length || "choose at least one"})`,
 						),

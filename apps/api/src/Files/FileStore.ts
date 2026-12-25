@@ -36,6 +36,8 @@ export interface PartUploadPlan {
 export interface PartUpload extends PartUploadPlan {
 	readonly reservation: number
 	readonly uploaded: ReadonlyArray<number>
+	/** The file's content, once its parts were joined; its record may not be written yet. */
+	readonly joined?: StoredBytes
 }
 
 export const uploadLapsed = (upload: Pick<PartUploadPlan, "started_at">, nowMs: number) =>
@@ -69,7 +71,10 @@ export interface FileStoreService {
 		part: number,
 		body: Stream.Stream<Uint8Array, FileStoreError>,
 	) => Effect.Effect<PartUpload | null, FileStoreError | FileSizeMismatch>
-	/** Joins every part into the file's content and ends the upload. */
+	/**
+	 * Joins every part into the file's content. Repeated, it answers the same until the reservation
+	 * is released, the file is deleted or the upload lapses.
+	 */
 	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError>
 	readonly put: (
 		fileId: string,

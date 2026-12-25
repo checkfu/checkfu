@@ -1766,3 +1766,21 @@ it("expires a replaced one-time schedule exactly at its new deadline without ano
 		await page.unmount()
 	}
 })
+
+it("shows a one-time run in UTC and in the reader's time zone", async () => {
+	const page = await editor({
+		initial: { ...automation, schedule: { type: "once", at: "2020-01-01T00:00:00Z" } },
+	})
+	try {
+		await waitFor(() => expect(button(page.container, "Save")).toBeDefined())
+		const at = "2099-03-18T14:25:00.000Z"
+		fireEvent.input(field(page.container, "Run once at"), { target: { value: at } })
+		await waitFor(() =>
+			expect(page.container.querySelector(`time[datetime="${at}"]`)?.textContent).toBe(
+				`2099-03-18 14:25:00 UTC, ${new Date(at).toLocaleString()} in your time zone`,
+			),
+		)
+	} finally {
+		await page.unmount()
+	}
+})

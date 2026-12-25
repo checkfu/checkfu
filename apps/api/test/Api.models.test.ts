@@ -110,7 +110,6 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 				OPENAI_API_KEY: "sk-openai-test",
 				ANTHROPIC_API_KEY: "sk-anthropic-test",
 				OPENROUTER_API_KEY: "sk-or-test",
-				DEEPSEEK_API_KEY: "deepseek-test-key",
 			},
 		},
 	)
@@ -884,8 +883,8 @@ it.effect("plans the API Worker's provider list from the harness env without its
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						ANTHROPIC_API_KEY: "sk-anthropic-plan",
-						DEEPSEEK_API_KEY: "deepseek-plan",
 						// A catalog provider runs with saved credentials, so its key is not read.
+						DEEPSEEK_API_KEY: "deepseek-plan",
 						GROQ_API_KEY: "gsk-plan",
 						CHECKFU_PROVIDER_SECRET_LAB: secret,
 						[CUSTOM_PROVIDERS_ENV]: JSON.stringify({
@@ -905,7 +904,7 @@ it.effect("plans the API Worker's provider list from the harness env without its
 			]),
 		)
 		expect(env).toEqual({
-			CHECKFU_CONFIGURED_PROVIDERS: JSON.stringify(["anthropic", "deepseek", "lab"]),
+			CHECKFU_CONFIGURED_PROVIDERS: JSON.stringify(["anthropic", "lab"]),
 		})
 	}),
 )

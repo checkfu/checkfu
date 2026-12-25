@@ -8,13 +8,8 @@ import {
 	sendFailure,
 	WAITING_REFUSES_MESSAGES,
 } from "../src/session-errors.ts"
-import {
-	allowEvent,
-	customResultEvent,
-	denyEvent,
-	sessionCallsOf,
-	toolCallsOf,
-} from "../src/tool-calls.ts"
+import { allowEvent, customResultEvent, denyEvent } from "../src/tool-answers.ts"
+import { sessionCallsOf, toolCallsOf } from "../src/tool-calls.ts"
 
 const at = "2026-11-24T00:00:00.000Z"
 type Of<T extends JsonSessionEvent["type"]> = Extract<JsonSessionEvent, { readonly type: T }>
@@ -137,6 +132,39 @@ describe("tool calls", () => {
 			result("tu_1", "abc", { truncated: true }),
 		])
 		expect(count(html, "Shortened in the log.")).toBe(2)
+	})
+
+	it("offers Allow only for a call whose whole input is shown", async () => {
+		const allowDisabled = (html: string) => /<button[^>]*\sdisabled[^>]*>Allow</u.test(html)
+		const ask = { evaluated_permission: "ask" as const }
+		const long = "x".repeat(5000)
+		const whole = await render(
+			[mcpUse("tu_1", "write", { ...ask, input: { text: long } }), waitingOn("tu_1")],
+			true,
+		)
+		expect(whole).toContain(long)
+		expect(allowDisabled(whole)).toBe(false)
+		const cut = await render(
+			[mcpUse("tu_1", "write", { ...ask, truncated: true }), waitingOn("tu_1")],
+			true,
+		)
+		expect(allowDisabled(cut)).toBe(true)
+		expect(cut).toContain("you cannot allow the call here")
+	})
+
+	it("shows every argument of a waiting tool that is named like the script tool", async () => {
+		const html = await render(
+			[
+				mcpUse("tu_1", "codemode", {
+					evaluated_permission: "ask",
+					input: { code: "list()", target: "production" },
+				}),
+				waitingOn("tu_1"),
+			],
+			true,
+		)
+		expect(html).toContain("list()")
+		expect(html).toContain("production")
 	})
 
 	it("offers Allow and Deny on a call waiting for approval", async () => {

@@ -10,13 +10,25 @@ import os
 import random
 import re
 import time
-from collections.abc import Mapping
+import uuid
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping
 from functools import partial
 from importlib.resources import files
+from itertools import count
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import quote
 
 import httpx
+
+if TYPE_CHECKING:
+    from ._resources import Resources
+else:
+
+    class Resources:
+        def __class_getitem__(cls, _):
+            return cls
+
 
 _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8"))
 
@@ -26,7 +38,9 @@ _KEY = r"[a-zA-Z_]\w*"
 _NAME = rf'"{_KEY}"'
 _PATH = rf"\n  at (?:{_KEY}|\[[0-9]+\])(?:\.{_KEY}|\[[0-9]+\])*"
 _VALIDATION = re.compile(
-    rf"(?:Model ID must not be blank\.|Expected (?:string|a value with a length of at least [0-9]+)){_PATH}"
+    r"(?:Model ID must not be blank\.|Expected (?:(?!, got )[\w ,.'\"|()-])+)"
+    rf"(?:{_PATH})?"
+    rf"|Unknown query parameter {_KEY}; did you mean {_KEY}\?"
     rf"|(?:Missing field {_NAME}\."
     rf"|Unknown field {_NAME}\.(?: Did you mean {_NAME}\?| Expected (?:one of )?{_NAME}(?:, {_NAME})*\.)?)"
     rf"(?:{_PATH})?",
@@ -39,13 +53,22 @@ _REASON = re.compile(r"[a-z]+(?:_[a-z]+)*")
 class APIError(Exception):
     """An unsuccessful HTTP response, including its correlation ID.
 
-    `type` and `code` are the API's fixed names for the failure, or None. The server's message is in
+    `type` and `code` are the API's fixed names for the failure, or None. `retry_after` is the number of
+    seconds the server asks to wait before the next try, or None. The server's message is in
     `body["error"]["message"]`: it may quote what you sent, so the exception's text leaves it out.
     """
 
-    def __init__(self, response: httpx.Response):
+    status: int
+    request_id: str | None
+    body: Any
+    type: str | None
+    code: str | None
+    retry_after: int | None
+
+    def __init__(self, response: httpx.Response) -> None:
         self.status = response.status_code
         self.request_id = response.headers.get("request-id")
+        self.retry_after = _retry_after(response)
         try:
             self.body = response.json()
         except ValueError:
@@ -66,7 +89,13 @@ class APIError(Exception):
         if self.status == 400 and self.type == "invalid_request_error":
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())
+        if self.retry_after is not None:
+            summary += f", retry after {self.retry_after} s"
         super().__init__(summary)
+
+    def __reduce__(self):
+        # The default calls __init__ with the text, which breaks a failure raised in another process.
+        return Exception.__new__, (type(self), *self.args), self.__dict__
 
 
 class AuthenticationError(APIError):
@@ -93,7 +122,7 @@ class WebhookVerificationError(ValueError):
     pass
 
 
-def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict:
+def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict[str, Any]:
     """Verify the original bytes before decoding. Accept rotated signatures."""
     fields = {key.lower(): value for key, value in headers.items()}
     stamp = fields.get("webhook-timestamp", "").strip()
@@ -125,8 +154,12 @@ def _check(response):
 
 
 def _decode(response):
-    _check(response)
     return response.json() if response.content else None
+
+
+def _query(params):
+    """Leave out what is None, which httpx would send as an empty value."""
+    return {k: v for k, v in params.items() if v is not None} if isinstance(params, Mapping) else params
 
 
 def _request(route, *ids, body=None, params=None, idempotency_key=None):
@@ -141,30 +174,78 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
             raise ValueError(f"Invalid {name}")
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
-    if idempotency_key is not None:
-        if not supports_key:
-            raise TypeError("This operation does not accept idempotency_key")
-        headers["Idempotency-Key"] = idempotency_key
+    if idempotency_key is not None and not supports_key:
+        raise TypeError("This operation does not accept idempotency_key")
+    if supports_key:
+        headers["Idempotency-Key"] = str(uuid.uuid4()) if idempotency_key is None else idempotency_key
     if kind == "stream":
         headers["Accept"] = "text/event-stream"
-    return dict(method=method, url=path, params=params, json=body, headers=headers)
+    return dict(method=method, url=path, params=_query(params), json=body, headers=headers)
 
 
-def _repeatable(route, *_, idempotency_key=None, **__):
-    return route[4] or idempotency_key is not None
+def _repeatable(route):
+    return route[3] or route[4]
 
 
-def _retry_wait(attempt, outcome):
-    """Seconds to wait before sending a repeatable request again, or None when its outcome stands."""
+def _retry_after(response):
+    told = response.headers.get("retry-after", "")
+    return int(told) if told.isascii() and told.isdecimal() else None
+
+
+# No connection was made, so the server has not seen the request.
+_UNSENT = (httpx.ConnectError, httpx.ConnectTimeout)
+
+
+def _untaken(outcome):
+    """Whether a request that must not be made twice certainly did nothing."""
+    if isinstance(outcome, Exception):
+        return isinstance(outcome, _UNSENT)
+    if outcome.status_code != 429:
+        return False
+    try:
+        body = outcome.json()
+    except ValueError:
+        return False
+    # A proxy answers 429 without the API's body. A batch of events may be taken in part.
+    match body:
+        case {"type": "error", "error": {"type": str()}}:
+            return not body.get("accepted") and "unconfirmed_index" not in body
+    return False
+
+
+def _retry_wait(attempt, outcome, repeatable=True):
+    """Seconds to wait before sending a request again, or None when its outcome stands."""
+    if not repeatable and not _untaken(outcome):
+        return None
     if isinstance(outcome, httpx.Response):
         advice = outcome.headers.get("x-should-retry")
         status = outcome.status_code
         if advice == "false" or not (advice == "true" or status in (408, 429) or status >= 500):
             return None
-        told = outcome.headers.get("retry-after", "")
-        if told.isdecimal():
-            return min(int(told), 60)
+        told = _retry_after(outcome)
+        if told is not None:
+            return min(told, 60)
     return min(0.5 * 2**attempt, 8) * random.uniform(0.75, 1)
+
+
+def _settle(outcome, request, repeatable):
+    """The successful response, or the failure with what to do about a change that may have been made."""
+    try:
+        if isinstance(outcome, Exception):
+            raise outcome
+        _check(outcome)
+        return outcome
+    except (APIError, httpx.TransportError) as error:
+        if isinstance(error, APIError):
+            unknown = error.status == 408 or error.status >= 500
+        else:
+            unknown = not isinstance(error, _UNSENT)
+        key = request.get("headers", {}).get("Idempotency-Key")
+        if unknown and key is not None:
+            error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
+        elif unknown and not repeatable:
+            error.add_note("The server may have made this change. Check before you send it again.")
+        raise
 
 
 def _upload_parts(upload, data):
@@ -175,11 +256,12 @@ def _upload_parts(upload, data):
         yield dict(method="PUT", url=path, headers=headers, content=data[at:at + size])
 
 
+def _buffer(data):
+    return data if isinstance(data, bytes) else bytes(memoryview(data))
+
+
 def _upload_end(data):
     return {"sha256": hashlib.sha256(data).hexdigest()}
-
-
-_CONTENT = ("GET", "/v1/files/{file_id}/content", "query", False, True)
 
 
 def _check_stream(response):
@@ -232,7 +314,7 @@ class _Follower:
 
     def __init__(self, *args, params=None, **kwargs):
         self._request = _request(*args, **kwargs)
-        self._params = httpx.QueryParams(params)
+        self._params = httpx.QueryParams(_query(params))
         after = self._params.get("after", "")
         self._seq = int(after) if after.isdecimal() else None
         self._failures = 0
@@ -285,7 +367,15 @@ def _setting(name, value):
 
 
 class _Client:
-    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=600, max_retries=2):
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        workspace: str | None = None,
+        timeout: float | httpx.Timeout | None = 600,
+        max_retries: int = 2,
+    ) -> None:
         self._max_retries = max_retries
         url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
@@ -310,6 +400,7 @@ class _Client:
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
+        calls = {"stream": self._stream, "bytes": self._download}
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
@@ -317,42 +408,39 @@ class _Client:
                 if not hasattr(resource, group):
                     setattr(resource, group, SimpleNamespace())
                 resource = getattr(resource, group)
-            call = self._stream if route[2] == "stream" else self._call
-            setattr(resource, operation, partial(call, route))
+            setattr(resource, operation, partial(calls.get(route[2], self._call), route))
         self.files.upload = self._upload
-        self.files.download = self._download
 
 
-class Checkfu(_Client):
+class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], bytes]):
     _transport = httpx.Client
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def close(self):
+    def close(self) -> None:
         self._http.close()
 
     def _send(self, request, repeatable=True):
-        for attempt in range(self._max_retries if repeatable else 0):
+        for attempt in count():
             try:
                 outcome = self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
-            wait = _retry_wait(attempt, outcome)
+            wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                if isinstance(outcome, Exception):
-                    raise outcome
-                return outcome
+                return _settle(outcome, request, repeatable)
             time.sleep(wait)
-        return self._http.request(**request)
 
     def _call(self, *args, **kwargs):
-        return _decode(self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
+        return _decode(self._send(_request(*args, **kwargs), _repeatable(args[0])))
 
-    def pages(self, method, *ids, params=None):
+    def pages(
+        self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
+    ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = method(*ids, params=params)
         yield from page["data"]
@@ -362,16 +450,14 @@ class Checkfu(_Client):
 
     def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
+        data = _buffer(data)
         upload = self.files.create_upload(body={**fields, "size": len(data)})
         for part in _upload_parts(upload, data):
-            _check(self._send(part))
+            self._send(part)
         return self.files.complete_upload(upload["id"], body=_upload_end(data))
 
-    def _download(self, file_id):
-        """Return a file's bytes."""
-        response = self._send(_request(_CONTENT, file_id))
-        _check(response)
-        return response.content
+    def _download(self, *args, **kwargs):
+        return self._send(_request(*args, **kwargs)).content
 
     def _stream(self, *args, **kwargs):
         follower = _Follower(*args, **kwargs)
@@ -395,36 +481,38 @@ class Checkfu(_Client):
             time.sleep(follower.wait(outcome))
 
 
-class AsyncCheckfu(_Client):
+class AsyncCheckfu(
+    _Client,
+    Resources[Coroutine[Any, Any, Any], AsyncGenerator[dict[str, Any], None], Coroutine[Any, Any, bytes]],
+):
     _transport = httpx.AsyncClient
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
-    async def aclose(self):
+    async def aclose(self) -> None:
         await self._http.aclose()
 
     async def _send(self, request, repeatable=True):
-        for attempt in range(self._max_retries if repeatable else 0):
+        for attempt in count():
             try:
                 outcome = await self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
-            wait = _retry_wait(attempt, outcome)
+            wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                if isinstance(outcome, Exception):
-                    raise outcome
-                return outcome
+                return _settle(outcome, request, repeatable)
             await asyncio.sleep(wait)
-        return await self._http.request(**request)
 
     async def _call(self, *args, **kwargs):
-        return _decode(await self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
+        return _decode(await self._send(_request(*args, **kwargs), _repeatable(args[0])))
 
-    async def pages(self, method, *ids, params=None):
+    async def pages(
+        self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
+    ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = await method(*ids, params=params)
         for item in page["data"]:
@@ -436,16 +524,14 @@ class AsyncCheckfu(_Client):
 
     async def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
+        data = _buffer(data)
         upload = await self.files.create_upload(body={**fields, "size": len(data)})
         for part in _upload_parts(upload, data):
-            _check(await self._send(part))
+            await self._send(part)
         return await self.files.complete_upload(upload["id"], body=_upload_end(data))
 
-    async def _download(self, file_id):
-        """Return a file's bytes."""
-        response = await self._send(_request(_CONTENT, file_id))
-        _check(response)
-        return response.content
+    async def _download(self, *args, **kwargs):
+        return (await self._send(_request(*args, **kwargs))).content
 
     async def _stream(self, *args, **kwargs):
         follower = _Follower(*args, **kwargs)

@@ -603,6 +603,7 @@ export interface OpenSessionInput {
 	/** The workspace commit the session's machine starts from: a subagent's, its parent's last save. */
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
+	readonly budget_run_id?: string
 	readonly channel_conversation?: string
 	/** The workspace model a fork or a subagent's copy keeps; read from the workspace when the model names it. */
 	readonly workspace_model?: WorkspaceModel

@@ -32,7 +32,7 @@ export const graphOfSnapshot = (text: string | undefined): AutomationGraph =>
 	)
 
 export const graphOf = (
-	payload: Pick<UpdateAutomationBody, "start" | "nodes" | "connections">,
+	payload: Pick<UpdateAutomationBody, "start" | "nodes" | "connections" | "run_budget_micro_usd">,
 	current: AutomationGraph,
 ) =>
 	Effect.gen(function* () {
@@ -42,12 +42,17 @@ export const graphOf = (
 			})
 		}
 		const connections = payload.connections ?? current.connections
+		const budget =
+			payload.run_budget_micro_usd === undefined
+				? current.run_budget_micro_usd
+				: payload.run_budget_micro_usd
 		return {
 			start: payload.start ?? current.start,
 			nodes: payload.nodes ?? current.nodes,
 			...(connections === undefined || Object.keys(connections).length === 0
 				? {}
 				: { connections }),
+			...(budget === undefined || budget === null ? {} : { run_budget_micro_usd: budget }),
 		}
 	})
 

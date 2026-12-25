@@ -28,6 +28,8 @@ export const IsSupportedAgentModel = Context.Reference<(modelId: string) => bool
 	{ defaultValue: () => defaultIsSupportedModel },
 )
 
+export const LIST_MODELS = "GET /v1/models lists the models you can use."
+
 const unsupportedModel = (model: AgentModelWithCredential, emptyCreate = false) =>
 	Effect.gen(function* () {
 		const replacement = yield* replacementForRetired(model.id)
@@ -43,7 +45,7 @@ const unavailableModel = (model: AgentModelWithCredential, emptyCreate: boolean)
 		400,
 		model.id.length > MAX_MODEL_ID_LENGTH
 			? `Model id must be at most ${MAX_MODEL_ID_LENGTH} characters.`
-			: `Unsupported model "${model.id}".`,
+			: `Unsupported model "${model.id}". ${LIST_MODELS}`,
 		emptyCreate ? { code: ERROR_CODES.agentModelUnavailable } : undefined,
 	)
 

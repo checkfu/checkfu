@@ -8,6 +8,7 @@ import {
 import type { SavedOutput, SkippedOutput } from "@checkfu/domain/Outputs"
 import { OutputsSaver } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, FileName, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
@@ -113,6 +114,19 @@ export const makeOutputsSaver = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
+	const webhookEvents = yield* Effect.serviceOption(WebhookEvents)
+
+	const workspaceOf = Effect.fnUntraced(function* (sessionId: SessionId) {
+		const meta = yield* sessionClient
+			.forSession(sessionId)
+			.getMeta()
+			.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		const resolved =
+			meta !== null && meta.tenantId.length > 0
+				? meta.tenantId
+				: yield* tenants.resolveSessionWorkspace(sessionId)
+		return WorkspaceId.make(resolved || DEFAULT_WORKSPACE_ID)
+	})
 
 	const readBytes = (sessionId: string, turn: number, wanted: ReadonlyArray<OutputFile>) =>
 		Effect.gen(function* () {
@@ -248,65 +262,15 @@ export const makeOutputsSaver = Effect.gen(function* () {
 			return skippedTurn(`${skipped.length} outputs could not be saved.`)
 		}
 		if (read.size > 0 || largeWanted.length > 0) {
-			const meta = yield* sessionClient
-				.forSession(sessionId)
-				.getMeta()
-				.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-			const resolvedWorkspace =
-				meta !== null && meta.tenantId.length > 0
-					? meta.tenantId
-					: yield* tenants.resolveSessionWorkspace(sessionId)
-			const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
-			for (const file of smallWanted) {
+			const workspaceId = yield* workspaceOf(sessionId)
+			for (const file of [...smallWanted.filter(({ path }) => read.has(path)), ...largeWanted]) {
 				const bytes = read.get(file.path)
-				if (bytes === undefined) {
-					continue
-				}
-				const content_type = Option.getOrElse(
-					Mime.getType(`./${file.path}`),
-					() => DEFAULT_CONTENT_TYPE,
-				)
-				const outcome = yield* storeFile(
-					{
-						id: file.id,
-						workspace_id: workspaceId,
-						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
-						content_type,
-						origin: { session_id: sessionId, turn, path: file.path },
-						body: Stream.make(bytes),
-						size: file.size,
-					},
-					{
-						verify: (stored) =>
-							stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
-					},
-				).pipe(
-					Effect.catchTag("OutputChanged", () => Effect.succeed({ _tag: "Changed" as const })),
-					retryingStore(file.path),
-				)
-				const reason = skippedReason(outcome)
-				if (reason !== undefined) {
-					skipped.push({ path: file.path, reason })
-					if (skipped.length > MAX_OUTPUT_FILES) {
-						return skippedTurn(`${skipped.length} outputs could not be saved.`)
-					}
-					continue
-				}
-				saved.push({
-					path: file.path,
-					file_id: file.id,
-					size: file.size,
-					sha256: file.sha256,
-					content_type,
-				})
-			}
-			for (const file of largeWanted) {
 				const content_type = Option.getOrElse(
 					Mime.getType(`./${file.path}`),
 					() => DEFAULT_CONTENT_TYPE,
 				)
 				let streamFailure: "superseded" | "changed" | undefined
-				const body = Stream.unfold(0, (offset) => {
+				const inParts = Stream.unfold(0, (offset) => {
 					if (offset >= file.size) {
 						return Effect.succeed<readonly [Uint8Array, number] | undefined>(undefined)
 					}
@@ -345,7 +309,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
 						content_type,
 						origin: { session_id: sessionId, turn, path: file.path },
-						body,
+						body: bytes === undefined ? inParts : Stream.make(bytes),
 						size: file.size,
 					},
 					{
@@ -407,13 +371,38 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		}) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(session_id)
-				if ((yield* stub.getSessionOutputs(turn)) !== null) {
-					return
-				}
 				const { attempts, baseDelay } = yield* HarnessLimits
 				const retry = {
 					times: attempts - 1,
 					schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
+				}
+				// The event id names the turn, so a turn announced again is delivered once.
+				const announce = (occurredAt: number) =>
+					Option.match(webhookEvents, {
+						onNone: () => Effect.void,
+						onSome: (events) =>
+							Effect.flatMap(workspaceOf(session_id), (workspace_id) =>
+								events.publish({
+									event_id: `evt_session_outputs_${session_id}_${turn}`,
+									event_type: "session.outputs_recorded",
+									resource_type: "session",
+									resource_id: session_id,
+									occurred_at: occurredAt,
+									workspace_id,
+								}),
+							).pipe(
+								Effect.catchDefect(Effect.fail),
+								Effect.retry(retry),
+								Effect.catchCause((cause) =>
+									Cause.hasInterrupts(cause)
+										? Effect.interrupt
+										: Effect.logError("Outputs webhook not sent", cause),
+								),
+							),
+					})
+				const earlier = yield* stub.getSessionOutputs(turn)
+				if (earlier !== null) {
+					return yield* announce(earlier.saved_at)
 				}
 				const outcome =
 					replies_only === true
@@ -449,7 +438,12 @@ export const makeOutputsSaver = Effect.gen(function* () {
 								saved_json: "[]",
 								skipped_json: JSON.stringify([{ path: "*", reason: outcome.reason }]),
 							})
-				yield* record.pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry), Effect.orDie)
+				const recorded = yield* record.pipe(
+					Effect.catchDefect(Effect.fail),
+					Effect.retry(retry),
+					Effect.orDie,
+				)
+				yield* announce(recorded.saved_at)
 			}).pipe(
 				Effect.tapCause((cause) =>
 					Cause.hasInterrupts(cause)

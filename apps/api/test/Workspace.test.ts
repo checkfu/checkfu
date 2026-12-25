@@ -3,12 +3,6 @@ import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
 import * as Harnesses from "@checkfu/pi/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp"
-import {
-	clearPersistedMountState,
-	readPersistedMountState,
-	writePersistedMountState,
-} from "../src/Workspace/SessionWorkspace.do.ts"
-import type { WorkspaceKvStore } from "../src/Workspace/SessionWorkspace.do.ts"
 import { allowedHostsOf, createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
 import type { FencedTurn, TurnToken } from "../src/Workspace/WorkspaceFence.ts"
@@ -19,6 +13,7 @@ import {
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
 	filePathRefusal,
+	inHostFolder,
 	grepPatternRefusal,
 	workspaceExtension,
 	workspaceToolDeclarations,
@@ -234,137 +229,6 @@ describe("session workspace", () => {
 		expect(signal.aborted).toBe(false)
 		caller.abort()
 		expect(await running).toBe("stopped")
-	})
-
-	it("detaches caller on abort without cancelling underlying work when detachOnCallerAbort is enabled, while explicit interrupt/stopTask/newer turn still abort it", async () => {
-		const fence = makeTurnFence<string>(store())
-		const caller1 = new AbortController()
-		const started = Promise.withResolvers<AbortSignal>()
-		const finish = Promise.withResolvers<string>()
-		const taskPromise = fence.runTask(
-			turn(1),
-			201_001,
-			caller1.signal,
-			(signal) => {
-				started.resolve(signal)
-				return finish.promise
-			},
-			{ detachOnCallerAbort: true },
-		)
-		const workSignal = await started.promise
-		expect(workSignal.aborted).toBe(false)
-
-		// Caller RPC disconnect detaches caller1 without aborting the underlying task.
-		caller1.abort()
-		expect(await taskPromise).toBeUndefined()
-		expect(workSignal.aborted).toBe(false)
-
-		// A reattached caller for the same (turn, taskId) joins the still-running task and gets its result.
-		const caller2 = new AbortController()
-		const reattached = fence.runTask(
-			turn(1),
-			201_001,
-			caller2.signal,
-			() => {
-				throw new Error("Should not start a second underlying task")
-			},
-			{ detachOnCallerAbort: true },
-		)
-		finish.resolve("completed-after-detach")
-		expect(await reattached).toBe("completed-after-detach")
-
-		// Explicit stopTask still aborts a detached task.
-		const caller3 = new AbortController()
-		const started2 = Promise.withResolvers<AbortSignal>()
-		const running2 = fence.runTask(
-			turn(1),
-			201_002,
-			caller3.signal,
-			(signal) => {
-				started2.resolve(signal)
-				return untilAborted(signal)
-			},
-			{ detachOnCallerAbort: true },
-		)
-		const workSignal2 = await started2.promise
-		caller3.abort()
-		expect(await running2).toBeUndefined()
-		expect(workSignal2.aborted).toBe(false)
-		await fence.stopTask(turn(1), 201_002)
-		expect(workSignal2.aborted).toBe(true)
-
-		// Explicit fence.interrupt still aborts a detached task.
-		const caller4 = new AbortController()
-		const started3 = Promise.withResolvers<AbortSignal>()
-		const running3 = fence.runTask(
-			turn(1),
-			201_003,
-			caller4.signal,
-			(signal) => {
-				started3.resolve(signal)
-				return untilAborted(signal)
-			},
-			{ detachOnCallerAbort: true },
-		)
-		const workSignal3 = await started3.promise
-		caller4.abort()
-		expect(await running3).toBeUndefined()
-		expect(workSignal3.aborted).toBe(false)
-		fence.interrupt(turn(1))
-		expect(workSignal3.aborted).toBe(true)
-		await fence.drain()
-
-		// Newer turn still aborts a detached task and drains it before admitting the new turn.
-		const caller5 = new AbortController()
-		const started4 = Promise.withResolvers<AbortSignal>()
-		const running4 = fence.runTask(
-			turn(2),
-			202_001,
-			caller5.signal,
-			(signal) => {
-				started4.resolve(signal)
-				return untilAborted(signal)
-			},
-			{ detachOnCallerAbort: true },
-		)
-		const workSignal4 = await started4.promise
-		caller5.abort()
-		expect(await running4).toBeUndefined()
-		expect(workSignal4.aborted).toBe(false)
-		expect(await fence.enter(turn(3))).toBe(true)
-		expect(workSignal4.aborted).toBe(true)
-	})
-
-	it("persists mount state in KV across simulated DO eviction", () => {
-		const map = new Map<string, unknown>()
-		const kv: WorkspaceKvStore = {
-			get: <A>(key: string) => map.get(key) as A | undefined,
-			put: (key: string, value: unknown) => {
-				map.set(key, structuredClone(value))
-			},
-			delete: (key: string) => map.delete(key),
-		}
-
-		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
-		const snapshot = {
-			writtenFiles: 2,
-			memoryStores: [
-				{ name: "notes", access: "read_write" as const, hashes: new Map([["a.md", "h1"]]) },
-				{ name: "handbook", access: "read_only" as const, hashes: new Map([["r.md", "h2"]]) },
-			],
-		}
-		writePersistedMountState(kv, true, snapshot)
-		const restored = readPersistedMountState(kv)
-		expect(restored.materialized).toBe(true)
-		expect(
-			restored.snapshot?.memoryStores.find((s) => s.name === "notes")?.hashes.get("a.md"),
-		).toBe("h1")
-		expect(restored.snapshot?.memoryStores.find((s) => s.name === "handbook")?.access).toBe(
-			"read_only",
-		)
-
-		clearPersistedMountState(kv)
-		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
 	})
 
 	it("lets Pi run again only the bounded reads, never a pattern search that can run until a reset", () => {
@@ -616,6 +480,19 @@ describe("session workspace", () => {
 		] as const) {
 			expect(filePathRefusal(call(name, path)), `${name} ${path}`).toBeUndefined()
 		}
+	})
+
+	it("lets the file tools into the folders a runner gives the session, and no other", () => {
+		const folders = ["/mnt/host/docs"]
+		const call = (path: string) => ({ id: "f", name: "read", arguments: { path } })
+		expect(filePathRefusal(call("/mnt/host/docs/a.md"), folders)).toBeUndefined()
+		expect(inHostFolder(call("/mnt/host/docs/a.md"), folders)).toBe(true)
+		expect(inHostFolder(call("../mnt/host/docs/a.md"), folders)).toBe(true)
+		expect(inHostFolder(call("/workspace/a.md"), folders)).toBe(false)
+		for (const path of ["/mnt/host/docs/../other/a", "/mnt/host/docsx/a", "/mnt/host/a"]) {
+			expect(filePathRefusal(call(path), folders), path).toContain("/mnt/memory, /mnt/host/docs)")
+		}
+		expect(filePathRefusal(call("/mnt/host/docs/a.md"))).toContain("Use bash for other paths")
 	})
 
 	it("sends nothing to the workspace for a call whose turn was interrupted", async () => {

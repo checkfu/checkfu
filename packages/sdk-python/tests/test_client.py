@@ -1,7 +1,9 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
+import pickle
 import unittest
 from functools import partial
 from unittest.mock import patch
@@ -13,6 +15,7 @@ from checkfu import (
     AsyncCheckfu,
     AuthenticationError,
     Checkfu,
+    NotFoundError,
     PermissionDeniedError,
     WebhookVerificationError,
     verify_webhook,
@@ -205,6 +208,10 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({"name": "test", "model": "   "}, 'Model ID must not be blank.\n  at model'),
             ({"name": "", "model": "test"}, 'Expected a value with a length of at least 1\n  at name'),
             ({"sytem": "test"}, 'Unknown field "sytem". Did you mean "system"?'),
+            ({"name": 1, "model": "test"}, "Expected string\n  at name"),
+            ({}, "Expected a value between 1 and 524288000\n  at size"),
+            ({}, 'Expected "active" | "archived"\n  at status'),
+            ({}, "Unknown query parameter limt; did you mean limit?"),
         ):
             envelope = {
                 "type": "error",
@@ -225,10 +232,34 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             b'["fixture-secret"]',
             b'{"type":"error","error":"fixture-secret"}',
             b'{"type":"error","request_id":"req_test","error":{"type":"invalid_request_error","message":"fixture-secret"}}',
+            *(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "request_id": "req_test",
+                        "error": {"type": "invalid_request_error", "message": message},
+                    }
+                ).encode()
+                for message in (
+                    "Expected string, got fixture-secret\n  at name",
+                    "Expected each repository mounted once: https://fixture-secret is mounted at a and at b",
+                    "Unknown query parameter fixture-secret; did you mean limit?",
+                )
+            ),
         ):
             error = APIError(httpx.Response(400, headers={"request-id": "req_test"}, content=content))
             self.assertEqual(str(error), "Checkfu returned HTTP 400 (request req_test)")
 
+    def test_error_survives_a_process_boundary(self):
+        body = {
+            "type": "error",
+            "request_id": "req_test",
+            "error": {"type": "not_found_error", "code": "resource_not_found", "message": "gone"},
+        }
+        error = NotFoundError(httpx.Response(404, headers={"request-id": "req_test"}, json=body))
+        copy = pickle.loads(pickle.dumps(error))
+        self.assertIs(type(copy), NotFoundError)
+        self.assertEqual((str(copy), vars(copy)), (str(error), vars(error)))
 
     def test_names_the_reason_but_not_the_message(self):
         def error(status, **detail):
@@ -274,6 +305,10 @@ class Idempotency(unittest.IsolatedAsyncioTestCase):
                 client.automations.run("auto", idempotency_key="run")
                 client.agents.list()
                 self.assertEqual(sent, [["create"], ["run"], []])
+                client.agents.create(body={})
+                client.agents.create(body={})
+                self.assertEqual([len(keys) for keys in sent[3:]], [1, 1])
+                self.assertNotEqual(sent[3], sent[4])
         sent.clear()
         with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             async with AsyncCheckfu(**config) as api:
@@ -336,7 +371,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                 sent.append(request)
                 answer = queue.pop(0)
                 if isinstance(answer, Exception):
-                    raise answer
+                    raise type(answer)(str(answer))
                 return httpx.Response(**answer)
 
             async def pause(seconds):
@@ -357,7 +392,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, httpx.TransportError) as error:
+                except (APIError, TypeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -381,14 +416,44 @@ class Calls(BothClients):
         for result, sent, waits in await self.both(answers, lambda api: api.agents.list(), max_retries=1):
             self.assertEqual((result.status, len(sent), waits), (503, 2, [60]))
 
-    async def test_repeats_a_write_only_with_an_idempotency_key(self):
+    async def test_repeats_a_create_with_one_idempotency_key(self):
         created = dict(status_code=201, json={"id": "agent_1"})
-        for result, sent, _ in await self.both([dict(status_code=500), created], lambda api: api.agents.create(body={})):
-            self.assertEqual((result.status, len(sent)), (500, 1))
-        keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
-        for result, sent, _ in await self.both([dict(status_code=500), created], keyed):
-            self.assertEqual(result, {"id": "agent_1"})
-            self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+        for failure in (dict(status_code=500), httpx.ReadError("reset")):
+            for result, sent, _ in await self.both([failure, created], lambda api: api.agents.create(body={})):
+                self.assertEqual(result, {"id": "agent_1"})
+                self.assertEqual(len({request.headers["Idempotency-Key"] for request in sent}), 1)
+                self.assertEqual(len(sent), 2)
+            keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
+            for result, sent, _ in await self.both([failure, created], keyed):
+                self.assertEqual(result, {"id": "agent_1"})
+                self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+
+    async def test_repeats_any_write_the_server_did_not_take(self):
+        def limited(**more):
+            error = {"type": "rate_limit_error", "message": "slow down"}
+            return dict(status_code=429, headers={"Retry-After": "3"}, json={"type": "error", "error": error, **more})
+
+        done = dict(status_code=200, json={})
+        update = lambda api: api.agents.update("agent_1", body={})
+        for untaken in (limited(), httpx.ConnectError("refused"), httpx.ConnectTimeout("slow")):
+            for result, sent, _ in await self.both([untaken, done], update):
+                self.assertEqual((result, len(sent)), ({}, 2))
+        for unsure in (dict(status_code=429), limited(accepted=[{}]), limited(unconfirmed_index=0)):
+            for result, sent, _ in await self.both([unsure, done], update):
+                self.assertEqual((result.status, len(sent)), (429, 1))
+
+    async def test_a_failure_says_what_to_do_next(self):
+        limited = dict(status_code=429, headers={"Retry-After": "90"})
+        for result, _, _ in await self.both([limited], lambda api: api.agents.list(), max_retries=0):
+            self.assertEqual(result.retry_after, 90)
+            self.assertIn("retry after 90 s", str(result))
+        for failure in (dict(status_code=500), httpx.ReadError("reset")):
+            for result, sent, _ in await self.both([failure] * 3, lambda api: api.agents.create(body={})):
+                self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+            for result, _, _ in await self.both([failure], lambda api: api.agents.update("agent_1", body={})):
+                self.assertIn("Check before you send it again", result.__notes__[0])
+            for result, _, _ in await self.both([failure] * 3, lambda api: api.agents.list()):
+                self.assertFalse(hasattr(result, "__notes__"))
 
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):
@@ -407,6 +472,48 @@ class Calls(BothClients):
             self.assertEqual([item["id"] for item in result], ["e1", "e2", "e3"])
             self.assertEqual([request.url.params.get("page") for request in sent], [None, "p2", "p3"])
             self.assertEqual({request.url.params["limit"] for request in sent}, {"2"})
+
+    async def test_leaves_out_a_none_parameter(self):
+        page = dict(status_code=200, json={"data": [], "next_page": None})
+        listed = lambda api: api.agents.list(params={"limit": 1, "page": None, "include_archived": False})
+        for _, sent, _ in await self.both([page], listed):
+            self.assertEqual(dict(sent[0].url.params), {"limit": "1", "include_archived": "false"})
+        stream = lambda api: api.sessions.events.stream("ses_1", params={"after": None})
+        for _, sent, _ in await self.both([dict(status_code=204)], stream):
+            self.assertEqual(sent[0].url.query, b"")
+
+    async def test_refuses_what_is_not_bytes_before_it_creates_an_upload(self):
+        for wrong in ("text", io.BytesIO(b"file")):
+            for result, sent, _ in await self.both([], lambda api: api.files.upload(wrong, filename="a.txt")):
+                self.assertIsInstance(result, TypeError)
+                self.assertEqual(sent, [])
+
+    async def test_uploads_any_buffer(self):
+        answers = [
+            dict(status_code=201, json={"id": "file_1", "part_size": 3}),
+            *[dict(status_code=200, json={})] * 2,
+            dict(status_code=201, json={"id": "file_1"}),
+        ]
+        for buffer in (bytearray(b"abcd"), memoryview(b"abcd")):
+            for result, sent, _ in await self.both(answers, lambda api: api.files.upload(buffer, filename="a.txt")):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual([request.content for request in sent[1:-1]], [b"abc", b"d"])
+
+    async def test_downloads_what_an_agent_made(self):
+        found = dict(status_code=200, headers={"Content-Type": "application/json"}, content=b"{}\n")
+        for call, url in (
+            (
+                lambda api: api.artifacts.versions.download("art_1", 2, params={"file": "docs/a b.json"}),
+                "/v1/artifacts/art_1/versions/2/content?file=docs%2Fa%20b.json",
+            ),
+            (
+                lambda api: api.sessions.workspace.download("ses_1", params={"path": "/workspace/a.json"}),
+                "/v1/sessions/ses_1/workspace/files/raw?path=%2Fworkspace%2Fa.json",
+            ),
+        ):
+            for result, sent, _ in await self.both([dict(status_code=503), found], call):
+                self.assertEqual((result, len(sent)), (b"{}\n", 2))
+                self.assertEqual(sent[1].url.raw_path.decode().replace("+", "%20"), url)
 
     async def test_uploads_in_parts_and_downloads(self):
         content = b"abcdefgh"
@@ -482,6 +589,11 @@ class Reconnects(BothClients):
     async def test_stops_at_the_archived_event(self):
         for result, sent, _ in await self.both([events({"seq": 1, "type": "session.archived"})], self.follow):
             self.assertEqual((self.seqs(result), len(sent)), ([1], 1))
+
+    async def test_passes_on_values_added_later(self):
+        idle = {"seq": 1, "type": "session.status_idle", "stop_reason": {"type": "sleeping"}}
+        for result, _, _ in await self.both([events(idle), self.ended], self.follow):
+            self.assertEqual(result, [idle])
 
     async def test_a_break_in_the_middle_of_an_event_reads_it_again(self):
         torn = numbered(1, 2)

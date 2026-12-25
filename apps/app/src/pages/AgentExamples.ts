@@ -283,7 +283,13 @@ export const AgentExamples = Html.component({
 								.on("change", ({ value }) => Message.ChangedEnvironment({ id: value }))
 								.children(
 									selected.id === ""
-										? h.option.attrs({ value: "", disabled: "" }).children("Choose an environment")
+										? h.option
+												.attr("value", "")
+												.children(
+													page?.more._tag === "End" && items.length === 0
+														? "No environments yet"
+														: "Choose an environment",
+												)
 										: null,
 									items.map(({ id, name }) =>
 										h.option

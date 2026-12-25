@@ -1,10 +1,12 @@
 import { FileObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
@@ -37,6 +39,7 @@ interface StoredPartUpload {
 	readonly plan: PartUploadPlan
 	readonly reservation: number
 	readonly uploadId: string
+	readonly joined?: StoredBytes
 }
 
 interface StoredPart {
@@ -147,7 +150,18 @@ export interface FileObjectsShape {
 		RuntimeContext
 	>
 	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError, RuntimeContext>
+	/** Publishes that the file's lifetime ended. The Tenant Worker calls it: the publishers run here. */
+	readonly announceExpired: (
+		fileId: string,
+		workspaceId: WorkspaceId,
+		deletedAt: number,
+	) => Effect.Effect<void>
 }
+
+export class FileExpiredDriver extends Context.Service<
+	FileExpiredDriver,
+	FileObjectsShape["announceExpired"]
+>()("@checkfu/api/FileExpiredDriver") {}
 
 const overWire = <A, R>(effect: Effect.Effect<A, FileStoreError, R>) =>
 	Effect.mapError(effect, (error) => storeError(String(error.cause)))
@@ -158,9 +172,10 @@ export const FileObjectsLive = FileObjects.make(
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const state = yield* Cloudflare.DurableObjectState
 			const scope = yield* Effect.orDie(storageScope)
-			return { bucket, state, scope }
+			const announceExpired = yield* FileExpiredDriver
+			return { bucket, state, scope, announceExpired }
 		}),
-		({ state, bucket, scope }) => {
+		({ state, bucket, scope, announceExpired }) => {
 			const ownerOf = (fileId: string) =>
 				makeByteOwner({
 					marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
@@ -212,10 +227,11 @@ export const FileObjectsLive = FileObjects.make(
 					}
 					return yield* Effect.tryPromise({ try: measured.stored, catch: storeError })
 				})
-			const endUpload = Effect.gen(function* () {
+			const deleteParts = Effect.gen(function* () {
 				const parts = yield* state.storage.list({ prefix: PART_PREFIX })
-				yield* state.storage.delete([UPLOAD_KEY, ...parts.keys()])
+				yield* state.storage.delete([...parts.keys()])
 			})
+			const endUpload = Effect.andThen(state.storage.delete(UPLOAD_KEY), deleteParts)
 			const abortUpload = (fileId: string, upload: StoredPartUpload) =>
 				Effect.andThen(
 					bucket.resumeMultipartUpload(fileContentKey(scope, fileId), upload.uploadId).pipe(
@@ -245,13 +261,19 @@ export const FileObjectsLive = FileObjects.make(
 			const viewOf = (upload: StoredPartUpload, parts: ReadonlyArray<StoredPart>): PartUpload => ({
 				...upload.plan,
 				reservation: upload.reservation,
-				uploaded: parts.map(({ partNumber }) => partNumber),
+				...(upload.joined === undefined
+					? { uploaded: parts.map(({ partNumber }) => partNumber) }
+					: {
+							uploaded: Array.from({ length: partCount(upload.plan) }, (_, index) => index + 1),
+							joined: upload.joined,
+						}),
 			})
 			return Effect.sync((): FileObjectsShape => {
 				let owner: ReturnType<typeof ownerOf> | undefined
 				const owning = (fileId: string) => (owner ??= ownerOf(fileId))
 
 				return {
+					announceExpired,
 					put: (fileId, reservation, body, size) => {
 						const key = fileContentKey(scope, fileId)
 						const written: Effect.Effect<
@@ -268,7 +290,15 @@ export const FileObjectsLive = FileObjects.make(
 							),
 						)
 					},
-					release: (fileId, reservation) => overWire(owning(fileId).release(reservation)),
+					release: (fileId, reservation) =>
+						overWire(
+							Effect.andThen(
+								Effect.flatMap(anyUpload, (upload) =>
+									upload?.reservation === reservation ? abortUpload(fileId, upload) : Effect.void,
+								),
+								owning(fileId).release(reservation),
+							),
+						),
 					purge: (fileId) =>
 						overWire(
 							Effect.andThen(
@@ -321,9 +351,9 @@ export const FileObjectsLive = FileObjects.make(
 						overWire(
 							Effect.gen(function* () {
 								const upload = yield* storedUpload(fileId)
-								if (upload === undefined) {
+								if (upload === undefined || upload.joined !== undefined) {
 									yield* Effect.promise(() => body.cancel().catch(() => undefined))
-									return null
+									return upload === undefined ? null : viewOf(upload, [])
 								}
 								const expected = partBytes(upload.plan, part)
 								const read = yield* collectUpTo(body, expected)
@@ -336,8 +366,12 @@ export const FileObjectsLive = FileObjects.make(
 										Effect.flatMap((multipart) => multipart.uploadPart(part, read.bytes)),
 										Effect.mapError(storeError),
 									)
-								if ((yield* anyUpload)?.uploadId !== upload.uploadId) {
+								const current = yield* anyUpload
+								if (current?.uploadId !== upload.uploadId) {
 									return null
+								}
+								if (current.joined !== undefined) {
+									return viewOf(current, [])
 								}
 								yield* state.storage.put(partKey(part), {
 									partNumber: part,
@@ -349,11 +383,19 @@ export const FileObjectsLive = FileObjects.make(
 					joinParts: (fileId) =>
 						overWire(
 							Effect.gen(function* () {
+								// Read first: another call deletes the parts once the upload says it is joined.
+								const parts = yield* storedParts
 								const upload = yield* storedUpload(fileId)
 								if (upload === undefined) {
 									return { _tag: "Gone" as const }
 								}
-								const parts = yield* storedParts
+								if (upload.joined !== undefined) {
+									return {
+										_tag: "Joined" as const,
+										bytes: upload.joined,
+										upload: viewOf(upload, []),
+									}
+								}
 								const have = new Set(parts.map(({ partNumber }) => partNumber))
 								const missing = Array.from(
 									{ length: partCount(upload.plan) },
@@ -363,18 +405,28 @@ export const FileObjectsLive = FileObjects.make(
 									return { _tag: "Missing" as const, parts: missing }
 								}
 								const key = fileContentKey(scope, fileId)
-								yield* bucket.resumeMultipartUpload(key, upload.uploadId).pipe(
-									Effect.flatMap((multipart) => multipart.complete([...parts])),
-									Effect.mapError(storeError),
+								const completed = yield* Effect.exit(
+									bucket
+										.resumeMultipartUpload(key, upload.uploadId)
+										.pipe(Effect.flatMap((multipart) => multipart.complete([...parts]))),
 								)
+								// R2 completes an upload once, so a call after a cut finds the object it made.
 								const object = yield* bucket.get(key).pipe(Effect.mapError(storeError))
-								if (object === null) {
-									return yield* storeError(new Error(`The joined file ${fileId} was not found.`))
+								if (object === null || object.size !== upload.plan.size) {
+									return yield* storeError(
+										completed._tag === "Failure"
+											? Cause.squash(completed.cause)
+											: new Error(`The joined file ${fileId} was not found.`),
+									)
 								}
 								const bytes = yield* measure(Stream.toReadableStream(object.body))
-								const view = viewOf(upload, parts)
-								yield* endUpload
-								return { _tag: "Joined" as const, bytes, upload: view }
+								const joined = { ...upload, joined: bytes } satisfies StoredPartUpload
+								if ((yield* anyUpload)?.uploadId !== upload.uploadId) {
+									return { _tag: "Gone" as const }
+								}
+								yield* state.storage.put(UPLOAD_KEY, joined)
+								yield* deleteParts
+								return { _tag: "Joined" as const, bytes, upload: viewOf(joined, []) }
 							}),
 						),
 				}
