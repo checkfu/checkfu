@@ -386,12 +386,11 @@ describe("Code Mode MCP", () => {
 	})
 
 	it("sends every query parameter the API declares", async () => {
-		const paths: Record<
-			string,
-			Record<string, { readonly parameters?: ReadonlyArray<{ in: string; name: string }> }>
-		> = OpenApi.fromApi(CheckfuApi).paths
+		const { paths } = OpenApi.fromApi(CheckfuApi)
+		const methods = ["get", "post", "put", "patch", "delete"] as const
 		const taking = GENERATED_TOOLS.flatMap((tool) => {
-			const { parameters = [] } = paths[tool.path]?.[tool.method.toLowerCase()] ?? {}
+			const method = methods.find((each) => each.toUpperCase() === tool.method)
+			const parameters = (method && paths[tool.path]?.[method]?.parameters) ?? []
 			const names = parameters.flatMap((each) => (each.in === "query" ? [each.name] : []))
 			return names.length > 0 ? [{ tool, names }] : []
 		})
