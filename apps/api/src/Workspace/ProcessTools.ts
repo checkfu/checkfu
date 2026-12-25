@@ -162,6 +162,7 @@ while :; do
 	fi
 	quiet; t=; late=
 done
+if [ -n "$late" ]; then wait "$p"; again=$?; [ "$again" -eq 127 ] || code=$again; fi
 ended=$(cat "$f.exit"); cat <&3; drop; exit "\${ended:-$code}"`
 
 // A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
