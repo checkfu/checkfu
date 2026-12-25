@@ -11,6 +11,7 @@ import {
 	startAlchemyDev,
 	apiAt,
 } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 export interface SavedOutputs {
 	readonly turn: number
@@ -327,7 +328,7 @@ export const startPiSessionStack = async (options?: {
 			"/v1/agents",
 			{
 				name: "Workerd Test Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				system: "Remember facts from earlier turns.",
 			},
 			{ retryTransient503: true },

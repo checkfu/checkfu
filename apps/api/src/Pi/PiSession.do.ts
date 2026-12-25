@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { CallerClaims, durableSessionMcp } from "@checkfu/pi/mcp"
+import type { CallerClaims, DurableSessionMcp } from "@checkfu/pi/mcp"
 import type { HarnessSession } from "@checkfu/pi"
 import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
 import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/pi/pi"
@@ -15,6 +15,7 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { Connection } from "../Connection/Connection.do.ts"
@@ -66,7 +67,7 @@ type ErasableHarnessSession = HarnessSession & {
 	readonly eraseConversation: () => Effect.Effect<void>
 }
 
-type McpOptions = Parameters<typeof durableSessionMcp>
+type McpOptions = Parameters<DurableSessionMcp>
 
 type SessionAutomationMcp = (
 	session: string,
@@ -75,34 +76,47 @@ type SessionAutomationMcp = (
 	signal: AbortSignal,
 ) => Promise<SessionAutomationMcpReply>
 
-// Usage goes straight to the session's own object, which admits and settles each request.
-const recordHarnessUsage = (
+/**
+ * Usage goes straight to the session's own object, which admits and settles each request once however
+ * often it is asked. A stub stays broken after its object restarts, so each try takes a new one.
+ */
+export const recordHarnessUsage = (
 	session: (sessionId: string) => Cloudflare.DurableObjectStub<SessionObjectShape>,
 	telemetry: TurnTelemetryReporter | undefined,
 	run: typeof Effect.runPromise,
-) =>
-	makeModelUsageRecorder({
-		begin: (input) =>
-			run(
-				traceRpcEffect(
-					telemetry,
-					"PiSession",
-					"SessionDO",
-					"beginModelUsage",
-					session(input.session_id).beginModelUsage(input),
-				).pipe(Effect.retry({ times: 2 })),
+) => {
+	const call = <A>(
+		method: "beginModelUsage" | "settleModelUsage",
+		sessionId: string,
+		send: (stub: Cloudflare.DurableObjectStub<SessionObjectShape>) => Effect.Effect<A>,
+		signal?: AbortSignal,
+	) =>
+		run(
+			traceRpcEffect(
+				telemetry,
+				"PiSession",
+				"SessionDO",
+				method,
+				Effect.suspend(() => send(session(sessionId))),
+			).pipe(
+				Effect.tapError((error) =>
+					Effect.logWarning("Model usage not recorded yet", {
+						session_id: sessionId,
+						method,
+						error,
+					}),
+				),
+				Effect.retry({ times: 5, schedule: Schedule.exponential("200 millis") }),
 			),
+			{ signal },
+		)
+	return makeModelUsageRecorder({
+		begin: (input, signal) =>
+			call("beginModelUsage", input.session_id, (stub) => stub.beginModelUsage(input), signal),
 		settle: (input) =>
-			run(
-				traceRpcEffect(
-					telemetry,
-					"PiSession",
-					"SessionDO",
-					"settleModelUsage",
-					session(input.session_id).settleModelUsage(input),
-				).pipe(Effect.retry({ times: 2 })),
-			),
+			call("settleModelUsage", input.session_id, (stub) => stub.settleModelUsage(input)),
 	})
+}
 
 const sessionMcpNetwork =
 	(
@@ -142,7 +156,7 @@ const guardedSessionMcp =
 		allowLoopback: boolean,
 		followUps: SessionAutomationMcp,
 		signCaller: (claims: CallerClaims) => Promise<string | null>,
-	): ReturnType<typeof durableSessionMcp> =>
+	): ReturnType<DurableSessionMcp> =>
 	async (session, admittedTurn, agentTools) => {
 		const { makeSessionMcp, vaultsOver } = await import("@checkfu/pi/mcp")
 		return makeSessionMcp({

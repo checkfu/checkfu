@@ -34,6 +34,7 @@ const session = {
 		tools: [],
 	},
 	environment_id: "env_1",
+	metadata: {},
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	resources: [],
@@ -320,7 +321,7 @@ it.each([
 				{ name: "Model usage" },
 				{ timeout: 5000 },
 			)
-			await within(usage).findByText(/Cost unavailable/u)
+			await within(usage).findByText("No metered requests yet")
 			const field = () => within(usage).getByLabelText<HTMLInputElement>("Model spend limit (USD)")
 			const reads = () => ({
 				session: page.sessionReads(),

@@ -11,7 +11,7 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
-import { sessionDetails } from "../session-details-api.ts"
+import { sessionPanels } from "../session-panel-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -99,7 +99,7 @@ class RotateToken extends Command.Service<RotateToken>()("dashboard/RotateSessio
 	static readonly layer = this.toLayer(({ sessionId, resourceId, token }) =>
 		Effect.promise(async () => {
 			try {
-				await sessionDetails.rotateToken(sessionId, resourceId, Redacted.value(token))
+				await sessionPanels.rotateToken(sessionId, resourceId, Redacted.value(token))
 				return null
 			} catch (error) {
 				return errorMessage(error)

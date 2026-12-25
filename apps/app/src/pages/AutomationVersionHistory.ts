@@ -1,5 +1,4 @@
 import { automationsRetrieveVersion } from "@checkfu/sdk/fetch"
-import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/AutomationRuns"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
@@ -18,7 +17,12 @@ import { CollectionError, collectionError, routeLink } from "../effect-ui/Collec
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
-import { WorkflowAgentIdentity, WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
+import {
+	WorkflowAgentIdentity,
+	WorkflowOverview,
+	describeWorkflow,
+	workflowGraph,
+} from "../workflow-overview.ts"
 
 const WorkflowMap = Component.lazy("AutomationWorkflowPreviewMap", () =>
 	import("./AutomationWorkflowMap.ts").then(
@@ -139,11 +143,7 @@ class ReadVersion extends Query.Service<ReadVersion>()("dashboard/ReadAutomation
 					path: { automation_id: id, revision },
 					signal,
 				})
-				const graph = {
-					start: version.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-					nodes: version.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-					...(version.connections === undefined ? {} : { connections: version.connections }),
-				}
+				const graph = workflowGraph(version)
 				const workflow = describeWorkflow(graph)
 				return {
 					name: version.name,

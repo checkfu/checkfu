@@ -16,6 +16,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
 const MAX_PENDING_CURSOR_SESSIONS = 64
+const CONCURRENT_SESSION_READS = 8
 
 const tooManyPending = refuseWorkflowResource(
 	"workflow_session_cursor_limit",
@@ -135,8 +136,8 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 		const items: Array<SessionSummary> = []
 		const pending = new Set(previous?.pending)
 		let after = previous?.after ?? null
-		const add = Effect.fnUntraced(function* (id: string) {
-			const found = yield* summarize(id, workspace, query).pipe(
+		const read = (id: string) =>
+			summarize(id, workspace, query).pipe(
 				Effect.catchDefect((defect) =>
 					isRetryableRpcFailure(defect)
 						? Effect.fail(
@@ -148,21 +149,32 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 						: Effect.die(defect),
 				),
 			)
-			if (found === "pending") {
-				pending.add(id)
-			} else {
-				pending.delete(id)
-				if (found !== "gone") {
-					items.push(found)
+		/** Reads sessions in order until the answer is full, never more at once than it still has room for. */
+		const readUntilFull = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
+			let done = 0
+			while (done < ids.length && items.length < query.limit) {
+				const room = Math.min(CONCURRENT_SESSION_READS, query.limit - items.length)
+				const batch = ids.slice(done, done + room)
+				const found = yield* Effect.forEach(
+					batch,
+					(id) => Effect.map(read(id), (session) => ({ id, session })),
+					{ concurrency: CONCURRENT_SESSION_READS },
+				)
+				for (const { id, session } of found) {
+					if (session === "pending") {
+						pending.add(id)
+						continue
+					}
+					pending.delete(id)
+					if (session !== "gone") {
+						items.push(session)
+					}
 				}
+				done += batch.length
 			}
+			return done
 		})
-		for (const id of pending) {
-			if (items.length >= query.limit) {
-				break
-			}
-			yield* add(id)
-		}
+		yield* readUntilFull(Array.from(pending))
 		if (items.length < query.limit) {
 			const afterEntry = after === null ? undefined : parseListingCursor(after)
 			const rows = yield* tenants.forTenant(workspace).pageListingRows(
@@ -176,13 +188,8 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 				afterEntry,
 				Math.max(10, query.limit * 2),
 			)
-			for (const row of rows) {
-				if (items.length >= query.limit) {
-					break
-				}
-				yield* add(row.id)
-				after = listingCursor(row)
-			}
+			const last = rows[(yield* readUntilFull(rows.map(({ id }) => id))) - 1]
+			after = last === undefined ? after : listingCursor(last)
 		}
 		if (pending.size > MAX_PENDING_CURSOR_SESSIONS) {
 			return yield* Effect.fail(tooManyPending)

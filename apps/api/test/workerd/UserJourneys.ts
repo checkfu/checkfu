@@ -14,10 +14,11 @@ import { expect } from "vitest"
 import { GENERATED_TOOLS } from "../../../mcp/src/generated/Tools.ts"
 import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
+import { TEST_MODEL, TEST_MODEL_PRICE, testModelCost } from "./TestModel.ts"
 
 const execute = promisify(execFile)
 const definition = (prompt: string) =>
-	`---\nname: Report writer\nmodel: gpt-4o-mini\n---\n\n${prompt}\n`
+	`---\nname: Report writer\nmodel: ${TEST_MODEL}\n---\n\n${prompt}\n`
 const decodeExecError = Schema.decodeUnknownSync(
 	Schema.Struct({ code: Schema.Int, stderr: Schema.String }),
 )
@@ -354,7 +355,7 @@ export const authoredProjectJourney = async (options: {
 			requests_settled: 2,
 			unpriced_requests: 0,
 			unreported_usage_requests: 0,
-			known_cost_micro_usd: 12,
+			known_cost_micro_usd: 2 * testModelCost(12, 6),
 			recorded_usage: { input_tokens: 24, output_tokens: 12 },
 		})
 		expect(await installedSdk("usage", { id: sessionId })).toEqual(usage)
@@ -373,9 +374,9 @@ export const authoredProjectJourney = async (options: {
 			expect(request.turn).toBe(1)
 			expect(request.status).toBe("settled")
 			expect(request.pricing).toMatchObject({
-				per_million_tokens: { input: 0.15, output: 0.6 },
+				per_million_tokens: TEST_MODEL_PRICE,
 			})
-			expect(request.cost).toEqual({ type: "catalog_estimate", micro_usd: 6 })
+			expect(request.cost).toEqual({ type: "catalog_estimate", micro_usd: testModelCost(12, 6) })
 		}
 		expect(await installedSdk("usageRequests", { id: sessionId })).toEqual(requestHistory)
 		const cliRequests = await cli<{ readonly data: unknown; readonly next_page: string | null }>(

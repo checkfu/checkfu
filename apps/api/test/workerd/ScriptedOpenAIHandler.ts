@@ -1,9 +1,9 @@
 import { parseScriptedDirectives } from "@checkfu/pi/testing/pi"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
+import { TEST_MODEL_PRICE } from "./TestModel.ts"
 
-// gpt-4o-mini catalog pricing in @checkfu/pi: $0.15 / 1M input tokens, $0.60 / 1M output tokens.
-// Using output tokens = Math.round(costUsd / 0.0000006) makes settled spend match `[cost:N]` cleanly.
-const GPT_4O_MINI_OUTPUT_USD_PER_TOKEN = 0.6 / 1_000_000
+// Output tokens at the model's output price make settled spend match `[cost:N]` cleanly.
+const OUTPUT_USD_PER_TOKEN = TEST_MODEL_PRICE.output / 1_000_000
 
 const waitWithAbort = (
 	ms: number,
@@ -86,7 +86,7 @@ export const makeScriptedOpenAIHandler =
 			directives.costUsd !== undefined ? 0 : Math.max(1, Math.ceil(request.lastUserText.length / 4))
 		const outputTokens =
 			directives.costUsd !== undefined
-				? Math.max(1, Math.round(directives.costUsd / GPT_4O_MINI_OUTPUT_USD_PER_TOKEN))
+				? Math.max(1, Math.round(directives.costUsd / OUTPUT_USD_PER_TOKEN))
 				: Math.max(1, Math.ceil(text.length / 4))
 
 		return {

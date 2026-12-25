@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { color, font, space } from "./tokens.stylex.ts"
+import { color, font, screen, space } from "./tokens.stylex.ts"
 
 export const headerStyles = stylex.create({
 	header: { display: "flex", flexDirection: "column", gap: space.lg },
@@ -15,7 +15,14 @@ export const headerStyles = stylex.create({
 		justifyContent: "space-between",
 		gap: space.lg,
 	},
-	body: { display: "flex", flexDirection: "column", gap: space.xs, minWidth: 0, flex: "1 1 6rem" },
+	body: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.xs,
+		minWidth: 0,
+		// on a phone, wide actions go below the title instead of squeezing it
+		flex: { default: "1 1 6rem", [screen.compact]: "1 1 12rem" },
+	},
 	titleRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.control },
 	title: {
 		minWidth: 0,

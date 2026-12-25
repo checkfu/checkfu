@@ -17,6 +17,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type * as Schema from "effect/Schema"
+import type { BudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
 import { workflowModelPromptProblem } from "../Workflow/AutomationModel.ts"
 import { checkWorkflowMemory } from "../Workflow/AutomationResources.ts"
@@ -68,6 +69,7 @@ export const testAutomation = Effect.fnUntraced(function* (
 	checkWorkflowResources: WorkflowResourceCheck,
 	digest: Digest.Digest["Service"],
 	canUseWorkflowResource: Effect.Success<typeof makeWorkflowResourceAccess>,
+	budgeted: BudgetedJudgment,
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
 	const graph = { start, nodes, ...(connections === undefined ? {} : { connections }) }
@@ -122,7 +124,7 @@ export const testAutomation = Effect.fnUntraced(function* (
 			trigger.scheduled_at === undefined ? null : DateTime.formatIso(trigger.scheduled_at),
 		body: trigger.body,
 	} as const
-	const judgment = yield* Judgment
+	const judgment = budgeted(yield* Judgment, workspaceId)
 	const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 	const outcome = yield* walkGraph(
 		graph,

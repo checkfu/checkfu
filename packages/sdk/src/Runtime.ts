@@ -738,19 +738,20 @@ export const executeRequestEffect = (
 					? "pre-commit-only"
 					: "idempotent"
 				: "idempotent"
-		return executeWithRetries(
-			runtime,
-			`${request.method} ${request.path}`,
-			safety,
+		const keyed: Effect.Effect<AnyRequestOptions | undefined, BadRequestError> =
 			options?.idempotencyKey === undefined
-				? options
-				: withResolvedIdempotencyKey(options, options.idempotencyKey),
-			() =>
+				? Effect.succeed(options)
+				: Effect.map(validateClientIdempotencyKey(options.idempotencyKey), (key) =>
+						withResolvedIdempotencyKey(options, key),
+					)
+		return Effect.flatMap(keyed, (resolved) =>
+			executeWithRetries(runtime, `${request.method} ${request.path}`, safety, resolved, () =>
 				runtime.httpClient.execute(httpRequest).pipe(
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
 					Effect.flatMap((response) =>
 						Effect.map(decodeRequestResult(response), (data) => [data, response] as const),
 					),
 				),
+			),
 		)
 	})

@@ -10,6 +10,7 @@ import { mcpSamplePng } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const secret = "local-slack-image-signing-secret"
 const token = "xoxb-local-image-fixture"
@@ -227,7 +228,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Slack image agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Slack image agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Slack image environment" }),
 				api.createResource("/v1/vaults", { display_name: "Slack image vault" }),
 			])
