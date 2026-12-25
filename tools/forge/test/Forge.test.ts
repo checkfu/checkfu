@@ -1041,6 +1041,7 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/provider_credentials/{credential_id}",
 			},
+			{ group: "runs", name: "batch", httpMethod: "POST", path: "/v1/runs/batch" },
 			{
 				group: "runs",
 				name: "create",

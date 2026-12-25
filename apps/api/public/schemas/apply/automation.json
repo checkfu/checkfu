@@ -1998,6 +1998,10 @@
 					"maximum": 999999999999999,
 					"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
 				},
+				"output_schema": {
+					"type": "object",
+					"description": "A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters."
+				},
 				"then": {
 					"type": "object",
 					"properties": {

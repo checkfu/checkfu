@@ -20,8 +20,10 @@ import type {
 	DirectoryPage,
 	GcReport,
 	GrepResult,
+	MergeBounds,
 	OutboxFlushReport,
 	RefBlob,
+	RefMerge,
 	RefRecord,
 	RepoR2Port,
 	RepoStore,
@@ -135,6 +137,16 @@ export type RepoLineageShape = {
 		readonly targetCommitId: string
 		readonly author: string
 	}) => Effect.Effect<CommitRecord | null>
+	/** The newest commit of `sourceRef` whose changes `refName` holds already, and its head. */
+	readonly mergeBounds: (refName: string, sourceRef: string) => Effect.Effect<MergeBounds>
+	/** Merges what `sourceRef` changed since that commit into `refName`, as one commit. */
+	readonly mergeRef: (input: {
+		readonly refName: string
+		readonly sourceRef: string
+		readonly label: string
+		readonly author: string
+		readonly message: string
+	}) => Effect.Effect<RefMerge>
 	readonly diffCommits: (
 		fromCommitId: string | null,
 		toCommitId: string,
@@ -355,6 +367,21 @@ export const makeRepoLineageController = (options: {
 				}),
 			),
 		restoreCommit: (input) => Effect.promise(() => store().restoreCommit(input)),
+		mergeBounds: (refName, sourceRef) => Effect.sync(() => store().mergeBounds(refName, sourceRef)),
+		mergeRef: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const merged = await currentStore.mergeRef(input)
+					if (
+						currentStore.nextR2OutboxAttemptAt() !== null &&
+						existingOutboxFlushDueAt() === null
+					) {
+						await scheduleOutboxFlush(nowMs)
+					}
+					return merged
+				}),
+			),
 		diffCommits: (fromCommitId, toCommitId) =>
 			Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
 		grepRef: (input) => Effect.promise(() => store().grepRef(input)),

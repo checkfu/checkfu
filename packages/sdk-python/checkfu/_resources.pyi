@@ -370,6 +370,8 @@ class Runs[Result, Stream, Content]:
         "Run a prompt without keeping a session"
     def list(self, *, params: Mapping[str, Any] | None = ...) -> Result:
         "List runs across sessions"
+    def batch(self, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
+        "Run a prompt over a list of items"
 
 class EvalSets[Result, Stream, Content]:
     runs: EvalSetsRuns[Result, Stream, Content]

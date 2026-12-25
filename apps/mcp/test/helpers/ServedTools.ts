@@ -43,7 +43,9 @@ export const callServedTool = async (
 			calls.push(call)
 			queries.push([...searchParams])
 			const answer = respond(call)
-			return Response.json(answer.body, { status: answer.status })
+			return typeof answer.body === "string"
+				? new Response(answer.body, { status: answer.status })
+				: Response.json(answer.body, { status: answer.status })
 		},
 	}
 	const mcp = makeMcpWebHandler()

@@ -670,8 +670,15 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		statements: ["ALTER TABLE workspaces ADD COLUMN queue_when_full INTEGER NOT NULL DEFAULT 0"],
 	},
 	{
-		// Each day's machine and agent time, in rows whose model is empty. Triggers keep them, so rows an older release writes count too.
 		version: 69,
+		name: "file_expiry_jobs",
+		statements: [
+			"INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) SELECT random(), 'file_expiry:' || id, 'file_expiry', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2 WHERE status = 'ready' AND expires_at IS NOT NULL",
+		],
+	},
+	{
+		// Each day's machine and agent time, in rows whose model is empty. Triggers keep them, so rows an older release writes count too.
+		version: 70,
 		name: "time_usage_by_day",
 		statements: [
 			"ALTER TABLE usage_day_totals ADD COLUMN machine_ms INTEGER NOT NULL DEFAULT 0",

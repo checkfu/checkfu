@@ -1,8 +1,10 @@
 import { unwrapWebhookEvent, verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
@@ -811,6 +813,67 @@ describe("Webhooks HTTP API", () => {
 						"session.status_idled",
 						"session.status_run_started",
 					])
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
+	it("records one pause when two arrive at the same moment", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 5, 3),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					const both = yield* Deferred.make<void>()
+					let pauses = 0
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspace) => {
+								const client = tenants.forTenant(workspace)
+								return {
+									...client,
+									// Neither pause is stored until both requests have read the webhook as active.
+									pauseWebhookEndpoint: (...args) =>
+										Effect.gen(function* () {
+											pauses += 1
+											if (pauses === 2) {
+												yield* Deferred.succeed(both, undefined)
+											}
+											yield* Deferred.await(both)
+											return yield* client.pauseWebhookEndpoint(...args)
+										}),
+								}
+							},
+						}),
+					)
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(apiFetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const created = yield* call("POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/all",
+						event_types: ["*"],
+					})
+					const { id } = yield* Effect.promise(
+						async () => (await created.json()) as { readonly id: string },
+					)
+					const pause = call("POST", `/v1/webhooks/${id}/pause`)
+					const answers = yield* Effect.all([pause, pause], { concurrency: 2 })
+					expect(answers.map(({ status }) => status)).toEqual([200, 200])
+					const audit = yield* call("GET", "/v1/audit?limit=100")
+					const { data } = yield* Effect.promise(
+						async () =>
+							(await audit.json()) as { readonly data: ReadonlyArray<{ readonly action: string }> },
+					)
+					expect(data.filter(({ action }) => action === "webhook.updated")).toHaveLength(1)
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {
