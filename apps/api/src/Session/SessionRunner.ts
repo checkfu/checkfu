@@ -132,7 +132,12 @@ import {
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
-import type { EndTurnSegmentInput, SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
+import type {
+	EndTurnSegmentInput,
+	SessionEventRow,
+	SessionSnapshot,
+	SubmitUserInputResult,
+} from "./SessionStore.ts"
 
 interface QueuedTurnMessage {
 	readonly text: string
@@ -685,6 +690,23 @@ const sessionReads = (sessions: SessionClientService) => {
 }
 
 /** Coordinates Session and Tenant state with the execution harnesses. */
+/** What a sender is told when the session's store does not take a message. */
+const refusalOf = (
+	submitted: Extract<
+		SubmitUserInputResult,
+		{ readonly status: "archived" | "paused" | "queue_full" }
+	>,
+): MessageRefusal => {
+	switch (submitted.status) {
+		case "archived":
+			return { status: "terminated" }
+		case "paused":
+			return { status: "queue_full", awaiting_action: true }
+		case "queue_full":
+			return { status: "queue_full", queue_length: submitted.queue_length }
+	}
+}
+
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
@@ -2079,9 +2101,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 							input.session_id,
 							turnCtx.runningClaimSeq,
 						)
-						return "turn" in submitted
-							? { alreadyStarted: true as const, turn: submitted.turn }
-							: null
+						if ("turn" in submitted) {
+							return { alreadyStarted: true as const, turn: submitted.turn }
+						}
+						return submitted.status === "not_found" ? null : { refused: refusalOf(submitted) }
 					}
 					const { turn } = submitted
 					const events = [
@@ -2399,20 +2422,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (submitted.status === "not_found") {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
-					if (submitted.status === "archived") {
-						return { result: { status: "terminated" as const }, fork: null }
-					}
-					if (submitted.status === "paused") {
-						return {
-							result: { status: "queue_full" as const, awaiting_action: true as const },
-							fork: null,
-						}
-					}
-					if (submitted.status === "queue_full") {
-						return {
-							result: { status: "queue_full" as const, queue_length: submitted.queue_length },
-							fork: null,
-						}
+					if (
+						submitted.status === "archived" ||
+						submitted.status === "paused" ||
+						submitted.status === "queue_full"
+					) {
+						return { result: refusalOf(submitted), fork: null }
 					}
 					if (submitted.status === "duplicate") {
 						if (runnerKey !== undefined && input.event_id !== undefined) {
