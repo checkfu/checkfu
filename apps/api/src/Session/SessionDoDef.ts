@@ -68,6 +68,7 @@ import type {
 	SessionForkExportOptions,
 	SessionForkSnapshot,
 	SessionMeta,
+	SettledModelRequest,
 	SessionSlot,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
@@ -91,6 +92,7 @@ interface RunnerSendInitialMessagesInput {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly actor?: string
+		readonly event_id?: string
 		readonly traceparent?: string
 	}>
 	readonly output?: TurnOutputContract
@@ -520,7 +522,7 @@ export type SessionObjectShape = {
 		readonly priced: boolean
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
-	}) => Effect.Effect<SessionModelRequestRecord | null>
+	}) => Effect.Effect<SettledModelRequest | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {
 		readonly order?: "asc" | "desc"

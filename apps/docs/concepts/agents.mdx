@@ -189,7 +189,7 @@ await client.sessions.create({
 })
 ```
 
-Choose either `profile` or `version`. A Session keeps the version it received until you [move it to another](/concepts/sessions#move-to-another-agent-version). An Automation resolves its default Agent profile once per run. Its saved version shows the selection at save time. The run records the actual version used. A profile selects a specific version even during an experiment.
+Choose either `profile` or `version`. A Session keeps the version it received until you [move it to another](/concepts/sessions#move-to-another-agent-version). A channel with [`agent_updates: "follow"`](/concepts/channels#update-test-and-inspect-events) moves its conversations for you. An Automation resolves its default Agent profile once per run. Its saved version shows the selection at save time. The run records the actual version used. A profile selects a specific version even during an experiment.
 
 In an Automation project file, reference an existing profile by Agent ID or by the path to an Agent already applied to the workspace.
 

@@ -12,12 +12,22 @@ import { CheckfuApi } from "../src/Http/Api.ts"
 import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { SessionsLive, SseKeepaliveInterval } from "../src/Http/SessionsHandlers.ts"
-import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
 import { WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
-import { verifySessionToken } from "../src/Session/SessionToken.ts"
+import {
+	mintSessionToken,
+	signToken,
+	verifySessionToken,
+	verifyToken,
+} from "../src/Session/SessionToken.ts"
+import {
+	makeTokenSigning,
+	parseTokenSigningKeys,
+	tokenKey,
+	TokenSigning,
+	tokenSigningFor,
+} from "../src/Session/TokenSigning.ts"
 import {
 	deriveWebhookSigningSecret,
-	makeWebhookMasterKey,
 	WebhookSigningMasterKey,
 } from "../src/Webhooks/WebhookSigning.ts"
 import {
@@ -38,9 +48,7 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const { fetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, secret),
-					)
+					const { fetch } = yield* makeApiHandler.pipe(Effect.provide(tokenSigningFor(secret)))
 					const agentRes = yield* sendRequest(fetch, {
 						method: "POST",
 						path: "/v1/agents",
@@ -93,7 +101,9 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					expect(tok.type).toBe("session_token")
 					expect(tok.token.startsWith("ses_tok_")).toBe(true)
 					expect(tok.session_id).toBe(sess1.id)
-					const verified = yield* Effect.promise(() => verifySessionToken(tok.token, secret))
+					const verified = yield* Effect.promise(() =>
+						verifySessionToken(tok.token, [tokenKey("session", secret)]),
+					)
 					expect(verified).not.toBeNull()
 					expect(verified?.sessionId).toBe(sess1.id)
 					expect(verified?.scopes).toEqual(["events:read", "actions:respond"])
@@ -158,7 +168,7 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, "test-revoke-session-token-secret"),
+						Effect.provide(tokenSigningFor("test-revoke-session-token-secret")),
 					)
 					const sess = yield* createIdleSession(fetch)
 					const mint = Effect.gen(function* () {
@@ -218,7 +228,7 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 		}
 	})
 
-	it("derives ses_tok_ secret from WebhookSigningMasterKey by default and fails closed when unconfigured", async () => {
+	it("signs Session tokens with the first key, accepts the others until they are removed, and fails closed without one", async () => {
 		const world = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -238,8 +248,16 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					// 1. Default handler with WebhookSigningMasterKey + Mac and NO SessionTokenSigningSecret override
-					const { fetch } = yield* makeApiHandler
+					const generated = "generated-token-signing-secret"
+					const next = "next-token-signing-key-of-32-characters"
+					const handlerWith = (configured: string | null) =>
+						makeApiHandler.pipe(
+							Effect.provideServiceEffect(
+								TokenSigning,
+								makeTokenSigning(parseTokenSigningKeys(configured), Effect.succeed(generated)),
+							),
+						)
+					const { fetch } = yield* handlerWith(null)
 					const agentRes = yield* sendRequest(fetch, {
 						method: "POST",
 						path: "/v1/agents",
@@ -267,33 +285,68 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					const tok = (yield* Effect.promise(() => tokRes.json())) as { readonly token: string }
 					expect(tok.token.startsWith("ses_tok_")).toBe(true)
 
-					// Must NEVER verify with the former hardcoded public literal or empty secret
-					expect(
-						yield* Effect.promise(() =>
-							verifySessionToken(tok.token, "checkfu-session-token-signing-secret"),
-						),
-					).toBeNull()
-					expect(yield* Effect.promise(() => verifySessionToken(tok.token, ""))).toBeNull()
-
-					// Must verify with the domain-separated secret derived from WebhookSigningMasterKey
 					const mac = yield* Mac.Mac
-					const { key } = yield* WebhookSigningMasterKey
-					const derived = yield* deriveWebhookSigningSecret(mac, yield* key, {
-						webhookId: "session-token",
-						secretRevision: 1,
-						secretSalt: "session-token",
+					const master = yield* (yield* WebhookSigningMasterKey).key
+					const formerKey = (kind: string) =>
+						deriveWebhookSigningSecret(mac, master, {
+							webhookId: kind,
+							secretRevision: 1,
+							secretSalt: kind === "connect-session" ? "connect-session-token" : kind,
+						})
+					const former = yield* formerKey("session-token")
+					// Release 0.0.9 accepts what this one signs.
+					const verified = yield* Effect.promise(() => verifySessionToken(tok.token, [former]))
+					expect(verified).toMatchObject({ sessionId: sess.id, scopes: ["events:read"] })
+					if (verified === null) {
+						return
+					}
+					const signing = yield* makeTokenSigning(
+						parseTokenSigningKeys(null),
+						Effect.succeed(generated),
+					)
+					const downloadKeys = yield* signing("download")
+					const connectKeys = yield* signing("connect")
+					const formerConnect = yield* formerKey("connect-session")
+					expect(downloadKeys[0]).toBe("checkfu/download/v1:" + former)
+					expect(connectKeys[0]).toBe(formerConnect)
+					yield* Effect.promise(async () => {
+						const download = await signToken("dl1_", "{}", ["checkfu/download/v1:" + former])
+						expect(await verifyToken("dl1_", download, downloadKeys)).toBe("{}")
+						expect(await verifyToken("dl1_", download, connectKeys)).toBeNull()
+						const connect = await signToken("cns_tok_", "{}", [formerConnect])
+						expect(await verifyToken("cns_tok_", connect, connectKeys)).toBe("{}")
 					})
-					const verified = yield* Effect.promise(() => verifySessionToken(tok.token, derived))
-					expect(verified).not.toBeNull()
-					expect(verified?.sessionId).toBe(sess.id)
-					expect(verified?.scopes).toEqual(["events:read"])
+					const fromNextRelease = yield* Effect.promise(() =>
+						mintSessionToken(verified, [tokenKey("session", generated)]),
+					)
+					const afterRotation = yield* Effect.promise(() =>
+						mintSessionToken(verified, [tokenKey("session", next)]),
+					)
+					for (const [configured, statuses] of [
+						[null, [200, 200, 401]],
+						[`generated,${next}`, [200, 200, 200]],
+						[`${next},generated`, [200, 200, 200]],
+						[next, [401, 401, 200]],
+					] as const) {
+						const rotated = yield* handlerWith(configured)
+						const seen = yield* Effect.forEach(
+							[tok.token, fromNextRelease, afterRotation],
+							(token) =>
+								sendRequest(rotated.fetch, {
+									method: "GET",
+									path: `/v1/sessions/${sess.id}/events`,
+									headers: { authorization: `Bearer ${token}` },
+								}),
+						)
+						expect(seen.map((response) => response.status)).toEqual(statuses)
+					}
+					expect(() => parseTokenSigningKeys("generate")).toThrow("at least 32 characters")
 
-					// 2. SessionsLive with neither SessionTokenSigningSecret nor WebhookSigningMasterKey fails closed (500)
 					type SessionsServices = Effect.Services<typeof makeSessionsHandler>
 					const unconfigured = yield* Effect.updateContext(
 						makeSessionsHandler,
-						(ctx: Context.Context<SessionsServices | WebhookSigningMasterKey | Mac.Mac>) =>
-							Context.omit(Mac.Mac)(Context.omit(WebhookSigningMasterKey)(ctx)),
+						(ctx: Context.Context<SessionsServices | TokenSigning>) =>
+							Context.omit(TokenSigning)(ctx),
 					)
 					const unconfiguredRes = yield* sendRequest(unconfigured.fetch, {
 						method: "POST",
@@ -309,18 +362,6 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					}
 					expect((yield* sendRequest(fetch, read)).status).toBe(200)
 					expect((yield* sendRequest(unconfigured.fetch, read)).status).toBe(401)
-
-					// 3. Empty master key also fails closed (500)
-					const emptyMaster = yield* makeApiHandler.pipe(
-						Effect.provideService(WebhookSigningMasterKey, { key: makeWebhookMasterKey("") }),
-					)
-					const emptyMasterRes = yield* sendRequest(emptyMaster.fetch, {
-						method: "POST",
-						path: `/v1/sessions/${sess.id}/token`,
-						headers: AUTH_HEADERS,
-						body: { scopes: ["events:read"] },
-					})
-					expect(emptyMasterRes.status).toBe(500)
 				}).pipe(Effect.provide(world.layer), Effect.scoped),
 			)
 		} finally {

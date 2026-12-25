@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { installCodingClients } from "./CodingClients.ts"
 import { buildImage } from "./DockerSandboxPlatform.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -150,12 +150,18 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 		key = minted.key
 	}, 600_000)
 
-	afterAll(async () => {
-		runner?.kill("SIGKILL")
+	afterEach(async () => {
+		if (runner !== undefined) {
+			runner.kill("SIGKILL")
+			await exited(runner)
+		}
 		const left = containers()
 		if (left.length > 0) {
 			spawnSync("docker", ["rm", "-f", ...left])
 		}
+	}, 60_000)
+
+	afterAll(async () => {
 		await stop?.()
 		await installed?.close()
 	}, 60_000)
@@ -287,7 +293,11 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				const read = bash("cat /mnt/memory/journal/before.md /mnt/memory/journal/after.md")
 				const replaced = await turn(session.id, 3, "Read the journal.", [read, read])
 				expect(replaced[0]).toContain("machine was replaced")
-				expect(replaced[1]).toBe("before\nafter")
+				expect(replaced[1]).toMatch(/^before\nafter\n/u)
+				expect(replaced[1]).toContain(
+					"Any change made in /mnt/memory after the last save went with it.",
+				)
+				expect(replaced[1]).not.toContain("could not be read")
 				expect(await helpers.storedMemories(store.id)).toEqual(saved)
 
 				running.kill("SIGINT")

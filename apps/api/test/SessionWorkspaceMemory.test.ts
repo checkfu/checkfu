@@ -244,6 +244,24 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
 	})
 
+	it("say once which memory is left out of them for a name no file system holds", async () => {
+		using session = await sessionWithMemory("sess_memory_left_out")
+		const file = `${"議".repeat(90)}.md`
+		const store = "録".repeat(90)
+		session.store.set(`/${file}`, "kept")
+		session.mounts.push({ name: store, access: "read_only" })
+		const first = await session.bash("true")
+		expect(first).toMatchObject({ isError: false })
+		const said = JSON.stringify(first.content)
+		expect(said).toContain(`${FOLDER}${file}`)
+		expect(said).toContain(`/mnt/memory/${store}"`)
+		expect(said).not.toContain(`/mnt/memory/${store}/`)
+		expect(said).not.toContain("a.md")
+		expect(JSON.stringify((await session.bash("true")).content)).not.toContain(FOLDER)
+		await session.endTurn()
+		expect(session.store.get(`/${file}`)).toBe("kept")
+	})
+
 	it("keep the memories of a store that is no longer mounted", async () => {
 		using session = await sessionWithMemory("sess_memory_unmounted")
 		await session.bash("true")
@@ -298,17 +316,23 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
 
-	it("say once that changes went with a machine that was replaced", async () => {
-		using session = await sessionWithMemory("sess_memory_replaced_told")
+	it.each([
+		["the session's object restarted", true],
+		["the session's object still held the old one", false],
+	])("say once that changes went with a machine that was replaced when %s", async (_, restarts) => {
+		using session = await sessionWithMemory(`sess_memory_replaced_told_${restarts}`)
 		await session.bash("true")
 		session.machine.incarnation = 2
 		session.folder.clear()
-		await session.restart()
+		if (restarts) {
+			await session.restart()
+		}
 		const said: Array<string> = []
 		for (let command = 0; command < 3; command += 1) {
 			said.push(JSON.stringify((await session.bash("true")).content))
 		}
 		expect(said.filter((text) => text.includes("went with it"))).toHaveLength(1)
+		expect(said.join("\n")).not.toContain("could not be read")
 	})
 
 	it("are refreshed by the second command when they can never be read", async () => {

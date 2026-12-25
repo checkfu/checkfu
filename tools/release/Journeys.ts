@@ -62,6 +62,7 @@ const workerdGroups = {
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
 		"InboundChannelRestart",
+		"OverlappingTransactions",
 		"SignInExpiry",
 	]),
 	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),

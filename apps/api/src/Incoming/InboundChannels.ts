@@ -4,7 +4,7 @@ import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
+import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelActionLimits,
 	channelActionRequest,
@@ -48,8 +48,6 @@ import {
 	CreateChannelIdentity,
 	InboundChannel as InboundChannelSchema,
 	MAX_CHANNEL_SENDER_VAULTS,
-	RequestId,
-	statusOf,
 } from "@checkfu/sdk/Api"
 import type {
 	CreateInboundChannel,
@@ -87,11 +85,8 @@ import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Reso
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
-import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
-import { toApiError } from "../Http/HttpHelpers.ts"
-import { makeSessionConfiguration } from "../Http/SessionConfiguration.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -99,6 +94,7 @@ import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeSto
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { interruptedByUser } from "../Session/SessionRunStatus.ts"
 import type { SessionEventRow } from "../Session/SessionStore.ts"
+import { SessionVersionMover } from "../Session/SessionVersionMover.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
@@ -1028,8 +1024,7 @@ const channelObject = Effect.gen(function* () {
 	const subscription = yield* InboundSubscription
 	const pendingWindow = yield* PendingChannelWindow
 	const auditStore = yield* AuditStore
-	const providerCredentials = yield* ProviderCredentialRegistry
-	const { moveToVersion } = yield* makeSessionConfiguration
+	const mover = yield* SessionVersionMover
 
 	/** The audit helpers look their services up when they run, and write nothing where one is missing. */
 	const audited = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -1039,25 +1034,6 @@ const channelObject = Effect.gen(function* () {
 			Effect.provideService(Digest.Digest, digest),
 			Effect.provideService(SecureRandom.SecureRandom, random),
 		)
-
-	/** Moves a conversation's session to a version of its agent, or says why it cannot run there. */
-	const moveSession = (session: SessionViewSnapshot, version: number) => {
-		const requestId = `channel_${session.id}_${version}`
-		return audited(moveToVersion(session, version, {}, { patch: {}, context: {} })).pipe(
-			Effect.catch((error) =>
-				Effect.gen(function* () {
-					const mapped = toApiError(error, RequestId.make(requestId))
-					if (statusOf(mapped) < 500) {
-						return { type: "refused" as const, message: mapped.error.message }
-					}
-					yield* Effect.logWarning("A channel's session could not be moved now", error)
-					return { type: "unavailable" as const }
-				}),
-			),
-			Effect.provideService(ProviderCredentialRegistry, providerCredentials),
-			Effect.annotateLogs("request_id", requestId),
-		)
-	}
 
 	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
 	const registerWebhook = Effect.fnUntraced(function* (
@@ -1272,7 +1248,7 @@ const channelObject = Effect.gen(function* () {
 		unregisterWebhook,
 		pendingWindow,
 		audited,
-		moveSession,
+		mover,
 		sessionClient,
 	}
 }).pipe(
@@ -1299,7 +1275,7 @@ const channelObject = Effect.gen(function* () {
 				unregisterWebhook,
 				pendingWindow,
 				audited,
-				moveSession,
+				mover,
 				sessionClient,
 			} = services
 			const { storage } = yield* ObjectState
@@ -2695,19 +2671,19 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return
 				}
-				const outcome = yield* moveSession(session, agent.version)
+				const outcome = yield* mover.move(session, agent.version)
 				if (outcome.type !== "refused" && outcome.type !== "moved") {
 					return
 				}
 				const refused =
-					outcome.type === "moved"
-						? undefined
-						: {
+					outcome.type === "refused"
+						? {
 								session_id: sessionId,
 								agent_version: agent.version,
 								message: outcome.message,
 								refused_at: yield* Clock.currentTimeMillis,
 							}
+						: undefined
 				yield* storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* binding

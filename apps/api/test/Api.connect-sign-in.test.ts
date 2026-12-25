@@ -9,14 +9,12 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Mac from "effect/crypto/Mac"
-import * as SecureRandom from "effect/crypto/SecureRandom"
-import { connectSigningSecret, mintConnectToken } from "../src/Connection/ConnectToken.ts"
+import { mintConnectToken } from "../src/Connection/ConnectToken.ts"
 import { connectTokenHash, signConnectState } from "../src/Connection/ConnectSignIn.ts"
 import { OAuthClientRegistry } from "../src/Connection/OAuthClientRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
-import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import { TokenSigning, TokenSigningTest } from "../src/Session/TokenSigning.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -205,21 +203,15 @@ const signIn = (send: Send, path: string, service = "github") =>
 
 const minted = (claims: Parameters<typeof mintConnectToken>[0]) =>
 	Effect.gen(function* () {
-		const secret = yield* (yield* connectSigningSecret)()
-		return yield* Effect.promise(() => mintConnectToken(claims, secret))
-	}).pipe(
-		Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
-		Effect.provide(SecureRandom.layerWebCrypto),
-	)
+		const keys = yield* (yield* TokenSigning)("connect")
+		return yield* Effect.promise(() => mintConnectToken(claims, keys))
+	}).pipe(Effect.provide(TokenSigningTest))
 
 const signedState = (state: Parameters<typeof signConnectState>[0]) =>
 	Effect.gen(function* () {
-		const secret = yield* (yield* connectSigningSecret)()
-		return yield* Effect.promise(() => signConnectState(state, secret))
-	}).pipe(
-		Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
-		Effect.provide(SecureRandom.layerWebCrypto),
-	)
+		const keys = yield* (yield* TokenSigning)("connect")
+		return yield* Effect.promise(() => signConnectState(state, keys))
+	}).pipe(Effect.provide(TokenSigningTest))
 
 describe("Connect page OAuth sign-in", () => {
 	it("signs the end user in with the app's client and saves an api_oauth credential in their vault", async () => {

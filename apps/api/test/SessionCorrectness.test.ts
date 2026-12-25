@@ -634,64 +634,128 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 	})
 })
 
-it("keeps what another fiber writes to the session's context while a system message is added to it", async () => {
+describe("a session's context", () => {
+	/** Follows each read with a write to the context that is due as soon as the reader pauses. */
+	const writesAfterEachRead = (
+		store: ReturnType<typeof makeSessionStore>,
+		read: "getDetails" | "getSnapshot",
+	) => {
+		const client = makeSessionClientFromStores(() => store)
+		const written: Record<string, number> = {}
+		const contextNow = () => decodeSessionExtendedContext(store.getDetails().system_context_json)
+		const write = Effect.sync(() => {
+			const turn = String(Object.keys(written).length + 1)
+			written[turn] = 1
+			queueMicrotask(() => {
+				const context = contextNow()
+				store.patchDetails({
+					system_context_json: JSON.stringify({
+						...context,
+						turn_completed_at: { ...context.turn_completed_at, [turn]: 1 },
+					}),
+				})
+			})
+		})
+		const layer = Layer.succeed(SessionClient, {
+			...client,
+			forSession: (id) => {
+				const stub = client.forSession(id)
+				return read === "getDetails"
+					? { ...stub, getDetails: () => Effect.tap(stub.getDetails(), () => write) }
+					: { ...stub, getSnapshot: () => Effect.tap(stub.getSnapshot(), () => write) }
+			},
+		})
+		return { layer, written, contextNow }
+	}
+
+	it("keeps what another fiber writes to it while a system message is added", async () => {
+		using db = new DatabaseSync(":memory:")
+		const { layer, written, contextNow } = writesAfterEachRead(
+			makeSessionStore(makeNodeDoSql(db)),
+			"getDetails",
+		)
+		const tenants = makeTenantClientMemory()
+		const sessionId = SessionId.make("sesn_context_write")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { runner, scope } = yield* makeIsolatedRunner(
+					layer,
+					tenants.layer,
+					makeStubHarness(() => Effect.never),
+				)
+				yield* openTestSession(runner, sessionId)
+				const added = yield* runner
+					.sendSystemMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "Answer in French.",
+					})
+					.pipe(Effect.provideService(References.MaxOpsBeforeYield, 1))
+				expect(added.status).toBe("ok")
+				yield* Effect.promise(() => Promise.resolve())
+				yield* Scope.close(scope, Exit.void)
+			}),
+		).finally(() => tenants.close())
+		expect(Object.keys(written).length).toBeGreaterThan(0)
+		expect(contextNow()).toMatchObject({
+			system_messages: ["Answer in French."],
+			turn_completed_at: written,
+		})
+	})
+
+	it("keeps what another fiber writes to it while a turn asks the model", async () => {
+		using db = new DatabaseSync(":memory:")
+		const { layer, written, contextNow } = writesAfterEachRead(
+			makeSessionStore(makeNodeDoSql(db)),
+			"getSnapshot",
+		)
+		const tenants = makeTenantClientMemory()
+		const sessionId = SessionId.make("sesn_context_turn")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const asked = yield* Latch.make()
+				const { runner, scope } = yield* makeIsolatedRunner(
+					layer,
+					tenants.layer,
+					makeStubHarness(() => Effect.andThen(asked.open, Effect.never)),
+				)
+				yield* openTestSession(runner, sessionId)
+				const sent = yield* runner
+					.sendUserMessage({ session_id: sessionId, workspace_id: WORKSPACE_ID, text: "Go." })
+					.pipe(Effect.provideService(References.MaxOpsBeforeYield, 1))
+				expect(sent.status).toBe("ok")
+				yield* asked.await
+				yield* Effect.promise(() => Promise.resolve())
+				expect(contextNow().preview.request_id).toEqual(expect.any(String))
+				expect(contextNow().turn_completed_at).toEqual(written)
+				yield* Scope.close(scope, Exit.void)
+			}),
+		).finally(() => tenants.close())
+		expect(Object.keys(written).length).toBeGreaterThan(0)
+	})
+})
+
+it("refuses the outputs of a turn once the session's data is erased", () => {
 	using db = new DatabaseSync(":memory:")
 	const store = makeSessionStore(makeNodeDoSql(db))
-	const contextNow = () => decodeSessionExtendedContext(store.getDetails().system_context_json)
-	const client = makeSessionClientFromStores(() => store)
-	const written: Record<string, number> = {}
-	const tenants = makeTenantClientMemory()
-	const sessionId = SessionId.make("sesn_context_write")
-	await Effect.runPromise(
-		Effect.gen(function* () {
-			const { runner, scope } = yield* makeIsolatedRunner(
-				Layer.succeed(SessionClient, {
-					...client,
-					forSession: (id) => {
-						const stub = client.forSession(id)
-						return {
-							...stub,
-							// Each read is followed by a write that is due as soon as the reader pauses.
-							getDetails: () =>
-								Effect.tap(stub.getDetails(), () =>
-									Effect.sync(() => {
-										const turn = String(Object.keys(written).length + 1)
-										written[turn] = 1
-										queueMicrotask(() => {
-											const context = contextNow()
-											store.patchDetails({
-												system_context_json: JSON.stringify({
-													...context,
-													turn_completed_at: { ...context.turn_completed_at, [turn]: 1 },
-												}),
-											})
-										})
-									}),
-								),
-						}
-					},
-				}),
-				tenants.layer,
-				makeStubHarness(() => Effect.never),
-			)
-			yield* openTestSession(runner, sessionId)
-			const added = yield* runner
-				.sendSystemMessage({
-					session_id: sessionId,
-					workspace_id: WORKSPACE_ID,
-					text: "Answer in French.",
-				})
-				.pipe(Effect.provideService(References.MaxOpsBeforeYield, 1))
-			expect(added.status).toBe("ok")
-			yield* Effect.promise(() => Promise.resolve())
-			yield* Scope.close(scope, Exit.void)
-		}),
-	).finally(() => tenants.close())
-	expect(Object.keys(written).length).toBeGreaterThan(0)
-	expect(contextNow()).toMatchObject({
-		system_messages: ["Answer in French."],
-		turn_completed_at: written,
+	store.initSession({
+		sessionId: "sess_1",
+		tenantId: "ws_1",
+		agentId: "agnt_1",
+		agentVersion: 1,
+		environmentId: "env_1",
+		harness: "pi",
+		model: "model",
 	})
+	const outputs = { turn: 1, saved_json: "[]", skipped_json: "[]" }
+	expect(store.putSessionOutputs(outputs).webhook).toMatchObject({
+		sessionId: "sess_1",
+		workspaceId: "ws_1",
+	})
+	store.eraseAll()
+	expect(() => store.putSessionOutputs(outputs)).toThrow("has not been initialized")
+	expect(store.getSessionOutputs(1)).toBeNull()
+	expect(store.countPendingOutbox()).toBe(0)
 })
 
 it("sends a turn's outputs webhook from the outbox when its first send fails", async () => {

@@ -109,6 +109,24 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 			"Optional comma-separated vault encryption keys (newest first) used ahead of VaultEncryptionSecret for explicit key management and rotation.",
 	},
 	{
+		name: "CHECKFU_TOKEN_SIGNING_KEYS",
+		kind: "secret",
+		required: false,
+		category: "runtime",
+		workers: ["ApiWorker"],
+		description:
+			"Optional comma-separated keys for Session tokens, download links and connect links. The first signs, all verify, and the word generated stands for the deployment's own secrets.",
+	},
+	{
+		name: "TokenSigningSecret",
+		kind: "secret",
+		required: true,
+		category: "platform",
+		workers: ["ApiWorker"],
+		description:
+			"Alchemy-managed random secret accepted for Session tokens, download links and connect links.",
+	},
+	{
 		name: "WebhookSigningSecret",
 		kind: "secret",
 		required: true,

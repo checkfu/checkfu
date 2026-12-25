@@ -1,4 +1,9 @@
-import type { Model, StreamOptions } from "@earendil-works/pi-ai"
+import type {
+	Message as PiMessage,
+	Model,
+	StreamOptions,
+	TranscriptContext,
+} from "@earendil-works/pi-ai"
 import * as Schema from "effect/Schema"
 
 type PayloadHook = NonNullable<StreamOptions["onPayload"]>
@@ -51,61 +56,99 @@ const withBreakpoint = (message: Message, cacheControl: Block["cache_control"]):
 	),
 })
 
-/**
- * A turn opens with the caller's messages that answer no tool call, and the API counts everything up to the next
- * such messages as that turn. The thinking of finished turns goes, all of it, because the API accepts thinking
- * without its oldest blocks but not with one missing in between. That changes the finished turn's bytes once, so
- * the place where the last finished turn opened gets a cache breakpoint: the request that opened it wrote the cache
- * there, and nothing before it has changed since.
- */
-const finishedTurns = (request: ClaudeRequest): ClaudeRequest => {
-	const { messages, system = [], tools = [] } = request
-	const opened = messages.flatMap((message, index) => {
-		const next = messages[index + 1]
-		if (message.role === "assistant" || (next !== undefined && next.role !== "assistant")) {
-			return []
-		}
-		const first = messages.findLastIndex(({ role }, at) => at < index && role === "assistant") + 1
-		const asked = messages.slice(first, index + 1).flatMap(blocksOf)
-		return asked.some(({ type }) => type === "tool_result") ? [] : [index]
-	})
-	const running = opened.at(-1)
-	if (running === undefined) {
-		return request
-	}
-	const conversation = messages.flatMap(blocksOf)
-	const cacheControl = conversation.at(-1)?.cache_control
-	const breakpoints = [...system, ...tools, ...conversation].filter(
-		({ cache_control }) => cache_control !== undefined,
-	).length
-	const last =
-		cacheControl === undefined || breakpoints >= BREAKPOINT_LIMIT ? undefined : opened.at(-2)
-	return {
-		...request,
-		messages: messages.flatMap((message, index) => {
-			if (index === last) {
-				return [withBreakpoint(message, cacheControl)]
-			}
-			if (index > running || message.role !== "assistant" || typeof message.content === "string") {
-				return [message]
-			}
-			const content = message.content.filter(
-				({ type }) => type !== "thinking" && type !== "redacted_thinking",
-			)
-			return content.length === 0 ? [] : [{ ...message, content }]
-		}),
-	}
+interface RunningTurnRequest {
+	readonly context: TranscriptContext
+	readonly onPayload: PayloadHook | undefined
 }
 
-/** Sends a request on those routes with the thinking of the turn in progress only. */
+type TurnOpening = PiMessage & { readonly opensRunningTurn?: true }
+
+/**
+ * Marks the message that opened the running turn when a later message joined that turn. Without a mark the last
+ * user message opened it: a turn that stopped at a limit after a tool call leaves the same messages as a turn that
+ * was steered, so only the engine can tell them apart.
+ */
+export const withRunningTurnMarked = (
+	messages: ReadonlyArray<PiMessage>,
+	openedAt: number,
+): ReadonlyArray<PiMessage> | undefined => {
+	const opening = messages.findLastIndex(
+		({ role, timestamp }) => role === "user" && timestamp === openedAt,
+	)
+	const joined = messages.findLastIndex(({ role }) => role === "user") > opening
+	return opening === -1 || !joined
+		? undefined
+		: messages.map((message, index): TurnOpening =>
+				index === opening ? { ...message, opensRunningTurn: true } : message,
+			)
+}
+
+const runningTurnStart = (messages: ReadonlyArray<TurnOpening>): number => {
+	const marked = messages.findLastIndex(({ opensRunningTurn }) => opensRunningTurn === true)
+	return marked === -1 ? messages.findLastIndex(({ role }) => role === "user") : marked
+}
+
+/**
+ * The first request of the last finished turn wrote the cache at the message that opened that turn, and nothing
+ * before it has changed since. A breakpoint there lets this request read it, however long the turn became.
+ * `repliesInTurn` is how many replies the running turn already has.
+ */
+const withFinishedTurnCached = (request: ClaudeRequest, repliesInTurn: number): ClaudeRequest => {
+	const { messages, system = [], tools = [] } = request
+	const blocks = messages.flatMap(blocksOf)
+	const cacheControl = blocks.at(-1)?.cache_control
+	const breakpoints = [...system, ...tools, ...blocks].filter(
+		({ cache_control }) => cache_control !== undefined,
+	).length
+	if (cacheControl === undefined || breakpoints >= BREAKPOINT_LIMIT) {
+		return request
+	}
+	const replies = messages.flatMap(({ role }, index) => (role === "assistant" ? [index] : []))
+	const finished = replies.slice(0, replies.length - repliesInTurn)
+	const opening = finished.findLast((reply, at) => {
+		const asked = messages.slice((finished[at - 1] ?? -1) + 1, reply)
+		return !asked.flatMap(blocksOf).some(({ type }) => type === "tool_result")
+	})
+	return opening === undefined
+		? request
+		: {
+				...request,
+				messages: messages.map((message, index) =>
+					index === opening - 1 ? withBreakpoint(message, cacheControl) : message,
+				),
+			}
+}
+
+/**
+ * A request on those routes carries the thinking of the running turn only. All thinking before that turn goes,
+ * because the API accepts thinking without its oldest blocks but not with one missing in between.
+ */
 export const withoutFinishedThinking = (
 	model: Model<"anthropic-messages">,
+	context: TranscriptContext,
 	next?: PayloadHook,
-): PayloadHook | undefined =>
-	mayRefuseThinking(model)
-		? async (payload, sentTo) => {
-				const rewritten = isClaudeRequest(payload) ? finishedTurns(payload) : undefined
-				const replaced = await next?.(rewritten ?? payload, sentTo)
-				return replaced === undefined ? rewritten : replaced
-			}
-		: next
+): RunningTurnRequest => {
+	if (!mayRefuseThinking(model)) {
+		return { context, onPayload: next }
+	}
+	const { messages } = context
+	const start = runningTurnStart(messages)
+	const repliesInTurn = messages.slice(start).filter(({ role }) => role === "assistant").length
+	return {
+		context: {
+			...context,
+			messages: messages.map((message, index) =>
+				index < start && message.role === "assistant"
+					? { ...message, content: message.content.filter(({ type }) => type !== "thinking") }
+					: message,
+			),
+		},
+		onPayload: async (payload, sentTo) => {
+			const cached = isClaudeRequest(payload)
+				? withFinishedTurnCached(payload, repliesInTurn)
+				: undefined
+			const replaced = await next?.(cached ?? payload, sentTo)
+			return replaced === undefined ? cached : replaced
+		},
+	}
+}

@@ -2,11 +2,12 @@ import { DEFAULT_WORKSPACE_ID, SessionId, VaultId, WorkspaceId } from "@checkfu/
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { connectSigningSecret, mintConnectToken } from "../Connection/ConnectToken.ts"
+import { mintConnectToken } from "../Connection/ConnectToken.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { connectServicesRefusal } from "../Http/ConnectLinks.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
+import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { ConnectionLink } from "../Workspace/ConnectionRequestTool.ts"
 import { conversationChannel, InboundChannels } from "./InboundChannels.ts"
@@ -74,7 +75,7 @@ export const sessionConnectionRequest = (sessionId: string, turn: number, servic
 		if (unconnectable !== null) {
 			return refused(unconnectable)
 		}
-		const secret = yield* (yield* connectSigningSecret)()
+		const keys = yield* (yield* TokenSigning)("connect")
 		const exp = Math.floor((yield* Clock.currentTimeMillis) / 1000) + LINK_MINUTES * 60
 		const token = yield* Effect.promise(() =>
 			mintConnectToken(
@@ -85,7 +86,7 @@ export const sessionConnectionRequest = (sessionId: string, turn: number, servic
 					return_url: link?.return_url ?? null,
 					exp,
 				},
-				secret,
+				keys,
 			),
 		)
 		return {
