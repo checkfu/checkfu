@@ -671,22 +671,28 @@ describe("checkfu run", () => {
 				expect(again.stderr).toContain("is paused and is not starting new work")
 				expect(again.stderr).not.toContain("was created")
 
-				const unsure = yield* cli.run(["run", "hello"], {
-					env,
-					interceptFetch: async (next, request) =>
-						request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")
-							? Response.json(
-									{
-										type: "error",
-										error: { type: "internal_error", message: "Internal server error." },
-										request_id: "req_2",
-									},
-									{ status: 500 },
-								)
-							: next(request),
-				})
-				expect(unsure.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
-				expect(unsure.stderr).not.toContain("was created for this run")
+				for (const failed of [
+					() =>
+						Response.json(
+							{
+								type: "error",
+								error: { type: "internal_error", message: "Internal server error." },
+								request_id: "req_2",
+							},
+							{ status: 500 },
+						),
+					() => new Response("<html>Bad gateway</html>", { status: 502 }),
+				]) {
+					const unsure = yield* cli.run(["run", "hello"], {
+						env,
+						interceptFetch: async (next, request) =>
+							request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")
+								? failed()
+								: next(request),
+					})
+					expect(unsure.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+					expect(unsure.stderr).not.toContain("was created for this run")
+				}
 			}),
 		),
 	)
