@@ -32,7 +32,7 @@ Run `checkfu --help` for the commands and global flags, `checkfu <command> --hel
 | `--base-url URL`                   | Target API URL.                                                                                                                                               |
 | `--format FORMAT`                  | `auto` (default), `json`, `jsonl`, `yaml`, `pretty`, or `raw`. `auto` picks `pretty` in a terminal, `json` in a pipe, and `jsonl` for streams.                |
 | `--transform EXPR`                 | Extract fields: a dotted path (`data.0.id`), `#` to count or map an array (`data.#.id`), and a pick (`{id,name}`, `data.#.{id,name}`). Anything else exits 2. |
-| `--raw-output`, `-r`               | Print string values without JSON quotes.                                                                                                                      |
+| `--raw-output`, `-r`               | Print string values without JSON quotes, and nothing for a missing value.                                                                                     |
 | `--help`, `-h` / `--version`, `-v` | Print help or version.                                                                                                                                        |
 
 ```sh
