@@ -9,7 +9,7 @@ interface Ending {
 }
 
 it(
-	"keeps what one transaction of an object committed when another one, open at the same time, rolls back",
+	"holds a second request until the first one's open transaction has rolled back, and keeps what the second commits",
 	{ timeout: 600_000 },
 	async ({ signal }) => {
 		// The first transaction asks this server and waits in it until the test lets it go on.
@@ -48,20 +48,27 @@ it(
 			// The first transaction has written its delivery and is still open.
 			await waiting.promise
 			const second = call<Ending & { readonly began_while_first_open: boolean }>("/second")
-			// The second one ends while the first is open, or waits for it. The time only bounds a wait that may not end.
-			await Promise.race([
-				second.catch(() => undefined),
-				new Promise<void>((resolve) => {
-					setTimeout(resolve, 20_000)
+			// workerd runs a storage transaction in `blockConcurrencyWhile`, which resets the object after 30 seconds.
+			const waited = await Promise.race([
+				second.then(
+					() => "ended",
+					() => "failed",
+				),
+				new Promise<string>((resolve) => {
+					setTimeout(() => resolve("waiting"), 5000)
 				}),
 			])
 			release.resolve()
+			expect(waited).toBe("waiting")
 
 			const rolledBack = await first
 			expect(rolledBack.committed).toBe(false)
 			expect(rolledBack.failure).toContain("fixture rollback")
-			// Without `began_while_first_open` the two would not have overlapped, and the test would show nothing.
-			expect(await second).toEqual({ began_while_first_open: true, committed: true, failure: null })
+			expect(await second).toEqual({
+				began_while_first_open: false,
+				committed: true,
+				failure: null,
+			})
 			expect(await call("/deliveries")).toEqual({ listed: ["wdel_second"], first: false })
 
 			// The delivery that was rolled back can be enqueued again.
