@@ -1331,7 +1331,7 @@ export const SDK_OPERATION_BINDINGS = [
 		retrySafety: "pre-commit-only",
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
-		hasBody: false,
+		hasBody: true,
 		bodyRequired: false,
 	},
 	{

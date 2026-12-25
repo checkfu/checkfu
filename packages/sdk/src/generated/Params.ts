@@ -107,6 +107,8 @@ export type AutomationSaveDraftParams = PromiseOperationTypes["automations.saveD
 export type AutomationTestParams = PromiseOperationTypes["automations.test"]["body"]
 /** Parameters for `automations.testTools`. */
 export type AutomationTestToolsParams = PromiseOperationTypes["automations.testTools"]["body"]
+/** Parameters for `automations.unpause`. */
+export type AutomationUnpauseParams = PromiseOperationTypes["automations.unpause"]["body"]
 /** Parameters for `automations.update`. */
 export type AutomationUpdateParams = PromiseOperationTypes["automations.update"]["body"]
 /** Parameters for `automations.updateSample`. */
@@ -485,6 +487,7 @@ export interface ParamsByOperation {
 	readonly "automations.saveDraft": AutomationSaveDraftParams
 	readonly "automations.test": AutomationTestParams
 	readonly "automations.testTools": AutomationTestToolsParams
+	readonly "automations.unpause": AutomationUnpauseParams
 	readonly "automations.update": AutomationUpdateParams
 	readonly "automations.updateSample": AutomationUpdateSampleParams
 	readonly "automations.runs.list": AutomationRunsListParams

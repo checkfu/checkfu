@@ -2,6 +2,7 @@ import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import type { ApiError, RewrapCustodyBody } from "@checkfu/sdk/Api"
 import { APIConnectionError } from "@checkfu/sdk/Errors"
+import type { AgentId } from "@checkfu/sdk/Schemas"
 import type { ApiSseError } from "@checkfu/sdk/Sse"
 import { validatePathSegment as sdkValidatePathSegment } from "@checkfu/sdk/Transport"
 import type * as Command from "effect/cli/Command"
@@ -18,6 +19,7 @@ import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
+import type { CheckfuClient } from "./Client.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
 import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
@@ -34,6 +36,7 @@ import {
 } from "./Input.ts"
 import type { StdinNeed, InputLimit, StructuredRecord, StructuredValue } from "./Input.ts"
 import { getClient, renderOutput } from "./RootCommand.ts"
+import { escapeTerminalControlCharacters, writeStderrLine } from "./TerminalOutput.ts"
 
 interface GeneratedFlagDescriptor {
 	readonly propName: string
@@ -421,10 +424,43 @@ export const invokeGeneratedOperation = (
 			yield* renderOutput(
 				spec.apiGroup === "sessions" && spec.apiEndpoint === "listEvents" && isPage(result)
 					? { ...result, data: result.data.map(eventAsSent) }
-					: result,
+					: spec.apiGroup === "agents" && spec.apiEndpoint === "changeExperiment"
+						? yield* withExperiment(
+								client,
+								(request.params as { readonly agent_id: AgentId }).agent_id,
+								result as ExperimentChanged,
+							)
+						: result,
 			)
 		}
 	})
+
+type ExperimentChanged = { readonly id: string; readonly experiment?: unknown }
+
+/** The change is saved, so a failed read here is a note and not a failure of the command. */
+const withExperiment = (client: CheckfuClient, agent_id: AgentId, changed: ExperimentChanged) =>
+	changed.experiment === undefined
+		? client.api.agents
+				.experiment({ params: { agent_id }, query: { experiment_id: changed.id } })
+				.pipe(
+					Effect.matchEffect({
+						onSuccess: (experiment) =>
+							Effect.as(
+								writeStderrLine(
+									"The change is saved. Its answer had no experiment, so this one was read afterwards: check its state before you use its token.",
+								),
+								{ ...changed, experiment },
+							),
+						onFailure: (error) =>
+							Effect.as(
+								writeStderrLine(
+									`The change is saved, but the experiment could not be read: ${escapeTerminalControlCharacters(formatClientError(error, client.baseUrl).message)}`,
+								),
+								changed,
+							),
+					}),
+				)
+		: Effect.succeed(changed)
 
 const isPage = Schema.is(Schema.Struct({ data: Schema.Array(Schema.Unknown) }))
 const isUnknownEvent = Schema.is(

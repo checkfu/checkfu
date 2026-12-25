@@ -2706,8 +2706,9 @@ const channelObject = Effect.gen(function* () {
 						const current = yield* binding
 						if (
 							current?.channel.agent_id !== owned.channel.agent_id ||
-							(refused === undefined &&
-								current.channel.refused_agent_update?.session_id !== sessionId)
+							(refused === undefined
+								? current.channel.refused_agent_update?.session_id !== sessionId
+								: current.channel.agent_updates !== "follow")
 						) {
 							return
 						}
@@ -5016,7 +5017,9 @@ const channelObject = Effect.gen(function* () {
 						const linksFrom = connectOrigin ?? patch.api_origin ?? current.apiOrigin
 						const refused = current.channel.refused_agent_update
 						const updated: BoundChannel =
-							refused === undefined || channel.agent_id !== current.channel.agent_id
+							refused === undefined ||
+							channel.agent_updates !== "follow" ||
+							channel.agent_id !== current.channel.agent_id
 								? channel
 								: { ...channel, refused_agent_update: refused }
 						yield* storage.put(BINDING, {

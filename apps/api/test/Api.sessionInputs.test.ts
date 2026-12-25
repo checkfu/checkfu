@@ -401,6 +401,93 @@ it(
 )
 
 it(
+	"tells an open stream which turn a handed-over message waits for when its turn ends without an answer",
+	{ timeout: 60_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		let calls = 0
+		const world = makePiDurableTestLayer(
+			async (model, _context, signal) => {
+				calls += 1
+				if (calls > 1) {
+					return makeAssistantReply(model, null, "Answer", 1, 1)
+				}
+				await new Promise<void>((resolve) => {
+					signal?.addEventListener("abort", () => resolve(), { once: true })
+					entered.resolve()
+				})
+				return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
+			},
+			{ steer: "pi" },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const post = (
+						path: string,
+						body?: {
+							readonly events: ReadonlyArray<{
+								readonly type: string
+								readonly content?: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+							}>
+						},
+					) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}${path}`,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							expect(response.status).toBe(200)
+							return yield* Effect.promise(
+								() =>
+									response.json() as Promise<{
+										readonly data: ReadonlyArray<{ readonly id: string }>
+									}>,
+							)
+						})
+					const say = (text: string) =>
+						post("/events", {
+							events: [{ type: "user.message", content: [{ type: "text", text }] }],
+						})
+					yield* say("Plan the trip")
+					yield* Effect.promise(() => entered.promise)
+					const stream = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events/stream`,
+						headers: AUTH_HEADERS,
+					})
+					const id = (yield* say("By train")).data[0]?.id ?? ""
+					yield* post(`/inputs/${id}/steer`)
+					yield* post("/events", { events: [{ type: "user.interrupt" }] })
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(stream, (event) => event.type === "session.status_idle"),
+					)
+					expect(frames.map(({ data }) => data)).toContainEqual(
+						expect.objectContaining({
+							type: "user.message_requeued",
+							requeued_event_id: id,
+							turn: 3,
+						}),
+					)
+					yield* waitForSession(
+						fetch,
+						session.id,
+						({ status, turn }) => status === "idle" && turn === 3,
+					)
+					expect(calls).toBe(2)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it(
 	"keeps a queued message in its own turn when no turn can read it, or when its run needs a turn of its own",
 	{ timeout: 30_000 },
 	async () => {

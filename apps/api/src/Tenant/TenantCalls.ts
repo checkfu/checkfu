@@ -4,11 +4,42 @@ import { sha256Hex } from "../Sha256Hex.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantStore } from "./TenantStore.ts"
 
-/**
- * Every call of a tenant's object, answered from its store. The object sets its alarms around some of
- * them, and the in-memory client answers with them as they are.
- */
-export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
+/** The calls around which a tenant's object also sets an alarm. It has to write each of them itself. */
+type TenantAlarmCall =
+	| "recordListingRows"
+	| "insertAuditChainRow"
+	| "recordUsageSettlement"
+	| "recordTimeUsage"
+	| "recordRunIndex"
+	| "claimRun"
+	| "createWorkspace"
+	| "appendAuditChainRecord"
+	| "createWorkspaceBudget"
+	| "settleWorkspaceBudgets"
+	| "createEvalRun"
+	| "createWebhookEndpoint"
+	| "updateWebhookEndpoint"
+	| "pauseWebhookEndpoint"
+	| "resumeWebhookEndpoint"
+	| "rotateWebhookSecret"
+	| "recordWebhookOutcome"
+	| "deleteWebhookEndpoint"
+	| "createVault"
+	| "createCredential"
+	| "createFile"
+	| "eraseWorkspaceBytePage"
+	| "deleteFile"
+	| "createEnvironmentV2"
+	| "createAgentV2"
+	| "createArtifactV2"
+	| "addArtifactVersionV2"
+	| "deleteArtifactV2"
+	| "createMemoryStoreV2"
+	| "writeMemoryV2"
+	| "commitConsolidation"
+
+/** The calls a tenant's object answers from its store alone. */
+export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, TenantAlarmCall> => ({
 	verifyApiKey: (rawKey) =>
 		Effect.promise(async () => s().verifyApiKeyHash(await sha256Hex(rawKey))),
 	cutSessionTokens: (sessionId, notBefore) =>
@@ -30,22 +61,13 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	editingPlatform: (...args) => Effect.sync(() => s().editingPlatform(...args)),
 	indexPlatform: (...args) => Effect.sync(() => s().indexPlatform(...args)),
 	platformPage: (...args) => Effect.sync(() => s().platformPage(...args)),
-	recordListingRows: (...args) => Effect.sync(() => s().recordListingRows(...args)),
 	pageListingRows: (filter, after, limit) =>
 		Effect.sync(() => s().pageListingRows(filter, after, limit)),
 	getListingRow: (kind, id, wsId) => Effect.sync(() => s().getListingRow(kind, id, wsId)),
 	getListingAgentId: (id, wsId) => Effect.sync(() => s().getListingAgentId(id, wsId)),
-	insertAuditChainRow: (row) => Effect.sync(() => s().insertAuditChainRow(row)),
 	listAuditChainRows: (wsId, options) => Effect.sync(() => s().listAuditChainRows(wsId, options)),
 	listAuditChainRowsChronological: (wsId, options) =>
 		Effect.sync(() => s().listAuditChainRowsChronological(wsId, options)),
-	recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
-	recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
-	recordRunIndex: (row) =>
-		Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-			Effect.sync(() => s().recordRunIndex(row, nowMs)),
-		),
-	claimRun: (input) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().claimRun(input, nowMs)),
 	keyedRun: (keyHash) => Effect.sync(() => s().keyedRun(keyHash)),
 	keepRunAnswer: (input) => Effect.sync(() => s().keepRunAnswer(input)),
 	releaseRun: (input) => Effect.sync(() => s().releaseRun(input)),
@@ -97,10 +119,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	getWorkspace: (id) => Effect.sync(() => s().getWorkspace(id)),
 	ensureDefaultWorkspace: () =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().ensureDefaultWorkspace(nowMs)),
-	createWorkspace: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createWorkspace({ ...input, now_ms: nowMs }),
-		),
 	updateWorkspace: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().updateWorkspace({ ...input, now_ms: nowMs }),
@@ -137,12 +155,7 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveNamedApiKey(id, nowMs)),
 	listNamedApiKeys: (options) => Effect.sync(() => s().listNamedApiKeys(options)),
 	getAuditChainHead: (wsId) => Effect.sync(() => s().getAuditChainHead(wsId)),
-	appendAuditChainRecord: (input) => Effect.sync(() => s().appendAuditChainRecord(input)),
 	getWorkspaceBudget: (id) => Effect.sync(() => s().getWorkspaceBudget(id)),
-	createWorkspaceBudget: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createWorkspaceBudget({ ...input, now_ms: nowMs }),
-		),
 	updateWorkspaceBudget: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().updateWorkspaceBudget({ ...input, now_ms: nowMs }),
@@ -175,7 +188,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 				now_ms: input.now_ms ?? nowMs,
 			}),
 		),
-	settleWorkspaceBudgets: (input) => Effect.sync(() => s().settleWorkspaceBudgets(input)),
 	readTurnContext: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().readTurnContext({
@@ -193,7 +205,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	listEvalSets: (...args) => Effect.sync(() => s().listEvalSets(...args)),
 	listEvalRuns: (...args) => Effect.sync(() => s().listEvalRuns(...args)),
 	claimedEvalRun: (...args) => Effect.sync(() => s().claimedEvalRun(...args)),
-	createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
 	getEvalRun: (...args) => Effect.sync(() => s().getEvalRun(...args)),
 	completeEvalRun: (...args) => Effect.sync(() => s().completeEvalRun(...args)),
 	keepEvalCaseGrades: (...args) => Effect.sync(() => s().keepEvalCaseGrades(...args)),
@@ -202,29 +213,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	lookupWebhookWorkspace: (webhookId) => Effect.sync(() => s().lookupWebhookWorkspace(webhookId)),
 	getWebhookEndpoint: (id) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().getWebhookEndpoint(id, nowMs)),
-	createWebhookEndpoint: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
-		),
-	updateWebhookEndpoint: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
-		),
-	pauseWebhookEndpoint: (id, wsId, nowMs) =>
-		Effect.map(Clock.currentTimeMillis, (clockNow) =>
-			s().pauseWebhookEndpoint(id, wsId, nowMs ?? clockNow),
-		),
-	resumeWebhookEndpoint: (id, wsId, nowMs) =>
-		Effect.map(Clock.currentTimeMillis, (clockNow) =>
-			s().resumeWebhookEndpoint(id, wsId, nowMs ?? clockNow),
-		),
-	rotateWebhookSecret: (input) => Effect.sync(() => s().rotateWebhookSecret(input)),
-	recordWebhookOutcome: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().recordWebhookOutcome({ ...input, now_ms: nowMs }),
-		),
-	deleteWebhookEndpoint: (id, wsId) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteWebhookEndpoint(id, wsId, nowMs)),
 	listWebhookEndpoints: (options) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().listWebhookEndpoints({ ...options, now_ms: nowMs }),
@@ -241,8 +229,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	lookupMcpEventSubscriptionWorkspace: (subId) =>
 		Effect.sync(() => s().lookupMcpEventSubscriptionWorkspace(subId)),
 	getVault: (id) => Effect.sync(() => s().getVault(id)),
-	createVault: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createVault({ ...input, now_ms: nowMs })),
 	updateVault: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().updateVault({ ...input, now_ms: nowMs })),
 	archiveVault: (input) =>
@@ -258,10 +244,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.sync(() => s().getActiveCredentialByUrlClaim(urlClaim)),
 	listActiveCredentialsInVault: (vaultId) =>
 		Effect.sync(() => s().listActiveCredentialsInVault(vaultId)),
-	createCredential: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createCredential({ ...input, now_ms: nowMs }),
-		),
 	confirmCredentialStored: (input) => Effect.sync(() => s().confirmCredentialStored(input)),
 	rotateCredential: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -359,23 +341,14 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().expireFileReservation(id, reservation, nowMs),
 		),
-	createFile: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
 	pendingSessionCleanup: (workspace) => Effect.sync(() => s().pendingSessionCleanup(workspace)),
 	confirmSessionCleanup: (workspace, id) =>
 		Effect.sync(() => s().confirmSessionCleanup(workspace, id)),
 	beginRecordErasure: (workspaceId) => Effect.sync(() => s().beginRecordErasure(workspaceId)),
-	eraseWorkspaceBytePage: (workspaceId) =>
-		Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 	confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
-	deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
 	listFiles: (options) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().listFiles({ ...options, now_ms: nowMs })),
 	getEnvironmentV2: (id) => Effect.sync(() => s().getEnvironmentV2(id)),
-	createEnvironmentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createEnvironmentV2({ ...input, now_ms: nowMs }),
-		),
 	updateEnvironmentV2: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().updateEnvironmentV2({ ...input, now_ms: nowMs }),
@@ -394,8 +367,6 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	getAgentV2: (id) => Effect.sync(() => s().getAgentV2(id)),
 	getAgentVersionV2: (agentId, version) =>
 		Effect.sync(() => s().getAgentVersionV2(agentId, version)),
-	createAgentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createAgentV2({ ...input, now_ms: nowMs })),
 	updateAgentV2: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().updateAgentV2({ ...input, now_ms: nowMs })),
 	setAgentDraftV2: (input) => Effect.sync(() => s().setAgentDraftV2(input)),
@@ -414,23 +385,9 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().expireArtifactReservationV2(id, reservation, nowMs),
 		),
-	createArtifactV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createArtifactV2({ ...input, now_ms: nowMs }),
-		),
-	addArtifactVersionV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().addArtifactVersionV2({ ...input, now_ms: nowMs }),
-		),
-	deleteArtifactV2: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteArtifactV2(id, nowMs)),
 	listArtifactsV2: (options) => Effect.sync(() => s().listArtifactsV2(options)),
 	listArtifactVersionsV2: (options) => Effect.sync(() => s().listArtifactVersionsV2(options)),
 	getMemoryStoreV2: (id) => Effect.sync(() => s().getMemoryStoreV2(id)),
-	createMemoryStoreV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createMemoryStoreV2({ ...input, now_ms: nowMs }),
-		),
 	updateMemoryStoreV2: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().updateMemoryStoreV2({ ...input, now_ms: nowMs }),
@@ -448,9 +405,94 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 	listMemoryStoresV2: (options) => Effect.sync(() => s().listMemoryStoresV2(options)),
 	getMemoryV2: (storeId, memoryId) => Effect.sync(() => s().getMemoryV2(storeId, memoryId)),
 	getMemoryByPathV2: (storeId, path) => Effect.sync(() => s().getMemoryByPathV2(storeId, path)),
+	consolidationSources: (input) => Effect.sync(() => s().consolidationSources(input)),
+	deleteMemoryV2: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryV2({ ...input, now_ms: nowMs })),
+	pageMemoryIndex: (options) => Effect.sync(() => s().pageMemoryIndex(options)),
+	claimAutomationResourceRefs: (input) => Effect.sync(() => s().claimAutomationResourceRefs(input)),
+	clearAutomationResourceRefs: (automationId) =>
+		Effect.sync(() => s().clearAutomationResourceRefs(automationId)),
+})
+
+/** Every call answered from the store alone, for a tenant without an object and so without alarms. */
+export const tenantCallsWithoutAlarms = (s: () => TenantStore): TenantObjectShape => ({
+	...tenantCalls(s),
+	recordListingRows: (...args) => Effect.sync(() => s().recordListingRows(...args)),
+	insertAuditChainRow: (row) => Effect.sync(() => s().insertAuditChainRow(row)),
+	recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
+	recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
+	recordRunIndex: (row) =>
+		Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+			Effect.sync(() => s().recordRunIndex(row, nowMs)),
+		),
+	claimRun: (input) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().claimRun(input, nowMs)),
+	createWorkspace: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createWorkspace({ ...input, now_ms: nowMs }),
+		),
+	appendAuditChainRecord: (input) => Effect.sync(() => s().appendAuditChainRecord(input)),
+	createWorkspaceBudget: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createWorkspaceBudget({ ...input, now_ms: nowMs }),
+		),
+	settleWorkspaceBudgets: (input) => Effect.sync(() => s().settleWorkspaceBudgets(input)),
+	createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
+	createWebhookEndpoint: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+		),
+	updateWebhookEndpoint: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+		),
+	pauseWebhookEndpoint: (id, wsId, nowMs) =>
+		Effect.map(Clock.currentTimeMillis, (clockNow) =>
+			s().pauseWebhookEndpoint(id, wsId, nowMs ?? clockNow),
+		),
+	resumeWebhookEndpoint: (id, wsId, nowMs) =>
+		Effect.map(Clock.currentTimeMillis, (clockNow) =>
+			s().resumeWebhookEndpoint(id, wsId, nowMs ?? clockNow),
+		),
+	rotateWebhookSecret: (input) => Effect.sync(() => s().rotateWebhookSecret(input)),
+	recordWebhookOutcome: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().recordWebhookOutcome({ ...input, now_ms: nowMs }),
+		),
+	deleteWebhookEndpoint: (id, wsId) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteWebhookEndpoint(id, wsId, nowMs)),
+	createVault: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createVault({ ...input, now_ms: nowMs })),
+	createCredential: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createCredential({ ...input, now_ms: nowMs }),
+		),
+	createFile: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
+	eraseWorkspaceBytePage: (workspaceId) =>
+		Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
+	deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
+	createEnvironmentV2: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createEnvironmentV2({ ...input, now_ms: nowMs }),
+		),
+	createAgentV2: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createAgentV2({ ...input, now_ms: nowMs })),
+	createArtifactV2: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createArtifactV2({ ...input, now_ms: nowMs }),
+		),
+	addArtifactVersionV2: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().addArtifactVersionV2({ ...input, now_ms: nowMs }),
+		),
+	deleteArtifactV2: (id) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteArtifactV2(id, nowMs)),
+	createMemoryStoreV2: (input) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().createMemoryStoreV2({ ...input, now_ms: nowMs }),
+		),
 	writeMemoryV2: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().writeMemoryV2({ ...input, now_ms: nowMs })),
-	consolidationSources: (input) => Effect.sync(() => s().consolidationSources(input)),
 	commitConsolidation: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().commitConsolidation({
@@ -458,10 +500,4 @@ export const tenantCalls = (s: () => TenantStore): TenantObjectShape => ({
 				write: input.write === null ? null : { ...input.write, now_ms: nowMs },
 			}),
 		),
-	deleteMemoryV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryV2({ ...input, now_ms: nowMs })),
-	pageMemoryIndex: (options) => Effect.sync(() => s().pageMemoryIndex(options)),
-	claimAutomationResourceRefs: (input) => Effect.sync(() => s().claimAutomationResourceRefs(input)),
-	clearAutomationResourceRefs: (automationId) =>
-		Effect.sync(() => s().clearAutomationResourceRefs(automationId)),
 })

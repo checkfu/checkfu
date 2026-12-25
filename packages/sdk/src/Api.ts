@@ -3463,6 +3463,14 @@ export const UpdateAutomationBody = Schema.Struct({
 /** Decoded request body type for updating an automation. */
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
+export const UnpauseAutomationBody = Schema.Struct({
+	schedule: UpdateAutomationBody.fields.schedule.annotate({
+		description:
+			"New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is.",
+	}),
+})
+export type UnpauseAutomationBody = typeof UnpauseAutomationBody.Type
+
 /** Schema for a caller-supplied idempotency identifier on a submitted session event. */
 export const ClientEventId = Schema.String.check(
 	Schema.isTrimmed(),
@@ -5156,6 +5164,14 @@ export const UserMessageSteeredSessionEvent = wireSessionEvent(
 	description:
 		"A queued user.message was handed to the running turn, which reads it before its next model call. The message no longer waits for a turn of its own.",
 })
+/** Wire schema for a `user.message_requeued` session event. */
+export const UserMessageRequeuedSessionEvent = wireSessionEvent(
+	"user.message_requeued",
+	SessionEventFields["user.message_requeued"],
+).annotate({
+	description:
+		"A user.message that was handed to the running turn came too late for that turn's answer, or the turn ended without one. The message waits for a later turn. It comes before the ending turn's session.status_idle.",
+})
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
 	...SessionEventFields["user.tool_confirmation"],
@@ -5333,6 +5349,7 @@ export const SessionEvent = Schema.Union([
 	UserInterruptSessionEvent,
 	UserMessageCancelledSessionEvent,
 	UserMessageSteeredSessionEvent,
+	UserMessageRequeuedSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,
@@ -11222,13 +11239,15 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("unpause", "/v1/automations/:automation_id/unpause", {
 			params: automationParams,
+			payload: UnpauseAutomationBody,
 			success: AutomationResource,
-			error: HandlerErrors,
+			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Unpause an automation")
 			.annotate(
 				OpenApi.Description,
-				"Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+				"Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",

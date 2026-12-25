@@ -15,6 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { RunGoalConfig } from "@checkfu/sdk/RunGoal"
 import { parse } from "@cloudflare/forge"
 import type { Json } from "@cloudflare/forge"
 import { describe, expect, it } from "@effect/vitest"
@@ -35,6 +36,9 @@ import { buildSurfaceCatalog } from "../src/SurfaceCatalog.ts"
 // the runner, so a test with several runs needs more than the default five seconds.
 const WHOLE_GENERATION = { timeout: 30_000 }
 
+// Building the document takes over a second and checks that two builds are equal, so the tests share one.
+const openApiJson = exportDeterministicOpenApiJson()
+
 describe("Cloudflare Forge pipeline", () => {
 	it("shows both workspace history and stateless prompts in the generated runs help", () => {
 		const help = spawnSync("bun", ["checkfu", "--help"], { cwd: REPO_ROOT, encoding: "utf8" })
@@ -52,7 +56,7 @@ describe("Cloudflare Forge pipeline", () => {
 
 	it("marks a File's duplicate type and size fields deprecated in the OpenAPI document", () => {
 		const files: Array<Record<string, Json>> = []
-		JSON.parse(exportDeterministicOpenApiJson(), (key, value: Json) => {
+		JSON.parse(openApiJson, (key, value: Json) => {
 			if (
 				key === "properties" &&
 				value !== null &&
@@ -74,7 +78,6 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("exports a deterministic OpenAPI document that Forge resolves cleanly with no beta prefix", () => {
-		const openApiJson = exportDeterministicOpenApiJson()
 		const forge = parse(openApiJson)
 
 		const resolved = forge.groups.flatMap((group) =>
@@ -1714,7 +1717,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("automatically emits CLI and SDK methods when a new endpoint is added to the OpenAPI spec", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, Record<string, Json>>
 		}
 		spec.paths["/v1/agents"] = {
@@ -1789,7 +1792,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("refuses a request body field without a description, naming the field", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, Record<string, Json>>
 		}
 		spec.paths["/v1/agents/rename"] = {
@@ -1829,7 +1832,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("refuses a CLI command group that says nothing about its commands, naming the group", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, Record<string, Json>>
 		}
 		spec.paths["/v1/gadgets"] = {
@@ -1850,9 +1853,8 @@ describe("Cloudflare Forge pipeline", () => {
 
 		expect(() => generateCliFiles(parse(JSON.stringify(spec)))).toThrow(/Missing:\ngadgets$/u)
 		const commands =
-			generateCliFiles(parse(exportDeterministicOpenApiJson())).find(
-				(file) => file.path === "Commands.ts",
-			)?.content ?? ""
+			generateCliFiles(parse(openApiJson)).find((file) => file.path === "Commands.ts")?.content ??
+			""
 		expect(commands).not.toContain('CommandWithDescription("Manage ')
 		expect(commands).toContain('CommandWithAlias("get")')
 	})
@@ -1888,8 +1890,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {
-		const openApi = exportDeterministicOpenApiJson()
-		const [cli, sdk] = generateDocsTables(parse(openApi), openApi)
+		const [cli, sdk] = generateDocsTables(parse(openApiJson), openApiJson)
 		expect(cli?.path).toBe("cli-resource-commands.mdx")
 		expect(cli?.content).toContain("| `sessions:usage:requests` | `list` |\n")
 		expect(cli?.content).toContain(
@@ -1903,7 +1904,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("makes a required query parameter a required CLI flag and carries a command's input bound", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, Record<string, Json>>
 		}
 		spec.paths["/v1/agents/lookup"] = {
@@ -1996,7 +1997,6 @@ describe("Cloudflare Forge pipeline", () => {
 				readonly endpoint?: string
 			}
 		}
-		const openApiJson = exportDeterministicOpenApiJson()
 		const openApiDoc = JSON.parse(openApiJson) as {
 			readonly paths: Readonly<Record<string, Readonly<Record<string, OpenApiOperationDoc>>>>
 		}
@@ -2113,7 +2113,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("rejects reserved member names and subgroup/method collisions loudly during surface catalog build", () => {
-		const reservedSpec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const reservedSpec = JSON.parse(openApiJson) as {
 			paths: Record<string, Record<string, Json>>
 		}
 		reservedSpec.paths["/v1/agents/then"] = {
@@ -2133,7 +2133,7 @@ describe("Cloudflare Forge pipeline", () => {
 		const reservedForge = parse(JSON.stringify(reservedSpec))
 		expect(() => buildSurfaceCatalog(reservedForge)).toThrow(/Reserved generated member name/)
 
-		const collisionSpec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const collisionSpec = JSON.parse(openApiJson) as {
 			paths: Record<string, Record<string, Json>>
 		}
 		collisionSpec.paths["/v1/sessions/events-summary"] = {
@@ -2267,17 +2267,47 @@ describe("Cloudflare Forge pipeline", () => {
 		}
 	})
 
-	it("repeats every query field a method lists as repeatable", () => {
+	it("shows how to write a JSON flag whose objects need a type", () => {
 		const commands =
 			generateCliFiles(parse(exportDeterministicOpenApiJson())).find(
 				(file) => file.path === "Commands.ts",
 			)?.content ?? ""
+		const helpOf = (command: string, flag: string): string => {
+			const spec = commands.slice(commands.indexOf(`cliLabel: "${command}"`))
+			const declared = spec.slice(spec.indexOf(`: FlagString("${flag}").pipe(`))
+			const [, help = '""'] = /FlagWithDescription\(\s*("(?:[^"\\]|\\.)*")/u.exec(declared) ?? []
+			return String(JSON.parse(help))
+		}
+		const shapesIn = (help: string) =>
+			(help.split("Shape, with the required fields: ")[1] ?? "").split(" or ")
+
+		const matchers = shapesIn(helpOf("goals create", "matcher")).map((shape) =>
+			Schema.decodeSync(Schema.fromJsonString(RunGoalConfig.fields.matcher))(shape),
+		)
+		expect(matchers).toEqual([
+			{ type: "event", event_type: "<event_type>" },
+			{ type: "output", path: ["<path>"], value: "<value>" },
+		])
+		expect(shapesIn(helpOf("automations update", "schedule"))).toEqual([
+			'{"type":"cron"}',
+			'{"type":"once","at":"<at>"}',
+		])
+		expect(shapesIn(helpOf("eval-sets create", "graders"))).toContain('[{"type":"exact_match"}]')
+		expect(shapesIn(helpOf("sessions:events send", "event"))).toContain('{"type":"user.interrupt"}')
+		expect(helpOf("automations create", "nodes")).toMatch(/Types: (?:\w+, )*agent(?:, \w+)*$/u)
+		expect(helpOf("agents create", "metadata")).not.toMatch(/Shape|Types:/u)
+	})
+
+	it("repeats every query field a method lists as repeatable", () => {
+		const commands =
+			generateCliFiles(parse(openApiJson)).find((file) => file.path === "Commands.ts")?.content ??
+			""
 		const sessionsList = commands.slice(commands.indexOf("Only sessions whose metadata holds"))
 		expect(sessionsList.slice(0, sessionsList.indexOf("FlagString("))).toContain("FlagAtLeast(0)")
 	})
 
 	it("rejects two fields mapped to the same CLI flag", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, { get: Record<string, Json> }>
 		}
 		spec.paths["/v1/sessions/{session_id}/events"]!.get["x-checkfu-cli"] = {
@@ -2292,7 +2322,7 @@ describe("Cloudflare Forge pipeline", () => {
 	it.each(["format", "help", "r", "no-raw-output"])(
 		"rejects repeat flags that shadow the global %s flag",
 		(flag) => {
-			const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+			const spec = JSON.parse(openApiJson) as {
 				paths: Record<string, { get: Record<string, Json> }>
 			}
 			spec.paths["/v1/sessions/{session_id}/events"]!.get["x-checkfu-cli"] = {
@@ -2305,7 +2335,7 @@ describe("Cloudflare Forge pipeline", () => {
 	)
 
 	it("refuses a query parameter with no description, which its CLI flag's help would lack", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, { get: Record<string, Json> }>
 		}
 		const method = spec.paths["/v1/sessions/{session_id}/events"]!.get
@@ -2323,7 +2353,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("rejects a repeat flag that shadows a Boolean flag's implicit negation", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, { get: Record<string, Json> }>
 		}
 		const method = spec.paths["/v1/sessions/{session_id}/events"]!.get
@@ -2347,7 +2377,7 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("checks flags from distinct request locations even when the wire names match", () => {
-		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+		const spec = JSON.parse(openApiJson) as {
 			paths: Record<string, { post: Record<string, Json> }>
 		}
 		spec.paths["/v1/agents/{agent_id}"]!.post["requestBody"] = {
@@ -2363,7 +2393,6 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("passes Cloudflare Forge CLI inspect and native TypeScript SDK generation", () => {
-		const openApiJson = exportDeterministicOpenApiJson()
 		const forgeBin = fileURLToPath(new URL("../node_modules/.bin/forge", import.meta.url))
 
 		const inspected = spawnSync(forgeBin, ["inspect", "methods", "-"], {

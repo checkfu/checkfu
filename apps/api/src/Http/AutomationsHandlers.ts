@@ -8,6 +8,7 @@ import {
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	NO_SESSION_INPUTS,
 	PAUSED_MANUALLY,
+	SCHEDULE_EXHAUSTED,
 	WorkflowOutputs,
 	automationRunId,
 	automationRunPosition,
@@ -85,6 +86,7 @@ import {
 	resetAutomationUserState,
 	toDomainTrigger,
 } from "../Workflow/AutomationRunRecords.ts"
+import { deterministicScheduleSlotId } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -99,6 +101,7 @@ import type {
 	HandlerError,
 	RestoreAutomationDraftBody,
 	SaveAutomationDraftBody,
+	UnpauseAutomationBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
 import { checkOutputSchema } from "./AgentToolInputs.ts"
@@ -1933,6 +1936,31 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* present({ config, details, stats })
 		})
 
+		const unpause = Effect.fnUntraced(function* (id: AutomationId, payload: UnpauseAutomationBody) {
+			if (payload.schedule !== undefined) {
+				yield* update(id, { schedule: payload.schedule })
+				return yield* setPaused(id, false)
+			}
+			const { config, details } = yield* loadAutomation(id, yield* CurrentWorkspace)
+			const schedule = parseAutomationScheduleJson(details.schedule_json)
+			if (config.status === "paused" && schedule?.type === "once") {
+				const problem = automationScheduleProblem(
+					schedule,
+					undefined,
+					yield* Clock.currentTimeMillis,
+				)
+				const ran =
+					details.pause_reason === SCHEDULE_EXHAUSTED ||
+					(yield* automations
+						.forAutomation(id)
+						.runOfSlot(deterministicScheduleSlotId(id, schedule.at))) !== null
+				if (problem !== null && !ran) {
+					return yield* reject(400, `${problem} Send schedule: null to unpause without one.`)
+				}
+			}
+			return yield* setPaused(id, false)
+		})
+
 		const archive = (
 			id: AutomationId,
 			request: HttpServerRequest.HttpServerRequest,
@@ -2656,7 +2684,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("pause", ({ params }) => setPaused(params.automation_id, true).pipe(handled))
-			.handle("unpause", ({ params }) => setPaused(params.automation_id, false).pipe(handled))
+			.handle("unpause", ({ params, payload }) =>
+				unpause(params.automation_id, payload).pipe(handled),
+			)
 			.handle("archive", ({ params, query, request }) =>
 				archive(params.automation_id, request, query.revision),
 			)

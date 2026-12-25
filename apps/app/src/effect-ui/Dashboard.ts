@@ -22,6 +22,7 @@ import {
 	navigationIcon,
 	renderCoreRoute,
 } from "./CoreDashboard.ts"
+import { KeepFocus } from "./KeepFocus.ts"
 import { followsLink, hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
@@ -458,6 +459,7 @@ export const Dashboard = Html.component({
 				h.main
 					.ref(DashboardMain)
 					.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) })
+					.onMount(KeepFocus({ page: active.replace(/\?.*$/u, "") }))
 					.children(
 						signOutError === null ? null : Callout(h, "error", [signOutError]),
 						// Warms the chunks of the screens the sidebar opens.
