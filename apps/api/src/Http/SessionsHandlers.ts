@@ -275,7 +275,7 @@ import {
 	SessionTokenGrant,
 	sessionTokenSteering,
 } from "./SessionTokenAuth.ts"
-import { ActingMember, CallerKeyCheck, requireScope } from "./ApiKeyAuth.ts"
+import { ActingMember, CallerKeyCheck, requireMountScopes, requireScope } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -1524,6 +1524,7 @@ const askedResource = (resource: CreateSessionResource) => {
 				artifact_id: resource.artifact_id,
 				version: resource.version ?? null,
 				mount_path: resource.mount_path ?? null,
+				...(resource.access === "read_write" ? { access: resource.access } : {}),
 			}
 		case "skill":
 			return {
@@ -3652,6 +3653,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("create", ({ payload, headers }) =>
 				// The link connect makes saves a credential in a vault, so it needs that scope too.
 				(payload.connect === undefined ? Effect.void : requireScope("vaults:write")).pipe(
+					Effect.andThen(requireMountScopes(payload.resources ?? [])),
 					Effect.andThen(createSession(payload, headers["idempotency-key"]).pipe(handled)),
 				),
 			)
@@ -5753,6 +5755,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const source = yield* existing(params.session_id)
+					yield* requireMountScopes(source.resources)
 					const idempotencyKey = headers["idempotency-key"]
 					const title = payload.title === undefined ? source.title : payload.title
 					const { [SUBAGENT_PARENT_KEY]: _parent, ...baseMetadata } = resourceMetadataFields(
@@ -5853,6 +5856,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const source = yield* existing(params.session_id)
+					yield* requireMountScopes(source.resources)
 					const stub = sessions.forSession(source.id)
 					const run = yield* stub.getRun(payload.turn)
 					if (run === null) {

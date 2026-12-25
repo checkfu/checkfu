@@ -397,6 +397,14 @@ export const requireScope = (scope: string) =>
 		scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope),
 	)
 
+/** Refuses a caller who could not save an artifact themselves when a mount would let the agent save it. */
+export const requireMountScopes = (
+	resources: ReadonlyArray<{ readonly type: string; readonly access?: string | undefined }>,
+) =>
+	resources.some(({ type, access }) => type === "artifact" && access === "read_write")
+		? requireScope("artifacts:write")
+		: Effect.void
+
 /** Refuses an API key the endpoint does not name, or a named key without the operation's scope, before its handler runs. */
 const admit = (
 	endpoint: HttpApiEndpoint.Top,

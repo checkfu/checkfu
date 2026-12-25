@@ -32,11 +32,13 @@ describe("workspace tool parameters", () => {
 		expect(ARTIFACT_TOOL.parameters).toEqual({
 			type: "object",
 			properties: {
-				name: artifactName,
+				name: nullable(artifactName),
 				directory: nonempty,
 				made_from: nullable({ type: "string" }),
+				save_to: nullable({ type: "string" }),
+				remove: nullable({ type: "array", items: { type: "string" } }),
 			},
-			required: ["name", "directory"],
+			required: ["directory"],
 			additionalProperties: false,
 		})
 	})

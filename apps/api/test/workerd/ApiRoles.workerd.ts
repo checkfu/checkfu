@@ -52,6 +52,8 @@ const expected = {
 	sessionArtifactSourceCheck: ["harness", idle],
 	sessionFileSave: ["harness", idle],
 	sessionArtifactSave: ["harness", idle],
+	sessionArtifactUpdateCheck: ["harness", idle],
+	sessionArtifactUpdate: ["harness", idle],
 	sessionChannelMessage: ["harness", idle],
 	sessionConnectionRequest: ["harness", idle],
 	sessionSubagent: ["harness", { text: "The turn is no longer running.", is_error: true }],

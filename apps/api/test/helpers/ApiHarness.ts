@@ -835,43 +835,55 @@ export const makePiDurableTestLayer = (
 	})
 	const artifactFiles = (sessionId: string, root = "/mnt/artifacts") =>
 		filesIn(makeArtifactMount(root, sessionArtifacts(sessionId), 100_000), root)
+	const callSaveArtifact = (sessionId: string, turn: number, args: unknown) => {
+		const files = workspaceFiles(sessionId)
+		const binaryFiles = workspaceBinaryFiles(sessionId)
+		const bytesOf = (path: string) => binaryFiles.get(path) ?? toBytes(files.get(path) ?? "")
+		return saveArtifact(args, {
+			capture: (root) => ({
+				list: async () => {
+					const inside = [...files.keys(), ...binaryFiles.keys()].filter((path) =>
+						path.startsWith(`${root}/`),
+					)
+					if (inside.length === 0) {
+						throw Object.assign(new Error("Directory is missing."), { code: "ENOENT" })
+					}
+					return inside.map((path) => ({
+						path: path.slice(root.length + 1),
+						type: "file",
+						size: bytesOf(path).byteLength,
+					}))
+				},
+				read: async (path, limit) => bytesOf(`${root}/${path}`).subarray(0, limit),
+			}),
+			checkSource: (mount, paths) =>
+				built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
+			saveFile: (capturePath, bytes) =>
+				built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
+			saveArtifact: (artifactName, entries, source) =>
+				built().run(
+					built().saves.sessionArtifactSave(sessionId, turn, artifactName, entries, source),
+				),
+			checkUpdate: (saveTo, entries, remove) =>
+				built().run(
+					built().saves.sessionArtifactUpdateCheck(sessionId, turn, saveTo, entries, remove),
+				),
+			updateArtifact: (saveTo, entries, remove) =>
+				built().run(built().saves.sessionArtifactUpdate(sessionId, turn, saveTo, entries, remove)),
+		})
+	}
 	const saveSessionArtifact = (
 		sessionId: string,
 		turn: number,
 		name: string,
 		directory: string,
 		madeFrom?: string,
-	) => {
-		const files = workspaceFiles(sessionId)
-		return saveArtifact(
+	) =>
+		callSaveArtifact(
+			sessionId,
+			turn,
 			madeFrom === undefined ? { name, directory } : { name, directory, made_from: madeFrom },
-			{
-				capture: (root) => ({
-					list: async () => {
-						const inside = [...files.keys()].filter((path) => path.startsWith(`${root}/`))
-						if (inside.length === 0) {
-							throw Object.assign(new Error("Directory is missing."), { code: "ENOENT" })
-						}
-						return inside.map((path) => ({
-							path: path.slice(root.length + 1),
-							type: "file",
-							size: toBytes(files.get(path) ?? "").byteLength,
-						}))
-					},
-					read: async (path, limit) =>
-						toBytes(files.get(`${root}/${path}`) ?? "").subarray(0, limit),
-				}),
-				checkSource: (mount, paths) =>
-					built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
-				saveFile: (capturePath, bytes) =>
-					built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
-				saveArtifact: (artifactName, entries, source) =>
-					built().run(
-						built().saves.sessionArtifactSave(sessionId, turn, artifactName, entries, source),
-					),
-			},
 		)
-	}
 	const uploadedFiles = (sessionId: string) =>
 		filesIn(makeFilesMount(FILE_MOUNT_ROOT, sessionArtifacts(sessionId), 100_000), FILE_MOUNT_ROOT)
 	const sessionMemoryCalls = (sessionId: string): SessionMemoryCalls => ({
@@ -1536,6 +1548,7 @@ export const makePiDurableTestLayer = (
 		sessionMemoryCalls,
 		artifactFiles,
 		uploadedFiles,
+		callSaveArtifact,
 		saveSessionArtifact,
 		sessionArtifactSaves: () => built().saves,
 		runInWorld: <A>(effect: Effect.Effect<A>) => built().run(effect),

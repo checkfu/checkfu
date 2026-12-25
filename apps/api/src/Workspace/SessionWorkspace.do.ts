@@ -1718,6 +1718,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										askApi(api.sessionArtifactSave(sessionId, turn, name, entries, madeFrom), {
 											signal,
 										}),
+									checkUpdate: (saveTo, files, remove) =>
+										askApi(api.sessionArtifactUpdateCheck(sessionId, turn, saveTo, files, remove), {
+											signal,
+										}),
+									updateArtifact: (saveTo, entries, remove) =>
+										askApi(api.sessionArtifactUpdate(sessionId, turn, saveTo, entries, remove), {
+											signal,
+										}),
 								},
 								signal,
 							),

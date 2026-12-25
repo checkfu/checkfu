@@ -453,7 +453,7 @@ const describeMounts = (
 						"Files mounted in your workspace, read-only:",
 						...artifacts.map(
 							(artifact) =>
-								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})`,
+								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})${!repliesOnly && artifact.access === "read_write" ? ". To change it, put new and changed files in a directory and call save_artifact with save_to set to this path" : ""}`,
 						),
 					].join("\n"),
 				]),

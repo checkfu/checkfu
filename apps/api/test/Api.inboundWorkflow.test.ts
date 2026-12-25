@@ -229,6 +229,16 @@ it(
 					expect(
 						(yield* api("POST", "/v1/inbound_channels", { ...target, space: "654321" })).status,
 					).toBe(400)
+					const writable = yield* api("POST", "/v1/inbound_channels", {
+						...target,
+						resources: [
+							{ type: "artifact", artifact_id: `art_${"0".repeat(32)}`, access: "read_write" },
+						],
+					})
+					expect(writable.status).toBe(400)
+					expect(yield* Effect.promise(() => writable.text())).toContain(
+						"mount the artifact read_only",
+					)
 					expect(
 						(yield* api("POST", "/v1/inbound_channels", {
 							...target,

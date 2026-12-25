@@ -22,6 +22,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
+import { mergeArtifactChanges } from "./Artifacts/ArtifactMerge.ts"
 import { ArtifactStore } from "./Artifacts/ArtifactStore.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
@@ -39,6 +40,7 @@ import { ResourceInputError } from "./ResourceInputError.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
+import type { TenantArtifactRecord } from "./Tenant/TenantResourceStore.ts"
 import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
 import {
 	isArtifactCaptureDirectory,
@@ -49,6 +51,7 @@ import {
 } from "./Workspace/SessionArtifactTool.ts"
 import type {
 	CheckedSessionArtifactSource,
+	CheckedSessionArtifactUpdate,
 	SavedSessionArtifact,
 	SavedSessionFile,
 } from "./Workspace/SessionArtifactTool.ts"
@@ -71,6 +74,14 @@ class SaveRetry extends Data.TaggedError("SaveRetry") {}
 
 const retry = () => Effect.fail(new SaveRetry())
 
+const SAVE_RETRIES = {
+	while: Predicate.isTagged("SaveRetry"),
+	times: MAX_ATTEMPTS - 1,
+	schedule: Schedule.spaced(RETRY_PAUSE),
+}
+
+const unfinished = () => Effect.succeed(refused("Saving the artifact did not finish. Try again."))
+
 const utf8Encoder = new TextEncoder()
 const isArtifactPath = Schema.is(ArtifactPath)
 const isArtifactName = Schema.is(ArtifactName)
@@ -79,6 +90,8 @@ const isSessionId = Schema.is(SessionId)
 const isFileId = Schema.is(FileId)
 const isFileSave = Schema.is(SessionArtifactToolCalls.sessionFileSave.args)
 const isArtifactSave = Schema.is(SessionArtifactToolCalls.sessionArtifactSave.args)
+const isArtifactUpdateCheck = Schema.is(SessionArtifactToolCalls.sessionArtifactUpdateCheck.args)
+const isArtifactUpdate = Schema.is(SessionArtifactToolCalls.sessionArtifactUpdate.args)
 const isArtifactSourceCheck = Schema.is(SessionArtifactToolCalls.sessionArtifactSourceCheck.args)
 
 const refused = (message: string) => ({ ok: false as const, message })
@@ -175,7 +188,254 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			return { id, version: source.version, manifest: yield* loadManifest(id, source.manifest) }
 		})
 
+	const ownFiles = (
+		sessionId: string,
+		workspaceId: WorkspaceId,
+		entries: ReadonlyArray<{ readonly path: string; readonly file_id: string }>,
+	) =>
+		Effect.gen(function* () {
+			if (!entries.every((entry) => isArtifactPath(entry.path) && isFileId(entry.file_id))) {
+				return yield* reject(400, "The artifact contains an invalid file entry.")
+			}
+			const wanted = entries.map((entry) => ({
+				path: entry.path,
+				file_id: FileId.make(entry.file_id),
+			}))
+			// This owner read establishes provenance and liveness together. The copy still checks the bytes.
+			const states = yield* loadFiles(
+				wanted.map(({ file_id }) => file_id),
+				workspaceId,
+			)
+			const foreign = wanted.find(({ path, file_id }) => {
+				const file = states.get(file_id)
+				return (
+					file === null ||
+					file === undefined ||
+					file.origin_session_id !== sessionId ||
+					file.origin_path !== path
+				)
+			})
+			if (foreign !== undefined) {
+				return yield* reject(400, `${foreign.path} is not a file this session saved.`)
+			}
+			return yield* resolveFiles(wanted, states, workspaceId)
+		})
+
+	const announce = (
+		eventType: "artifact.created" | "artifact.version_added",
+		artifact: TenantArtifactRecord,
+		at: number,
+		sessionId: SessionId,
+	) =>
+		Effect.gen(function* () {
+			const workspaceId = WorkspaceId.make(artifact.workspace_id)
+			const eventId = `evt_artifact_${artifact.id}_${artifact.version}`
+			yield* tenants
+				.forTenant(workspaceId)
+				.recordListingRows([artifactListingRow(artifact, LISTED)], [])
+			if (webhookEvents !== undefined) {
+				yield* webhookEvents
+					.publish({
+						event_id: eventId,
+						event_type: eventType,
+						resource_type: "artifact",
+						resource_id: artifact.id,
+						workspace_id: workspaceId,
+						occurred_at: at,
+					})
+					.pipe(Effect.ignore)
+			}
+			if (automationExecutor !== undefined) {
+				yield* automationExecutor.dispatchPlatformEvent({
+					workspaceId,
+					eventId,
+					eventType,
+					resourceId: artifact.id,
+					resourceType: "artifact",
+					occurredAt: at,
+					originSessionId: sessionId,
+				})
+			}
+		})
+
+	const mergedUpdate = <
+		File extends { readonly path: string; readonly sha256: string; readonly size: number },
+	>(
+		sessionId: string,
+		workspaceId: WorkspaceId,
+		saveTo: string,
+		files: ReadonlyArray<File>,
+		remove: ReadonlyArray<string>,
+	) =>
+		Effect.gen(function* () {
+			const mount = artifactsOf(yield* resourcesOf(sessionId)).find(
+				(artifact) => artifact.mount_path === saveTo,
+			)
+			if (mount === undefined) {
+				return yield* reject(
+					400,
+					`${saveTo} is not an artifact attached to this session. save_to takes the mount path of one, such as ${ARTIFACT_MOUNT_ROOT}/notes.`,
+				)
+			}
+			if (mount.access !== "read_write") {
+				return yield* reject(
+					403,
+					`${saveTo} is mounted read-only. Save the files as an artifact of this session with name instead.`,
+				)
+			}
+			const id = ArtifactId.make(mount.artifact_id)
+			const current = yield* requireActive(id, workspaceId)
+			const base = yield* loadManifest(id, mount.manifest)
+			const newest =
+				current.manifest === mount.manifest ? base : yield* loadManifest(id, current.manifest)
+			const merged = mergeArtifactChanges(base.files, newest.files, { files, remove })
+			if (merged.conflicts.length > 0) {
+				return yield* reject(
+					409,
+					`Nothing was saved. The artifact is now at version ${current.version}, and these files changed there after version ${mount.version}, which this session started from: ${merged.conflicts.join(", ")}. Move them out of the directory and out of remove, then save again. That mounts the newest files at ${saveTo}, where you can read the other changes and add yours.`,
+				)
+			}
+			const all = [...merged.kept, ...merged.changed]
+			if (all.length === 0 || all.length > MAX_TOOL_ARTIFACT_FILES) {
+				return yield* reject(400, ARTIFACT_FILE_COUNT)
+			}
+			const nested = fileUnderAnother(new Set(all.map(({ path }) => path)))
+			if (nested !== undefined) {
+				return yield* reject(400, nested)
+			}
+			if (
+				exceedsToolSizeLimits(
+					all,
+					all.reduce((total, { size }) => total + size, 0),
+				)
+			) {
+				return yield* reject(400, ARTIFACT_SIZE_LIMITS)
+			}
+			return { mount, id, current, files: all, changed: merged.changed }
+		})
+
+	const moveMount = (
+		sessionId: string,
+		mountId: string,
+		to: { readonly version: number; readonly manifest: string },
+	) =>
+		Effect.gen(function* () {
+			const resources = yield* resourcesOf(sessionId)
+			yield* sessions.forSession(sessionId).patchDetails({
+				resources_json: JSON.stringify(
+					resources.map((resource) =>
+						resource.id === mountId ? { ...resource, ...to } : resource,
+					),
+				),
+			})
+		})
+
 	return {
+		sessionArtifactUpdateCheck: (
+			...args: typeof SessionArtifactToolCalls.sessionArtifactUpdateCheck.args.Type
+		): Effect.Effect<CheckedSessionArtifactUpdate> =>
+			explained(
+				"Checking the mounted artifact",
+				args[0],
+				Effect.gen(function* () {
+					const [sessionId, turn, saveTo, files, remove] = args
+					if (
+						!isArtifactUpdateCheck(args) ||
+						!isSessionId(sessionId) ||
+						!files.every(({ path }) => isArtifactPath(path)) ||
+						!remove.every(isArtifactPath)
+					) {
+						return refused("Invalid session artifact update check.")
+					}
+					const ended = yield* stopped(sessionId, turn)
+					if (ended !== undefined) {
+						return ended
+					}
+					const { changed } = yield* mergedUpdate(
+						sessionId,
+						yield* workspaceOf(sessionId),
+						saveTo,
+						files,
+						remove,
+					)
+					return { ok: true as const, changed: changed.map(({ path }) => path) }
+				}),
+			),
+
+		sessionArtifactUpdate: (
+			...args: typeof SessionArtifactToolCalls.sessionArtifactUpdate.args.Type
+		): Effect.Effect<SavedSessionArtifact> =>
+			explained(
+				"Saving the artifact",
+				args[0],
+				Effect.gen(function* () {
+					const [sessionId, turn, saveTo, entries, remove] = args
+					if (!isArtifactUpdate(args) || !isSessionId(sessionId) || !remove.every(isArtifactPath)) {
+						return refused("Invalid session artifact update.")
+					}
+					const workspaceId = yield* workspaceOf(sessionId)
+					const own = yield* ownFiles(sessionId, workspaceId, entries)
+					const files = own.files.flatMap((file) =>
+						"sha256" in file && file.size !== undefined ? [{ ...file, size: file.size }] : [],
+					)
+					const attempt = Effect.gen(function* () {
+						const before = yield* stopped(sessionId, turn)
+						if (before !== undefined) {
+							return before
+						}
+						// Each try merges again, so a version another session adds in between is kept.
+						const merged = yield* mergedUpdate(sessionId, workspaceId, saveTo, files, remove)
+						const { mount, id, current } = merged
+						const built = yield* build(merged.files)
+						const saved = (version: number, changed: boolean) =>
+							Effect.as(
+								moveMount(sessionId, mount.id, { version, manifest: built.manifest_hash }),
+								{
+									ok: true as const,
+									artifact_id: id,
+									version,
+									file_count: built.file_count,
+									changed,
+								},
+							)
+						if (built.manifest_hash === current.manifest) {
+							return yield* saved(current.version, false)
+						}
+						yield* copyIn(id, own, null)
+						yield* stage(id, built, null)
+						const ended = yield* stopped(sessionId, turn)
+						if (ended !== undefined) {
+							return ended
+						}
+						const added = yield* tenants.forTenant(workspaceId).addArtifactVersionV2({
+							id,
+							expected_version: current.version,
+							manifest: built.manifest_hash,
+							capabilities: "",
+							made_from: "",
+							version_request: "",
+							file_count: built.file_count,
+							total_bytes: built.total_bytes,
+						})
+						if (added.status !== "ok") {
+							return yield* retry()
+						}
+						yield* announce(
+							"artifact.version_added",
+							added.artifact,
+							added.artifact.updated_at,
+							sessionId,
+						)
+						return yield* saved(added.artifact.version, true)
+					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))
+
+					return yield* attempt.pipe(
+						Effect.retry(SAVE_RETRIES),
+						Effect.catchTag("SaveRetry", unfinished),
+					)
+				}),
+			),
+
 		sessionArtifactSourceCheck: (
 			...args: typeof SessionArtifactToolCalls.sessionArtifactSourceCheck.args.Type
 		): Effect.Effect<CheckedSessionArtifactSource> =>
@@ -315,38 +575,14 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					if (!isArtifactName(name)) {
 						return refused("The artifact needs a name of 1 to 256 characters.")
 					}
-					if (!entries.every((entry) => isArtifactPath(entry.path) && isFileId(entry.file_id))) {
-						return refused("The artifact contains an invalid file entry.")
-					}
 					const ended = yield* stopped(sessionId, turn)
 					if (ended !== undefined) {
 						return ended
 					}
 					const workspaceId = yield* workspaceOf(sessionId)
 					const tenant = tenants.forTenant(workspaceId)
-					const wanted = entries.map((entry) => ({
-						path: entry.path,
-						file_id: FileId.make(entry.file_id),
-					}))
-					// This owner read establishes provenance and liveness together. The copy still checks the bytes.
-					const states = yield* loadFiles(
-						wanted.map(({ file_id }) => file_id),
-						workspaceId,
-					)
-					const foreign = wanted.find(({ path, file_id }) => {
-						const file = states.get(file_id)
-						return (
-							file === null ||
-							file === undefined ||
-							file.origin_session_id !== sessionId ||
-							file.origin_path !== path
-						)
-					})
-					if (foreign !== undefined) {
-						return refused(`${foreign.path} is not a file this session saved.`)
-					}
 					const id = yield* sessionArtifactId(digest, sessionId, name)
-					const own = yield* resolveFiles(wanted, states, workspaceId)
+					const own = yield* ownFiles(sessionId, workspaceId, entries)
 					let resolved: ResolvedFiles = own
 					let made_from = ""
 					if (madeFrom !== "") {
@@ -402,30 +638,12 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							if (added.status !== "ok") {
 								return yield* retry()
 							}
-							yield* tenant.recordListingRows([artifactListingRow(added.artifact, LISTED)], [])
-							if (webhookEvents !== undefined) {
-								yield* webhookEvents
-									.publish({
-										event_id: `evt_artifact_${id}_${added.artifact.version}`,
-										event_type: "artifact.version_added",
-										resource_type: "artifact",
-										resource_id: id,
-										workspace_id: workspaceId,
-										occurred_at: added.artifact.updated_at,
-									})
-									.pipe(Effect.ignore)
-							}
-							if (automationExecutor !== undefined) {
-								yield* automationExecutor.dispatchPlatformEvent({
-									workspaceId,
-									eventId: `evt_artifact_${id}_${added.artifact.version}`,
-									eventType: "artifact.version_added",
-									resourceId: id,
-									resourceType: "artifact",
-									occurredAt: added.artifact.updated_at,
-									originSessionId: sessionId,
-								})
-							}
+							yield* announce(
+								"artifact.version_added",
+								added.artifact,
+								added.artifact.updated_at,
+								sessionId,
+							)
 							return saved(added.artifact.version, true)
 						}
 						let reservation = state?.open_reservation ?? 0
@@ -486,42 +704,18 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						if (created.status !== "ok") {
 							return yield* retry()
 						}
-						yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
-						if (webhookEvents !== undefined) {
-							yield* webhookEvents
-								.publish({
-									event_id: `evt_artifact_${id}_${created.artifact.version}`,
-									event_type: "artifact.created",
-									resource_type: "artifact",
-									resource_id: id,
-									workspace_id: workspaceId,
-									occurred_at: created.artifact.created_at,
-								})
-								.pipe(Effect.ignore)
-						}
-						if (automationExecutor !== undefined) {
-							yield* automationExecutor.dispatchPlatformEvent({
-								workspaceId,
-								eventId: `evt_artifact_${id}_${created.artifact.version}`,
-								eventType: "artifact.created",
-								resourceId: id,
-								resourceType: "artifact",
-								occurredAt: created.artifact.created_at,
-								originSessionId: sessionId,
-							})
-						}
+						yield* announce(
+							"artifact.created",
+							created.artifact,
+							created.artifact.created_at,
+							sessionId,
+						)
 						return saved(created.artifact.version, true)
 					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))
 
 					return yield* attempt.pipe(
-						Effect.retry({
-							while: Predicate.isTagged("SaveRetry"),
-							times: MAX_ATTEMPTS - 1,
-							schedule: Schedule.spaced(RETRY_PAUSE),
-						}),
-						Effect.catchTag("SaveRetry", () =>
-							Effect.succeed(refused("Saving the artifact did not finish. Try again.")),
-						),
+						Effect.retry(SAVE_RETRIES),
+						Effect.catchTag("SaveRetry", unfinished),
 					)
 				}),
 			),

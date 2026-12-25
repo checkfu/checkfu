@@ -74,6 +74,7 @@ const withSessions = async (
 			World,
 			| "artifactFiles"
 			| "workspaceFiles"
+			| "workspaceBinaryFiles"
 			| "saveOutputs"
 			| "saveSessionArtifact"
 			| "sessionArtifactSaves"
@@ -95,6 +96,11 @@ const withSessions = async (
 				name: string,
 				directory: string,
 				madeFrom?: string,
+			) => Effect.Effect<string>
+			readonly saveTo: (
+				sessionId: string,
+				directory: string,
+				remove?: ReadonlyArray<string>,
 			) => Effect.Effect<string>
 		},
 	) => Effect.Effect<
@@ -153,6 +159,18 @@ const withSessions = async (
 					createSessionResponse,
 					createSession: started([]),
 					createSessionWith: started,
+					saveTo: (sessionId, directory, remove) =>
+						Effect.map(
+							Effect.promise(() =>
+								world.callSaveArtifact(sessionId, 1, {
+									directory,
+									save_to: FOLDER,
+									...(remove === undefined ? {} : { remove }),
+								}),
+							),
+							(result) =>
+								result.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
+						),
 					save: (sessionId, name, directory, madeFrom) =>
 						Effect.map(
 							Effect.promise(() =>
@@ -175,7 +193,17 @@ interface AttachedArtifact {
 	readonly artifact_id: string
 	readonly version?: number
 	readonly mount_path?: string
+	readonly access?: "read_only" | "read_write"
 }
+
+const FOLDER = "/mnt/artifacts/notes"
+
+const writable = (artifact_id: string) => ({
+	type: "artifact" as const,
+	artifact_id,
+	mount_path: "notes",
+	access: "read_write" as const,
+})
 
 it(
 	"keeps the originating automation on artifact creations and new versions",
@@ -1316,6 +1344,228 @@ describe("An artifact the agent saves", () => {
 							),
 						),
 					).toEqual(ended)
+				}),
+		))
+})
+
+describe("saving the next version of a mounted artifact", () => {
+	const createFolder = (
+		apiFetch: ApiFetch,
+		files: ReadonlyArray<{
+			readonly path: string
+			readonly content: string
+			readonly encoding?: "base64"
+		}>,
+	) =>
+		Effect.flatMap(
+			request(apiFetch, "POST", "/v1/artifacts", { name: "Notes", files }),
+			json<ArtifactBody>,
+		)
+	const readFolder = (apiFetch: ApiFetch, id: string) =>
+		Effect.map(
+			Effect.flatMap(request(apiFetch, "GET", `/v1/artifacts/${id}`), json<ArtifactBody>),
+			({ version, files }) => ({ version, files: files.map(({ path, size }) => [path, size]) }),
+		)
+
+	it("keeps a folder of any files from one session to the next", () =>
+		withSessions(
+			(
+				apiFetch,
+				{ createSessionWith, workspaceFiles, workspaceBinaryFiles, artifactFiles, saveTo },
+			) =>
+				Effect.gen(function* () {
+					const { id } = yield* createFolder(apiFetch, [
+						{ path: "logo.png", content: "iVBORw0KGgo=", encoding: "base64" },
+						{ path: "todo.md", content: "- first" },
+					])
+					const first = yield* createSessionWith([writable(id)])
+					workspaceFiles(first.id).set("/workspace/out/todo.md", "- second")
+					workspaceBinaryFiles(first.id).set(
+						"/workspace/out/photos/cat.bin",
+						new Uint8Array([0, 255, 128, 10]),
+					)
+					expect(yield* saveTo(first.id, "/workspace/out")).toBe(
+						`Saved ${FOLDER} as artifact ${id}, version 2, with 3 files. That version is now mounted at ${FOLDER}.`,
+					)
+					expect(yield* readFolder(apiFetch, id)).toEqual({
+						version: 2,
+						files: [
+							["logo.png", 8],
+							["photos/cat.bin", 4],
+							["todo.md", 8],
+						],
+					})
+					expect(
+						yield* Effect.promise(() => artifactFiles(first.id).read(`${FOLDER}/todo.md`)),
+					).toBe("- second")
+					expect(
+						yield* json<{ resources: ReadonlyArray<unknown> }>(
+							yield* request(apiFetch, "GET", `/v1/sessions/${first.id}`),
+						),
+					).toMatchObject({ resources: [{ artifact_id: id, version: 2, access: "read_write" }] })
+
+					const second = yield* createSessionWith([writable(id)])
+					expect(yield* Effect.promise(() => artifactFiles(second.id).list())).toEqual([
+						`${FOLDER}/logo.png`,
+						`${FOLDER}/photos/cat.bin`,
+						`${FOLDER}/todo.md`,
+					])
+					workspaceFiles(second.id).set("/workspace/out/todo.md", "- second")
+					expect(yield* saveTo(second.id, "/workspace/out")).toBe(
+						`${FOLDER} is unchanged: artifact ${id} is still at version 2, with 3 files. That version is now mounted at ${FOLDER}.`,
+					)
+					expect(yield* saveTo(second.id, "/workspace/out", ["logo.png"])).toContain("version 3")
+					expect((yield* readFolder(apiFetch, id)).files).toEqual([
+						["photos/cat.bin", 4],
+						["todo.md", 8],
+					])
+				}),
+		))
+
+	it("keeps both sessions' files, and names a file both changed without saving anything", () =>
+		withSessions((apiFetch, { createSessionWith, workspaceFiles, artifactFiles, saveTo }) =>
+			Effect.gen(function* () {
+				const { id } = yield* createFolder(apiFetch, [
+					{ path: "plan.md", content: "start" },
+					{ path: "todo.md", content: "- first" },
+				])
+				const mine = yield* createSessionWith([writable(id)])
+				const theirs = yield* createSessionWith([writable(id)])
+				workspaceFiles(theirs.id).set("/workspace/out/plan.md", "theirs")
+				workspaceFiles(theirs.id).set("/workspace/out/theirs.md", "new")
+				expect(yield* saveTo(theirs.id, "/workspace/out")).toContain("version 2")
+
+				const files = workspaceFiles(mine.id)
+				files.set("/workspace/out/plan.md", "mine")
+				files.set("/workspace/out/mine.md", "also new")
+				expect(yield* saveTo(mine.id, "/workspace/out")).toBe(
+					`Nothing was saved. The artifact is now at version 2, and these files changed there after version 1, which this session started from: plan.md. Move them out of the directory and out of remove, then save again. That mounts the newest files at ${FOLDER}, where you can read the other changes and add yours.`,
+				)
+				expect((yield* readFolder(apiFetch, id)).version).toBe(2)
+				const unsaved = yield* captureIds(mine.id, "Notes", "/workspace/out", "mine.md", "also new")
+				expect((yield* request(apiFetch, "GET", `/v1/files/${unsaved.file}`)).status).toBe(404)
+
+				files.delete("/workspace/out/plan.md")
+				expect(yield* saveTo(mine.id, "/workspace/out")).toContain("version 3")
+				expect(yield* Effect.promise(() => artifactFiles(mine.id).list())).toEqual([
+					`${FOLDER}/mine.md`,
+					`${FOLDER}/plan.md`,
+					`${FOLDER}/theirs.md`,
+					`${FOLDER}/todo.md`,
+				])
+				expect(yield* Effect.promise(() => artifactFiles(mine.id).read(`${FOLDER}/plan.md`))).toBe(
+					"theirs",
+				)
+				files.set("/workspace/out/plan.md", "theirs and mine")
+				expect(yield* saveTo(mine.id, "/workspace/out")).toContain("version 4")
+			}),
+		))
+
+	it("looks at the newest version again when one is added while the files are being stored", () =>
+		withSessions(
+			(apiFetch, { createSessionWith, workspaceFiles, artifactFiles, fileStore, saveTo }) =>
+				Effect.gen(function* () {
+					const { id } = yield* createFolder(apiFetch, [{ path: "todo.md", content: "- first" }])
+					const session = yield* createSessionWith([writable(id)])
+					const addedMeanwhile = (
+						version: number,
+						files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+					) =>
+						fileStore.setBeforeStore(
+							Effect.gen(function* () {
+								fileStore.setBeforeStore(Effect.void)
+								const added = yield* request(apiFetch, "POST", `/v1/artifacts/${id}/versions`, {
+									version,
+									files,
+								})
+								expect(added.status).toBeLessThan(300)
+							}),
+						)
+					addedMeanwhile(1, [
+						{ path: "todo.md", content: "- first" },
+						{ path: "api.md", content: "from the API" },
+					])
+					workspaceFiles(session.id).set("/workspace/out/todo.md", "- second")
+					expect(yield* saveTo(session.id, "/workspace/out")).toContain("version 3")
+					expect(yield* Effect.promise(() => artifactFiles(session.id).list())).toEqual([
+						`${FOLDER}/api.md`,
+						`${FOLDER}/todo.md`,
+					])
+
+					addedMeanwhile(3, [
+						{ path: "todo.md", content: "- from the API" },
+						{ path: "api.md", content: "from the API" },
+					])
+					workspaceFiles(session.id).set("/workspace/out/todo.md", "- third")
+					expect(yield* saveTo(session.id, "/workspace/out")).toContain(
+						"which this session started from: todo.md.",
+					)
+					expect((yield* readFolder(apiFetch, id)).version).toBe(4)
+				}),
+		))
+
+	it("saves only to a mount opened for it, by a caller who may save artifacts", () =>
+		withSessions(
+			(
+				apiFetch,
+				{
+					agentId,
+					environmentId,
+					createSessionResponse,
+					createSessionWith,
+					workspaceFiles,
+					saveTo,
+				},
+			) =>
+				Effect.gen(function* () {
+					const { id } = yield* createFolder(apiFetch, [{ path: "todo.md", content: "- first" }])
+					const reader = yield* createSessionWith([
+						{ type: "artifact", artifact_id: id, mount_path: "notes" },
+					])
+					workspaceFiles(reader.id).set("/workspace/out/todo.md", "- second")
+					expect(yield* saveTo(reader.id, "/workspace/out")).toBe(
+						`${FOLDER} is mounted read-only. Save the files as an artifact of this session with name instead.`,
+					)
+					expect((yield* readFolder(apiFetch, id)).version).toBe(1)
+
+					const pinned = yield* createSessionResponse([{ ...writable(id), version: 1 }])
+					expect(pinned.status).toBe(400)
+					expect(yield* Effect.promise(() => pinned.text())).toContain("Leave out version")
+
+					const writer = yield* createSessionWith([writable(id)])
+					const keyOf = (name: string, scopes: ReadonlyArray<string>) =>
+						Effect.map(
+							Effect.flatMap(
+								request(apiFetch, "POST", "/v1/api_keys", { name, scopes }),
+								json<{ readonly secret: string }>,
+							),
+							({ secret }) => ({ authorization: `Bearer ${secret}` }),
+						)
+					const scopes = ["sessions:write", "automations:write"]
+					const sessionsOnly = yield* keyOf("sessions only", scopes)
+					const savesToo = yield* keyOf("saves too", [...scopes, "artifacts:write"])
+					const automation = {
+						name: "Keep notes",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Keep notes." }] },
+						],
+						resources: [writable(id)],
+					}
+					const opened = { agent: agentId, environment_id: environmentId }
+					for (const [path, body] of [
+						["/v1/sessions", { ...opened, resources: [writable(id)] }],
+						[`/v1/sessions/${writer.id}/fork`, {}],
+						["/v1/automations", automation],
+					] as const) {
+						const send = (headers: Record<string, string>) =>
+							sendRequest(apiFetch, { method: "POST", path, headers, body })
+						const refused = yield* send(sessionsOnly)
+						expect(refused.status, path).toBe(403)
+						expect(yield* Effect.promise(() => refused.text())).toContain("artifacts:write")
+						expect((yield* send(savesToo)).status, path).not.toBe(403)
+					}
 				}),
 		))
 })
