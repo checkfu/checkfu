@@ -831,6 +831,12 @@ describe("a failed provider answer", () => {
 			error_type: "billing_error",
 			retryable: false,
 		})
+		expect(
+			answered(
+				429,
+				body(429, { type: "rate_limit_error", code: "insufficient_quota", message: "Limited." }),
+			),
+		).toMatchObject({ error_type: "billing_error", retryable: false })
 		for (const error of [
 			{ code: 429, message: QUOTA, status: "RESOURCE_EXHAUSTED" },
 			{ type: "tokens", code: "rate_limit_exceeded", message: `Limit reached. ${QUOTA}` },
