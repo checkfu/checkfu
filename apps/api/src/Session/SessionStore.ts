@@ -239,6 +239,16 @@ export const decodeSessionRunSummaryOutboxPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionRunSummaryOutboxPayload),
 )
 
+const EvalSettlementOutboxPayload = Schema.Struct({
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	evalRunId: Schema.String,
+})
+/** Decodes a stored settlement of an eval run's case. */
+export const decodeEvalSettlementOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(EvalSettlementOutboxPayload),
+)
+
 const ErrorTypeOf = Schema.fromJsonString(
 	Schema.Struct({ error: Schema.Struct({ type: Schema.String }) }),
 )
@@ -338,6 +348,7 @@ const OUTBOX_KINDS = [
 	"usage_settlement",
 	"time_usage",
 	"run_summary",
+	"eval_settlement",
 	"trace_export",
 ] as const
 // machine_usage rows were written before time_usage carried a meter; their payload decodes as machine time.
@@ -719,6 +730,7 @@ export interface SessionOutboxItem {
 		| "usage_settlement"
 		| "time_usage"
 		| "run_summary"
+		| "eval_settlement"
 		| "trace_export"
 		| "newer_release"
 	readonly payloadJson: string
@@ -3005,12 +3017,12 @@ FROM session_meta WHERE id=1`,
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	// Trace export is optional. Every other kind, including one from a newer release,
-	// requires acknowledgement before the only copy can be erased.
+	// Trace export is optional, and an eval settlement tried once only asks a busy grader again. Every
+	// other kind, including one from a newer release, requires acknowledgement before the only copy can be erased.
 	const blocksErasure = () =>
 		sqlOne(
 			sql,
-			"SELECT 1 FROM tenant_outbox WHERE kind != 'trace_export' OR attempts < ? LIMIT 1",
+			"SELECT 1 FROM tenant_outbox WHERE kind NOT IN ('trace_export', 'eval_settlement') OR attempts < CASE kind WHEN 'trace_export' THEN ? ELSE 1 END LIMIT 1",
 			TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE,
 		) !== undefined
 
@@ -4195,6 +4207,8 @@ FROM session_meta WHERE id=1`,
 		countPendingOutbox,
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
+		enqueueEvalSettlement: (settlement: typeof EvalSettlementOutboxPayload.Type, atMs: number) =>
+			enqueueOutbox("eval_settlement", settlement, atMs),
 		sampleTenantOutbox,
 		flushTenantOutbox,
 		blocksErasure,

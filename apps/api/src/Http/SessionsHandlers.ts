@@ -334,8 +334,6 @@ export const SseMaxConnectionDuration = Context.Reference<Duration.Input>(
 
 /** The most tool results a replay carries into its turn, as JSON. */
 const MAX_REPLAY_CALLS_BYTES = 1024 * 1024
-/** How long after its last case an eval run asks a busy grader again by itself. Later only a read asks. */
-const EVAL_GRADE_AGAIN_MS = 60 * 60 * 1000
 const historyDataBytes =
 	LIST_PAGE_BYTES - (JSON.stringify(listPage([], Number.MAX_SAFE_INTEGER)).length - 2)
 
@@ -3314,7 +3312,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const readEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
+		const gradeEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
 				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
@@ -3368,6 +3366,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const read: ReadonlyArray<{
 					readonly launch: EvalCaseLaunch
 					readonly settledAt: number | null
+					readonly unanswered: boolean
 					readonly result: EvalCaseResult
 				}> = yield* Effect.forEach(
 					launches,
@@ -3382,6 +3381,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const refused = (refusal: Extract<EvalCaseLaunch, { _tag: "Refused" }>) => ({
 								launch: refusal,
 								settledAt: null,
+								unanswered: false,
 								result: caseResult({
 									evalCase,
 									sessionId,
@@ -3430,6 +3430,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
 								settledAt: run.completed_at?.epochMilliseconds ?? null,
+								unanswered: judged?._tag === "Later",
 								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
 								result: caseResult({
 									evalCase,
@@ -3495,7 +3496,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...spendOf(result.session_id),
 				}))
 
-				return {
+				const run = {
 					type: "eval_run",
 					id: row.id,
 					eval_set_id: row.eval_set_id,
@@ -3509,20 +3510,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					created_at: DateTime.makeUnsafe(row.created_at),
 					completed_at: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
 				} satisfies EvalRunResource
+				return { run, unanswered: read.some((one) => one.unanswered) }
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
+		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
+			Effect.map(gradeEvalRun(workspaceId, id), ({ run }) => run)
 
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
-			const context = yield* Effect.context<Effect.Services<ReturnType<typeof readEvalRun>>>()
+			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
-				readEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
-					Effect.zipWith(
-						Clock.currentTimeMillis,
-						(run, now) => run.status === "running" && now - local.settledAt < EVAL_GRADE_AGAIN_MS,
-					),
-					// The outbox delivers a case that dies again, waiting longer each time.
-					Effect.flatMap((unanswered) =>
-						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
+				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+					// The outbox delivers a settlement that dies again, waiting longer each time.
+					Effect.flatMap(({ unanswered }) =>
+						unanswered && !local.lastTry
+							? Effect.die(new Error("A grader could not answer yet."))
+							: Effect.void,
 					),
 					Effect.provideContext(context),
 					Effect.ignore,

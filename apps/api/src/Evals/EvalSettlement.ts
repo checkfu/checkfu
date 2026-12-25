@@ -1,12 +1,22 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import type { SessionStore } from "../Session/SessionStore.ts"
+import { outboxBackoffMs } from "../Sqlite/Outbox.ts"
+
+/** How long a settled eval run asks a grader that cannot answer. Later only a read asks. */
+const ASK_AGAIN_MS = 60 * 60 * 1000
+
+/** Whether the outbox's next delivery of this settlement would come too late to ask again. */
+export const isLastEvalTry = (
+	item: { readonly queuedAt: number; readonly attempts: number },
+	now: number,
+): boolean => now + outboxBackoffMs(item.attempts + 1) - item.queuedAt >= ASK_AGAIN_MS
 
 export interface SettledCase {
 	readonly workspaceId: string
 	readonly evalRunId: string
 	readonly sessionId: string
-	readonly settledAt: number
+	readonly lastTry: boolean
 	readonly getRunForEvent: SessionStore["getRunForEvent"]
 }
 
