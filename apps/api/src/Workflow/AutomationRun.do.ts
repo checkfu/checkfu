@@ -40,6 +40,7 @@ import type {
 	RunWaitRecord,
 } from "./AutomationStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
+import { previousReleaseRunCalls } from "./PreviousRelease.ts"
 
 /** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
 export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
@@ -757,6 +758,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					patchDetails: controller.patchDetails,
 					eraseContents: controller.eraseContents,
 					eraseWithBranches: controller.eraseWithBranches,
+					...previousReleaseRunCalls(controller),
 				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
 			}).pipe(withObjectLogs(() => ({ automation_run_id: state.raw.id.name }))),
 	),

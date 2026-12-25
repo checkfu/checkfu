@@ -124,7 +124,7 @@ const sessionWithMemory = async (sessionId: string) => {
 			return refused
 		}
 		store.set(path, content)
-		return { ok: true, content_sha256: sha256(content) }
+		return { ok: true, content_sha256: sha256(content), receipt: null }
 	}
 	const harness = makeWorkspaceHarness(sessionId, {
 		sandboxes,
@@ -152,7 +152,7 @@ const sessionWithMemory = async (sessionId: string) => {
 			) => write(path, content, sha256(store.get(path) ?? "") === expected),
 			memoryRemove: async (_: string, __: string, path: string) => {
 				store.delete(path)
-				return { ok: true, content_sha256: "" }
+				return { ok: true, content_sha256: "", receipt: null }
 			},
 		},
 	})

@@ -85,7 +85,7 @@ import * as Struct from "effect/Struct"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
-import { unpinnedVersion } from "../Session/UnpinnedVersion.ts"
+import { openCounted, unpinnedVersion } from "../Session/UnpinnedVersion.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
@@ -1873,6 +1873,13 @@ const channelObject = Effect.gen(function* () {
 							: { connect_vault: connectVault }),
 					})
 					.pipe(
+						(open) =>
+							openCounted(
+								tenant,
+								experimentId,
+								{ session_id: session, agent_version: version },
+								open,
+							),
 						Effect.as(session),
 						Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
 							Effect.as(

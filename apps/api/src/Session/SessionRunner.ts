@@ -265,9 +265,10 @@ export type SummaryRefusal =
 
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
+	/** `existed` when the session was there already: it keeps its settings, and nothing of `input` is applied. */
 	readonly openSession: (
 		input: OpenSessionInput,
-	) => Effect.Effect<SessionViewSnapshot, WorkspaceModelUnset>
+	) => Effect.Effect<SessionViewSnapshot & { readonly existed: boolean }, WorkspaceModelUnset>
 	readonly getSession: (
 		sessionId: string,
 		workspaceId?: WorkspaceId,
@@ -869,7 +870,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			sessionWebhookEvent(
 				workspaceId,
 				sessionId,
-				{ seq: row.seq, occurred_at: row.createdAt },
+				{ seq: row.seq, occurred_at: row.createdAt, turn: row.turn },
 				eventType,
 			),
 		)
@@ -1977,8 +1978,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return true
 		})
 
-	const openSession: SessionRunnerService["openSession"] = (given) =>
-		Effect.gen(function* () {
+	const openSession: SessionRunnerService["openSession"] = Effect.fnUntraced(function* (given) {
+		/** Names this call to the object, which undoes only the session this call opened. */
+		const opener = yield* nextUuid()
+		return yield* Effect.gen(function* () {
 			const inherited =
 				given.model_spend_limit_micro_usd ?? given.agent_default_model_spend_limit_micro_usd
 			const input: OpenSessionInput =
@@ -1995,36 +1998,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: input.automation_run !== undefined
 						? yield* resolveAutomationUnattended(input.automation_run)
 						: undefined
-			yield* stub.init({
-				sessionId: input.session_id,
-				tenantId: input.workspace_id,
-				agentId: input.agent_id,
-				agentVersion: input.agent_version,
-				environmentId: input.environment_id,
-				harness: input.harness,
-				model: isWorkspaceModelAlias(input.model)
-					? (workspaceModel?.id ?? input.model)
-					: input.model,
-				...(input.lineage_id === undefined ? {} : { lineageId: input.lineage_id }),
-				...(input.ref_name === undefined ? {} : { refName: input.ref_name }),
-				...(input.parent_session_id === undefined
-					? {}
-					: { parentSessionId: input.parent_session_id }),
-				...(input.model_spend_limit_micro_usd === undefined
-					? {}
-					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
-				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
-				opening: true,
-				...(input.ends === undefined ? {} : { ends: input.ends }),
-			})
 			const fork = input.inherited === undefined ? undefined : input.idempotency
-			if (input.idempotency !== undefined && fork === undefined) {
-				yield* stub.claimIdempotency({
-					key_hash: input.idempotency.key_hash,
-					fingerprint: input.idempotency.fingerprint,
-					result_json: input.idempotency.result_json ?? "{}",
-				})
-			}
 			const ext: SessionExtendedContext = {
 				...DEFAULT_EXTENDED_CONTEXT,
 				...(input.model_spend_limit_micro_usd !== undefined &&
@@ -2066,17 +2040,42 @@ export const makeSessionRunner = Effect.gen(function* () {
 									}),
 						}),
 			}
-			yield* stub.patchDetails({
-				title: input.title,
-				metadata_json: input.metadata_json,
-				overrides_json: input.overrides_json ?? "{}",
-				resources_json: JSON.stringify(input.resources),
-				system_context_json: JSON.stringify(ext),
-				runtime_json: input.runtime === undefined ? null : JSON.stringify(input.runtime),
-				model_spend_limit_json:
-					input.model_spend_limit_micro_usd === undefined
-						? null
-						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
+			const { opened } = yield* stub.init({
+				sessionId: input.session_id,
+				tenantId: input.workspace_id,
+				agentId: input.agent_id,
+				agentVersion: input.agent_version,
+				environmentId: input.environment_id,
+				harness: input.harness,
+				model: isWorkspaceModelAlias(input.model)
+					? (workspaceModel?.id ?? input.model)
+					: input.model,
+				...(input.lineage_id === undefined ? {} : { lineageId: input.lineage_id }),
+				...(input.ref_name === undefined ? {} : { refName: input.ref_name }),
+				...(input.parent_session_id === undefined
+					? {}
+					: { parentSessionId: input.parent_session_id }),
+				...(input.model_spend_limit_micro_usd === undefined
+					? {}
+					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
+				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
+				opening: opener,
+				...(input.ends === undefined ? {} : { ends: input.ends }),
+				...(input.idempotency === undefined || fork !== undefined
+					? {}
+					: { idempotency: input.idempotency }),
+				details: {
+					title: input.title,
+					metadata_json: input.metadata_json,
+					overrides_json: input.overrides_json ?? "{}",
+					resources_json: JSON.stringify(input.resources),
+					system_context_json: JSON.stringify(ext),
+					runtime_json: input.runtime === undefined ? null : JSON.stringify(input.runtime),
+					model_spend_limit_json:
+						input.model_spend_limit_micro_usd === undefined
+							? null
+							: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
+				},
 			})
 			if (input.inherited === undefined) {
 				yield* lifecycleBoundary("create.publish", input.session_id)
@@ -2095,10 +2094,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (snapshot === null) {
 				return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 			}
-			return snapshot
+			return { ...snapshot, existed: !opened }
 		}).pipe(
-			Effect.onError(() => Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen())),
+			Effect.onError(() =>
+				Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen(opener)),
+			),
 		)
+	})
 
 	const sendInitialMessages: SessionRunnerService["sendInitialMessages"] = (input) =>
 		Effect.gen(function* () {
@@ -3749,7 +3751,10 @@ export const makeSessionRunnerRemote = (
 		Effect.flatMap(sessions.forSession(input.session_id).runnerOpenSession(input), (opened) =>
 			"refused" in opened
 				? Effect.fail(new WorkspaceModelUnset({ message: opened.refused }))
-				: Effect.succeed(buildSessionViewSnapshot(opened.meta, opened.state, opened.details)),
+				: Effect.succeed({
+						...buildSessionViewSnapshot(opened.meta, opened.state, opened.details),
+						existed: opened.existed === true,
+					}),
 		)
 
 	return {

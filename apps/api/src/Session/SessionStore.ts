@@ -324,6 +324,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 			sessionId: Schema.String,
 			seq: Schema.Int,
 			occurred_at: Schema.Int,
+			turn: Schema.optionalKey(Schema.Int),
 		}),
 	),
 )
@@ -559,6 +560,8 @@ export type ScheduleUserMessageResult =
 	| { readonly status: "duplicate"; readonly turn: number }
 	/** An event of another type has the ID. */
 	| { readonly status: "conflict" }
+	/** The message with the ID waited too long for a running slot. */
+	| { readonly status: "dropped" }
 	| { readonly status: "full"; readonly count: number }
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
@@ -1240,27 +1243,37 @@ export const makeSessionStore = (
 			identity.fingerprint,
 		) !== undefined
 
+	/**
+	 * Writes a session with its details in one step. A session that is there keeps its own, except a
+	 * fork, which has none until its events are in. `opened` is true for the call that wrote them.
+	 */
 	const initSession = (
-		input: Parameters<typeof initialize>[0] & { readonly forkIdentity?: ForkIdentity },
-	): InitSessionResult => {
-		const identity = input.forkIdentity
-		if (identity === undefined) {
-			return initialize(input)
-		}
-		return sql.transaction(() => {
-			if (readMetaAndState() !== null) {
-				return initialize(input)
+		input: Parameters<typeof initialize>[0] & {
+			readonly forkIdentity?: ForkIdentity
+			readonly idempotency?: ForkIdentity
+			readonly details?: Partial<SessionDetailsRecord>
+		},
+	): InitSessionResult & { readonly opened: boolean } =>
+		sql.transaction(() => {
+			const { fresh, ...result } = initialize(input)
+			const identity = input.forkIdentity ?? input.idempotency
+			if (fresh && identity !== undefined) {
+				sql.exec(
+					"INSERT INTO session_idempotency (key_hash,fingerprint,result_json,created_at) VALUES (?,?,'{}',?)",
+					identity.key_hash,
+					identity.fingerprint,
+					result.meta.createdAt,
+				)
 			}
-			const result = initialize(input)
-			sql.exec(
-				"INSERT INTO session_idempotency (key_hash,fingerprint,result_json,created_at) VALUES (?,?,'{}',?)",
-				identity.key_hash,
-				identity.fingerprint,
-				result.meta.createdAt,
-			)
-			return result
+			const opened =
+				input.details !== undefined &&
+				runtimeStore.getDetails().system_context_json ===
+					DEFAULT_SESSION_DETAILS.system_context_json
+			if (opened) {
+				runtimeStore.patchDetails(input.details)
+			}
+			return { ...result, opened }
 		})
-	}
 
 	const initialize = (input: {
 		readonly sessionId: string
@@ -1277,7 +1290,7 @@ export const makeSessionStore = (
 		readonly limitMicroUsd?: number
 		/** The workspace commit the session's machine starts from, when it begins from another's save. */
 		readonly headCommitId?: string
-	}): InitSessionResult => {
+	}): InitSessionResult & { readonly fresh: boolean } => {
 		const ended = sqlOne(
 			sql,
 			"SELECT EXISTS (SELECT 1 FROM session_deletion WHERE id = 1) AS deleting, EXISTS (SELECT 1 FROM session_tombstone WHERE id = 1) AS retired",
@@ -1321,9 +1334,10 @@ export const makeSessionStore = (
 			if (existing === null) {
 				throw new Error("SessionDO has not been initialized")
 			}
-			return existing
+			return { ...existing, fresh: false }
 		}
 		return {
+			fresh: true,
 			meta: {
 				sessionId: input.sessionId,
 				tenantId: input.tenantId,
@@ -1747,13 +1761,16 @@ export const makeSessionStore = (
 			const known =
 				sqlOne(
 					sql,
-					"SELECT 'user.message' AS type FROM scheduled_inputs WHERE input_id = ?",
+					"SELECT 'user.message' AS type, NULL AS turn FROM scheduled_inputs WHERE input_id = ?",
 					input.inputId,
-				) ?? sqlOne(sql, "SELECT type FROM events WHERE event_id = ?", input.inputId)
+				) ?? sqlOne(sql, "SELECT type, turn FROM events WHERE event_id = ?", input.inputId)
 			if (known !== undefined) {
-				return rowString(known, "type") === "user.message"
-					? { status: "duplicate" as const, turn }
-					: { status: "conflict" as const }
+				if (rowString(known, "type") !== "user.message") {
+					return { status: "conflict" as const }
+				}
+				return rowNullableNumber(known, "turn") === 0
+					? { status: "dropped" as const }
+					: { status: "duplicate" as const, turn }
 			}
 			const counted = sqlOne(sql, "SELECT count(*) AS n FROM scheduled_inputs")
 			const count = counted === undefined ? 0 : rowNumber(counted, "n")
@@ -4161,6 +4178,7 @@ FROM session_meta WHERE id=1`,
 			workspaceId: meta.tenantId,
 			seq: settled.seq,
 			occurred_at: settled.createdAt,
+			turn,
 		}
 		return {
 			events,
