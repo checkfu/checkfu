@@ -419,7 +419,7 @@ it(
 					call(
 						"POST",
 						"/v1/inbound_channels",
-						{ ...gone.target, signing_secret: "late-secret" },
+						{ ...gone.target, signing_secret: "late-signing-secret" },
 						gone.workspace,
 					),
 				)
@@ -428,7 +428,7 @@ it(
 				go.resolve()
 				expect((yield* Fiber.join(pending)).status).toBe(404)
 				for (const name of host.names()) {
-					expect(yield* host.held(name), name).not.toContain("late-secret")
+					expect(yield* host.held(name), name).not.toContain("late-signing-secret")
 				}
 			}),
 		),
