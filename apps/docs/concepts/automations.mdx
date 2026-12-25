@@ -443,11 +443,11 @@ A manual run works while the Automation is paused and leaves its schedule as con
 
 ### Platform events
 
-Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes. Each entry names one event, and an event appears at most once:
+Set `platform_triggers` in the automation definition to run when a session idles, terminates or saves its files, an automation run finishes, or an artifact, memory store, or file changes. Each entry names one event, and an event appears at most once:
 
 | Resource       | Events                                                                                                    |
 | :------------- | :-------------------------------------------------------------------------------------------------------- |
-| Session        | `session.status_idled`, `session.status_terminated`                                                       |
+| Session        | `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`                           |
 | Automation run | `automation_run.succeeded`, `automation_run.failed`, `automation_run.skipped`, `automation_run.cancelled` |
 | Artifact       | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                          |
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
@@ -462,6 +462,30 @@ platform_triggers:
 ```
 
 The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
+
+`file.created` starts one run for each saved file, up to 500 for one turn. `session.outputs_recorded` starts one run for each turn that saved a new or changed file, after all of them are saved. That run reads them from its delivery:
+
+```yaml
+platform_triggers:
+  - event: session.outputs_recorded
+start: read_files
+nodes:
+  read_files:
+    type: each
+    items: "{{trigger.body.files}}"
+    do:
+      type: file
+      action: read
+      file_id: "{{trigger.item.id}}"
+    then:
+      out: done
+      error: null
+  done:
+    type: end
+    result: "Read {{trigger.body.file_count}} files of turn {{trigger.body.turn}}."
+```
+
+`trigger.body.files` lists each file's `id` and `path`. It holds at most 50 files, as many as an `each` step takes, and fewer when their paths are very long. `trigger.body.file_count` counts all of them, and `trigger.body.files_truncated` is `true` when the list leaves some out. To read the rest, call [`GET /v1/sessions/{session_id}/outputs`](/concepts/files#files-from-session-outputs) with the Session ID from `trigger.body.resource.id`. Files whose `origin.turn` is the turn are the ones it saved.
 
 Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
 
