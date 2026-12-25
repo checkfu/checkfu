@@ -212,27 +212,41 @@ export const reconcileRevision = (
 		return true
 	})
 
+/**
+ * Gives back the references of a create that wrote no Automation. The permit makes this wait for a
+ * create in progress; once an Automation is written, the answer is false and its references stay.
+ */
+export const releaseUnsavedClaim = (
+	store: AutomationStore,
+	tenants: TenantClientService | undefined,
+	{ automation_id, workspace_id }: typeof Creating.Type,
+) =>
+	store.serializeRevision(
+		Effect.gen(function* () {
+			if (store.getConfig() !== null) {
+				return false
+			}
+			if (!tenants) {
+				return yield* Effect.die(new Error("Missing TenantClient"))
+			}
+			yield* tenants.forTenant(workspace_id).clearAutomationResourceRefs(automation_id)
+			return true
+		}),
+	)
+
 /** Settles a cut create or publication. A create that wrote no Automation gives its references back. */
 export const repairRevision = (
 	store: AutomationStore,
 	tenants: TenantClientService | undefined,
 	job: AlarmJobRecord,
 ) =>
-	store.serializeRevision(
-		Effect.gen(function* () {
-			const creating = Option.getOrUndefined(decodeCreating(job.payloadJson))
-			if (creating === undefined || store.getConfig() !== null) {
-				yield* reconcileRevision(store, tenants)
-				return
-			}
-			if (!tenants) {
-				return yield* Effect.die(new Error("Missing TenantClient"))
-			}
-			yield* tenants
-				.forTenant(creating.workspace_id)
-				.clearAutomationResourceRefs(creating.automation_id)
-		}),
-	)
+	Effect.gen(function* () {
+		const creating = Option.getOrUndefined(decodeCreating(job.payloadJson))
+		if (creating !== undefined && (yield* releaseUnsavedClaim(store, tenants, creating))) {
+			return
+		}
+		yield* store.serializeRevision(reconcileRevision(store, tenants))
+	})
 
 /**
  * Claims the references of a new Automation, writes it and its alarms at once, then lists it. Its
