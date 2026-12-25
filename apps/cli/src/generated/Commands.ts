@@ -7182,6 +7182,14 @@ const evalRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -7221,11 +7229,16 @@ const evalRunsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. (accepts flags and/or JSON/YAML on stdin)",
+		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

@@ -9296,6 +9296,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateEvalRunBody,
 			success: EvalRunResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
@@ -9303,7 +9304,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",

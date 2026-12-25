@@ -22,6 +22,17 @@ export interface EvalSetRow {
 /** An eval set in a list, without its cases. */
 export type EvalSetSummaryRow = Omit<EvalSetRow, "body_json">
 
+/** An Idempotency-Key as stored: its hash, and the hash of the request it was first sent with. */
+export interface EvalRunKey {
+	readonly key_hash: string
+	readonly fingerprint: string
+}
+
+/** The run a key already started, null when it started none, or that the key belongs to another request. */
+export type EvalRunClaim =
+	| { readonly ok: true; readonly id: string | null }
+	| { readonly ok: false; readonly error: "idempotency_reused" }
+
 /** An eval run as stored: the session each case started in, and its graded results once every case settled. */
 export interface EvalRunRow {
 	readonly id: string
@@ -206,7 +217,21 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			options.limit,
 		).map(summaryOf)
 
-	const createEvalRun = (input: {
+	const claimedEvalRun = (key: EvalRunKey): EvalRunClaim => {
+		const claim = sqlOne(
+			sql,
+			"SELECT fingerprint, resource_id FROM idempotency_keys WHERE scope = 'eval_run.create' AND key_hash = ?",
+			key.key_hash,
+		)
+		if (claim === undefined) {
+			return { ok: true, id: null }
+		}
+		return rowString(claim, "fingerprint") === key.fingerprint
+			? { ok: true, id: rowString(claim, "resource_id") }
+			: { ok: false, error: "idempotency_reused" }
+	}
+
+	const insertEvalRun = (input: {
 		readonly created_at: number
 		readonly workspace_id: string
 		readonly id: string
@@ -216,8 +241,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		readonly agent_version: number
 		readonly system_override: string | null
 		readonly cases_json: string
-	}): EvalRunRow => {
-		const at = input.created_at
+	}) => {
 		sql.exec(
 			"INSERT INTO eval_runs (id, workspace_id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			input.id,
@@ -228,14 +252,36 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			input.agent_version,
 			input.system_override,
 			input.cases_json,
-			at,
+			input.created_at,
 		)
 		// The set can be deleted while the run's cases are being launched.
 		if (readEvalSet(input.workspace_id, input.eval_set_id) === null) {
 			stripEvalRuns(input.workspace_id, input.eval_set_id)
 		}
-		return { ...input, results_json: null, created_at: at, completed_at: null }
 	}
+
+	// Of two requests with one key, the second is told the first one's run and stores none.
+	const createEvalRun = (
+		input: Parameters<typeof insertEvalRun>[0],
+		key?: EvalRunKey,
+	): EvalRunClaim =>
+		sql.transaction(() => {
+			const claim = key === undefined ? undefined : claimedEvalRun(key)
+			if (claim !== undefined && (!claim.ok || claim.id !== null)) {
+				return claim
+			}
+			insertEvalRun(input)
+			if (key !== undefined) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('eval_run.create', ?, ?, ?, '{}', ?)",
+					key.key_hash,
+					key.fingerprint,
+					input.id,
+					input.created_at,
+				)
+			}
+			return { ok: true, id: input.id }
+		})
 
 	const getEvalRun = (
 		workspaceId: string,
@@ -359,6 +405,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		updateEvalSet,
 		deleteEvalSet,
 		listEvalSets,
+		claimedEvalRun,
 		createEvalRun,
 		getEvalRun,
 		listEvalRuns,
