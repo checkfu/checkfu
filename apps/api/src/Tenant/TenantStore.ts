@@ -2378,6 +2378,7 @@ export const runTenantAlarmJobs = async (
 			await options.announceExpired(file)
 		},
 		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
+			store.queueOverdueFiles(nowMs)
 			const report = store.countStorage(nowMs, options?.storageBatchLimit)
 			if (report.has_more) {
 				await scheduleStorageCount(alarms, nowMs + TENANT_RETENTION_CONTINUATION_DELAY_MS)

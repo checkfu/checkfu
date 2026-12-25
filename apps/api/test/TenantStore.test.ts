@@ -833,6 +833,40 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("deletes within a day of its end a file that the previous release stored after the update", async () => {
+		const { sql, close } = makeTestDoSql()
+		const start = Date.UTC(2026, 11, 21)
+		try {
+			applyMigrations(sql, TENANT_MIGRATIONS)
+			sql.exec(
+				"INSERT INTO files_v2 (id, workspace_id, status, filename, filename_search, content_type, size, sha256, created_at, updated_at, expires_in_seconds, expires_at) VALUES ('file_late', 'ws_1', 'ready', 'a', 'a', 'text/plain', 1, '', ?, ?, 3600, ?)",
+				start,
+				start,
+				start + 3_600_000,
+			)
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => undefined })
+			await armTenantStorageCount(sql, alarms, start)
+			const announced: Array<string> = []
+			for (const at of [start + 86_400_000, start + 86_460_000]) {
+				await runTenantAlarmJobs(
+					makeTenantStore(sql, () => at),
+					alarms,
+					at,
+					{
+						purge: async () => undefined,
+						announceExpired: async ({ id }) => {
+							announced.push(id)
+						},
+					},
+				)
+			}
+			expect(announced).toEqual(["file_late"])
+			expect(makeTenantStore(sql, () => start).getFile("file_late")?.status).toBe("deleted")
+		} finally {
+			close()
+		}
+	})
+
 	it("keeps byte cleanup through restart, owner failure and a lost confirmation", async () => {
 		const { sql, close } = makeTestDoSql()
 		let at = Date.UTC(2026, 11, 21)
