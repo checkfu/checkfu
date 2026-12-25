@@ -85,6 +85,8 @@ import {
 	MAX_SESSION_RUN_DIFF_FILES,
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
+	MAX_ACTIVITY_DAYS,
+	MAX_ACTIVITY_INPUT_LENGTH,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
 	MAX_CHANNEL_MESSAGE_FILES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
@@ -334,6 +336,8 @@ import {
 	DeletedWorkspace,
 	ListApiKeysResponse,
 	ListAuditResponse,
+	EvaluatedPermission,
+	PermissionSource,
 	ListBudgetsResponse,
 	ListUsageResponse,
 	ListWorkspacesResponse,
@@ -9297,6 +9301,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateEvalRunBody,
 			success: EvalRunResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
@@ -9304,7 +9309,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -14293,6 +14298,122 @@ const Audit = HttpApiGroup.make("audit")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** One tool call an agent made. */
+export const ActivityToolCall = Schema.Struct({
+	type: Schema.Literal("tool_call"),
+	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
+	created_at: Schema.DateTimeUtc.annotate({ description: "When the agent made the call." }),
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	session_id: SessionId,
+	run_id: Schema.String,
+	actor: Schema.NullOr(Schema.String).annotate({
+		description: "The person the run is for. Null when its opening message named no one.",
+	}),
+	name: Schema.String.annotate({ description: "The tool." }),
+	mcp_server_name: Schema.NullOr(Schema.String).annotate({
+		description: "The MCP server the tool belongs to. Null for a built-in or custom tool.",
+	}),
+	permission: Schema.NullOr(EvaluatedPermission).annotate({
+		description:
+			"allow: the call ran without asking. ask: it waited for a confirmation. Null when no permission was recorded for it.",
+	}),
+	permission_source: Schema.NullOr(PermissionSource),
+	approved: Schema.NullOr(Schema.Boolean).annotate({
+		description:
+			"The answer to a call that waited for a confirmation: true when it was allowed, false when it was denied. Null when no one answered.",
+	}),
+	approved_by: Schema.NullOr(Schema.String).annotate({
+		description: "The actor that answer named. Null when it named no one.",
+	}),
+	is_error: Schema.NullOr(Schema.Boolean).annotate({
+		description: "Whether the call's result was an error. Null when the call has no result.",
+	}),
+	input: Schema.optionalKey(
+		Schema.String.annotate({
+			description: `The call's input as JSON, cut to ${MAX_ACTIVITY_INPUT_LENGTH} characters. Present only with include=inputs.`,
+		}),
+	),
+}).annotate({ identifier: "ActivityToolCall" })
+/** Decoded tool call an agent made. */
+export type ActivityToolCall = typeof ActivityToolCall.Type
+
+/** Response of GET /v1/activity. */
+export const ListActivityResponse = Schema.Struct({
+	data: Schema.Array(ActivityToolCall),
+	unreadable_calls: NonNegativeInt.annotate({
+		description:
+			"How many calls this page leaves out because their stored event can no longer be read.",
+	}),
+	next_page: Schema.NullOr(Schema.String).annotate({
+		description:
+			"Token for the next page, or null when there are no more. A page can be empty and still have a next one.",
+	}),
+}).annotate({ identifier: "ListActivityResponse" })
+/** Decoded response of GET /v1/activity. */
+export type ListActivityResponse = typeof ListActivityResponse.Type
+
+const Activity = HttpApiGroup.make("activity")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/activity", {
+			query: {
+				from: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: `Calls of runs that finished at or after this RFC 3339 UTC time; ${MAX_ACTIVITY_DAYS} days before to when left out.`,
+						}),
+					),
+				),
+				to: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: `Calls of runs that finished before this RFC 3339 UTC time, at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
+						}),
+					),
+				),
+				agent_id: Schema.optionalKey(
+					AgentId.annotate({ description: "Only the calls of this agent." }),
+				),
+				session_id: Schema.optionalKey(
+					SessionId.annotate({ description: "Only the calls of this session." }),
+				),
+				actor: Schema.optionalKey(
+					Schema.String.annotate({
+						description: "Only the calls of runs for this person.",
+					}),
+				),
+				include: Schema.optionalKey(
+					Schema.Literal("inputs").annotate({
+						description:
+							"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(NextPage),
+			},
+			success: ListActivityResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List tool calls across sessions")
+			.annotate(
+				OpenApi.Description,
+				"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "activity",
+				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					groupDescription: "List what agents did across sessions",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+				"x-checkfu-endpoint": { group: "activity", endpoint: "list" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.annotate(OpenApi.Description, "List the tool calls agents made.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof CallerKeys
@@ -14309,6 +14430,7 @@ type CheckfuApiGroup =
 	| typeof Usage
 	| typeof Decisions
 	| typeof Audit
+	| typeof Activity
 	| typeof Agents
 	| typeof Models
 	| typeof CatalogEntries
@@ -14352,6 +14474,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Usage.annotateEndpoints(ApiAccess, apiKeys),
 		Decisions.annotateEndpoints(ApiAccess, apiKeys),
 		Audit.annotateEndpoints(ApiAccess, apiKeys),
+		Activity.annotateEndpoints(ApiAccess, apiKeys),
 		Agents.annotateEndpoints(ApiAccess, apiKeys),
 		Models.annotateEndpoints(ApiAccess, apiKeys),
 		CatalogEntries.annotateEndpoints(ApiAccess, apiKeys),

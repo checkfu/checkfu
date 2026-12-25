@@ -5,7 +5,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { CheckfuClient } from "../Client.ts"
 
-export type WaitingCall = Pick<ToolCall, "awaits" | "name" | "server" | "input">
+export type WaitingCall = Pick<ToolCall, "awaits" | "name" | "server" | "input" | "inputTruncated">
 
 /** A printed call, and whether all of its arguments were printed. */
 export interface ShownCall {
@@ -97,6 +97,11 @@ export const readTypedAnswer = (
 			return refuse(`${toolUseId} waits for /allow or /deny.`)
 		}
 		if (command === "allow") {
+			if (call.inputTruncated) {
+				return refuse(
+					`The log keeps only part of this call's arguments, so it cannot be allowed here. /show ${toolUseId} prints that part, and /deny ${toolUseId} refuses the call.`,
+				)
+			}
 			if (!whole) {
 				return refuse(
 					`Only the start of this call's arguments was shown. Read all of them with /show ${toolUseId}, then type /allow ${toolUseId}.`,

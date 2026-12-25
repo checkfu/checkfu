@@ -250,6 +250,7 @@ import {
 	rejectQueueFull,
 	rejectWorkspacePaused,
 	settled,
+	canonicalJsonDigest,
 	sha256Json,
 	toApiError,
 	rejectWorkspaceErasing,
@@ -1043,7 +1044,8 @@ const decodeTurnContext = Schema.decodeUnknownOption(TurnContext)
 
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
-const serializeStoredEventRow = (
+/** A stored event as the API answers it. */
+export const serializeStoredEventRow = (
 	sessionId: SessionId,
 	row: SessionEventRow,
 	completedAt?: DateTime.Utc | null,
@@ -3178,8 +3180,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const startEvalRun = (workspaceId: WorkspaceId, payload: CreateEvalRunBody) =>
+		const startEvalRun = (
+			workspaceId: WorkspaceId,
+			payload: CreateEvalRunBody,
+			idempotencyKey?: string,
+		) =>
 			Effect.gen(function* () {
+				const key =
+					idempotencyKey === undefined
+						? undefined
+						: {
+								key_hash: yield* sha256Json(digest, [
+									"eval-run-create-key",
+									workspaceId,
+									idempotencyKey,
+								]),
+								fingerprint: yield* canonicalJsonDigest(digest, payload),
+							}
+				if (key !== undefined) {
+					const claim = yield* tenants.forTenant(workspaceId).claimedEvalRun(key)
+					if (!claim.ok) {
+						return yield* reusedKey
+					}
+					if (claim.id !== null) {
+						return yield* readEvalRun(workspaceId, claim.id)
+					}
+				}
 				if (yield* tenants.workspacePaused(workspaceId)) {
 					return yield* rejectWorkspacePaused(workspaceId)
 				}
@@ -3224,18 +3250,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					},
 					{ concurrency: 4 },
 				)
-				yield* tenant.createEvalRun({
-					workspace_id: workspaceId,
-					id: runId,
-					created_at: createdAt,
-					eval_set_id: set.id,
-					eval_set_version: set.version,
-					agent_id: payload.agent_id,
-					agent_version: agentVersion,
-					system_override: payload.system ?? null,
-					cases_json: encodeEvalCaseLaunches(launches),
-				})
-				return yield* readEvalRun(workspaceId, runId)
+				const stored = yield* tenant.createEvalRun(
+					{
+						workspace_id: workspaceId,
+						id: runId,
+						created_at: createdAt,
+						eval_set_id: set.id,
+						eval_set_version: set.version,
+						agent_id: payload.agent_id,
+						agent_version: agentVersion,
+						system_override: payload.system ?? null,
+						cases_json: encodeEvalCaseLaunches(launches),
+					},
+					key,
+				)
+				// A tenant object still on v0.0.9 answers the stored row, which has an id and no ok.
+				if ("error" in stored) {
+					return yield* reusedKey
+				}
+				return yield* readEvalRun(workspaceId, stored.id ?? runId)
 			})
 
 		const suggestionSet = (workspaceId: WorkspaceId, id: string) =>
@@ -3319,7 +3352,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const readEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
+		const gradeEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
 				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
@@ -3373,6 +3406,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const read: ReadonlyArray<{
 					readonly launch: EvalCaseLaunch
 					readonly settledAt: number | null
+					readonly unanswered: boolean
 					readonly result: EvalCaseResult
 				}> = yield* Effect.forEach(
 					launches,
@@ -3387,6 +3421,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const refused = (refusal: Extract<EvalCaseLaunch, { _tag: "Refused" }>) => ({
 								launch: refusal,
 								settledAt: null,
+								unanswered: false,
 								result: caseResult({
 									evalCase,
 									sessionId,
@@ -3435,6 +3470,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
 								settledAt: run.completed_at?.epochMilliseconds ?? null,
+								unanswered: judged?._tag === "Later",
 								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
 								result: caseResult({
 									evalCase,
@@ -3500,7 +3536,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...spendOf(result.session_id),
 				}))
 
-				return {
+				const run = {
 					type: "eval_run",
 					id: row.id,
 					eval_set_id: row.eval_set_id,
@@ -3514,13 +3550,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					created_at: DateTime.makeUnsafe(row.created_at),
 					completed_at: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
 				} satisfies EvalRunResource
+				return { run, unanswered: read.some((one) => one.unanswered) }
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
+		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
+			Effect.map(gradeEvalRun(workspaceId, id), ({ run }) => run)
 
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
-			const context = yield* Effect.context<Effect.Services<ReturnType<typeof readEvalRun>>>()
+			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
-				readEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+					// The outbox delivers a settlement that dies again, waiting longer each time.
+					Effect.flatMap(({ unanswered }) =>
+						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
+					),
+					Effect.catchDefect((defect) =>
+						local.lastTry
+							? Effect.logWarning("Eval run left for a read to finish", defect)
+							: Effect.die(defect),
+					),
 					Effect.provideContext(context),
 					Effect.ignore,
 				),
@@ -5318,10 +5366,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return { id, type: "eval_set_deleted" as const }
 				}).pipe(handled),
 			)
-			.handle("createEvalRun", ({ payload }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) => startEvalRun(workspaceId, payload)).pipe(
-					handled,
-				),
+			.handle("createEvalRun", ({ headers, payload }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					startEvalRun(workspaceId, payload, headers["idempotency-key"]),
+				).pipe(handled),
 			)
 			.handle("suggestInstructions", ({ params, query }) =>
 				Effect.gen(function* () {
