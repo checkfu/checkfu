@@ -2470,7 +2470,11 @@ export const makeSessionObjectController = (
 						return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 					}
 					return snap
-				}),
+				}).pipe(
+					Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+						Effect.succeed({ refused: message }),
+					),
+				),
 			),
 		runnerSendInitialMessages: (input) =>
 			withInDoRunner((runner) => {

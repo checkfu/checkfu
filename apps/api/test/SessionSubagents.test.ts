@@ -19,6 +19,7 @@ import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import { readTurnTrace } from "../src/Session/TurnTrace.ts"
+import { WorkspaceModelUnset } from "../src/Workspaces/WorkspaceModels.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const PARENT = "sess_subagentparent"
@@ -39,6 +40,7 @@ const startSubagent = async (
 		readonly childSpent: number
 	},
 	parentDetails: Parameters<ReturnType<typeof makeSessionStore>["patchDetails"]>[0] = {},
+	refused?: WorkspaceModelUnset,
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -103,7 +105,7 @@ const startSubagent = async (
 							),
 						openSession: (input) => {
 							opened.push(input)
-							return Effect.succeed({}) as never
+							return refused === undefined ? (Effect.succeed({}) as never) : Effect.fail(refused)
 						},
 						sendUserMessage: (input) => {
 							sent.push(input)
@@ -246,6 +248,22 @@ describe("subagent_start", () => {
 			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
 		})
 		expect(unknown.opened).toEqual([])
+	})
+
+	it("answers why no session opened when a listed agent's version runs on a setting the workspace has not made", async () => {
+		const message =
+			'The agent runs on "workspace-fast", and this workspace has no default_fast_model.'
+		const { reply, sent } = await startSubagent(
+			[],
+			{ task: "Review the change.", agent: "reviewer" },
+			REVIEWER,
+			{},
+			undefined,
+			{},
+			new WorkspaceModelUnset({ message }),
+		)
+		expect(reply).toEqual({ is_error: true, text: message })
+		expect(sent).toEqual([])
 	})
 
 	it("refuses a new subagent while max_concurrent of them are running, and starts one when one is idle", async () => {

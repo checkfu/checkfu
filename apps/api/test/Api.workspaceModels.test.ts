@@ -4,6 +4,7 @@ import { SessionId } from "@checkfu/domain/Session"
 import { parseCustomProvidersManifest, resolveModelSpecifier } from "@checkfu/pi/providers"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
@@ -25,6 +26,8 @@ import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTes
 const WORKSPACE = "/v1/workspaces/ws_default"
 const idOf = (body: unknown) =>
 	Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(body).id
+const statusOf = (body: unknown) =>
+	Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }))(body).status
 const secretOf = (body: unknown) =>
 	Schema.decodeUnknownSync(Schema.Struct({ secret: Schema.String }))(body).secret
 
@@ -195,6 +198,78 @@ it(
 							]),
 						},
 					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"fails the run of an Automation whose Agent version runs on a setting the workspace no longer has, once and by name",
+	{ timeout: 30_000 },
+	async () => {
+		const asked: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model) => {
+				asked.push(model.id)
+				return makeAssistantReply(model, null, "Done.", 1, 1)
+			},
+			{ env: { CHECKFU_API_KEY: TEST_API_KEY, OPENAI_API_KEY: "sk-openai-test" } },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { call } = yield* makeCall
+					yield* call("POST", WORKSPACE, { default_model: { id: "gpt-6-luna" } })
+					const agent = idOf(
+						(yield* call("POST", "/v1/agents", { name: "A", model: WORKSPACE_DEFAULT_MODEL })).body,
+					)
+					const environment = idOf(
+						(yield* call("POST", "/v1/environments", { name: "Default" })).body,
+					)
+					const created = yield* call("POST", "/v1/automations", {
+						name: "Report",
+						agent: { type: "agent", id: agent, version: 1 },
+						environment_id: environment,
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
+						],
+						schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "Europe/London" },
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const automation = `/v1/automations/${idOf(created.body)}`
+					expect((yield* call("POST", `/v1/agents/${agent}`, { model: "gpt-6-luna" })).status).toBe(
+						200,
+					)
+					expect((yield* call("POST", WORKSPACE, { default_model: null })).status).toBe(200)
+
+					const run = idOf((yield* call("POST", `${automation}/run`)).body)
+					const ended = yield* call("GET", `/v1/automation_runs/${run}`).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("5 millis"),
+							times: 400,
+							until: ({ body }) => statusOf(body) === "failed",
+						}),
+					)
+					expect(ended.body).toMatchObject({
+						status: "failed",
+						session_id: null,
+						error: {
+							type: "resource_unavailable",
+							message: expect.stringContaining("this workspace has no default_model"),
+						},
+					})
+					expect((yield* call("GET", automation)).body).toMatchObject({
+						status: "paused",
+						pause_reason: "resource_unavailable",
+					})
+					expect((yield* call("GET", `${automation}/runs`)).body).toMatchObject({
+						data: [{ id: run }],
+					})
+					expect((yield* call("GET", "/v1/sessions")).body).toMatchObject({ data: [] })
+					expect(asked).toEqual([])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

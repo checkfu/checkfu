@@ -26,6 +26,7 @@ import {
 } from "../src/Session/SessionStore.ts"
 import type { SessionSpilloverR2Port } from "../src/Session/SessionStore.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import type { WorkspaceModelUnset } from "../src/Workspaces/WorkspaceModels.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { startKillSwitch } from "./helpers/KillSwitch.ts"
 import type { BoundaryTarget, KillSwitch } from "./helpers/KillSwitch.ts"
@@ -244,7 +245,7 @@ type World = ReturnType<typeof makeWorld>
 // The kill switch reaches the code under test through its own config, never through process.env:
 // the default provider reads the environment once per process, and other test files share it.
 let killConfig = ConfigProvider.fromEnv({ env: {} })
-const run = <A>(effect: Effect.Effect<A>) =>
+const run = <A, E>(effect: Effect.Effect<A, E>) =>
 	Effect.runPromise(effect.pipe(Effect.provideService(ConfigProvider.ConfigProvider, killConfig)))
 
 // A session mid-turn on its second runtime generation, with work committed to its repo branch and
@@ -340,7 +341,10 @@ interface Prepared {
 interface Operation {
 	readonly name: "archive" | "create" | "delete" | "fork"
 	readonly prepare: (world: World, process: Process, sessionId: SessionId) => Promise<Prepared>
-	readonly act: (process: Process, sessionId: SessionId) => Effect.Effect<unknown>
+	readonly act: (
+		process: Process,
+		sessionId: SessionId,
+	) => Effect.Effect<unknown, WorkspaceModelUnset>
 	// `killedAt` is the boundary the operation died at, or undefined for an uninterrupted run.
 	readonly assertConverged: (
 		world: World,

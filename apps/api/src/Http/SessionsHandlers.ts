@@ -76,7 +76,6 @@ import {
 	WorkspaceId,
 	TurnContext,
 	TurnCost,
-	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -91,9 +90,8 @@ import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import {
 	agentInSession,
-	unsetWorkspaceModelMessage,
-	workspaceModelFor,
 	workspaceModelOfSession,
+	workspaceModelToOpen,
 } from "../Workspaces/WorkspaceModels.ts"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
@@ -2055,12 +2053,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 
 		/** The workspace model a session of this agent takes; undefined when the agent names its own. */
 		const workspaceModelOf = ({ model }: AgentVersionSnapshot, workspaceId: WorkspaceId) =>
-			Effect.gen(function* () {
-				const named = yield* workspaceModelFor(tenants, workspaceId, model.id)
-				return named === undefined && isWorkspaceModelAlias(model.id)
-					? yield* reject(400, unsetWorkspaceModelMessage(model.id))
-					: named
-			})
+			workspaceModelToOpen(tenants, workspaceId, model.id).pipe(
+				Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
+			)
 
 		const existing = (id: SessionId) =>
 			Effect.gen(function* () {
@@ -3346,6 +3341,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 					})
 					.pipe(
+						Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
 						Effect.catchDefect((defect) =>
 							Predicate.isTagged(defect, "WorkspaceErasing")
 								? rejectWorkspaceErasing(workspaceId)
@@ -6322,6 +6318,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`at_seq ${payload.at_seq ?? ""} is past session ${source.id}'s last event, ${result.latest_seq}.`,
 						)
 					}
+					if (result.status === "workspace_model_unset") {
+						return yield* reject(400, result.message)
+					}
 					const forked = result.session
 					yield* publishSessionEvent(workspaceId, {
 						event_id: `evt_session_forked_${forked.id}`,
@@ -6401,6 +6400,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(forkAt === undefined ? {} : { agent: forkAt.agent }),
 						...forkedConfiguration(forkAt?.configuration),
 					})
+					if (result.status === "workspace_model_unset") {
+						return yield* reject(400, result.message)
+					}
 					if (result.status !== "ok") {
 						return yield* reject(409, `Session ${source.id} could not be forked for the replay.`)
 					}

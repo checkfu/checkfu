@@ -530,6 +530,11 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					const unset = yield* Effect.flip(
+						runner.openSession({ ...makeOpenSessionInput(sessionId), model: "workspace-fast" }),
+					)
+					expect(unset.message).toContain("no default_fast_model")
+					expect(yield* controller.getSnapshot()).toBeNull()
 					yield* runner.openSession({
 						...makeOpenSessionInput(sessionId),
 						ends: { archive_at: archiveAt, delete_at: deleteAt },
