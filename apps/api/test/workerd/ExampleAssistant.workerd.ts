@@ -146,7 +146,7 @@ it(
 				fetch: async (input, init) => {
 					const request = new Request(input, init)
 					const path = new URL(request.url).pathname
-					if (failLookup && path.startsWith("/v1/automation_runs/")) {
+					if (failLookup && path.endsWith("/runs")) {
 						return new Response(null, { status: 503 })
 					}
 					if (request.method === "POST" && path.endsWith("/messages")) {
@@ -186,28 +186,33 @@ it(
 			const session = await client.sessions.retrieve(conversations.data[0]?.session_id ?? "")
 			expect(session.turn).toBe(2)
 
-			// The check-in is scheduled for 8am in Ada's time zone; the journey starts that run now. A
-			// separate session mounting the same memory store reads what day one saved, and the result
-			// reaches Ada in her conversation.
-			const checkIn = await client.automations.retrieve(assistant.checkInOf("ada"))
-			expect(checkIn.schedule).toEqual({
-				type: "cron",
-				expression: "0 8 * * *",
-				timezone: "Europe/London",
+			// The check-in repeats at 8am in Ada's time zone and takes no Automation; the journey sends the
+			// message it holds now. A separate session mounting the same memory store reads what day one
+			// saved, and the result reaches Ada in her conversation.
+			const checkIn = assistant.checkInOf("ada")
+			const [held] = (await client.sessions.inputs.list(checkIn)).data
+			expect(held).toMatchObject({
+				repeat: { expression: "0 8 * * *", timezone: "Europe/London" },
 			})
-			const queued = await client.automations.run(checkIn.id)
-			await expect
-				.poll(async () => (await client.automationRuns.retrieve(queued.id)).status, {
-					timeout: 120_000,
+			expect(JSON.stringify(held?.content)).toContain("It is morning")
+			expect((await client.automations.list()).data).toEqual([])
+			const checkInNow = () =>
+				client.sessions.events.send(checkIn, {
+					events: [
+						{ type: "user.message", content: [{ type: "text", text: "It is morning. Check in." }] },
+					],
 				})
-				.toBe("succeeded")
-			expect((await client.automationRuns.retrieve(queued.id)).result).toBe(
-				"Good morning. How is Rex?",
-			)
+			const checkIns = () =>
+				Array.from(deliveries.values()).filter(({ body }) => body.includes(checkIn))
+			await checkInNow()
+			await expect.poll(() => checkIns().length, { timeout: 120_000 }).toBe(1)
+			expect((await client.sessions.runs.list(checkIn)).data).toMatchObject([
+				{ status: "completed", text: "Good morning. How is Rex?" },
+			])
 			await expect
 				.poll(() => requests, { timeout: 60_000 })
 				.toContainEqual({ target: WEBHOOK_URL, status: 200 })
-			const [first] = deliveries.values()
+			const [first] = checkIns()
 			if (first === undefined) {
 				throw new Error("No check-in delivery")
 			}
@@ -224,9 +229,9 @@ it(
 			await expect(assistant.receiveWebhook(first.body, invalid)).rejects.toThrow()
 			await said("Good morning. How is Rex?")
 			expect(sends).toBe(1)
-			await client.automations.run(checkIn.id)
-			await expect.poll(() => deliveries.size, { timeout: 120_000 }).toBe(2)
-			const second = Array.from(deliveries.values())[1]
+			await checkInNow()
+			await expect.poll(() => checkIns().length, { timeout: 120_000 }).toBe(2)
+			const [, second] = checkIns()
 			if (second === undefined) {
 				throw new Error("No second delivery")
 			}

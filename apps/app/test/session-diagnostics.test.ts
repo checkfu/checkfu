@@ -468,6 +468,61 @@ it("moves an idle session to another version of its agent, and shows what left i
 	})
 })
 
+it("reads the scheduled messages when asked, says when each is sent, and stops a repeating one", async () => {
+	const input = (id: string, text: string, scheduled_for: string | null, more = {}) => ({
+		type: "session_input",
+		id,
+		turn: null,
+		queued_at: at,
+		content: [{ type: "text", text }],
+		scheduled_for,
+		...more,
+	})
+	let held = [
+		input("evt_waiting", "Waits behind the turn.", null),
+		input("evt_once", "Remind me to stretch.", "2026-12-01T09:00:00.000Z"),
+		input("evt_daily", "Plan the day.", "2026-12-02T08:00:00.000Z", {
+			repeat: { expression: "0 8 * * *", timezone: "Europe/London" },
+		}),
+	]
+	let refusal: string | undefined = "Try again shortly."
+	const sent = stubApi(({ path, method }) => {
+		if (path.includes("/events")) {
+			return { body: { data: [], next_page: null } }
+		}
+		if (method !== "DELETE") {
+			return { body: { data: held, next_page: null } }
+		}
+		if (refusal !== undefined) {
+			const body = { type: "error", error: { type: "conflict_error", message: refusal } }
+			refusal = undefined
+			return { status: 409, body }
+		}
+		held = held.filter(({ id }) => id !== "evt_daily")
+		return { body: { type: "session_input_cancelled", id: "evt_daily" } }
+	})
+	await withDiagnostics({ session, canChange: true }, async (container) => {
+		const view = within(container)
+		expect(sent.some(({ path }) => path.includes("/inputs"))).toBe(false)
+		view.getByText("Scheduled messages").click()
+		const list = await view.findByRole("list", { name: "Scheduled messages" })
+		const rows = within(list).getAllByRole("listitem")
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringContaining("Remind me to stretch.Sent at "),
+			expect.stringContaining("Plan the day.Repeats at 0 8 * * * · Europe/London. Next at "),
+		])
+		const stop = { name: "Stop: Plan the day." }
+		view.getByRole("button", stop).click()
+		await view.findByText("Try again shortly.")
+		view.getByRole("button", stop).click()
+		await waitFor(() => expect(view.queryByText(/Plan the day/u)).toBeNull())
+		expect(view.getByText(/Remind me to stretch/u)).toBeDefined()
+		expect(sent.filter(({ method }) => method === "DELETE").map(({ path }) => path)).toEqual(
+			Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_daily`),
+		)
+	})
+})
+
 it("guides pinned Session model changes and keeps manual IDs and server validation", async () => {
 	const pinned: JsonSession = {
 		...session,

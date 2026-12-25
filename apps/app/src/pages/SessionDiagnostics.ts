@@ -34,6 +34,7 @@ import { toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
 import { SessionToolCall } from "./SessionToolCall.ts"
 import { SessionDeletion } from "./SessionDeletion.ts"
+import { SessionSchedule } from "./SessionSchedule.ts"
 import { SessionVersionMove } from "./SessionVersionMove.ts"
 
 const styles = stylex.create({
@@ -777,6 +778,7 @@ export const SessionDiagnostics = Html.component({
 									available: h.props.canChange,
 								},
 							}),
+							SessionSchedule(h, { props: { sessionId: session.id } }),
 						],
 				exportError === null ? null : Callout(h, "error", [exportError]),
 				SessionDeletion(h, { props: { sessionId: session.id, returnHref: h.props.returnHref } }),

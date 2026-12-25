@@ -27,12 +27,14 @@ export interface AssistantOptions {
 	/** This product's public HTTPS address for Checkfu's webhook deliveries. */
 	readonly webhookUrl: string
 	/** When each person's check-in runs. Defaults to 8am in their time zone. */
-	readonly checkIn?: (timezone: string) => CheckInSchedule
+	readonly checkIn?: (timezone: string) => CheckInTimes
 }
 
-export type CheckInSchedule =
-	| { readonly type: "cron"; readonly expression: string; readonly timezone: string }
-	| { readonly type: "once"; readonly at: string }
+/** Cron times, at most one an hour, in the person's time zone. */
+export interface CheckInTimes {
+	readonly expression: string
+	readonly timezone: string
+}
 
 export interface Message {
 	readonly user: string
@@ -46,17 +48,13 @@ interface User {
 	readonly memoryStoreId: string
 	readonly incomingSecret: string
 	readonly outgoingSecret: string
-	readonly checkInId: string
+	readonly checkInSessionId: string
 }
 
 const signingSecret = () =>
 	"whsec_" + btoa(String.fromCodePoint(...crypto.getRandomValues(new Uint8Array(32))))
 
-const dailyAt8 = (timezone: string): CheckInSchedule => ({
-	type: "cron",
-	expression: "0 8 * * *",
-	timezone,
-})
+const dailyAt8 = (timezone: string): CheckInTimes => ({ expression: "0 8 * * *", timezone })
 
 export const createAssistant = async (options: AssistantOptions) => {
 	const { client } = options
@@ -64,7 +62,7 @@ export const createAssistant = async (options: AssistantOptions) => {
 		client.agents.create({ name: "Personal assistant", model: options.model, system: SYSTEM }),
 		client.environments.create({ name: "Personal assistant machine" }),
 		client.vaults.create({ display_name: "Personal assistant replies" }),
-		client.webhooks.create({ url: options.webhookUrl, event_types: ["automation_run.succeeded"] }),
+		client.webhooks.create({ url: options.webhookUrl, event_types: ["session.status_idled"] }),
 	])
 	// Checkfu sends this token with each reply. Replies are also signed per person, which is what
 	// this product checks.
@@ -95,18 +93,22 @@ export const createAssistant = async (options: AssistantOptions) => {
 			resources: [{ type: "memory_store", memory_store_id: memory.id }],
 			options: channelBridgeOptions(options.replyUrl),
 		})
-		const checkIn = await client.automations.create({
-			name: `Morning check-in for ${id}`,
+		// The check-in repeats in a session of its own, which reads the notes and cannot change them. It
+		// takes no Automation, so the number of people is not bounded by the limit on live Automations.
+		const checkIn = await client.sessions.create({
+			title: `Morning check-in for ${id}`,
 			agent: agent.id,
 			environment_id: environment.id,
-			initial_events: [{ type: "user.message", content: [{ type: "text", text: CHECK_IN }] }],
 			resources: [{ type: "memory_store", memory_store_id: memory.id, access: "read_only" }],
-			schedule: (options.checkIn ?? dailyAt8)(timezone),
-			start: "write",
-			nodes: {
-				write: { type: "agent", then: { done: "done", needs_action: null, error: null } },
-				done: { type: "end", result: "{{nodes.write.output.text}}" },
-			},
+		})
+		await client.sessions.events.send(checkIn.id, {
+			events: [
+				{
+					type: "user.message",
+					content: [{ type: "text", text: CHECK_IN }],
+					repeat: (options.checkIn ?? dailyAt8)(timezone),
+				},
+			],
 		})
 		const user: User = {
 			id,
@@ -115,7 +117,7 @@ export const createAssistant = async (options: AssistantOptions) => {
 			memoryStoreId: memory.id,
 			incomingSecret,
 			outgoingSecret,
-			checkInId: checkIn.id,
+			checkInSessionId: checkIn.id,
 		}
 		users.set(id, user)
 		byCheckIn.set(checkIn.id, user)
@@ -169,26 +171,28 @@ export const createAssistant = async (options: AssistantOptions) => {
 	const retentionMs = 14 * 24 * 60 * 60 * 1000
 	const maxSent = 2048
 
-	const postCheckIn = async (runId: string) => {
-		const run = await client.automationRuns.retrieve(runId)
-		const user = byCheckIn.get(run.automation_id)
-		if (user === undefined) {
+	const postCheckIn = async (user: User) => {
+		const [run] = (
+			await client.sessions.runs.list(user.checkInSessionId, { order: "desc", limit: 1 })
+		).data
+		if (run?.status !== "completed") {
 			return false
 		}
 		const [conversation] = (await client.inboundChannels.listConversations(user.channelId)).data
-		if (typeof run.result !== "string" || run.result === "" || conversation === undefined) {
+		if (run.text === null || run.text === "" || conversation === undefined) {
 			return false
 		}
-		await client.inboundChannels.sendMessage(user.channelId, conversation.id, { text: run.result })
+		await client.inboundChannels.sendMessage(user.channelId, conversation.id, { text: run.text })
 		return true
 	}
 
 	// A finished check-in, arriving at webhookUrl. It is posted into the person's conversation, so
 	// it reaches them the same way a reply does.
 	const receiveWebhook = async (body: string, headers: Headers): Promise<boolean> => {
-		// The event names only its type and the run; the run says which check-in it was.
+		// The event names only its type and the session. Conversations send it too, and are not check-ins.
 		const event = await client.webhooks.unwrap(body, headers, { secret: webhook.signing_secret })
-		if (event.data.type !== "automation_run.succeeded") {
+		const user = byCheckIn.get(event.data.id)
+		if (event.data.type !== "session.status_idled" || user === undefined) {
 			return false
 		}
 		const now = Date.now()
@@ -205,7 +209,7 @@ export const createAssistant = async (options: AssistantOptions) => {
 		if (active !== undefined) {
 			return active
 		}
-		const delivery = postCheckIn(event.data.id)
+		const delivery = postCheckIn(user)
 			.then((delivered) => {
 				if (delivered) {
 					sent.set(event.id, Date.now() + retentionMs)
@@ -231,7 +235,7 @@ export const createAssistant = async (options: AssistantOptions) => {
 		receiveWebhook,
 		channelOf: (id: string) => userNamed(id).channelId,
 		memoryStoreOf: (id: string) => userNamed(id).memoryStoreId,
-		checkInOf: (id: string) => userNamed(id).checkInId,
+		checkInOf: (id: string) => userNamed(id).checkInSessionId,
 	}
 }
 
