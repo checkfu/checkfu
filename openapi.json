@@ -19621,7 +19621,9 @@
 						"name": "status",
 						"in": "query",
 						"schema": {
-							"$ref": "#/components/schemas/SessionRunStatus"
+							"type": "string",
+							"enum": ["queued", "running", "requires_action", "completed", "stopped", "failed"],
+							"description": "Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it."
 						},
 						"required": false
 					},
@@ -26714,7 +26716,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"description": "Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 				"summary": "Create an automation",
 				"requestBody": {
 					"content": {
@@ -34756,7 +34758,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
+				"description": "List runs across automations, newest first by default, each with the error that made it fail. A run that only opens a session stays started when its turn fails, so find failed runs with outcome=failed, and read why at GET /v1/sessions/{session_id}/runs. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
 				"summary": "List automation runs across automations",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "list",
@@ -34954,7 +34956,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create an artifact from a set of files (version 1). An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+				"description": "Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 				"summary": "Create an artifact",
 				"requestBody": {
 					"content": {
@@ -36950,7 +36952,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed.",
+				"description": "Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed. Parts are raw bytes and cannot be sent over MCP: there, create an artifact with the text of the file.",
 				"summary": "Start a file upload in parts",
 				"requestBody": {
 					"content": {
@@ -37486,7 +37488,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a vault to hold credentials for agents to use",
+				"description": "Create a vault to hold credentials for agents to use. A new vault is empty: create a connect session for a person to add a credential, then name the vault in vault_ids on a session or automation.",
 				"summary": "Create a vault",
 				"requestBody": {
 					"content": {
@@ -39333,7 +39335,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+				"description": "Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
 				"summary": "Create a vault connect session",
 				"requestBody": {
 					"content": {
@@ -55486,6 +55488,10 @@
 							"replaced_by": {
 								"type": "string"
 							},
+							"identity_id": {
+								"type": "string",
+								"description": "The new channel identity, on inbound_channel.identity_created events"
+							},
 							"vault_id": {
 								"type": "string",
 								"description": "Parent Vault, on vault_credential events"
@@ -59485,7 +59491,7 @@
 							"additionalProperties": false
 						},
 						"maxItems": 20,
-						"description": "MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>."
+						"description": "MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only."
 					},
 					"tools": {
 						"type": "array",
@@ -71544,6 +71550,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",
@@ -71606,6 +71613,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test"

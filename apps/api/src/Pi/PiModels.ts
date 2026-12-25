@@ -25,11 +25,10 @@ import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
 import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
 import { Stage } from "alchemy/Stage"
-import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
-import { optionalSecret } from "../Secrets.ts"
+import { optionalConfigString, optionalSecret } from "../Secrets.ts"
 import {
 	LOCAL_DEV_SIGNAL_ENV,
 	LOCAL_DEV_SIGNAL_VALUE,
@@ -75,17 +74,6 @@ export interface ProviderBaseUrlOverrides {
 const EMPTY_BASE_URLS: ProviderBaseUrlOverrides = {
 	openai: null,
 }
-
-const optionalConfigString = (name: string): Config.Config<string | null> =>
-	Config.option(Config.String(name)).pipe(
-		Config.map((value) =>
-			value.pipe(
-				Option.map((raw) => raw.trim()),
-				Option.filter((trimmed) => trimmed.length > 0),
-				Option.getOrNull,
-			),
-		),
-	)
 
 /** Loads and validates configured provider API keys and environment variables. */
 export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec>) =>

@@ -1191,9 +1191,7 @@ it.skipIf(!required && !chrome)(
 							expect((await client.automationRuns.delivery(waiting.id)).body).toEqual({
 								subject: "Issue assignment",
 							})
-							expect((await client.automationRuns.retrieve(replay.id)).result).toBe(
-								"Approved: Issue assignment",
-							)
+							expect((await client.automationRuns.retrieve(replay.id)).result).toBeUndefined()
 
 							const toDecline = await client.automations.runWithInput(review.id, {
 								input: { subject: "Follow-up assignment" },

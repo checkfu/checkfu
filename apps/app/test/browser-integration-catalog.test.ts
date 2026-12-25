@@ -720,6 +720,7 @@ it.skipIf(!required && !chrome)(
 							() =>
 								evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
 									if (button.matches(":disabled") || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+									button.focus()
 									button.click()
 									return true
 								})`),

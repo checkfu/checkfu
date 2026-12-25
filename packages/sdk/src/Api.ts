@@ -1107,7 +1107,7 @@ export const CreateAgentBody = Schema.Struct({
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
 			description:
-				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>.",
+				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only.",
 		}),
 	),
 	tools: Schema.optionalKey(
@@ -9876,7 +9876,12 @@ const Sessions = HttpApiGroup.make("sessions")
 				agent_version: Schema.optionalKey(
 					positiveIntegerFromString("Agent version as a positive integer"),
 				),
-				status: Schema.optionalKey(SessionRunStatus),
+				status: Schema.optionalKey(
+					SessionRunStatus.annotate({
+						description:
+							"Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it.",
+					}),
+				),
 				stop_reason: Schema.optionalKey(
 					Schema.String.annotate({
 						description:
@@ -10942,7 +10947,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Create an automation")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -11866,7 +11871,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs across automations")
 			.annotate(
 				OpenApi.Description,
-				"List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
+				"List runs across automations, newest first by default, each with the error that made it fail. A run that only opens a session stays started when its turn fails, so find failed runs with outcome=failed, and read why at GET /v1/sessions/{session_id}/runs. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -12089,7 +12094,7 @@ const Files = HttpApiGroup.make("files")
 			.annotate(OpenApi.Summary, "Start a file upload in parts")
 			.annotate(
 				OpenApi.Description,
-				`Start uploading a file of up to ${MAX_PART_UPLOAD_FILE_BYTES / 1024 / 1024} MiB in parts of ${FILE_PART_BYTES / 1024 / 1024} MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within ${FILE_UPLOAD_WINDOW_SECONDS / 3600} hours is removed.`,
+				`Start uploading a file of up to ${MAX_PART_UPLOAD_FILE_BYTES / 1024 / 1024} MiB in parts of ${FILE_PART_BYTES / 1024 / 1024} MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within ${FILE_UPLOAD_WINDOW_SECONDS / 3600} hours is removed. Parts are raw bytes and cannot be sent over MCP: there, create an artifact with the text of the file.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "files",
@@ -12234,7 +12239,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact")
 			.annotate(
 				OpenApi.Description,
-				`Create an artifact from a set of files (version 1). An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -12481,7 +12486,10 @@ const Vaults = HttpApiGroup.make("vaults")
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a vault")
-			.annotate(OpenApi.Description, "Create a vault to hold credentials for agents to use")
+			.annotate(
+				OpenApi.Description,
+				"Create a vault to hold credentials for agents to use. A new vault is empty: create a connect session for a person to add a credential, then name the vault in vault_ids on a session or automation.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults",
 				"x-forge-method-name": "create",
@@ -12636,7 +12644,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Summary, "Create a vault connect session")
 			.annotate(
 				OpenApi.Description,
-				"Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.connectSessions",

@@ -26,6 +26,7 @@ import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts
 import { FileStore } from "../Files/FileStore.ts"
 import { makeResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type { TenantObjectShape } from "../Tenant/Tenant.do.ts"
 import type {
 	TenantArtifactRecord,
@@ -443,6 +444,19 @@ export const artifactWrites = Effect.gen(function* () {
 			}),
 		)
 
+	const releaseUnfinished = (tenant: TenantStub, id: ArtifactId, reservation: number) =>
+		Effect.gen(function* () {
+			const expired = yield* tenant
+				.expireArtifactReservationV2(id, reservation)
+				.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+			if (expired) {
+				yield* store.release(id, reservation).pipe(
+					Effect.ignore,
+					Effect.catchDefect(() => Effect.void),
+				)
+			}
+		})
+
 	const keptIn = (
 		id: ArtifactId,
 		files: ReadonlyArray<ArtifactVersionFileInput>,
@@ -465,6 +479,7 @@ export const artifactWrites = Effect.gen(function* () {
 		fromFiles,
 		copyIn,
 		stage,
+		releaseUnfinished,
 		keptIn,
 		loadManifest,
 	}
@@ -479,7 +494,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		const publishEvent = yield* makeResourceEvents
 		const { requireActive, missingBytes, loadManifest, retrieve } = yield* artifactReads
 
-		const { build, fromFiles, copyIn, stage, keptIn } = yield* artifactWrites
+		const { build, fromFiles, copyIn, stage, releaseUnfinished, keptIn } = yield* artifactWrites
 		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
 
 		const manifestOf = (id: ArtifactId, hash: string, built?: BuiltArtifactVersion) =>
@@ -675,17 +690,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						const reserved = yield* tenant.reserveArtifactV2({ id, workspace_id: workspaceId })
 						if (reserved.status === "reserved") {
 							reservation = reserved.reservation
-							const releaseReservation = Effect.gen(function* () {
-								const expired = yield* tenant
-									.expireArtifactReservationV2(id, reservation)
-									.pipe(Effect.catchDefect(() => Effect.succeed(false)))
-								if (expired) {
-									yield* store.release(id, reservation).pipe(
-										Effect.ignore,
-										Effect.catchDefect(() => Effect.void),
-									)
-								}
-							})
+							const releaseReservation = releaseUnfinished(tenant, id, reservation)
 							yield* Effect.gen(function* () {
 								yield* stage(id, null, reservation)
 								yield* copyIn(id, resolved, reservation)

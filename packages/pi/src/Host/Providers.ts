@@ -41,6 +41,7 @@ export {
 	suggestedCatalogModelIds,
 	supportedProvidersDescription,
 } from "../Pi/PiCatalog.ts"
+export { loadModelTables, offeredModelIds } from "../Providers/ModelTables.ts"
 export { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "../Pi/PiContextBudget.ts"
 export {
 	MODEL_RETIREMENTS,

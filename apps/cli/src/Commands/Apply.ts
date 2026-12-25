@@ -23,6 +23,7 @@ import {
 import { detailedPlan, planProject } from "../Project/Plan.ts"
 import type { ProjectPlan } from "../Project/Plan.ts"
 import { loadProject } from "../Project/Source.ts"
+import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
 	escapeTerminalControlCharacters,
@@ -239,4 +240,12 @@ export const applyCommand = Command.make("apply", flags, (options) =>
 	Command.withDescription(
 		"Preview and apply Agent, Environment, Automation, Memory Store, Vault, Webhook, Budget, and Channel definitions from YAML, JSON, or Markdown files. Start with checkfu apply . --dry-run.",
 	),
+	Command.withExamples([
+		{
+			command: `${COMMAND} apply . --dry-run`,
+			description:
+				"agents/assistant.md holds an agent: name and model between two --- lines, then its instructions",
+		},
+		{ command: `${COMMAND} apply .`, description: "Create or change what the plan showed" },
+	]),
 )

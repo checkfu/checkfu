@@ -28,8 +28,8 @@ KEY = b"fixture-signing-key"
 SECRET = "whsec_" + base64.b64encode(KEY).decode()
 
 
-def headers(timestamp=1234567890):
-    signature = hmac.digest(KEY, f"evt_test.{timestamp}.".encode() + BODY, "sha256")
+def headers(timestamp=1234567890, body=BODY):
+    signature = hmac.digest(KEY, f"evt_test.{timestamp}.".encode() + body, "sha256")
     return {
         "Webhook-Id": "evt_test",
         "Webhook-Timestamp": str(timestamp),
@@ -51,6 +51,11 @@ class Webhooks(unittest.TestCase):
         for delta in (-301, 301):
             with self.assertRaises(WebhookVerificationError):
                 verify_webhook(BODY, headers(1234567890 + delta), SECRET)
+
+    def test_rejects_a_signed_body_that_is_not_an_event(self, _):
+        for body in (b"", b"{", b"\xff", b"[]", b'{"type":"other"}'):
+            with self.subTest(body), self.assertRaises(WebhookVerificationError):
+                verify_webhook(body, headers(body=body), SECRET)
 
 
 class Client(unittest.TestCase):
@@ -456,6 +461,11 @@ class Calls(BothClients):
                 self.assertIn("Check before you send it again", result.__notes__[0])
             for result, _, _ in await self.both([failure] * 3, lambda api: api.agents.list()):
                 self.assertFalse(hasattr(result, "__notes__"))
+            create = lambda api: api.agents.create(body={})
+            for result, sent, _ in await self.both([failure, httpx.ConnectError("refused")], create, max_retries=1):
+                self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+        for result, _, _ in await self.both([httpx.ConnectError("refused")] * 3, lambda api: api.agents.create(body={})):
+            self.assertFalse(hasattr(result, "__notes__"))
 
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):

@@ -501,6 +501,7 @@ const makeCodeMode = (
 							...(tool.body === undefined
 								? {}
 								: { body: exact ? tool.body : outlineBody(tool.body) }),
+							...(exact && tool.bodyFields !== undefined ? { bodyFields: tool.bodyFields } : {}),
 							...(tool.idempotencyKey === undefined ? {} : { idempotencyKey: tool.idempotencyKey }),
 						}))
 					const next = offset + endpoints.length

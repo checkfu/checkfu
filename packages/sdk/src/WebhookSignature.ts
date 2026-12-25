@@ -90,6 +90,12 @@ const decodeEvent = (json: unknown): WebhookEvent | undefined => {
 			? { ...envelope, data: { type, id, model, retires_on, replaced_by } }
 			: undefined
 	}
+	if (type === "inbound_channel.identity_created") {
+		const { identity_id } = data
+		return isNonEmptyText(identity_id)
+			? { ...envelope, data: { type, id, identity_id } }
+			: undefined
+	}
 	if (type === "session.forked") {
 		const forked_from_session_id = data["forked_from_session_id"]
 		const at_seq = data["at_seq"]
@@ -229,6 +235,11 @@ type EventDataWithFields =
 			readonly type: "workspace.restored"
 			readonly commit_id: string
 			readonly restored_from: string
+	  }
+	| {
+			readonly type: "inbound_channel.identity_created"
+			/** The channel identity that links the sender to Vaults. */
+			readonly identity_id: string
 	  }
 	| {
 			readonly type: "session.forked"
