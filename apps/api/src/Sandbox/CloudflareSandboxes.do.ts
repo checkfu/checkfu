@@ -198,6 +198,8 @@ const isSnapshotFailure = (error: unknown): boolean =>
 	error instanceof Error &&
 	!NOT_THE_SNAPSHOT.test(error.message)
 
+const CALL_MS = 120_000
+
 interface LayerStart {
 	readonly restoredLayer?: string | undefined
 	readonly failedSnapshot?: string
@@ -210,22 +212,26 @@ interface LayerStart {
 export const startFromLayer = <E, R>(
 	boot: MachineBoot | undefined,
 	image: Effect.Effect<string, E, R>,
-	start: (boot?: MachineBoot) => Effect.Effect<string | undefined, E, R>,
+	start: (
+		boot: MachineBoot | undefined,
+		setupMs: number,
+	) => Effect.Effect<string | undefined, E, R>,
 	discard: () => Effect.Effect<void, E, R>,
 ): Effect.Effect<LayerStart, E, R> =>
 	Effect.gen(function* () {
 		if (boot?.type !== "restore") {
-			return { restoredLayer: yield* start(boot) }
+			return { restoredLayer: yield* start(boot, CALL_MS) }
 		}
 		if ((yield* Effect.orElseSucceed(image, () => undefined)) !== boot.image) {
-			return { restoredLayer: yield* start() }
+			return { restoredLayer: yield* start(undefined, CALL_MS) }
 		}
-		return yield* start(boot).pipe(
+		// Two machines may be set up here, in the time one has.
+		return yield* start(boot, CALL_MS / 2).pipe(
 			Effect.map((restoredLayer): LayerStart => ({ restoredLayer })),
 			Effect.catch((error) =>
 				Effect.gen(function* () {
 					yield* discard()
-					yield* start()
+					yield* start(undefined, CALL_MS / 2)
 					return isSnapshotFailure(error) ? { failedSnapshot: boot.id } : {}
 				}),
 			),
@@ -254,7 +260,6 @@ interface MachineOutput {
 	readonly stderr: Uint8Array
 }
 
-const CALL_MS = 120_000
 const MAX_EXEC_MS = 15 * 60 * 1000
 const clampTimeout = (timeout: number | undefined): number =>
 	timeout === undefined
@@ -292,6 +297,28 @@ const run = (
 		)
 	})
 
+export const setUpMachine = <E, R>(
+	exec: (
+		argv: ReadonlyArray<string>,
+		command: MachineCommand,
+	) => Effect.Effect<MachineOutput, E, R>,
+	token: string,
+	timeout: number,
+): Effect.Effect<void, E | SandboxError, R> =>
+	Effect.gen(function* () {
+		for (const [argv, command] of [
+			[TRUST_EGRESS, { timeout }],
+			[["sh", "-c", MACHINE_TOKEN_SCRIPT], { timeout, stdin: new TextEncoder().encode(token) }],
+		] as const) {
+			const set = yield* exec(argv, command)
+			if (set.exitCode !== 0) {
+				return yield* new SandboxError({
+					message: `The machine could not be set up: ${new TextDecoder().decode(set.stderr)}`,
+				})
+			}
+		}
+	})
+
 class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 	"SessionSandbox",
 	Effect.map(
@@ -318,7 +345,7 @@ class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 					)
 				}
 
-				const start = (size: MachineSize, boot?: MachineBoot) =>
+				const start = (size: MachineSize, boot: MachineBoot | undefined, setupMs: number) =>
 					Effect.gen(function* () {
 						if (boot?.type === "template") {
 							yield* machine.start({
@@ -340,19 +367,7 @@ class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 						const egress = yield* entrypoint({ props: { sandbox, token } })
 						yield* machine.interceptAllOutboundHttp(egress)
 						yield* machine.interceptOutboundHttps("*", egress)
-						for (const [argv, stdin] of [
-							[TRUST_EGRESS, undefined],
-							[["sh", "-c", MACHINE_TOKEN_SCRIPT], new TextEncoder().encode(token)],
-						] as const) {
-							const set = yield* run(machine, argv, stdin === undefined ? {} : { stdin })
-							if (set.exitCode !== 0) {
-								return yield* Effect.die(
-									new Error(
-										`The machine could not be set up: ${new TextDecoder().decode(set.stderr)}`,
-									),
-								)
-							}
-						}
+						yield* setUpMachine((argv, command) => run(machine, argv, command), token, setupMs)
 						return boot?.type === "restore" ? boot.layer : undefined
 					})
 
@@ -429,8 +444,8 @@ class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 									)
 								}
 							}
-							const attempt = (candidate?: MachineBoot) =>
-								Effect.tap(start(size, candidate), () => keepAlive(size.idleMs))
+							const attempt = (candidate: MachineBoot | undefined, setupMs: number) =>
+								Effect.tap(start(size, candidate, setupMs), () => keepAlive(size.idleMs))
 							const { restoredLayer, failedSnapshot } = yield* Effect.onError(
 								startFromLayer(boot, machine.image, attempt, () =>
 									Effect.gen(function* () {
