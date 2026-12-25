@@ -253,7 +253,7 @@ describe("A session's outputs", () => {
 				const eventFor = (turn: number) =>
 					`session.outputs_recorded evt_session_outputs_${session.id}_${turn}`
 				yield* replyAndSave(session.id, ["Write it."], 1)
-				// A turn saved again is announced with the same event, which is delivered once.
+				// A turn saved again is not announced again.
 				yield* saveOutputs({ session_id: SessionId.make(session.id), turn: 1 })
 				expect(yield* delivered).toEqual([eventFor(1)])
 				yield* replyAndSave(session.id, ["Again."], 2)
