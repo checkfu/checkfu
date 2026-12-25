@@ -4242,10 +4242,11 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 		{ cut: "by a retryable connection loss after a write", keptBefore: 6, disconnect: true },
 		{ cut: "after it sent an item's turn and before it kept it", keptBefore: 5 },
 		{ cut: "after its last item and before its step was recorded", keptBefore: 9 },
+		{ cut: "after its last item in a workflow that stops at the batch", keptBefore: 9, last: true },
 		{ cut: "in a full workspace, with a session open and no turn", keptBefore: 0, limit: 1 },
 	])(
 		"spreads a batch over sessions in waves, and a piece cut $cut goes on at that wave with one turn per item",
-		async ({ keptBefore, disconnect, limit }) => {
+		async ({ keptBefore, disconnect, limit, last }) => {
 			let clockMs = 1_700_010_000_000
 			// a full workspace frees a slot at its next tick
 			const pieceMs = limit === undefined ? 2000 : 15_000
@@ -4262,12 +4263,16 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 						environment_id: "env_pieces",
 						prompt: "File {{trigger.item}}.",
 						concurrency: 3,
-						then: { out: "done", error: null },
+						then: { out: last ? null : "done", error: null },
 					},
-					done: {
-						type: "end",
-						result: "{{nodes.file.output.done}} of {{nodes.file.output.items}}",
-					},
+					...(last
+						? {}
+						: {
+								done: {
+									type: "end",
+									result: "{{nodes.file.output.done}} of {{nodes.file.output.items}}",
+								},
+							}),
 				},
 			})
 			const turns = new Map<string, number>()
@@ -4372,7 +4377,7 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 						expect(status()).toBe("completed")
 						expect(
 							parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
-						).toMatchObject({ public_status: "succeeded", result: "9 of 9" })
+						).toMatchObject({ public_status: "succeeded", ...(last ? {} : { result: "9 of 9" }) })
 						expect(turns.size).toBe(9)
 						expect([...turns.values()].every((count) => count === 1)).toBe(true)
 						expect(most).toBeLessThanOrEqual(3)
