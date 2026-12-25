@@ -1162,6 +1162,7 @@ describe("workspace machine", () => {
 		state.failOpen = true
 		const answer = content(machine)
 		await expect(answer).rejects.toThrow("stopped answering during this call")
+		await expect(answer).rejects.toThrow("may or may not have run")
 		await expect(answer).rejects.not.toThrow("no machine to be had")
 		expect(events).toContain("workspace.machine.unreachable")
 	})
@@ -1759,9 +1760,17 @@ describe("workspace machine", () => {
 			content: [
 				{
 					type: "text",
-					text: "Note: the machine's disk has no room left, so the workspace cannot be saved. Delete files that are not needed, such as build output, caches or downloads. The workspace is saved again once there is room.\ncp: no space\n[Exit code 1.]",
+					text: "Note: the machine cannot write to /tmp, usually because its disk has no room left, and the workspace cannot be saved until it can. Delete files that are not needed, such as build output, caches or downloads.\ncp: no space\n[Exit code 1.]",
 				},
 			],
+			isError: true,
+		})
+		expect(await run({ exitCode: 137, stdout: "", stderr: "0 0 0 full" })).toMatchObject({
+			content: [{ text: expect.stringMatching(/\n\[Exit code 137: killed\.\]$/u) }],
+		})
+		const lost = "Cannot connect to the Docker daemon.\nThe command may or may not have run."
+		expect(await run({ exitCode: 1, stdout: "", stderr: `${lost}\n` })).toEqual({
+			content: [{ type: "text", text: `${lost}\n[Exit code 1.]` }],
 			isError: true,
 		})
 		expect(await run({ exitCode: 143, stdout: "", stderr: "0 1" })).toEqual({

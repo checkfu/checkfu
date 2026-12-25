@@ -52,7 +52,7 @@ if [ "$marked" = 1 ]; then streams='exec "$@" 2> >(exec sed -u "s/^/stderr: /")'
 { cd "$dir" && ${COMMAND_MARK} exec timeout --verbose "$limit" "$seconds" bash -c "$streams" bash "$@" 2>"$work/deadline"; } >"$work/in" 2>&1 <&5 5<&- &
 pid=$!; exec 5<&-; { echo "$pid" >"$call"; } 2>/dev/null; [ -z "$full" ] || echo "$pid" >"$work/pid"
 [ -e "$call.stop" ] && { kill -s "$signal" -- "-$pid" 2>/dev/null || kill -s "$signal" "$pid" 2>/dev/null; }
-wait "$pid" 2>/dev/null; code=$?; rm -f -- "$call" "$call.stop"
+wait "$pid" 2>/dev/null; code=$?; rm -f -- "$call" "$call.stop" "$work/pid"
 for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$copier" 2>/dev/null || break; sleep 0.1; done
 if kill -0 "$copier" 2>/dev/null; then kill -USR1 "$copier"; sleep 0.1; kill -TERM "$copier" 2>/dev/null; fi
 wait "$copier" "$keeper" "$header" "$counter" 2>/dev/null
@@ -75,8 +75,8 @@ cat "$work/b"; rm -rf -- "$work"; exit "$code"`
 
 /**
  * How a command ended, from the line the command script writes to stderr: its output's size,
- * whether its deadline stopped it, how many bytes of output were left out, and whether the disk
- * had no room left after it.
+ * whether its deadline stopped it, how many bytes of output were left out, and whether /tmp had no
+ * room left after it. Without that line the script did not end, and stderr says why.
  */
 export const commandReport = (exitCode: number, stderr: string) => {
 	const report = /^(\d+) ([01])(?: (\d+)( full)?)?$/mu.exec(stderr.trimEnd())
@@ -87,6 +87,7 @@ export const commandReport = (exitCode: number, stderr: string) => {
 			(exitCode === KILLED_EXIT_CODE && deadline === true),
 		killed: exitCode === KILLED_EXIT_CODE && deadline === false,
 		diskFull: report?.[4] !== undefined,
+		problem: report === null ? stderr.trim() : "",
 		cut: Number(report?.[3] ?? 0) > 0,
 	}
 }
