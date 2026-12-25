@@ -6,6 +6,16 @@ description: "Deploy Checkfu to your own Cloudflare account, upgrade or roll bac
 
 **Prerequisites:** A Cloudflare account on Workers Paid with R2 enabled, on macOS or Linux (`arm64` or `x64`), plus Node.js `22+` for the npm CLI (deploying from a source checkout requires Bun `>= 1.4.0` and Node `22.18+`, `24`, or `26+`).
 
+## Prepare the Cloudflare account
+
+`checkfu deploy` does not change your Cloudflare plan or turn on R2. In a new account, do this once in the [Cloudflare dashboard](https://dash.cloudflare.com):
+
+1. Subscribe to [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/). Cloudflare bills it monthly, and usage above the included amounts costs extra.
+2. Open **Storage & databases > R2 > Overview** and complete the checkout. R2 is a [separate subscription](https://developers.cloudflare.com/r2/get-started/), billed by usage.
+3. Open **Workers & Pages** and check that **Your subdomain** shows a name. The deployment's `workers.dev` URLs use it, and the deploy does not create one.
+
+Your model provider bills model usage separately.
+
 ## Install and deploy
 
 ```sh
@@ -13,7 +23,7 @@ npm install -g checkfu
 checkfu deploy
 ```
 
-The CLI deploys the latest immutable, qualified release. On the first run, it signs you in to Cloudflare via OAuth—keep **All Scopes** and enable **Account API Token Provisioning** before approving. It generates a root API key, confirms `Deploy Checkfu to "live"?`, and prints your endpoints:
+The CLI deploys the latest immutable, qualified release. On the first run, it signs you in to Cloudflare: choose OAuth, keep **All Scopes**, and enable **Account API Token Provisioning** in the browser before approving. It generates a root API key, shows the plan, and asks `Deploy Checkfu to "live"?`. Answer `y`: Enter alone means no. Then it prints your endpoints:
 
 ```text
 Checkfu is live at https://<api-worker>.workers.dev
@@ -24,7 +34,7 @@ Checkfu is live at https://<api-worker>.workers.dev
   MCP        https://<mcp-worker>.workers.dev/mcp
 ```
 
-Sign in to the Dashboard and add a model provider credential under **Models** (or export a provider key before deploying), then run the [Quickstart](/quickstart).
+The API key file is JSON: `url` is the API URL and `api_key` is the root key. Sign in to the Dashboard with the `api_key` value and add a model provider credential under **Models** (or export a provider key before deploying), then run the [Quickstart](/quickstart).
 
 ## Update and roll back
 
