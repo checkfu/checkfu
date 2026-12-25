@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
-import { Effect, Fiber, Stream } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
-import { keepFocus, keepFocusWhileDrawn } from "../src/effect-ui/KeepFocus.ts"
+import { keepFocus } from "../src/effect-ui/KeepFocus.ts"
 import { click, mountRoute, stubApi } from "./native-dom.ts"
 
 afterEach(() => {
@@ -119,25 +118,6 @@ it("gives the focus of a closed question back to the control that opened it, and
 		await waitFor(() => expect(document.activeElement).toBe(main))
 	} finally {
 		stop()
-		main.remove()
-	}
-})
-
-it("keeps the focus that was placed before the rule arrived", async () => {
-	const main = document.createElement("main")
-	main.innerHTML = "<ul><li><button>First</button></li><li>Second</li></ul>"
-	document.body.append(main)
-	const [first, second] = main.querySelectorAll("li")
-	first?.querySelector("button")?.focus()
-	const rule = Effect.runFork(
-		keepFocusWhileDrawn(main, Stream.concat(Stream.make("/members"), Stream.never)),
-	)
-	try {
-		await afterFrames()
-		first?.remove()
-		await waitFor(() => expect(document.activeElement).toBe(second))
-	} finally {
-		await Effect.runPromise(Fiber.interrupt(rule))
 		main.remove()
 	}
 })

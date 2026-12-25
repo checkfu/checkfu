@@ -1,5 +1,3 @@
-import { Effect, Stream } from "effect"
-
 const CONTROL = "a, button, input, select, textarea, summary"
 
 const isElement = (node: Node): node is HTMLElement => node.nodeType === Node.ELEMENT_NODE
@@ -160,12 +158,3 @@ export const keepFocus = (main: HTMLElement) => {
 		},
 	}
 }
-
-/** Runs `keepFocus` until the element goes away, and forgets the focus on each move to another page. */
-export const keepFocusWhileDrawn = (main: HTMLElement, pages: Stream.Stream<unknown>) =>
-	Effect.acquireUseRelease(
-		Effect.sync(() => keepFocus(main)),
-		// The stream begins with the page that is already drawn.
-		({ forget }) => Stream.runForEach(Stream.drop(pages, 1), () => Effect.sync(forget)),
-		({ stop }) => Effect.sync(stop),
-	)
