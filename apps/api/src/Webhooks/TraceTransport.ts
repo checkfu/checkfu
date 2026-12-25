@@ -1,3 +1,4 @@
+import type { ExporterConfig } from "@checkfu/sdk/Traces"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 
@@ -16,6 +17,7 @@ export class TraceTransport extends Context.Service<
 			endpoint: string,
 			sealed: string,
 			body: string,
+			protocol: ExporterConfig["protocol"],
 		) => Effect.Effect<number | null>
 	}
 >()("@checkfu/api/TraceTransport") {}

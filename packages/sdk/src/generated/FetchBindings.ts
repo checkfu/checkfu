@@ -3746,7 +3746,7 @@ export class OtelExportersResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	/** Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. */
 	create(
 		params: PromiseOperationTypes["otelExporters.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -14846,7 +14846,7 @@ export interface PromiseOperationTypes {
 		readonly body: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly headers?: { readonly [key: string]: string } | undefined
@@ -14854,7 +14854,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -14881,7 +14881,7 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly name: string
 				readonly endpoint: string
-				readonly protocol: "otlp_http_json"
+				readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 				readonly enabled: boolean
 				readonly sample_rate: number
 				readonly id: string
@@ -14902,7 +14902,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
