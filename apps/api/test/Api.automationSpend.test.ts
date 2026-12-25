@@ -348,6 +348,12 @@ it.each([
 							({ body }) => body.blocked_by_unpriced_request,
 						)
 					expect(yield* blocked(wide.body.id)).toBe(true)
+					const preview = yield* call<{ readonly effect: { readonly blocks_now: boolean } }>(
+						"POST",
+						`/v1/budgets/${wide.body.id}`,
+						{ name: "Renamed", dry_run: true },
+					)
+					expect(preview.body.effect.blocks_now).toBe(true)
 					expect((yield* call("POST", `/v1/budgets/${wide.body.id}/pause`)).status).toBe(200)
 					expect(yield* blocked(wide.body.id)).toBe(false)
 					expect(ledger().totals).toMatchObject({
