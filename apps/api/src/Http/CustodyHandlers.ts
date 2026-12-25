@@ -18,7 +18,14 @@ type Phase =
 	| { readonly kind: "providers" }
 	| { readonly kind: "signing_keys" }
 	| { readonly kind: "oauth_clients" }
-	| { readonly kind: "vault" | "session"; readonly after: string }
+	| {
+			readonly kind: "vault"
+			/** Where the workspace listing stands, the workspace it gave there, and its last vault done. */
+			readonly page: string
+			readonly workspace: string
+			readonly after: string
+	  }
+	| { readonly kind: "session"; readonly after: string }
 
 const phaseOf = (cursor: string | undefined): Phase | null => {
 	if (cursor === undefined) {
@@ -30,12 +37,24 @@ const phaseOf = (cursor: string | undefined): Phase | null => {
 	if (cursor === "oauth_clients:") {
 		return { kind: "oauth_clients" }
 	}
-	const colon = cursor.indexOf(":")
-	const kind = cursor.slice(0, colon)
-	return colon > 0 && (kind === "vault" || kind === "session")
-		? { kind, after: cursor.slice(colon + 1) }
-		: null
+	if (cursor.startsWith("session:")) {
+		return { kind: "session", after: cursor.slice("session:".length) }
+	}
+	if (cursor === "vault:") {
+		return { kind: "vault", page: "", workspace: "", after: "" }
+	}
+	const [page, workspace, after, ...rest] = cursor.startsWith("vault:")
+		? cursor.slice("vault:".length).split("|")
+		: []
+	return page === undefined || workspace === undefined || after === undefined || rest.length > 0
+		? null
+		: { kind: "vault", page, workspace, after }
 }
+
+const rewrapEach = (
+	holders: ReadonlyArray<string>,
+	rewrap: (id: string) => Effect.Effect<CustodyRewrapResult>,
+) => Effect.map(Effect.forEach(holders, rewrap, { concurrency: 6 }), sumRewrapResults)
 
 export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers) =>
 	Effect.gen(function* () {
@@ -60,25 +79,38 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 					} else if (phase.kind === "oauth_clients") {
 						result = yield* rewrapper.vault(OAUTH_CLIENT_REGISTRY, payload.direction)
 						next = "vault:"
+					} else if (phase.kind === "vault") {
+						// Each workspace's own list, because the directory learns of a vault only after it exists.
+						const listed = yield* tenants.directory.listWorkspaces({
+							include_archived: true,
+							order: "asc",
+							limit: 1,
+							...(phase.page === "" ? {} : { cursor: phase.page }),
+						})
+						const workspace = listed.data[0]?.id
+						const holders =
+							workspace === undefined
+								? []
+								: yield* tenants.forTenant(workspace).listCustodyHolders({
+										kind: "vault",
+										after: workspace === phase.workspace ? phase.after : "",
+										limit: PAGE,
+									})
+						result = yield* rewrapEach(holders, (id) => rewrapper.vault(id, payload.direction))
+						next =
+							holders.length === PAGE
+								? `vault:${phase.page}|${workspace}|${holders.at(-1)}`
+								: listed.next_cursor === null
+									? "session:"
+									: `vault:${listed.next_cursor}||`
 					} else {
 						const holders = yield* tenants.directory.listCustodyHolders({
-							kind: phase.kind,
+							kind: "session",
 							after: phase.after,
 							limit: PAGE,
 						})
-						const rewrap = phase.kind === "vault" ? rewrapper.vault : rewrapper.session
-						result = sumRewrapResults(
-							yield* Effect.forEach(holders, (id) => rewrap(id, payload.direction), {
-								concurrency: 6,
-							}),
-						)
-						const last = holders.at(-1)
-						next =
-							holders.length === PAGE && last !== undefined
-								? `${phase.kind}:${last}`
-								: phase.kind === "vault"
-									? "session:"
-									: null
+						result = yield* rewrapEach(holders, (id) => rewrapper.session(id, payload.direction))
+						next = holders.length === PAGE ? `session:${holders.at(-1)}` : null
 					}
 					if (result.updated > 0 || result.locked > 0) {
 						yield* appendWorkspaceAudit({
