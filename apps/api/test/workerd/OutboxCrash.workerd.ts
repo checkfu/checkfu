@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import type { Deliveries, TurnRun, WaitingTurnsStep } from "./OutboxCrashFixture.ts"
 import { outboxCrashFixture, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
@@ -94,6 +95,9 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				worker = await startOutboxWorker(stage)
 				expect(await read("wake")).toEqual(["deleted", "deleted"])
 				await expect.poll(() => read("objects"), { timeout: 20_000 }).toEqual([false, false, false])
+				// R2 completes an upload in parts once; the calls after that find what the first one made
+				const joined = { sha256: createHash("sha256").update("joined").digest("hex"), size: 6 }
+				expect(await readJson(worker, "/parts/join")).toEqual([joined, joined, joined])
 			} finally {
 				await worker.stop()
 			}
