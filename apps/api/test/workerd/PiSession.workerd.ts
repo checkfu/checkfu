@@ -17,6 +17,7 @@ import {
 	evaluateAgainstBase,
 	evaluateWorkerBudget,
 	loadWorkerBaselines,
+	CHUNK_CYCLE_HELP,
 	chunksInImportCycles,
 	measureBundle,
 	toWorkerBaselineMetric,
@@ -2229,7 +2230,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			// Alchemy names the directory after the Worker ID and the entry after its source file.
 			for (const { name: worker, entry } of WORKER_BUNDLE_SPECS) {
 				const bundle = join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`)
-				expect(chunksInImportCycles(bundle), worker).toEqual([])
+				expect(chunksInImportCycles(bundle), `${worker}: ${CHUNK_CYCLE_HELP}`).toEqual([])
 				const measured = await measureBundle(bundle, entry)
 				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
 				if (worker === "ApiWorker") {

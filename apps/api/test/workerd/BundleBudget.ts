@@ -136,6 +136,9 @@ export const chunksInImportCycles = (dir: string): ReadonlyArray<string> => {
 	return [...pending.keys()].toSorted()
 }
 
+export const CHUNK_CYCLE_HELP =
+	"These bundle files import each other, or import files that do, so a module can run before one it needs. Move what they share into a module that imports neither, or remove strictExecutionOrder: false (BUILD_OUTPUT in apps/api/src/Compatibility.ts) from this Worker's build."
+
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 const decodeMappings = (
