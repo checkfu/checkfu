@@ -25,6 +25,7 @@ export const RunIndexSearch = Schema.Struct({
 	agent_id: optionalTextKey,
 	agent_version: optionalTextKey,
 	error_type: optionalTextKey,
+	within: Schema.optionalKey(Schema.Literal("30d")),
 })
 export const IssueSearch = Schema.Struct({
 	status: Schema.optionalKey(Schema.Literals(["open", "resolved", "ignored"])),

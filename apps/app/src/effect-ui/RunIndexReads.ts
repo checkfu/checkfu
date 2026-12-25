@@ -60,6 +60,10 @@ const filterQuery = (filters: typeof RunIndexSearch.Type) => ({
 	...(filters.error_type === undefined ? {} : { error_type: filters.error_type }),
 })
 
+const windowStart = Effect.map(DateTime.now, (now) =>
+	DateTime.formatIso(DateTime.subtract(now, { days: 30 })),
+)
+
 export class ListRunIndex extends Query.InfiniteService<ListRunIndex>()("dashboard/ListRunIndex", {
 	args: RunIndexSearch,
 	page: RunIndexPage,
@@ -75,21 +79,25 @@ export class ListRunIndex extends Query.InfiniteService<ListRunIndex>()("dashboa
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer((filters, cursor) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const page = Option.getOrUndefined(cursor)
-				const response = await apiRequest(runsList, {
-					query: { ...filterQuery(filters), ...(page === undefined ? {} : { page }) },
-					signal,
-				})
-				return { rows: response.data, cursor: page ?? null, next: response.next_page }
-			},
-			catch: collectionError,
-		}),
+		Effect.flatMap(windowStart, (from) =>
+			Effect.tryPromise({
+				try: async (signal) => {
+					const page = Option.getOrUndefined(cursor)
+					const response = await apiRequest(runsList, {
+						query: {
+							...filterQuery(filters),
+							...(filters.within === undefined ? {} : { from }),
+							...(page === undefined ? {} : { page }),
+						},
+						signal,
+					})
+					return { rows: response.data, cursor: page ?? null, next: response.next_page }
+				},
+				catch: collectionError,
+			}),
+		),
 	)
 }
-
-const FAILURE_WINDOW_DAYS = 30
 
 /** The last 30 days' failed runs that pass the agent filter, counted per error type. */
 export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard/ListRunFailures", {
@@ -100,10 +108,8 @@ export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard
 	tags: [RunIndexChanged],
 }) {
 	static readonly layer = this.toLayer((filters) =>
-		Effect.gen(function* () {
-			const now = yield* DateTime.now
-			const from = DateTime.formatIso(DateTime.subtract(now, { days: FAILURE_WINDOW_DAYS }))
-			return yield* Effect.tryPromise({
+		Effect.flatMap(windowStart, (from) =>
+			Effect.tryPromise({
 				try: async (signal) => {
 					const response = await apiRequest(runsList, {
 						query: {
@@ -118,8 +124,8 @@ export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard
 					return response.groups ?? []
 				},
 				catch: collectionError,
-			})
-		}),
+			}),
+		),
 	)
 }
 
