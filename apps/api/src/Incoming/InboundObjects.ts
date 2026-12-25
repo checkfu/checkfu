@@ -411,7 +411,7 @@ const inboundObject = Effect.gen(function* () {
 						...response(429, {
 							error:
 								run.limited === "at_capacity"
-									? "This automation reached its firing limit."
+									? "This automation has too many unfinished runs."
 									: "The run for this delivery is still starting.",
 						}),
 						retry_at: run.retry_at,

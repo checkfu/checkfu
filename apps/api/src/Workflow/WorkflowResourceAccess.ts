@@ -13,10 +13,19 @@ type WorkflowResource = AutomationResourceNode | AutomationResourceAction
 export const refuseWorkflowResource = (error_type: string, message: string) =>
 	WorkflowResourceRefused.make({ error_type, message, unrecoverable: false })
 
-export const workflowResourceUnavailable = refuseWorkflowResource(
-	"workflow_resource_unavailable",
-	"Choose an available resource in this workspace.",
-)
+const resourceNouns = {
+	memory: "memory store",
+	file: "File",
+	artifact: "Artifact",
+	sessions: "agent",
+	message: "Session",
+} as const satisfies Record<WorkflowResource["type"], string>
+
+export const workflowResourceUnavailable = ({ type }: Pick<WorkflowResource, "type">) =>
+	refuseWorkflowResource(
+		"workflow_resource_unavailable",
+		`The ${resourceNouns[type]} of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.`,
+	)
 
 export const workflowResourceId = (node: WorkflowResource): string | null => {
 	switch (node.type) {

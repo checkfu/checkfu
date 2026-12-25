@@ -3818,6 +3818,89 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		[
+			"a parallel path",
+			"Path left, step check: The request failed. The request was GET example.com.",
+		],
+		[
+			"a child run",
+			"Child run arun_auto_told_child_1 failed at step check: The request failed. The request was GET example.com.",
+		],
+		[
+			"an error inside Checkfu",
+			"The run stopped because of an error inside Checkfu. Check what its last step did, then rerun it.",
+		],
+	] as const)("tells which step failed after %s", async (kind, message) => {
+		const clockMs = 1_700_008_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const check = {
+			type: "http",
+			method: "GET",
+			url: "https://example.com/check",
+			then: { out: null, error: null },
+		} as const
+		const childId = AutomationId.make("auto_told_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "check",
+			nodes: { check },
+		})
+		const automationId = AutomationId.make("auto_told")
+		const then = { out: "done", error: null }
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Told", {
+			start: "work",
+			nodes: {
+				work:
+					kind === "a parallel path"
+						? {
+								type: "parallel",
+								branches: {
+									left: { type: "inline", start: "check" },
+									right: { type: "inline", start: "fine" },
+								},
+								then,
+							}
+						: { type: "run", automation_id: childId, timeout: 300, then },
+				...(kind === "a parallel path" ? { check, fine: { type: "end", result: "fine" } } : {}),
+				done: { type: "end", result: "ok" },
+			},
+		})
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.fail(
+					WorkflowHttpRefused.make({
+						error_type: "http_unavailable",
+						message: "The request failed.",
+						unrecoverable: false,
+					}),
+				),
+		}
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => ({
+				...cluster.client.forRun(runId),
+				...(kind === "an error inside Checkfu"
+					? {
+							claimDispatch: () => Effect.die(new TypeError("reading 'position_json'")),
+							openWait: () => Effect.die(new TypeError("reading 'position_json'")),
+						}
+					: {}),
+			}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => store.getRun()?.status === "failed", "the run to fail")
+					expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")?.error?.message).toBe(message)
+				}),
+			{ client, http },
+		)
+	})
+
 	it("resumes a failed run once when requests arrive together or are cut before the new run exists or is recorded", async () => {
 		const automationId = AutomationId.make("auto_resume_once")
 		let clockMs = 1_700_020_000_000

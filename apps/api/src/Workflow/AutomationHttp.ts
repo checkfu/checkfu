@@ -100,7 +100,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 					return yield* Effect.fail(
 						refuse(
 							"http_credential_unavailable",
-							"Choose an available workspace vault credential.",
+							"The vault credential of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.",
 						),
 					)
 				}

@@ -175,7 +175,8 @@ export const makeAutomationPoll = Effect.gen(function* () {
 							case "at_capacity":
 								return {
 									cursor,
-									problem: "The automation reached its firing limit. The next poll will retry.",
+									problem:
+										"This automation has too many unfinished runs. The next poll will retry.",
 								}
 							default:
 								return {

@@ -53,6 +53,7 @@ const childOutcomeToResult = (
 	childRunId: string,
 	outcome: ChildRunOutcome,
 	timedOut: boolean,
+	failedStep?: string,
 ): Result.Result<
 	Schema.Json,
 	{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
@@ -70,7 +71,7 @@ const childOutcomeToResult = (
 			message:
 				outcome.error_type !== undefined && outcome.error !== undefined
 					? outcome.error
-					: `Child run ${childRunId} ${outcome.status}${outcome.error === undefined ? "." : ` (${outcome.error}).`}`,
+					: `Child run ${childRunId} ${outcome.status}${failedStep === undefined ? "" : ` at step ${failedStep}`}${outcome.error === undefined ? "." : `: ${outcome.error}`}`,
 			unrecoverable: outcome.unrecoverable ?? false,
 		})
 	}
@@ -82,7 +83,9 @@ const childOutcomeToResult = (
 }
 
 const inlineOutcomeToResult = (
+	path: string,
 	outcome: ChildRunOutcome,
+	failedStep: string | undefined,
 ): Result.Result<
 	Schema.Json,
 	{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
@@ -90,7 +93,7 @@ const inlineOutcomeToResult = (
 	if (outcome.status === "failed") {
 		return Result.fail({
 			error_type: outcome.error_type ?? "workflow_branch_failed",
-			message: outcome.error ?? "The inline branch failed.",
+			message: `Path ${path}${failedStep === undefined ? "" : `, step ${failedStep}`}: ${outcome.error ?? "The path failed."}`,
 			unrecoverable: outcome.unrecoverable ?? false,
 		})
 	}
@@ -106,6 +109,11 @@ const inlineOutcomeToResult = (
 			? { status: "succeeded", result: outcome.result ?? null }
 			: { status: outcome.status },
 	)
+}
+
+const failedStepOf = (steps: ReadonlyArray<AutomationRunStep>): string | undefined => {
+	const last = steps.at(-1)
+	return last?.error === undefined ? undefined : last.node
 }
 
 /** Takes a run up again: after what it waited for, or where a drive of it was cut. */
@@ -124,6 +132,18 @@ export const makeRunResume = ({
 	readonly requestCancel: AutomationRunExecutorService["requestCancel"]
 	readonly eraseRun: AutomationRunExecutorService["eraseRun"]
 }) => {
+	const childResult = (childRunId: string, outcome: ChildRunOutcome, timedOut = false) =>
+		Effect.map(
+			outcome.status === "failed" ? automations.forRun(childRunId).getDetails() : Effect.undefined,
+			(details) =>
+				childOutcomeToResult(
+					childRunId,
+					outcome,
+					timedOut,
+					details && failedStepOf(parseRunProgress(details.progress_json).steps),
+				),
+		)
+
 	const readJoinedBranches = (
 		branches: ReadonlyArray<StoredPendingParallelBranch>,
 		rowByBranchId: ReadonlyMap<string, RunForkBranchRecord>,
@@ -178,12 +198,12 @@ export const makeRunResume = ({
 					resumedBranches.push({
 						name: branch.name,
 						branch_id: branch.run_id,
-						result: inlineOutcomeToResult(outcome),
+						result: inlineOutcomeToResult(branch.name, outcome, failedStepOf(branchProgress.steps)),
 					})
 				} else {
 					resumedBranches.push({
 						name: branch.name,
-						result: childOutcomeToResult(branch.run_id, outcome, false),
+						result: yield* childResult(branch.run_id, outcome),
 					})
 				}
 			}
@@ -273,7 +293,7 @@ export const makeRunResume = ({
 				const childOutcome = input.timedOut
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
 					: yield* readChildRunOutcome(pendingJoin.child_run_id)
-				const result = childOutcomeToResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
+				const result = yield* childResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
 				yield* driveInBackground({
 					runId: input.runId,
 					rootRunId,
@@ -303,7 +323,7 @@ export const makeRunResume = ({
 				const childOutcome = input.timedOut
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
 					: yield* readChildRunOutcome(pendingJoin.child_run_id)
-				const currentChildRes = childOutcomeToResult(
+				const currentChildRes = yield* childResult(
 					pendingJoin.child_run_id,
 					childOutcome,
 					input.timedOut,

@@ -334,7 +334,10 @@ export const makeAutomationTool = (
 			}
 			if (!(yield* hasCredential(workspace_id, request))) {
 				return yield* Effect.fail(
-					refusal("tool_credential_unavailable", "Choose an available workspace vault credential."),
+					refusal(
+						"tool_credential_unavailable",
+						"The vault credential of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.",
+					),
 				)
 			}
 			const output = yield* request.target.type === "mcp"
