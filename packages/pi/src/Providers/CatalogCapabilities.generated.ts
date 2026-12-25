@@ -353,6 +353,31 @@ export const MODEL_COSTS: ReadonlyArray<CostTuple> = [
 	[0.35, 0.75, 0, 0],
 	[0.2, 0.3, 0, 0],
 	[0.45, 3.2, 0.05, 0],
+	[2.5, 12.5, 0.625, 0],
+	[0.06, 0.18, 0.012, 0],
+	[0.1, 0.2, 0.002, 0],
+	[0.4, 2, 0.04, 0],
+	[2, 6, 0.2, 0],
+	[0.2, 0.6, 0.02, 0],
+	[1, 2, 0, 0],
+	[3, 4, 0, 0],
+	[30, 60, 0, 0],
+	[0.125, 1, 0.0125, 0],
+	[0.025, 0.2, 0.0025, 0],
+	[15, 120, 0, 0],
+	[7.5, 60, 0, 0],
+	[20, 80, 0, 0],
+	[1, 4, 0.25, 0],
+	[0.1, 0.3, 0.025, 0],
+	[0.132, 0.528, 0.033, 0],
+	[0.834, 2.501, 0.042, 0],
+	[0.6, 2.2, 0.11, 0],
+	[0.6, 1.8, 0.11, 0],
+	[1.5, 7.5, 0.075, 0.083333],
+	[0.25, 2, 0.025, 0],
+	[0.05, 0.4, 0.005, 0],
+	[1.1, 4.4, 0.55, 0],
+	[1.1, 4.4, 0.275, 0],
 ]
 
 export const THINKING_LEVEL_MAPS: ReadonlyArray<IndexedThinkingLevelMap> = [
@@ -526,6 +551,7 @@ export const THINKING_LEVEL_MAPS: ReadonlyArray<IndexedThinkingLevelMap> = [
 	{ xhigh: "xhigh", max: "max" },
 	{ max: "max" },
 	{ minimal: null, low: null, medium: null, high: "high", max: "max" },
+	{ off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null },
 ]
 
 export const ANTHROPIC_COMPATS: ReadonlyArray<AnthropicMessagesCompat> = [

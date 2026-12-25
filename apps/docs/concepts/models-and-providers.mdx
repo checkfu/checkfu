@@ -101,6 +101,8 @@ Revoking a credential immediately blocks further requests from every Agent versi
 
 Once a provider has published the day a model retires, the list gives it as `retires_on`, with the model to move to in `replaced_by`. The model works until that day has ended everywhere. After it, requests that name the model answer `model_retired`, and only `include_unusable=true` still lists it.
 
+Cloudflare AI Gateway and OpenRouter publish no such day. When OpenAI has retired a model and the router's list does not have it, a new Agent or Workspace default that names it there gets `model_retired` with the model to use instead, and `GET /v1/models/{model_id}` answers `usable: false`. The same holds for an Anthropic model on the gateway. Sessions, saved Agents and Workspace defaults that already name the model keep it, with the same limits, reasoning effort and price, for as long as the router answers for it.
+
 A [Webhook](/concepts/webhooks#events) subscribed to `model.retiring` hears about it about 30 days and again about 7 days ahead, once for each Agent whose current version names the model, as its model or as a backup.
 
 ## Workspace default models
@@ -113,6 +115,15 @@ await client.workspaces.update("ws_default", {
 })
 await client.agents.create({ name: "Support", model: "workspace-default" })
 ```
+
+From a shell:
+
+```sh
+checkfu workspaces update --workspace-id ws_default \
+  --default-model '{"id":"anthropic/claude-sonnet-5-5"}'
+```
+
+In the Dashboard, both are under **Default models** on the **Vaults** page.
 
 Only the root key can change `default_model` and `default_fast_model`, and each change is in the audit log. Both take a model `id` and, for a saved key, its `provider_credential_id`.
 

@@ -2243,7 +2243,9 @@ ORDER BY 1 LIMIT ?`,
 		listUsageLedgerRows,
 		recordTimeUsage,
 		recordRunIndex: (row: TenantRunIndexRecord, nowMs: number) => {
-			failureIssues.noteFailedRun(runIndex.recordRunIndex(row), nowMs)
+			if (!resources.isErasing(row.workspace_id)) {
+				failureIssues.noteFailedRun(runIndex.recordRunIndex(row), nowMs)
+			}
 		},
 		listFailureIssues: failureIssues.listFailureIssues,
 		getFailureIssue: failureIssues.getFailureIssue,

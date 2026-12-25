@@ -81,6 +81,7 @@ export const automationDrivers = (
 				Effect.flatMap(executor, (runs) => runs.resumeInterruptedRun(input)),
 			settleExhaustedRun: (input) =>
 				Effect.flatMap(executor, (runs) => runs.settleExhaustedRun(input)),
+			announceWait: (input) => Effect.flatMap(executor, (runs) => runs.announceWait(input)),
 			settleRun: (input) => Effect.flatMap(executor, (runs) => runs.settleRun(input)),
 			drivePiece: (input) => Effect.flatMap(executor, (runs) => runs.drivePiece(input)),
 		}),

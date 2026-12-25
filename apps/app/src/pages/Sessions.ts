@@ -30,6 +30,7 @@ import { signInSearch } from "../return-to.ts"
 import { agentSessionsPath } from "../agent-navigation.ts"
 import { sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
 import { sessionLabel } from "../session-summary.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -566,7 +567,7 @@ const Sessions = Html.component({
 								includeArchived: props.include_archived === "true",
 								...(agent === undefined ? {} : { name: agent.name }),
 							},
-							fallback: () => h.p.attr("role", "status").children("Loading agents…"),
+							fallback: (result) => loadingPart(h, result, "agents"),
 							onEmit: (event) =>
 								event._tag === "Selected"
 									? SessionsMessage.ChangedAgent({ id: event.id })

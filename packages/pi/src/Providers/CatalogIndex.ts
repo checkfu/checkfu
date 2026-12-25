@@ -6,6 +6,9 @@ import {
 	CLOUDFLARE_AI_GATEWAY_ROWS,
 	CLOUDFLARE_WORKERS_AI_NON_CHAT_IDS,
 	CLOUDFLARE_WORKERS_AI_ROWS,
+	DELISTED_CLOUDFLARE_AI_GATEWAY_ROWS,
+	DELISTED_CLOUDFLARE_WORKERS_AI_ROWS,
+	DELISTED_OPENROUTER_ROWS,
 	OPENAI_NON_CHAT_IDS,
 	OPENROUTER_NON_CHAT_IDS,
 	OPENROUTER_ROWS,
@@ -81,16 +84,32 @@ export const getCloudflareWorkersAiCatalogIndex = (): ReadonlyMap<string, Catalo
 	return cloudflareWorkersAiIndexCache
 }
 
+let delistedIndexCache:
+	| Readonly<Record<"openRouter" | "gateway" | "workersAi", ReadonlyMap<string, CatalogIndexEntry>>>
+	| undefined
+
+/** Models that left a list. They are not offered; a session or agent that names one keeps its facts and price. */
+const getDelistedIndex = () => {
+	delistedIndexCache ??= {
+		openRouter: toEntryMap(DELISTED_OPENROUTER_ROWS),
+		gateway: toEntryMap(DELISTED_CLOUDFLARE_AI_GATEWAY_ROWS),
+		workersAi: toEntryMap(DELISTED_CLOUDFLARE_WORKERS_AI_ROWS),
+	}
+	return delistedIndexCache
+}
+
 export const getOpenRouterCatalogEntry = (modelId: string): CatalogIndexEntry | undefined =>
-	getOpenRouterCatalogIndex().get(modelId)
+	getOpenRouterCatalogIndex().get(modelId) ?? getDelistedIndex().openRouter.get(modelId)
 
 export const getCloudflareAiGatewayCatalogEntry = (
 	modelId: string,
-): CatalogIndexEntry | undefined => getCloudflareAiGatewayCatalogIndex().get(modelId)
+): CatalogIndexEntry | undefined =>
+	getCloudflareAiGatewayCatalogIndex().get(modelId) ?? getDelistedIndex().gateway.get(modelId)
 
 export const getCloudflareWorkersAiCatalogEntry = (
 	modelId: string,
-): CatalogIndexEntry | undefined => getCloudflareWorkersAiCatalogIndex().get(modelId)
+): CatalogIndexEntry | undefined =>
+	getCloudflareWorkersAiCatalogIndex().get(modelId) ?? getDelistedIndex().workersAi.get(modelId)
 
 const getNonChatIndex = (): ReadonlyMap<string, ReadonlySet<string>> => {
 	nonChatIndexCache ??= new Map<string, ReadonlySet<string>>([

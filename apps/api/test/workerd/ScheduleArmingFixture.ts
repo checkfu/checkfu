@@ -221,6 +221,7 @@ const fixtureExecutorLayer = Layer.effect(
 			resumeAfterWait: unavailableRunExecutor,
 			resumeInterruptedRun: unavailableRunExecutor,
 			settleExhaustedRun: unavailableRunExecutor,
+			announceWait: unavailableRunExecutor,
 			settleRun: unavailableRunExecutor,
 			drivePiece: unavailableRunExecutor,
 			requestCancel: unavailableRunExecutor,

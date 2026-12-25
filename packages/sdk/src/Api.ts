@@ -8854,6 +8854,12 @@ export const WorkHeartbeatBody = Schema.Struct({
 	leased: Schema.Array(Schema.String).check(Schema.isMaxLength(256)).annotate({
 		description: "IDs of the items this runner is still working on",
 	}),
+	stopping: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Whether this runner is stopping: a lease request it left waiting then takes no more work (default false)",
+		}),
+	),
 })
 
 /** Response schema listing leased work items that a runner must cancel or treat as expired. */

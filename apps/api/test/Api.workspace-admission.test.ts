@@ -191,6 +191,17 @@ it(
 					expect(yield* paused.post(path, payload), path).toMatchObject(PAUSED)
 				}
 				const session = `/v1/sessions/${paused.sessionId}`
+				const decisions = [{ input: "Paid.", question: { type: "yes_no", ask: "Was it paid?" } }]
+				for (const [path, payload] of [
+					[`${session}/compact`, {}],
+					["/v1/decisions", { decisions }],
+				] as const) {
+					expect(yield* paused.post(path, payload), path).toMatchObject(PAUSED)
+					expect(
+						(yield* open.post(path.replace(paused.sessionId, open.sessionId), payload)).body,
+						path,
+					).not.toMatchObject(PAUSED.body)
+				}
 				expect((yield* call("GET", session, undefined, paused.headers)).body).toMatchObject({
 					status: "idle",
 					turn: 0,
@@ -418,6 +429,39 @@ it("starts no scheduled run in a workspace that is being deleted, and does not t
 			expect(yield* tick(at)).toEqual({ type: "stop" })
 			expect(started).toEqual(["started", "workspace_paused"])
 			yield* finishDeletion(workspace)
+		}),
+	)
+})
+
+it("keeps a one-time run that comes due in a paused workspace and starts it once after the resume", async () => {
+	await inWorld((call) =>
+		Effect.gen(function* () {
+			const { startRun } = yield* AutomationRunExecutor
+			const { workspace, headers, automation } = yield* workspaceWith(call, {
+				start: "done",
+				nodes: { done: { type: "end", result: "Done" } },
+			})
+			const scheduledAt = yield* Clock.currentTimeMillis
+			const tick = fireScheduleTick(startRun)({
+				automationId: automation,
+				workspaceId: workspace,
+				status: "active",
+				scheduleJson: JSON.stringify({ type: "once", at: scheduledAt }),
+				scheduledAt,
+			})
+			const runs = Effect.map(
+				call("GET", `/v1/automations/${automation}/runs`, undefined, headers),
+				({ body }) =>
+					Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Array(Schema.Unknown) }))(body).data
+						.length,
+			)
+			expect((yield* pause(call, workspace)).status).toBe(200)
+			expect(yield* tick).toMatchObject({ type: "arm", scheduledAt })
+			expect(yield* runs).toBe(0)
+			expect((yield* resume(call, workspace)).status).toBe(200)
+			expect(yield* tick).toEqual({ type: "exhausted" })
+			expect(yield* tick).toEqual({ type: "exhausted" })
+			expect(yield* runs).toBe(1)
 		}),
 	)
 })

@@ -1225,6 +1225,55 @@ describe("Durable session deletion", () => {
 	})
 })
 
+it.each([
+	["does not answer", Effect.never],
+	["fails", Effect.die(new Error("Workspace unavailable"))],
+])(
+	"erases a session when its workspace %s",
+	async (_name, answer) => {
+		const tenants = makeTenantClientMemory()
+		const sessions = makeSessionClientMemory(undefined, {
+			tenants: {
+				...tenants.service,
+				forTenant: (workspace) => ({
+					...tenants.service.forTenant(workspace),
+					recordUsageSettlement: () => answer,
+				}),
+			},
+		})
+		try {
+			const session = sessions.controllerFor("sesn_undelivered")
+			session.store.initSession({
+				sessionId: "sesn_undelivered",
+				tenantId: WORKSPACE_ID,
+				agentId: "agnt_a",
+				agentVersion: 1,
+				environmentId: "env_a",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			session.store.enqueueUsageSettlement({
+				requestId: "req_1",
+				model: "openai/gpt-4o-mini",
+				inputTokens: 10,
+				outputTokens: 5,
+				costMicroUsd: 42,
+				settledAt: Date.now(),
+			})
+			const begun = await Effect.runPromise(
+				session.beginDeletion({ workspaceId: WORKSPACE_ID }).pipe(Effect.timeout("10 seconds")),
+			)
+			expect(begun.status).toBe("started")
+			expect(session.store.getSnapshot()).toBeNull()
+			expect(session.store.countPendingOutbox()).toBe(1)
+		} finally {
+			sessions.close()
+			tenants.close()
+		}
+	},
+	20_000,
+)
+
 it("finishes archiving a follow-up after losing the first durable reply", async () => {
 	const tenants = makeTenantClientMemory()
 	const workflows = makeAutomationClientMemory(undefined, { tenants: tenants.service })

@@ -21,6 +21,7 @@ import { creationRecipeIds, creationRecipes, recipeInputs } from "./AutomationWo
 import type { RecipeInputKey } from "./AutomationWorkflowRecipes.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import type { WorkspaceFinderKind } from "./WorkspaceNameFinder.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
 	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
@@ -292,7 +293,7 @@ const RecipeGallery = Html.component({
 									key,
 									props: { kind, selected: value, fieldId, browse: true },
 									onEmit: { Selected: ({ id }) => Message.Input({ key, value: id }) },
-									fallback: () => h.p.attr("role", "status").children("Loading resource picker…"),
+									fallback: (result) => loadingPart(h, result, "resource picker"),
 								}),
 					])
 				}),

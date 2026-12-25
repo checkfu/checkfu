@@ -71693,6 +71693,10 @@
 						},
 						"maxItems": 256,
 						"description": "IDs of the items this runner is still working on"
+					},
+					"stopping": {
+						"type": "boolean",
+						"description": "Whether this runner is stopping: a lease request it left waiting then takes no more work (default false)"
 					}
 				},
 				"required": ["runner_id", "leased"],

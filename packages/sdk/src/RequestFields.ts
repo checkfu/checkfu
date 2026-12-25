@@ -81,6 +81,35 @@ export const formatIssue = (issue: SchemaIssue.Issue): string =>
 		)
 		.join("\n")
 
+const hasField = (
+	issue: SchemaIssue.Issue,
+	matches: (field: SchemaIssue.Issue) => boolean,
+): boolean => {
+	switch (issue._tag) {
+		case "Encoding":
+			return hasField(issue.issue, matches)
+		case "Composite":
+			return issue.issues.some(
+				(field) => field._tag === "Pointer" && field.path.length === 1 && matches(field.issue),
+			)
+		default:
+			return false
+	}
+}
+
+const isUnknownField = (field: SchemaIssue.Issue) => field._tag === "UnexpectedKey"
+
+const isOtherLiteral = (field: SchemaIssue.Issue) =>
+	field._tag === "InvalidType" && SchemaAST.isLiteral(field.ast)
+
+/** The one form of a union that a refused value was meant as, if its fields tell. */
+const meantForm = (forms: ReadonlyArray<SchemaIssue.Issue>) => {
+	const named = forms.filter((form) => !hasField(form, isOtherLiteral))
+	const fitting =
+		named.length === 1 ? named : named.filter((form) => !hasField(form, isUnknownField))
+	return fitting.length === 1 ? fitting[0] : undefined
+}
+
 const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
 	const key = path.at(-1)
 	if (typeof key !== "string") {
@@ -114,6 +143,12 @@ const fieldMessage = (
 				)
 			}
 			const [first, ...others] = issue.issues
+			if (issue._tag === "AnyOf" && others.length > 0) {
+				const meant = meantForm(issue.issues)
+				if (meant !== undefined) {
+					return messageAt(meant, path)
+				}
+			}
 			if (first === undefined) {
 				return undefined
 			}

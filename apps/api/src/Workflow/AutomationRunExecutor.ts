@@ -139,6 +139,7 @@ import {
 	toDomainTrigger,
 	patchAutomationStats,
 	parseRunTrigger,
+	openWaitOf,
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
@@ -496,6 +497,8 @@ const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floo
 const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
+const DELETING: ReadonlySet<string> = new Set(["erasing", "erased"])
+
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
 	// A drive inside a run's own object calls the object directly, never through its stub.
@@ -717,6 +720,69 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		)
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
 		recordRunListing(...row).pipe(Effect.ignoreCause)
+
+	interface WaitingRun {
+		readonly runId: string
+		readonly workspaceId: WorkspaceId
+		readonly automationId: AutomationId
+		readonly createdAt: number
+		readonly trigger: Pick<StoredRunTrigger, "trigger_type">
+	}
+
+	const announceOpenWait = (run: WaitingRun, waitId: string) =>
+		Effect.gen(function* () {
+			const listed = yield* Effect.exit(
+				recordRunListing(
+					run.workspaceId,
+					run.runId,
+					run.automationId,
+					run.createdAt,
+					run.trigger.trigger_type,
+					"waiting",
+					false,
+				),
+			)
+			yield* publishWebhook({
+				event_id: `evt_${run.runId}_waiting_${waitId}`,
+				event_type: "automation_run.waiting",
+				resource_type: "automation_run",
+				resource_id: run.runId,
+				workspace_id: run.workspaceId,
+				automation_id: run.automationId,
+			})
+			yield* listed
+			yield* automations.forRun(run.runId).announced()
+		})
+
+	/** Announces a wait just opened. What fails here, the run object's alarm does again. */
+	const tellWait = (run: WaitingRun, waitId: string) =>
+		announceOpenWait(run, waitId).pipe(
+			Effect.catchCause((cause) => Effect.logWarning("Waiting run not announced", cause)),
+		)
+
+	const announceWait: AutomationRunExecutorService["announceWait"] = ({ runId }) =>
+		Effect.gen(function* () {
+			const stub = automations.forRun(runId)
+			const meta = yield* stub.getRun()
+			const trigger = meta === null ? null : parseRunTrigger(meta.triggerJson)
+			if (meta === null || trigger === null) {
+				return
+			}
+			const wait = openWaitOf(meta, parseRunPosition((yield* stub.getDetails()).position_json))
+			if (wait === null) {
+				return
+			}
+			yield* announceOpenWait(
+				{
+					runId,
+					workspaceId: WorkspaceId.make(meta.tenantId),
+					automationId: AutomationId.make(meta.automationId),
+					createdAt: meta.createdAt,
+					trigger,
+				},
+				wait.wait_id,
+			)
+		})
 
 	const makeOutputStorage = (
 		workspaceId: WorkspaceId,
@@ -2791,29 +2857,47 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							}
 							const currentState = yield* readAutomationUserState(autoStub)
 							const call_id = `${params.runId}/${id}`
-							const execute = code.run({
-								call_id,
-								workspace_id: params.workspaceId,
-								request: {
-									...request,
-									state: currentState.values,
-									...(outputStorage === undefined ? {} : { large_outputs: true as const }),
-								},
-							})
-							// A script's first non-idempotent tool call claims this marker, so a script
-							// restarted after a Worker crash reports its writes as unconfirmed.
-							const marker = `${call_id}/script-writes`
-							yield* markInFlight
-							const result = yield* withRuntime(
-								Object.keys(request.tools ?? {}).length === 0
-									? execute
-									: execute.pipe(
-											Effect.provideService(WorkflowScriptDispatch, {
-												claimed: runStub.isDispatchClaimed(marker),
-												claim: runStub.claimDispatch(marker),
-											}),
-										),
-							)
+							const kept = existingPos.script_result
+							let script = kept?.call_id === call_id ? kept : undefined
+							if (script === undefined) {
+								const execute = code.run({
+									call_id,
+									workspace_id: params.workspaceId,
+									request: {
+										...request,
+										state: currentState.values,
+										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
+									},
+								})
+								// A script's first non-idempotent tool call claims this marker, so a script
+								// restarted after a Worker crash reports its writes as unconfirmed.
+								const marker = `${call_id}/script-writes`
+								yield* markInFlight
+								const { output, ...answered } = yield* withRuntime(
+									Object.keys(request.tools ?? {}).length === 0
+										? execute
+										: execute.pipe(
+												Effect.provideService(WorkflowScriptDispatch, {
+													claimed: runStub.isDispatchClaimed(marker),
+													claim: runStub.claimDispatch(marker),
+												}),
+											),
+								)
+								const compacted =
+									outputStorage === undefined
+										? { output }
+										: yield* outputStorage.compact(id, output)
+								const answer = {
+									call_id,
+									revision: currentState.revision,
+									result: { ...answered, ...compacted },
+								}
+								if (answered.state_writes !== undefined) {
+									yield* patchPosition((cur) => ({ ...cur, script_result: answer }))
+								}
+								script = answer
+							}
+							const { output = null, stored_output, ...result } = script.result
 							const writes = result.state_writes
 							if (
 								writes !== undefined &&
@@ -2828,7 +2912,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								}
 								const committed = yield* commitAutomationUserState(
 									autoStub,
-									currentState.revision,
+									call_id,
+									script.revision,
 									Object.fromEntries(nextMap),
 								)
 								if (!committed.ok) {
@@ -2850,15 +2935,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									)
 								}
 							}
-							if (outputStorage === undefined) {
-								return result
+							if (outputStorage === undefined || stored_output === undefined) {
+								return { ...result, output }
 							}
-							const compacted = yield* outputStorage.compact(id, result.output)
-							const restored = yield* outputStorage.restore(compacted)
-							if ("stored_output" in compacted) {
-								anyStoredOutputs = true
-							}
-							return { ...result, ...restored }
+							anyStoredOutputs = true
+							return { ...result, ...(yield* outputStorage.restore({ stored_output })) }
 						}),
 					resource: (nodeId, step, request) =>
 						Effect.gen(function* () {
@@ -2879,13 +2960,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							// The run stages its cursor moves and the Automation keeps them only if the run
 							// does not fail, so a failed run leaves the same Sessions for the next one.
 							const cursorRun = automations.forRun(params.rootRunId)
-							const staged =
+							const cursorStep = `${params.runId}/${step}`
+							const stagedPosition =
 								cursorKey === null
 									? undefined
 									: parseRunPosition((yield* cursorRun.getDetails()).position_json)
-											.session_cursors?.[cursorKey]
+							const start =
+								cursorKey === null ? undefined : stagedPosition?.session_cursor_starts?.[cursorKey]
+							const takenUpAgain = start?.step === cursorStep
+							const staged = takenUpAgain
+								? (start.position ?? undefined)
+								: cursorKey === null
+									? undefined
+									: stagedPosition?.session_cursors?.[cursorKey]
 							const rawPosition =
-								cursorKey === null || staged !== undefined
+								cursorKey === null || takenUpAgain || staged !== undefined
 									? null
 									: yield* autoStub.getSessionCursor(cursorKey)
 							const previousPosition: AutomationSessionPosition | undefined =
@@ -2934,6 +3023,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									position_json: JSON.stringify({
 										...current,
 										session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+										session_cursor_starts: {
+											...current.session_cursor_starts,
+											[cursorKey]: { step: cursorStep, position: previousPosition ?? null },
+										},
 									} satisfies StoredRunPosition),
 								})
 							}
@@ -2984,25 +3077,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								nodeId: id,
 								kind: request.kind,
 								deadlineAt,
+								announce: !params.isInlineBranch,
 							})
 							if (!params.isInlineBranch) {
-								yield* syncRunListing(
-									params.workspaceId,
-									params.runId,
-									params.automationId,
-									params.createdAt,
-									params.trigger.trigger_type,
-									"waiting",
-									false,
-								)
-								yield* publishWebhookEvent({
-									event_id: `evt_${params.runId}_waiting_${waitId}`,
-									event_type: "automation_run.waiting",
-									resource_type: "automation_run",
-									resource_id: params.runId,
-									workspace_id: params.workspaceId,
-									automation_id: params.automationId,
-								})
+								yield* tellWait(params, waitId)
 							}
 							parkedForWait = true
 							return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
@@ -3739,25 +3817,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							},
 						} satisfies StoredRunPosition),
 					})
-					yield* runStub.openWait({ waitId, nodeId: current, kind, deadlineAt })
+					yield* runStub.openWait({
+						waitId,
+						nodeId: current,
+						kind,
+						deadlineAt,
+						announce: !params.isInlineBranch,
+					})
 					if (!params.isInlineBranch) {
-						yield* syncRunListing(
-							params.workspaceId,
-							params.runId,
-							params.automationId,
-							params.createdAt,
-							params.trigger.trigger_type,
-							"waiting",
-							false,
-						)
-						yield* publishWebhookEvent({
-							event_id: `evt_${params.runId}_waiting_${waitId}`,
-							event_type: "automation_run.waiting",
-							resource_type: "automation_run",
-							resource_id: params.runId,
-							workspace_id: params.workspaceId,
-							automation_id: params.automationId,
-						})
+						yield* tellWait(params, waitId)
 					}
 					return
 				}
@@ -3817,7 +3885,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
-			const { session_cursors: _settled, ...settledPos } = pos
+			const {
+				session_cursors: _settled,
+				session_cursor_starts: _starts,
+				script_result: _applied,
+				...settledPos
+			} = pos
 			const ended = yield* runStub.endRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
@@ -4048,7 +4121,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: config.status === "paused" && !allowPaused
 						? { status: "paused" as const }
 						: (yield* tenants.workspacePaused(input.workspace_id))
-							? { status: "workspace_paused" as const }
+							? {
+									status: "workspace_paused" as const,
+									deleting: DELETING.has(
+										(yield* tenants.directory.getWorkspace(input.workspace_id))?.status ?? "erased",
+									),
+								}
 							: undefined
 			if (refusal !== undefined) {
 				// A copy of an event that has its run is answered with it, whatever was stopped since.
@@ -5079,6 +5157,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		resumeAfterWait,
 		resumeInterruptedRun,
 		settleExhaustedRun,
+		announceWait,
 		settleRun,
 		drivePiece,
 		requestCancel,

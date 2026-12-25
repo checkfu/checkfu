@@ -4,6 +4,6 @@ Reads, `PUT`, `DELETE` and writes with an `idempotency_key=` are now sent up to 
 
 New: `client.pages(method, ...)` yields every item of a list, `client.files.upload(data, filename=...)` and `client.files.download(file_id)` move files.
 
-The package now needs Python 3.12, the version its tests run on. It said 3.10, which was never tested.
+Breaking: the package needs Python 3.12, the version its tests run on. It said 3.10, which was never tested.
 
 Config changes: none.

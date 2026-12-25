@@ -27,6 +27,12 @@ const CredentialForm = Component.lazy("ProviderCredentialForm", () =>
 	),
 )
 
+const DefaultModels = Component.lazy("WorkspaceDefaultModels", () =>
+	import("./WorkspaceDefaultModels.ts").then(
+		({ WorkspaceDefaultModels }) => WorkspaceDefaultModels,
+	),
+)
+
 const styles = stylex.create({
 	root: { display: "contents" },
 	panel: { maxWidth: "42rem", display: "flex", flexDirection: "column", rowGap: space.xl },
@@ -294,6 +300,14 @@ export const VaultsIndex = Html.component({
 					ProviderCredentialsPanel(h, {
 						key: provider ?? "provider-credentials",
 						props: provider === undefined ? {} : { provider },
+					}),
+				entry === undefined &&
+					DefaultModels(h, {
+						props: {},
+						fallback: (result) =>
+							result._tag === "Failure"
+								? Callout(h, "error", ["Could not load the default models. Reload the page."])
+								: PendingBlock(h, "Loading default models", 2),
 					}),
 			)
 		},

@@ -1,4 +1,8 @@
-import { AutomationDelivery, PlatformAutomationOrigin } from "@checkfu/domain/Automation"
+import {
+	AutomationDelivery,
+	PlatformAutomationOrigin,
+	WorkflowStateWrites,
+} from "@checkfu/domain/Automation"
 import type { AutomationSessionPosition } from "@checkfu/domain/Automation"
 import { AutomationRunStep, AutomationWorkflowUsage, NonNegativeInt } from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
@@ -7,6 +11,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { POLL_STATE_KEY, decodePollState } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
+import { stateRevision } from "./AutomationRuntimeStore.ts"
 import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
@@ -16,7 +21,6 @@ const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
 const MAX_STATE_BYTES = 64 * 1024
 const MAX_STATE_KEY_LENGTH = 128
-const INTERNAL_STATE_REV_KEY = "$checkfu:rev"
 const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
 export const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
@@ -218,6 +222,20 @@ const AutomationSessionPositionSchema = Schema.Struct({
 	pending: Schema.Array(Schema.String),
 })
 
+/** What a script answered, kept before its state writes are applied. */
+const StoredScriptResultSchema = Schema.Struct({
+	call_id: Schema.String,
+	/** the revision of the state the script read */
+	revision: Schema.Finite,
+	result: Schema.Struct({
+		output: Schema.optionalKey(Schema.Json),
+		stored_output: AutomationRunStep.fields.stored_output,
+		attempts: AutomationRunStep.fields.attempts,
+		script_calls: AutomationRunStep.fields.script_calls,
+		state_writes: Schema.optionalKey(WorkflowStateWrites),
+	}),
+})
+
 export const StoredRunPositionSchema = Schema.Struct({
 	public_status: Schema.optionalKey(PublicRunStatusSchema),
 	execution_deadline: Schema.optionalKey(Schema.Finite),
@@ -243,8 +261,18 @@ export const StoredRunPositionSchema = Schema.Struct({
 	keyed_session: Schema.optionalKey(
 		Schema.Struct({ step: Schema.String, session_id: Schema.String }),
 	),
+	script_result: Schema.optionalKey(StoredScriptResultSchema),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
+	),
+	session_cursor_starts: Schema.optionalKey(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				step: Schema.String,
+				position: Schema.NullOr(AutomationSessionPositionSchema),
+			}),
+		),
 	),
 	in_flight: Schema.optionalKey(
 		Schema.Struct({
@@ -452,7 +480,13 @@ export interface StoredRunPosition {
 	readonly active_batch?: { readonly node: string; readonly visit: number } | null
 	/** The Session reused by key that an agent step took, named by the Session ID the step has without a key. */
 	readonly keyed_session?: { readonly step: string; readonly session_id: string }
+	/** A script that wrote state and whose step may not be recorded yet: a drive that takes the step up again applies this, and runs no script. */
+	readonly script_result?: typeof StoredScriptResultSchema.Type
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
+	/** The step that last moved each cursor and where it began: taken up again, it reads from there. */
+	readonly session_cursor_starts?: Readonly<
+		Record<string, { readonly step: string; readonly position: AutomationSessionPosition | null }>
+	>
 	/**
 	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
 	 * `since` is when the node was first marked, which is when its step began.
@@ -653,27 +687,19 @@ const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
 export const readAutomationUserState = (
 	stub: AutomationStub,
 ): Effect.Effect<{ readonly revision: number; readonly values: Schema.JsonObject }> =>
-	Effect.map(stub.getStateValues(), (rawMap) => {
-		let revision = 0
-		const values: Record<string, Schema.Json> = {}
-		for (const [key, rawVal] of Object.entries(rawMap)) {
-			if (key === INTERNAL_STATE_REV_KEY) {
-				const parsedRev = Number(rawVal)
-				if (Number.isSafeInteger(parsedRev) && parsedRev >= 0) {
-					revision = parsedRev
-				}
-				continue
-			}
-			if (key.startsWith("$checkfu:")) {
-				continue
-			}
-			values[key] = Option.getOrElse(decodeJsonValue(rawVal), () => rawVal)
-		}
-		return { revision, values }
-	})
+	Effect.map(stub.getStateValues(), (stored) => ({
+		revision: stateRevision(stored),
+		values: Object.fromEntries(
+			Object.entries(stored)
+				.filter(([key]) => !key.startsWith("$checkfu:"))
+				.map(([key, raw]) => [key, Option.getOrElse(decodeJsonValue(raw), () => raw)] as const),
+		),
+	}))
 
+/** Replaces the state once for each `callId`, whether or not an earlier try got its answer. */
 export const commitAutomationUserState = (
 	stub: AutomationStub,
+	callId: string,
 	expectedRevision: number,
 	nextValues: Schema.JsonObject,
 ): Effect.Effect<
@@ -684,30 +710,20 @@ export const commitAutomationUserState = (
 		if (!fitsAutomationStateValues(nextValues)) {
 			return { ok: false as const, reason: "over_budget" as const }
 		}
-		const current = yield* readAutomationUserState(stub)
-		if (current.revision !== expectedRevision) {
-			return { ok: false as const, reason: "conflict" as const }
-		}
-		const nextRevision = current.revision + 1
-		const hadDeletes = Object.keys(current.values).some((key) => !Object.hasOwn(nextValues, key))
-		if (hadDeletes) {
-			yield* stub.resetStateValues()
-		}
-		for (const [key, value] of Object.entries(nextValues)) {
-			yield* stub.setStateValue(key, JSON.stringify(value))
-		}
-		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
-		return { ok: true as const, revision: nextRevision }
+		const { replaced, revision } = yield* stub.replaceState({
+			call_id: callId,
+			expected_revision: expectedRevision,
+			values: Object.fromEntries(
+				Object.entries(nextValues).map(([key, value]) => [key, JSON.stringify(value)] as const),
+			),
+		})
+		return replaced
+			? { ok: true as const, revision }
+			: { ok: false as const, reason: "conflict" as const }
 	})
 
 export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<number> =>
-	Effect.gen(function* () {
-		const current = yield* readAutomationUserState(stub)
-		const nextRevision = current.revision + 1
-		yield* stub.resetStateValues()
-		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
-		return nextRevision
-	})
+	Effect.map(stub.replaceState({ values: {} }), ({ revision }) => revision)
 
 /** The id of the run an inline branch of a `parallel` step is stored under. */
 export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`

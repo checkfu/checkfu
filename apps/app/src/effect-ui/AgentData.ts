@@ -1,9 +1,10 @@
 import { workspacesRetrieve } from "@checkfu/sdk/fetch"
+import type { FetchResult } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
-import { listModels } from "../model-search-api.ts"
+import { listModels, readModel } from "../model-search-api.ts"
 import { Credential, listProviderCredentials } from "../model-provider-credentials.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -143,6 +144,22 @@ export class RefreshModels extends Command.Service<RefreshModels>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+/** When the model's provider stops serving it, for the models the provider named a day for. */
+export class ModelRetirement extends Query.Service<ModelRetirement>()("dashboard/ModelRetirement", {
+	args: { id: Schema.String },
+	success: Schema.Struct({
+		unusable_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		retires_on: Schema.optionalKey(Schema.String),
+		replaced_by: Schema.optionalKey(Schema.String),
+	}),
+	error: CollectionError,
+	staleTime: 300_000,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({ try: (signal) => readModel(id, signal), catch: collectionError }),
+	)
+}
+
 export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	"dashboard/AgentCredentials",
 	{
@@ -159,26 +176,40 @@ export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	)
 }
 
-/** The models that agents on "workspace-default" and "workspace-fast" run on now, null when none is set. */
+// The SDK's own check brings its whole schema module into a page's code.
+export const WorkspaceModelAlias = Schema.Literals(["workspace-default", "workspace-fast"])
+/** A model a workspace names and the saved key it uses, each empty when there is none. */
+export const WorkspaceModelChoice = Schema.Struct({ id: Schema.String, credential: Schema.String })
+
+export const workspaceModelChoices = ({
+	default_model,
+	default_fast_model,
+}: Pick<FetchResult<"workspaces.retrieve">, "default_model" | "default_fast_model">) => {
+	const choice = (model: typeof default_model) => ({
+		id: model?.id ?? "",
+		credential: model?.provider_credential_id ?? "",
+	})
+	return {
+		"workspace-default": choice(default_model),
+		"workspace-fast": choice(default_fast_model),
+	}
+}
+
+/** The models that agents on "workspace-default" and "workspace-fast" run on now. */
 export class WorkspaceModels extends Query.Service<WorkspaceModels>()("dashboard/WorkspaceModels", {
 	success: Schema.Struct({
-		"workspace-default": Schema.NullOr(Schema.String),
-		"workspace-fast": Schema.NullOr(Schema.String),
+		"workspace-default": WorkspaceModelChoice,
+		"workspace-fast": WorkspaceModelChoice,
 	}),
 	error: CollectionError,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
-			try: async () => {
-				const { default_model, default_fast_model } = await apiRequest(workspacesRetrieve, {
-					path: { workspace_id: getActiveWorkspaceId() },
-				})
-				return {
-					"workspace-default": default_model?.id ?? null,
-					"workspace-fast": default_fast_model?.id ?? null,
-				}
-			},
+			try: async () =>
+				workspaceModelChoices(
+					await apiRequest(workspacesRetrieve, { path: { workspace_id: getActiveWorkspaceId() } }),
+				),
 			catch: collectionError,
 		}),
 	)

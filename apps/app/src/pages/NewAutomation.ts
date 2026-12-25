@@ -11,6 +11,7 @@ import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { incomingSetupHref, isSource, sources } from "../incoming-setup-paths.ts"
 import { AutomationForm } from "./AutomationForm.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const RecipeGallery = Component.lazy("AutomationRecipeGallery", () =>
 	import("./AutomationRecipeGallery.ts").then(
@@ -87,7 +88,7 @@ export const NewAutomation = Html.component({
 				return RecipeGallery(h, {
 					key: h.props.environment ?? "recipes",
 					props: { environment: h.props.environment ?? "" },
-					fallback: () => h.p.attr("role", "status").children("Loading recipes…"),
+					fallback: (result) => loadingPart(h, result, "recipes"),
 				})
 			}
 			const recipeHref =

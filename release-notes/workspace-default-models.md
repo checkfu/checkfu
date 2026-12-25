@@ -15,4 +15,6 @@ Agents that name a model are not affected.
 
 Before you roll back to an older release, give every agent on `workspace-default` or `workspace-fast` a model of its own, and every open session of such an agent too (`POST /v1/sessions/{session_id}/runtime`). An older release does not know the two names, and the first message to such a session ends the session for good.
 
-Config changes: none. Tenant storage gains two columns on `workspaces` (migration 71).
+Tenant storage gains two columns on `workspaces` (migration 71).
+
+Config changes: none

@@ -9,6 +9,7 @@ import { workflowArtifactFileFields } from "./WorkflowArtifactFilesEditor.ts"
 import { workflowSampleArgument } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import type { WorkspaceFinderKind } from "./WorkspaceNameFinder.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
 	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
@@ -321,7 +322,7 @@ export function workflowResourceFields<M>(
 									...(draft.kind === "memory_read" ? { readArchivedMemory: true } : {}),
 								},
 								onEmit: { Selected: ({ id }) => change({ value: id }) },
-								fallback: () => h.p.attr("role", "status").children("Loading resource picker…"),
+								fallback: (result) => loadingPart(h, result, "resource picker"),
 							}),
 				],
 			)
