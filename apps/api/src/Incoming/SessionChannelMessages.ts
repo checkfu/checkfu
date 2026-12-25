@@ -1,11 +1,15 @@
 import { ChannelConversationId } from "@checkfu/sdk/Api"
 import type { FileId } from "@checkfu/domain/File"
+import { decodeSessionOverrides, sessionToolConfiguration } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
+import type { SessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
+import type { SessionMeta } from "../Session/SessionStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { tenantAgentVersionToSnapshot } from "../Tenant/TenantResourceHelpers.ts"
 import type { SentChannelMessage } from "../Workspace/ChannelMessageTool.ts"
 import { makeWithFileLinks } from "./ChatFiles.ts"
 import { conversationChannel, InboundChannels } from "./InboundChannels.ts"
@@ -14,6 +18,44 @@ const isSessionId = Schema.is(SessionId)
 const isConversationId = Schema.is(ChannelConversationId)
 
 const refused = (message: string): SentChannelMessage => ({ ok: false, message })
+
+/**
+ * Whether a session may hold what one person brought: their conversation, the vault their accounts are
+ * saved in, their own key, or a fork of such a session. An automation's vaults are its workspace's; no
+ * record says whose the vaults of any other session are, so those count as one person's.
+ */
+const openedForOnePerson = (meta: SessionMeta, context: SessionExtendedContext) =>
+	context.channel_conversation !== undefined ||
+	context.connect_vault !== undefined ||
+	context.created_by_member !== undefined ||
+	(context.automation_run === undefined &&
+		(meta.parentSessionId !== null ||
+			context.vault_ids.length > 0 ||
+			context.machine_credentials.length > 0 ||
+			context.mcp_server_credentials.length > 0))
+
+const mayTakeReplies = Effect.fnUntraced(function* (
+	meta: SessionMeta,
+	workspace: WorkspaceId,
+	overrides: string,
+) {
+	const version = yield* (yield* TenantClient)
+		.forTenant(workspace)
+		.getAgentVersionV2(meta.agentId, meta.agentVersion)
+	return (
+		version !== null &&
+		sessionToolConfiguration(
+			tenantAgentVersionToSnapshot(version),
+			decodeSessionOverrides(overrides),
+		).tools.some(
+			(tool) =>
+				tool.type === "agent_toolset" &&
+				(tool.configs ?? []).some(
+					({ name, take_replies }) => name === "send_channel_message" && take_replies === true,
+				),
+		)
+	)
+})
 
 export const sessionChannelMessage = (
 	sessionId: string,
@@ -41,12 +83,8 @@ export const sessionChannelMessage = (
 		if (state.status !== "running" || state.turn !== turn || details.interrupted) {
 			return refused("The turn is no longer running.")
 		}
-		const own = decodeSessionExtendedContext(details.system_context_json).channel_conversation
-		if (takeReplies && own !== undefined) {
-			return refused(
-				"This session answers the channel conversation it started from, so it cannot take the replies of another. Send the message without take_replies.",
-			)
-		}
+		const context = decodeSessionExtendedContext(details.system_context_json)
+		const own = context.channel_conversation
 		const target = conversationId === "" ? own : conversationId
 		if (target === undefined) {
 			return refused(
@@ -58,6 +96,18 @@ export const sessionChannelMessage = (
 			meta.tenantId === ""
 				? (yield* (yield* TenantClient).resolveSessionWorkspace(sessionId)) || DEFAULT_WORKSPACE_ID
 				: meta.tenantId
+		if (takeReplies) {
+			if (!(yield* mayTakeReplies(meta, WorkspaceId.make(workspace), details.overrides_json))) {
+				return refused(
+					"This agent may not take replies: take_replies is not set to true on send_channel_message in its agent_toolset. Nothing was sent. Send the message without take_replies.",
+				)
+			}
+			if (openedForOnePerson(meta, context)) {
+				return refused(
+					"This session may hold one person's conversation or credentials, so it cannot take replies from others. Nothing was sent. Send the message without take_replies.",
+				)
+			}
+		}
 		const channel = conversationChannel(target)
 		const origin =
 			files.length === 0 ? null : yield* channels.apiOrigin(channel, WorkspaceId.make(workspace))
@@ -86,7 +136,12 @@ export const sessionChannelMessage = (
 					ok: true,
 					id: sent.id,
 					conversation_id: sent.conversationId,
+					takes_replies: sent.takesReplies,
 				} satisfies SentChannelMessage
+			case "no_thread":
+				return refused(
+					"This channel's platform does not start a thread of its own for a message, so its replies cannot come to this session. Nothing was sent. Send the message without take_replies.",
+				)
 			case "unrelated":
 				return refused(
 					"That conversation belongs to a channel bound to another agent, so this session cannot post to it.",

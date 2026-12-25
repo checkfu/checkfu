@@ -685,7 +685,25 @@ export const AgentToolset = Schema.Struct({
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
+		Schema.Array(
+			Schema.Struct({
+				name: BuiltinToolName,
+				...PermissionConfig.fields,
+				take_replies: Schema.optionalKey(
+					Schema.Boolean.annotate({
+						description:
+							"Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false.",
+					}),
+				),
+			}).check(
+				Schema.makeFilter(
+					({ name, take_replies }) =>
+						take_replies === undefined ||
+						name === "send_channel_message" ||
+						`take_replies is a setting of send_channel_message, not ${name}.`,
+				),
+			),
+		)
 			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
 			.annotate({
 				description:

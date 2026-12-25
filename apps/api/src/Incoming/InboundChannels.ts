@@ -277,7 +277,7 @@ interface Service {
 		conversationId: string,
 		text: string,
 		agentId: string | null,
-		/** The session the message's replies go to: in a thread of its own where the platform has them. */
+		/** The session the message's replies go to, in a thread the message starts. */
 		takeFor: SessionId | null,
 	) => Effect.Effect<ChannelSend>
 	/** The public origin links to this deployment open under, or null when no request has shown it. */
@@ -455,10 +455,12 @@ type ChannelSend =
 			readonly id: string
 			readonly conversationId: string
 			readonly createdAt: number
+			/** Whether the message started a thread whose replies go to the session that sent it. */
+			readonly takesReplies: boolean
 	  }
 	| { readonly status: "rate_limited"; readonly retryAt: number }
 	| { readonly status: "too_long"; readonly limit: number }
-	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" }
+	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" | "no_thread" }
 
 interface SendWindow {
 	readonly start: number
@@ -1384,24 +1386,30 @@ const channelObject = Effect.gen(function* () {
 				return yield* identityFor(owned, sender)
 			})
 
+			/** The session that takes a thread's messages, while it runs for the channel's agent. */
+			const holderOf = Effect.fnUntraced(function* (owned: Binding, thread: string) {
+				const key = takenKey(yield* conversationIdOf(digest, owned.channel.id, thread))
+				const taken = yield* storage.get<SessionId>(key)
+				if (taken === undefined) {
+					return null
+				}
+				const holder = yield* sessionRunner.getSession(taken, owned.workspaceId)
+				if (
+					holder !== null &&
+					holder.agent_id === owned.channel.agent_id &&
+					holder.status !== "terminated"
+				) {
+					return taken
+				}
+				yield* storage.delete(key)
+				return null
+			})
+
 			const sessionFor = Effect.fnUntraced(function* (
 				owned: Binding,
 				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
 				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
 			) {
-				const taken = yield* storage.get<SessionId>(
-					takenKey(yield* conversationIdOf(digest, owned.channel.id, job.thread)),
-				)
-				if (taken !== undefined) {
-					const holder = yield* sessionRunner.getSession(taken, owned.workspaceId)
-					if (
-						holder !== null &&
-						holder.agent_id === owned.channel.agent_id &&
-						holder.status !== "terminated"
-					) {
-						return taken
-					}
-				}
 				// A shared conversation never runs with one member's vaults.
 				const identity =
 					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
@@ -2159,7 +2167,8 @@ const channelObject = Effect.gen(function* () {
 				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
 					return null
 				}
-				const session = yield* sessionFor(owned, job)
+				const holder = yield* holderOf(owned, job.thread)
+				const session = holder ?? (yield* sessionFor(owned, job))
 				if (session === "retry") {
 					return "retry"
 				}
@@ -2255,6 +2264,8 @@ const channelObject = Effect.gen(function* () {
 					text,
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
+					// Several people can write to one that took the thread, so each message names its own.
+					...(holder === null || job.sender === undefined ? {} : { actor: job.sender }),
 					while_running: "steer",
 				})
 				if (
@@ -3882,7 +3893,9 @@ const channelObject = Effect.gen(function* () {
 				for (const received of deliveries) {
 					const admission: ChannelDelivery["admission"] =
 						received.admission ??
-						(owned.channel.type === "slack" ? slackMentionAdmission(request.body) : undefined)
+						(signedDirectChannel(owned.channel.type)
+							? slackMentionAdmission(request.body)
+							: undefined)
 					const event: ChannelDelivery =
 						admission === undefined ? received : { ...received, admission }
 					for (const action of event.actions ?? []) {
@@ -4341,6 +4354,14 @@ const channelObject = Effect.gen(function* () {
 				if (text.length > route.maxReplyCharacters) {
 					return { status: "too_long", limit: route.maxReplyCharacters }
 				}
+				const { address } = conversation
+				// Only an installed app's channel answers in a thread named after the message above it.
+				if (
+					takeFor !== null &&
+					(address === undefined || !signedDirectChannel(owned.channel.type))
+				) {
+					return { status: "no_thread" }
+				}
 				const now = yield* Clock.currentTimeMillis
 				const retryAt = yield* storage.transaction(
 					Effect.gen(function* () {
@@ -4365,17 +4386,14 @@ const channelObject = Effect.gen(function* () {
 				}
 				const id = yield* randomId(random, "chm")
 				const key = `channel:${owned.channel.id}:message:${id}`
-				const startsThread = takeFor !== null && owned.channel.type === "slack"
 				const sent =
 					owned.channel.type === "discord"
-						? yield* replyDiscord(owned, conversation.address, text, key, undefined)
+						? yield* replyDiscord(owned, address, text, key, undefined)
 						: yield* deliverText(
 								owned,
 								route,
 								conversation.thread,
-								startsThread && conversation.address !== undefined
-									? { ...conversation.address, thread: null }
-									: conversation.address,
+								takeFor !== null && address !== undefined ? { ...address, thread: null } : address,
 								text,
 								key,
 								[owned.channel.id, id],
@@ -4383,22 +4401,17 @@ const channelObject = Effect.gen(function* () {
 				if (sent.status !== "sent") {
 					return { status: "refused" }
 				}
-				if (takeFor === null) {
-					return { status: "sent", id, conversationId, createdAt: now }
+				if (takeFor === null || address === undefined || sent.messageId === undefined) {
+					return { status: "sent", id, conversationId, createdAt: now, takesReplies: false }
 				}
-				let taken = { ...conversation, session: takeFor, lastActivityAt: now }
-				if (startsThread) {
-					if (conversation.address === undefined || sent.messageId === undefined) {
-						return { status: "refused" }
-					}
-					const address = { ...conversation.address, thread: sent.messageId }
-					const thread = `${address.space}:${address.thread}`
-					taken = {
-						...taken,
-						id: yield* conversationIdOf(digest, owned.channel.id, thread),
-						thread,
-						address,
-					}
+				const thread = `${address.space}:${sent.messageId}`
+				const taken: Conversation = {
+					id: yield* conversationIdOf(digest, owned.channel.id, thread),
+					thread,
+					kind: conversation.kind,
+					session: takeFor,
+					lastActivityAt: now,
+					address: { ...address, thread: sent.messageId },
 				}
 				yield* storage.transaction(
 					Effect.andThen(
@@ -4406,7 +4419,7 @@ const channelObject = Effect.gen(function* () {
 						storage.put(takenKey(taken.id), takeFor),
 					),
 				)
-				return { status: "sent", id, conversationId: taken.id, createdAt: now }
+				return { status: "sent", id, conversationId: taken.id, createdAt: now, takesReplies: true }
 			})
 			return {
 				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),

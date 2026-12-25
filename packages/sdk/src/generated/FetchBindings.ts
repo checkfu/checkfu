@@ -6307,6 +6307,7 @@ export type JsonAgentToolset = {
 		readonly name: JsonBuiltinToolName
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+		readonly take_replies?: boolean
 	}>
 }
 export type JsonBrowserToolName = "browser" | "request_browser_handoff"
@@ -6489,6 +6490,7 @@ export type JsonAgentToolInput =
 				readonly name: JsonBuiltinToolName
 				readonly enabled?: boolean
 				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+				readonly take_replies?: boolean
 			}>
 	  }
 	| {
@@ -6811,6 +6813,7 @@ export type JsonAgentToolInputInput =
 						readonly name: JsonBuiltinToolNameInput
 						readonly enabled?: boolean | undefined
 						readonly permission_policy?: { readonly type: JsonPermissionPolicyInput } | undefined
+						readonly take_replies?: boolean | undefined
 				  }>
 				| undefined
 	  }

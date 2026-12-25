@@ -177,28 +177,6 @@ const channel = await client.inboundChannels.update(pending.id, {
 
 Provide `credential` and `signing_secret` together within 24 hours. `application_id` is optional—omitting it binds the app from the first signed delivery matching the team and bot. Sending credential fields to an already-active channel returns `409`.
 
-## Post a daily report people can answer
-
-Apply an [Automation](/concepts/automations) with a schedule. Each run posts its report as a new Slack thread, and a reply in that thread continues the Session that wrote it, so an answer on Tuesday to Monday's thread reaches Monday's Session. In a room, people mention the bot in their reply. Use the Agent the channel is bound to, and set `send_channel_message` to `always_allow` in its `agent_toolset`, or every run waits for an approval. The conversation ID is any conversation the channel has stored in that room: mention the bot there once, then read it from `checkfu inbound-channels list-conversations`.
-
-```yaml
-name: Post a daily report
-agent: agent_recipe
-environment_id: env_recipe
-schedule:
-  type: cron
-  expression: 0 9 * * 1-5
-  timezone: UTC
-start: report
-nodes:
-  report:
-    type: agent
-    prompt: |-
-      Write today's status report. Then send it once with send_channel_message,
-      using conversation_id chc_000000000000000000000000000000000000000000000000
-      and take_replies true. Answer the questions people ask about it later.
-```
-
 ## Next steps
 
 - [Sender access control](/concepts/channels#sender-access-control-senders) (`any`, `listed`, `linked`).

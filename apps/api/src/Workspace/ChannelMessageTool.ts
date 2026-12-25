@@ -25,6 +25,7 @@ export const SentChannelMessage = Schema.Union([
 		ok: Schema.Literal(true),
 		id: Schema.String,
 		conversation_id: Schema.String,
+		takes_replies: Schema.optionalKey(Schema.Boolean),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), message: Schema.String }),
 ])
@@ -59,6 +60,11 @@ const told = (text: string, isError: boolean): WorkspaceToolResult => ({
 	content: [{ type: "text", text }],
 	isError,
 })
+
+const repliesNote = (taken: boolean) =>
+	taken
+		? " Replies in its thread come to this session."
+		: " The platform did not name the message, so replies to it do not come to this session. Do not send it again."
 
 export const sendChannelMessage = async (
 	args: unknown,
@@ -98,7 +104,7 @@ export const sendChannelMessage = async (
 	const sent = await ports.send(decoded.conversation_id ?? "", decoded.text, files, takeReplies)
 	return sent.ok
 		? told(
-				`Sent message ${sent.id} to conversation ${sent.conversation_id}.${takeReplies ? " Replies to it come to this session." : ""}`,
+				`Sent message ${sent.id} to conversation ${sent.conversation_id}.${takeReplies ? repliesNote(sent.takes_replies === true) : ""}`,
 				false,
 			)
 		: told(sent.message, true)
