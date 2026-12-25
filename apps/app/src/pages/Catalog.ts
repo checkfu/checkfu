@@ -150,7 +150,11 @@ const CatalogRow = Schema.Struct({
 				value: Schema.String,
 				tone: Schema.Literals(["default", "muted", "code"]),
 			}),
-			Schema.TaggedStruct("Badge", { value: Schema.String, tone: BadgeTone }),
+			Schema.TaggedStruct("Badge", {
+				value: Schema.String,
+				tone: BadgeTone,
+				link: Schema.optionalKey(Schema.Struct({ text: Schema.String, href: Schema.String })),
+			}),
 			Schema.TaggedStruct("Schedule", {
 				expression: Schema.String,
 				timezone: Schema.String,
@@ -260,10 +264,22 @@ const CatalogMessage = UiSchema.TaggedEnum({
 
 const CatalogSearchInput = Html.ref("Catalog.nameSearch", "input")
 
-const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: string) => {
+const renderCell = (
+	h: Html.H<typeof CatalogMessage.Type>,
+	cell: CatalogCell | undefined,
+	heading: string,
+) => {
 	switch (cell?._tag) {
 		case "Badge":
-			return Chip(h, cell.value, cell.tone)
+			return cell.link === undefined
+				? Chip(h, cell.value, cell.tone)
+				: h.span.children(
+						Chip(h, cell.value, cell.tone),
+						" ",
+						routeLink(h, cell.link.href, CatalogMessage.ClickedLink({ href: cell.link.href }))
+							.attrs(sx(ui.link))
+							.children(cell.link.text),
+					)
 		case "Schedule": {
 			const preset = schedulePresetLabel(cell.expression)
 			return h.span.children(

@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { byteSize } from "../artifact-view.ts"
 import { makeFiringLabel } from "../automation-firing-label.ts"
+import { automationRunPath } from "../automation-run-path.ts"
 import { checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
 import type { CatalogKind, CatalogRow } from "../pages/Catalog.ts"
@@ -120,6 +121,14 @@ export const readCatalogPage = async (
 									: automation.status === "paused"
 										? "yellow"
 										: "gray",
+							...(automation.last_run?.outcome === "failed"
+								? {
+										link: {
+											text: "Last run failed",
+											href: automationRunPath(automation.id, automation.last_run.run),
+										},
+									}
+								: {}),
 						},
 						text(
 							next === undefined
