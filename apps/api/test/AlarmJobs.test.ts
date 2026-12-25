@@ -299,6 +299,31 @@ it("preserves healthy alarms and awaits a missing wake before returning from rec
 	}
 })
 
+it("keeps the alarm of an earlier job that is scheduled while a resume asks for the alarm", async () => {
+	const { sql, close } = makeTestDoSql()
+	for (const statement of ALARM_JOBS_STATEMENTS) {
+		sql.exec(statement)
+	}
+	const asked = Promise.withResolvers<null>()
+	let platform: number | null = null
+	const jobs = makeAlarmJobs(sql, {
+		getAlarm: () => asked.promise,
+		setAlarm: (at) => {
+			platform = at
+		},
+	})
+	try {
+		await jobs.schedule({ jobId: "daily", kind: "count", dueAt: 9000, policy: "retry" })
+		const resumed = jobs.resume(0)
+		await jobs.schedule({ jobId: "soon", kind: "delete", dueAt: 2000, policy: "retry" })
+		asked.resolve(null)
+		await resumed
+		expect(platform).toBe(2000)
+	} finally {
+		close()
+	}
+})
+
 describe("AlarmJobs replacement", () => {
 	for (const [scenario, dueAt, fail, policy] of [
 		["same time", 100, false, "retry"],
