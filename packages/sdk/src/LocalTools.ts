@@ -129,7 +129,7 @@ export interface LocalToolEvent {
 	readonly mcp_server_name?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
-	readonly error?: { readonly type: string }
+	readonly error?: { readonly type: string; readonly message?: string }
 }
 
 export type LocalToolOutgoingEvent =
@@ -307,6 +307,13 @@ const readMessageReceipt = (response: unknown) => {
 	throw new Error("Missing or invalid user.message receipt for local tools.")
 }
 
+/** The messages an admission_timeout error names, listed at the end of its text. */
+const droppedMessages = (message = ""): ReadonlyArray<string> =>
+	message
+		.slice(message.lastIndexOf(": ") + 2)
+		.slice(0, -1)
+		.split(", ")
+
 const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const type = textOf(event.type)
 	if (type === undefined) {
@@ -318,6 +325,10 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const { error } = event
 	const errorType =
 		typeof error === "object" && error !== null && "type" in error ? textOf(error.type) : undefined
+	const errorMessage =
+		typeof error === "object" && error !== null && "message" in error
+			? textOf(error.message)
+			: undefined
 	const eventIds =
 		typeof stop === "object" &&
 		stop !== null &&
@@ -352,7 +363,14 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
 		...(serverName === undefined ? {} : { mcp_server_name: serverName }),
 		...(content === undefined ? {} : { content }),
-		...(errorType === undefined ? {} : { error: { type: errorType } }),
+		...(errorType === undefined
+			? {}
+			: {
+					error: {
+						type: errorType,
+						...(errorMessage === undefined ? {} : { message: errorMessage }),
+					},
+				}),
 		...(stopType === undefined
 			? {}
 			: {
@@ -533,8 +551,13 @@ export const runWithLocalTools = async (
 				) {
 					throw new Error("The submitted message was cancelled before its turn started.")
 				}
-				// The queue drops every waiting message of the session at once, and no turn follows.
-				if (event.error?.type === ERROR_CODES.admissionTimeout && activeTurn !== answeringTurn) {
+				// The error names the messages the queue dropped; others may still wait. No turn follows.
+				if (
+					event.error?.type === ERROR_CODES.admissionTimeout &&
+					activeTurn !== answeringTurn &&
+					receipt.id !== undefined &&
+					droppedMessages(event.error.message).includes(receipt.id)
+				) {
 					throw new Error("The message waited too long for a running slot and was dropped.")
 				}
 				if (

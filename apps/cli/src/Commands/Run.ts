@@ -286,12 +286,15 @@ const executeRun = (
 			.pipe(
 				Effect.mapError((error) => {
 					const failure = failed(error)
-					if (!isNewSession || !isApiErrorEnvelope(error)) {
+					const atGateway = isGatewayError(error)
+					if (!isNewSession || !(atGateway || isApiErrorEnvelope(error))) {
 						return failure
 					}
 					// Without the ID, running the command again would leave this session behind and open another.
 					const unsure =
-						error.error.type === "internal_error" || error.error.type === "service_unavailable"
+						atGateway ||
+						(isApiErrorEnvelope(error) &&
+							(error.error.type === "internal_error" || error.error.type === "service_unavailable"))
 					const next = unsure
 						? advice
 						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`

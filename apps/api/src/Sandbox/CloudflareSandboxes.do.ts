@@ -16,6 +16,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { sandboxContainerImage } from "@checkfu/pi/container-image"
@@ -188,21 +189,47 @@ export const makeBoundedDestroy = <E, R>(target: BoundedDestroyTarget<E, R>) => 
 const EVERY_PERMIT = Number.MAX_SAFE_INTEGER
 const SAVE_HEADROOM_MS = 20 * 60 * 1000
 
-/** Never try an old image or retry over a partially started container. */
+// The platform tells a lost connection only by its text. A record kept by mistake costs one more
+// failed restore; one dropped by mistake makes every start slower until the next build.
+const NOT_THE_SNAPSHOT = /network|connection|disconnect|reset|time[d-]?\s?out|internal error/iu
+const isSnapshotFailure = (error: unknown): boolean =>
+	!Predicate.isTagged(error, "NoContainerInstanceError") &&
+	!Predicate.isTagged(error, "ContainerRateLimitedError") &&
+	error instanceof Error &&
+	!NOT_THE_SNAPSHOT.test(error.message)
+
+interface LayerStart {
+	readonly restoredLayer?: string | undefined
+	readonly failedSnapshot?: string
+}
+
+/**
+ * Never try an old image or retry over a partially started container. A restore that failed while
+ * the same start without it succeeded names its snapshot, so that no later start tries it again.
+ */
 export const startFromLayer = <E, R>(
 	boot: MachineBoot | undefined,
 	image: Effect.Effect<string, E, R>,
 	start: (boot?: MachineBoot) => Effect.Effect<string | undefined, E, R>,
 	discard: () => Effect.Effect<void, E, R>,
-) =>
+): Effect.Effect<LayerStart, E, R> =>
 	Effect.gen(function* () {
 		if (boot?.type !== "restore") {
-			return yield* start(boot)
+			return { restoredLayer: yield* start(boot) }
 		}
 		if ((yield* Effect.orElseSucceed(image, () => undefined)) !== boot.image) {
-			return yield* start()
+			return { restoredLayer: yield* start() }
 		}
-		return yield* start(boot).pipe(Effect.catch(() => Effect.andThen(discard(), () => start())))
+		return yield* start(boot).pipe(
+			Effect.map((restoredLayer): LayerStart => ({ restoredLayer })),
+			Effect.catch((error) =>
+				Effect.gen(function* () {
+					yield* discard()
+					yield* start()
+					return isSnapshotFailure(error) ? { failedSnapshot: boot.id } : {}
+				}),
+			),
+		)
 	})
 
 export const machineStartOptions = (size: MachineSize) => ({
@@ -404,7 +431,7 @@ class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 							}
 							const attempt = (candidate?: MachineBoot) =>
 								Effect.tap(start(size, candidate), () => keepAlive(size.idleMs))
-							const restoredLayer = yield* Effect.onError(
+							const { restoredLayer, failedSnapshot } = yield* Effect.onError(
 								startFromLayer(boot, machine.image, attempt, () =>
 									Effect.gen(function* () {
 										if (yield* machine.running) {
@@ -428,7 +455,11 @@ class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 								idleMs: size.idleMs,
 								...(boot?.type === "template" ? { template: true as const } : {}),
 							} satisfies Started)
-							return restoredLayer === undefined ? incarnation : { incarnation, restoredLayer }
+							return {
+								incarnation,
+								...(restoredLayer === undefined ? {} : { restoredLayer }),
+								...(failedSnapshot === undefined ? {} : { failedSnapshot }),
+							}
 						}).pipe(alone, Effect.orDie),
 					exec: (incarnation: string, argv: ReadonlyArray<string>, command?: MachineCommand) =>
 						Effect.gen(function* () {
@@ -480,7 +511,7 @@ export const SandboxesCloudflare = Layer.effect(
 
 		const sandboxOf = (
 			key: string,
-			opened: string | { incarnation: string; restoredLayer: string },
+			opened: string | ({ readonly incarnation: string } & LayerStart),
 			boot?: MachineBoot,
 		): Sandbox => {
 			const incarnation = typeof opened === "string" ? opened : opened.incarnation
@@ -492,7 +523,12 @@ export const SandboxesCloudflare = Layer.effect(
 				)
 			return {
 				incarnation,
-				...(typeof opened === "string" ? {} : { restoredLayer: opened.restoredLayer }),
+				...(typeof opened === "string" || opened.restoredLayer === undefined
+					? {}
+					: { restoredLayer: opened.restoredLayer }),
+				...(typeof opened === "string" || opened.failedSnapshot === undefined
+					? {}
+					: { failedSnapshot: opened.failedSnapshot }),
 				...(boot?.type === "template"
 					? { snapshot: () => asked(objectOf(key).snapshot(incarnation)) }
 					: {}),

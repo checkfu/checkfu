@@ -20,6 +20,8 @@ import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
 import { makeMemoryObjectStorage } from "../../src/MemoryObjectStorage.ts"
 import type { SessionClient } from "../../src/Session/SessionClient.ts"
+import { ProviderCredentialRegistry } from "../../src/Connection/ProviderCredentialRegistry.ts"
+import type { ProviderCredentialAdminCalls } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import type { WorkspaceDeletionServices } from "../../src/Workspaces/WorkspaceDeletion.ts"
 import {
 	AUTH_HEADERS,
@@ -41,6 +43,7 @@ type Methods = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Effe
 const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
+	const own = yield* Effect.context()
 	const objects = new Map<
 		string,
 		{
@@ -90,7 +93,10 @@ const objectHost = Effect.gen(function* () {
 										return call === undefined
 											? Effect.die(new Error(`No method ${method}`))
 											: call(...args)
-									}),
+									}).pipe(
+										// An object runs apart from its caller, so it sees none of the caller's services.
+										Effect.updateContext((_: Context.Context<never>) => own),
+									),
 						},
 					),
 			})
@@ -132,6 +138,8 @@ export const inWorld = async (
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
+	/** The model keys and provider addresses that workspaces save. */
+	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
@@ -147,6 +155,7 @@ export const inWorld = async (
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(ProviderCredentialRegistry, saved),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -186,6 +195,7 @@ export const inWorld = async (
 				}
 				const { fetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(InboundChannels, channels),
+					Effect.provideService(ProviderCredentialRegistry, saved),
 				)
 				yield* body({
 					host,

@@ -1,4 +1,9 @@
-import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import {
+	ADMISSION_WAIT_MS,
+	MAX_SESSION_RUN_PAGE_SIZE,
+	MAX_SESSION_RUN_TOOL_CALLS,
+} from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -451,6 +456,10 @@ const encodeSessionPendingInputPayload = Schema.encodeSync(
 	Schema.fromJsonString(SessionPendingInputPayload),
 )
 
+/** The ID of the event that records that a message waits for a running slot. */
+export const queuedInputEventId = (sessionId: string, inputId: string): string =>
+	submittedSessionEventId(sessionId, `status-queued:${inputId}`)
+
 /** Persisted row returned when listing queued user inputs from `SessionDO.pending_inputs`. */
 export interface PendingInputRow {
 	readonly seq: number
@@ -626,6 +635,12 @@ export type SubmitUserInputResult =
 			readonly state: SessionCoreState
 			readonly event: SessionEventRow | null
 	  }
+
+/** A message in the session's log. A dropped one still waited when the session ended, so it never runs. */
+export interface TakenInput {
+	readonly event: SessionEventRow
+	readonly status: "waiting" | "taken" | "dropped"
+}
 
 /** Atomic outcome returned by `SessionStore.drainPendingInputs` and `SessionDO.drainPendingInputs`. */
 export type DrainPendingInputsResult =
@@ -2019,20 +2034,90 @@ export const makeSessionStore = (
 		})
 	}
 
-	// A dropped message stays in the log at turn 0, which no run has: the next turn is not its sender's.
-	const clearPendingInputs = (): void => {
+	/** The messages that wait for a running slot. One queued before the last turn began lost its place to that turn. */
+	const queuedInputs = (): ReadonlyArray<PendingInputRow> => {
+		const waiting = listPendingInputs()
+		if (waiting.length === 0) {
+			return []
+		}
+		const { sessionId } = readSessionIds()
+		const marks = waiting.map(({ inputId }) => queuedInputEventId(sessionId, inputId))
+		const marked = new Set(
+			sqlAll(
+				sql,
+				"SELECT event_id FROM events WHERE turn = ? AND event_id IN (SELECT value FROM json_each(?))",
+				getState().turn,
+				JSON.stringify(marks),
+			).map((row) => rowString(row, "event_id")),
+		)
+		return waiting.filter((_, index) => marked.has(marks[index] ?? ""))
+	}
+
+	/** When the first message that waits for a running slot has waited its hour; null when none does. */
+	const admissionExpiresAt = (): number | null => {
+		const queued = queuedInputs()
+		return queued.length === 0
+			? null
+			: Math.min(...queued.map(({ createdAt }) => createdAt)) + ADMISSION_WAIT_MS
+	}
+
+	/**
+	 * Drops the messages that waited their hour for a running slot, and records it in the same commit. A dropped
+	 * message stays in the log at turn 0, which no run has: the next turn is not its sender's.
+	 */
+	const dropLateInputs = (nowMs: number): SessionEventRow | null =>
 		sql.transaction(() => {
-			const waiting = new Set(listPendingInputs().map(({ payload }) => payload.turn))
-			sql.exec("UPDATE events SET turn = 0 WHERE event_id IN (SELECT input_id FROM pending_inputs)")
-			sql.exec("DELETE FROM pending_inputs")
-			waiting.forEach(clearRunSettings)
+			const { status, turn } = getState()
+			const late =
+				status === "idle"
+					? queuedInputs().filter(({ createdAt }) => createdAt + ADMISSION_WAIT_MS <= nowMs)
+					: []
+			const [first] = late
+			if (first === undefined) {
+				return null
+			}
+			for (const { inputId } of late) {
+				sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
+				sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			}
+			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
+			for (const left of new Set(late.map(({ payload }) => payload.turn))) {
+				if (!kept.has(left)) {
+					clearRunSettings(left)
+				}
+			}
+			return markInputInTx(
+				submittedSessionEventId(readSessionIds().sessionId, `admission-timeout:${first.inputId}`),
+				turn,
+				{
+					type: "session.error",
+					turn,
+					error: {
+						type: ERROR_CODES.admissionTimeout,
+						message: `${late.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${late.map(({ inputId }) => inputId).join(", ")}.`,
+						retry_status: { type: "exhausted" },
+					},
+				},
+			)
 		})
+
+	/**
+	 * Lets the waiting messages start when one of them was sent after the last turn ended, as a new message does.
+	 * One sent while that turn ran stays held by how the turn ended.
+	 */
+	const releaseHeldInputs = (): void => {
+		const state = getState()
+		sql.exec(
+			"UPDATE session_meta SET state_json = ? WHERE id = 1 AND EXISTS (SELECT 1 FROM pending_inputs p JOIN events e ON e.event_id = p.input_id WHERE e.seq > (SELECT MAX(seq) FROM events WHERE turn = ? AND type = 'session.status_idle'))",
+			JSON.stringify({ ...state, lastStopReason: null }),
+			state.turn,
+		)
 	}
 
 	const markInputInTx = (
 		eventId: string,
 		turn: number,
-		payload: { readonly type: string; readonly [field: string]: string | number },
+		payload: { readonly type: string; readonly [field: string]: Schema.Json },
 	): SessionEventRow => {
 		const payloadJson = JSON.stringify(payload)
 		const row = sqlOne(
@@ -4328,6 +4413,57 @@ FROM session_meta WHERE id=1`,
 			return { sessionId: meta.sessionId, events: [...requeued, ...closed.events] }
 		})
 
+	/** The message as the session took it before, in its log for good; null for one it does not have. */
+	const findInput = (inputId: string): TakenInput | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+			inputId,
+		)
+		if (row === undefined) {
+			return null
+		}
+		const snapshot = getSnapshot()
+		if (snapshot === null) {
+			return null
+		}
+		const event = decodeEventRow(row)
+		const { state, details } = snapshot
+		if (sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId) !== undefined) {
+			return { event, status: "waiting" }
+		}
+		const hadTurn = event.turn > 0 && event.turn <= state.turn
+		const ended = details.archived || state.status === "terminated"
+		return { event, status: ended && !hadTurn ? "dropped" : "taken" }
+	}
+
+	/** What a message taken before answers. Asked ahead of every refusal: a refused repeat would be sent as a new message. */
+	const takenInput = (inputId: string, state: SessionCoreState) => {
+		const taken = findInput(inputId)
+		if (taken === null) {
+			return null
+		}
+		const { event, status } = taken
+		if (status === "dropped") {
+			return { status: "archived" as const }
+		}
+		return status === "waiting"
+			? {
+					status: "queued" as const,
+					turn: event.turn,
+					queueDepth: countPendingInputs(),
+					state,
+					event,
+				}
+			: {
+					status: "duplicate" as const,
+					turn: event.turn,
+					started: event.turn <= state.turn,
+					state,
+					event,
+				}
+	}
+
 	const submitUserInput = async (
 		input: SubmitUserInputRequest,
 		atMs?: number,
@@ -4357,38 +4493,15 @@ FROM session_meta WHERE id=1`,
 				if (preDetails.deleted) {
 					return { status: "not_found" }
 				}
+				const taken = takenInput(input.inputId, preState)
+				if (taken !== null) {
+					return taken
+				}
 				if (preDetails.archived || preState.status === "terminated") {
 					return { status: "archived" }
 				}
 				if (preState.status === "paused") {
 					return { status: "paused" }
-				}
-				const existingEventRow = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
-				if (existingEventRow !== undefined) {
-					const existingEvent = decodeEventRow(existingEventRow)
-					const stillPending =
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-						undefined
-					if (stillPending) {
-						return {
-							status: "queued" as const,
-							turn: existingEvent.turn,
-							queueDepth: countPendingInputs(),
-							state: preState,
-							event: existingEvent,
-						}
-					}
-					return {
-						status: "duplicate" as const,
-						turn: existingEvent.turn,
-						started: existingEvent.turn <= preState.turn,
-						state: preState,
-						event: existingEvent,
-					}
 				}
 				const waiting = preState.status === "idle" ? 0 : countPendingInputs()
 				if (waiting >= input.maxPending) {
@@ -4442,39 +4555,15 @@ FROM session_meta WHERE id=1`,
 				if (details.deleted) {
 					return { status: "not_found" as const }
 				}
+				const taken = takenInput(input.inputId, before)
+				if (taken !== null) {
+					return taken
+				}
 				if (details.archived || before.status === "terminated") {
 					return { status: "archived" as const }
 				}
 				if (before.status === "paused") {
 					return { status: "paused" as const }
-				}
-
-				const existingEventRow = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
-				if (existingEventRow !== undefined) {
-					const existingEvent = decodeEventRow(existingEventRow)
-					const stillPending =
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-						undefined
-					if (stillPending) {
-						return {
-							status: "queued" as const,
-							turn: existingEvent.turn,
-							queueDepth: countPendingInputs(),
-							state: before,
-							event: existingEvent,
-						}
-					}
-					return {
-						status: "duplicate" as const,
-						turn: existingEvent.turn,
-						started: existingEvent.turn <= before.turn,
-						state: before,
-						event: existingEvent,
-					}
 				}
 
 				const ts = atMs ?? now()
@@ -4992,7 +5081,9 @@ FROM session_meta WHERE id=1`,
 		waitingFromSchedule,
 		countPendingInputs,
 		importHistory,
-		clearPendingInputs,
+		admissionExpiresAt,
+		dropLateInputs,
+		releaseHeldInputs,
 		drainPendingInputs,
 		heartbeatRun,
 		touchActiveRunHeartbeat,
@@ -5017,6 +5108,7 @@ FROM session_meta WHERE id=1`,
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,
+		findInput,
 		getTurnActor,
 		resultTakenBy,
 		nextProcessWake,

@@ -65,6 +65,7 @@ import type {
 	SessionRunPage,
 	SessionRunCommits,
 	SessionRunRecord,
+	TakenInput,
 	SessionEventRow,
 	SessionForkExportOptions,
 	SessionForkSnapshot,
@@ -415,6 +416,8 @@ export type SessionObjectShape = {
 	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	/** A message the session took before, null for one it does not have. */
+	readonly findInput: (inputId: string) => Effect.Effect<TakenInput | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
 	readonly getFirstTurn: () => Effect.Effect<number>
@@ -628,8 +631,8 @@ export type SessionObjectShape = {
 	) => Effect.Effect<boolean>
 	/** Starts this session's wait for a running slot, tried every few seconds until that time; null ends it. */
 	readonly awaitAdmission: (expiresAt: number | null) => Effect.Effect<void>
-	/** Drops every message waiting for this session's next turn; answers their input ids. */
-	readonly clearPendingInputs: () => Effect.Effect<ReadonlyArray<string>>
+	/** Drops the messages that waited their hour for a running slot; true while another one still waits for it. */
+	readonly dropLateInputs: (nowMs: number) => Effect.Effect<boolean>
 	readonly runnerWaitForTurnSettlement: (
 		sessionId: string,
 		turn: number,

@@ -97,6 +97,7 @@ const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(StoredSnap
 export interface LayerStore {
 	readonly snapshot: (key: string) => Promise<StoredSnapshot | null>
 	readonly writeSnapshot: (key: string, snapshot: StoredSnapshot) => Promise<void>
+	readonly forgetSnapshot: (key: string) => Promise<void>
 	readonly status: (key: string) => Promise<EnvironmentBuild | null>
 	readonly setStatus: (key: string, build: EnvironmentBuild) => Promise<void>
 	readonly manifest: (prefix: string) => Promise<LayerManifest | null>
@@ -138,6 +139,7 @@ export const layerStoreOf = (objects: LayerObjects): LayerStore => {
 		setStatus: (key, build) => objects.write(key, json(build)),
 		snapshot: (key) => decoded(key, decodeSnapshot),
 		writeSnapshot: (key, snapshot) => objects.write(key, json(snapshot)),
+		forgetSnapshot: (key) => objects.remove(key),
 		manifest: (prefix) => decoded(layerManifestKey(prefix), decodeManifest),
 		failure: (prefix) => decoded(layerFailureKey(prefix), decodeFailure),
 		writeFailure: (prefix, failure) => objects.write(layerFailureKey(prefix), json(failure)),
@@ -422,6 +424,9 @@ export async function* layerParts(
 	}
 }
 
+const snapshotKey = (id: string, digest: string): string =>
+	`${ENVIRONMENT_LAYER_ROOT}${id}/${digest}/snapshot.json`
+
 /** Publish only a clean replay of a layer. A builder may have credentials and untracked files. */
 export const saveLayerSnapshot = async (
 	sandbox: Sandbox,
@@ -443,7 +448,7 @@ export const saveLayerSnapshot = async (
 	await restoreLayer(sandbox, layerParts(store, prefix, built.manifest))
 	const snapshot = await run(sandbox.snapshot())
 	if ((await store.manifest(prefix))?.generation === generation) {
-		await store.writeSnapshot(`${ENVIRONMENT_LAYER_ROOT}${id}/${digest}/snapshot.json`, {
+		await store.writeSnapshot(snapshotKey(id, digest), {
 			...snapshot,
 			generation,
 			fingerprint: built.fingerprint,
@@ -451,6 +456,19 @@ export const saveLayerSnapshot = async (
 		return snapshot
 	}
 	return undefined
+}
+
+/** Drops the record of a snapshot no machine starts from; a newer one saved meanwhile stays. */
+export const forgetLayerSnapshot = async (
+	store: LayerStore,
+	id: string,
+	plan: MachineSetupPlan,
+	failed: string,
+): Promise<void> => {
+	const key = snapshotKey(id, await planDigest(plan))
+	if ((await store.snapshot(key))?.id === failed) {
+		await store.forgetSnapshot(key)
+	}
 }
 
 /** Reject obsolete pointers even when a rebuild races an earlier snapshot. */
@@ -461,7 +479,7 @@ export const layerSnapshot = async (
 ): Promise<Extract<MachineBoot, { type: "restore" }> | undefined> => {
 	const digest = await planDigest(plan)
 	const layer = `${id}/${digest}`
-	const ref = await store.snapshot(`${ENVIRONMENT_LAYER_ROOT}${layer}/snapshot.json`)
+	const ref = await store.snapshot(snapshotKey(id, digest))
 	if (
 		ref === null ||
 		(await store.manifest(layerPrefix(id, digest, ref.fingerprint)))?.generation !== ref.generation

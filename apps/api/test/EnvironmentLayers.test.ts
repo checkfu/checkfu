@@ -10,6 +10,7 @@ import {
 	layerStatus,
 	layerSnapshot,
 	saveLayerSnapshot,
+	forgetLayerSnapshot,
 	layerPrefix,
 	planDigest,
 	provisionFromLayer,
@@ -105,6 +106,8 @@ describe("environment build reporting", () => {
 		if (!snapshot) {
 			throw Error("expected snapshot")
 		}
+		await forgetLayerSnapshot(store, "env", plan, "an older one")
+		expect((await layerSnapshot(store, "env", plan))?.id).toBe("id1")
 		calls.length = 0
 		const outcome = await provisionFromLayer({ ...machine, restoredLayer: snapshot.layer }, plan, {
 			environmentId: "env",
@@ -114,6 +117,10 @@ describe("environment build reporting", () => {
 		})
 		expect(outcome?.ok).toBe(true)
 		expect(calls).toEqual([])
+		await forgetLayerSnapshot(store, "env", plan, "id1")
+		expect(await layerSnapshot(store, "env", plan)).toBeUndefined()
+		await saveLayerSnapshot(machine, store, "env", plan, { ok: true, manifest, fingerprint })
+		expect((await layerSnapshot(store, "env", plan))?.id).toBe("id1")
 		await store.writeManifest(prefix, { ...manifest, generation: "v2" })
 		expect(await layerSnapshot(store, "env", plan)).toBeUndefined()
 	})
