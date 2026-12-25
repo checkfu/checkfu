@@ -8,7 +8,7 @@ import * as Schedule from "effect/Schedule"
 import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
+import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -349,13 +349,13 @@ it(
 							}),
 						)
 					yield* until(() => prompts.length > sentBefore)
-					const elsewhere = yield* makeAutomationRunExecutor
+					const executor = yield* AutomationRunExecutor
 					const cutStore = automationClient.runStoreFor(cutRun)
 					const meta = cutStore.getRun()
 					if (meta === null) {
 						throw new Error("Expected the cut run")
 					}
-					yield* elsewhere.drivePiece({ runId: cutRun, meta, recovering: true })
+					yield* executor.drivePiece({ runId: cutRun, meta, recovering: true })
 					yield* until(() => cutStore.getRun()?.status === "completed")
 					expect(notesNow.read()).toContain("- fact cut")
 					expect(prompts).toHaveLength(sentBefore + 2)
