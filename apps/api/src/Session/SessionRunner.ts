@@ -3189,27 +3189,22 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId: input.session_id,
 				nowMs,
 			})
-			const refusedByWorkspace =
-				budget === "blocked"
-					? "budget_reached"
-					: budget === "unavailable" || budget === "unpriced"
-						? "budget_unavailable"
-						: undefined
-			const run =
-				refusedByWorkspace ??
-				(yield* reportToRun(
-					decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
-					input.session_id,
-					snapshot.state,
-				))
-			if (run === "budget_reached" || run === "budget_unavailable") {
-				// Refusing the call ends the turn through its failure; calls already sent finish.
-				const reason = run
-				yield* stub.applyAction({
-					type: "spend_refused",
+			// Refusing the call ends the turn through its failure; calls already sent finish.
+			const refuse = (reason: "budget_reached" | "budget_unavailable") =>
+				Effect.as(stub.applyAction({ type: "spend_refused", reason }), {
+					allowed: false as const,
 					reason,
 				})
-				return { allowed: false as const, reason }
+			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
+				return yield* refuse(budget === "blocked" ? "budget_reached" : "budget_unavailable")
+			}
+			const run = yield* reportToRun(
+				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
+				input.session_id,
+				snapshot.state,
+			)
+			if (run === "budget_reached" || run === "budget_unavailable") {
+				return yield* refuse(run)
 			}
 			const subagentsSpent =
 				snapshot.state.spend.limitMicroUsd === undefined ? 0 : yield* subagentsSpentUnderLimit(stub)
