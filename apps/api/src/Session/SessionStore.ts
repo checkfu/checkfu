@@ -1572,7 +1572,7 @@ export const makeSessionStore = (
 		}
 		const requeued =
 			before.steered > 0 &&
-			before.status === "running" &&
+			(before.status === "running" || before.status === "paused") &&
 			transition.state.status !== "running" &&
 			transition.state.status !== "paused"
 				? settleSteeredInputs(
