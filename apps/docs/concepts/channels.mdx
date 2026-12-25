@@ -135,3 +135,5 @@ export async function readReply(request: Request, space: string, secret: string)
 	return readChannelBridgeReply(request, { secret, space })
 }
 ```
+
+`@checkfu/sdk/ChannelBridge` imports `effect`, which the SDK does not install: add `effect` to your app beside `@checkfu/sdk` to use these helpers.
