@@ -130,6 +130,9 @@ exports[`what each built-in provider sends > cloudflare-ai-gateway claude-sonnet
       {
         "content": [
           {
+            "cache_control": {
+              "type": "ephemeral",
+            },
             "text": "What is in notes.txt?",
             "type": "text",
           },

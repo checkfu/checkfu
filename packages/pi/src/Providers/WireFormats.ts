@@ -26,13 +26,13 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
-		const onPayload = withoutFinishedThinking(model, options?.onPayload)
+		const sent = withoutFinishedThinking(model, context, options?.onPayload)
 		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
 			const anthropicMessages = await loadAnthropicMessages()
-			return anthropicMessages.stream(model, context, {
+			return anthropicMessages.stream(model, sent.context, {
 				...options,
 				...overrides,
-				...(onPayload === undefined ? {} : { onPayload }),
+				...(sent.onPayload === undefined ? {} : { onPayload: sent.onPayload }),
 			})
 		})
 	},
@@ -44,13 +44,13 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
-		const onPayload = withoutFinishedThinking(model, options?.onPayload)
+		const sent = withoutFinishedThinking(model, context, options?.onPayload)
 		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
 			const anthropicMessages = await loadAnthropicMessages()
-			return anthropicMessages.streamSimple(model, context, {
+			return anthropicMessages.streamSimple(model, sent.context, {
 				...options,
 				...overrides,
-				...(onPayload === undefined ? {} : { onPayload }),
+				...(sent.onPayload === undefined ? {} : { onPayload: sent.onPayload }),
 			})
 		})
 	},
