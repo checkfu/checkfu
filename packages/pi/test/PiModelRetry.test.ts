@@ -331,6 +331,34 @@ describe("retryTransientModelFailures", () => {
 		}
 	})
 
+	it.each([400, 500])(
+		"neither repeats a conversation that does not fit nor gives it to a backup model (%i)",
+		async (status) => {
+			const moved: Array<string> = []
+			const message = "Your input exceeds the context window of this model."
+			const result = await run(
+				[
+					{ kind: "reply", text: "Earlier." },
+					{ kind: "http", status, message },
+					{ kind: "reply", text: "Unreachable." },
+				],
+				{
+					warm: true,
+					backups: {
+						current: (from) => from,
+						after: (from) => ({ ...from, id: "backup" }),
+						moved: (_from, to) => {
+							moved.push(to.id)
+						},
+					},
+				},
+			)
+			expect(result.requests).toHaveLength(1)
+			expect(moved).toEqual([])
+			expect(result.message.stopReason).toBe("error")
+		},
+	)
+
 	it("does not retry a rejected key", async () => {
 		const result = await run(
 			[

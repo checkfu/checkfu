@@ -57,7 +57,7 @@
 							"additionalProperties": false
 						}
 					],
-					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 				},
 				{
 					"type": "string",

@@ -5,7 +5,7 @@ import {
 	hasAutomationSessionInputs,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
-import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
 import { ADMISSION_WAIT_MS, MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import {
 	HARNESS_UNAVAILABLE,
@@ -96,7 +96,6 @@ import type {
 	TenantAdmissionPlace,
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
-	TenantListingUpsertRow,
 	TenantWebhookPage,
 } from "../Tenant/TenantStore.ts"
 import { workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
@@ -169,41 +168,6 @@ const replyBlocks = (
 	}
 	return offset >= text.length && content.length > 1 ? content : [{ type: "text", text }]
 }
-
-const makeSessionListingRow = (input: {
-	readonly id: string
-	readonly workspace_id: string
-	readonly created_at: number
-	readonly status: number
-	readonly agent_id?: string | null
-	readonly session_agent_version?: number | null
-	readonly session_title_search?: string | null
-	readonly deployment_id?: string | null
-	readonly session_status?: string | null
-	readonly session_status_seq?: number | null
-	readonly session_requires_action?: number | null
-}): TenantListingUpsertRow => ({
-	kind: "session",
-	id: input.id,
-	workspace_id: input.workspace_id,
-	created_at: input.created_at,
-	agent_id: input.agent_id ?? null,
-	status: input.status,
-	resource_created_at: null,
-	resource_name_search: null,
-	resource_name_version: null,
-	session_agent_version: input.session_agent_version ?? null,
-	session_title_search: input.session_title_search ?? null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: input.deployment_id ?? null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: input.session_status ?? null,
-	session_status_seq: input.session_status_seq ?? null,
-	session_requires_action: input.session_requires_action ?? null,
-})
 
 // A turn the spend limit stops keeps what it left in its outputs, like one that replies.
 const savesOutputs = (stopReason: StopReason): boolean =>
@@ -845,7 +809,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 		agentId: string,
 		agentVersion: number,
 		environmentId: string,
-		includeWebhooks: boolean,
 		claimSessionId: string,
 		// A queued follow-up is counted but never refused, so its inputs are not stranded.
 		refusable = true,
@@ -879,8 +842,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				archiveAfterTurns = workspace.event_archive_after_turns
 				queues ||= admission === "workspace_default" && workspace.queue_when_full
 			}
-			const webhookLimit =
-				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
+			const webhookLimit = Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
 			const nowMs = yield* Clock.currentTimeMillis
 			const ctx = yield* tenants.forTenant(workspaceId).readTurnContext({
 				workspace_id: workspaceId,
@@ -946,12 +908,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		workspaceId: string,
 		sessionId: string,
 		status: string,
-		turn: number,
 		requiresAction: boolean,
 		listingStatus: number,
-		title?: string | null,
-		agentId?: string,
-		agentVersion?: number,
 	) =>
 		Effect.gen(function* () {
 			const nowMs = yield* Clock.currentTimeMillis
@@ -959,18 +917,28 @@ export const makeSessionRunner = Effect.gen(function* () {
 			yield* tenant
 				.recordListingRows(
 					[
-						makeSessionListingRow({
+						{
+							kind: "session",
 							id: sessionId,
 							workspace_id: workspaceId,
 							created_at: nowMs,
-							agent_id: agentId ?? null,
+							agent_id: null,
 							status: listingStatus,
-							session_agent_version: agentVersion ?? null,
-							session_title_search: title === undefined ? null : listingSearchKey(title ?? ""),
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: null,
+							session_title_search: null,
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
 							session_status: status,
 							session_status_seq: nowMs,
 							session_requires_action: requiresAction ? 1 : 0,
-						}),
+						},
 					],
 					[],
 				)
@@ -1558,7 +1526,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const written = yield* endSegment(sessionId, workspaceId, input)
 					if (written?.type === "paused") {
-						yield* syncTenantIndex(workspaceId, sessionId, "idle", turn, true, LISTED)
+						yield* syncTenantIndex(workspaceId, sessionId, "idle", true, LISTED)
 					}
 					const last = written?.events.at(-1)
 					if (terminal && last !== undefined) {
@@ -1878,7 +1846,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						snapshot.meta.agentId,
 						snapshot.meta.agentVersion,
 						snapshot.meta.environmentId,
-						true,
 						sessionId,
 						refusable,
 					)
@@ -2095,7 +2062,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						meta.agentId,
 						meta.agentVersion,
 						meta.environmentId,
-						true,
 						input.session_id,
 					)
 					if (turnCtx.paused) {
@@ -2399,7 +2365,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							snapshot.meta.agentId,
 							snapshot.meta.agentVersion,
 							snapshot.meta.environmentId,
-							true,
 							input.session_id,
 							true,
 							input.admission,
@@ -2736,14 +2701,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							usage: EMPTY_MODEL_USAGE,
 							ending: { type: "dismissed" },
 						})
-						yield* syncTenantIndex(
-							input.workspace_id,
-							input.session_id,
-							"idle",
-							state.turn,
-							false,
-							LISTED,
-						)
+						yield* syncTenantIndex(input.workspace_id, input.session_id, "idle", false, LISTED)
 						yield* storeReceipt
 						return {
 							result: { status: "ok" as const, event },
@@ -2827,7 +2785,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					answer.status,
 					"session.status_run_started",
 				)
-				yield* syncTenantIndex(workspaceId, sessionId, "running", input.turn, false, LISTED)
+				yield* syncTenantIndex(workspaceId, sessionId, "running", false, LISTED)
 			}
 			return answer
 		})
@@ -3118,7 +3076,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							)
 					}
 					yield* lifecycleBoundary("archive.tenant_index", sessionId)
-					yield* syncTenantIndex(workspaceId, sessionId, "terminated", state.turn, false, ARCHIVED)
+					yield* syncTenantIndex(workspaceId, sessionId, "terminated", false, ARCHIVED)
 					return { found: true as const, justArchived: true as const }
 				}),
 			)

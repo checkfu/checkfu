@@ -1996,7 +1996,7 @@ const agentsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. (accepts flags and/or JSON/YAML on stdin)",
+		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -4288,7 +4288,7 @@ const automationsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
+				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -4584,7 +4584,7 @@ const automationsPauseCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsPauseCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+		"Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 	),
 )
 
@@ -5544,7 +5544,7 @@ const automationsUpdateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -12564,7 +12564,7 @@ const runsBatchCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
+				'Required. The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
