@@ -57,6 +57,15 @@ Use the member ID to issue a key for that person. Keep the secret private.
 checkfu api-keys create --name casey --workspace-id ws_default --member-id "$MEMBER_ID"
 ```
 
+To let the person collect the key instead, invite them. The answer has an `accept_url`: send it to that person privately, because anyone who opens it can take the role. It works once, within 24 hours. Accepting adds the member and shows their key once.
+
+```sh
+checkfu workspaces:invites create --workspace-id ws_default \
+  --identifier casey@example.test --display-name Casey --role viewer --transform accept_url -r
+```
+
+List pending invitations with `checkfu workspaces:invites list` and withdraw one with `checkfu workspaces:invites delete`.
+
 | Role             | Access with a member key                                       |
 | ---------------- | -------------------------------------------------------------- |
 | `viewer`         | Read operations                                                |
