@@ -781,14 +781,6 @@ const decodeStopReason = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ stop_reason: Schema.Struct({ type: Schema.String }) })),
 )
 
-const decodeTurnUsage = Schema.decodeUnknownOption(
-	Schema.fromJsonString(
-		Schema.Struct({
-			usage: Schema.Struct({ input_tokens: Schema.Finite, output_tokens: Schema.Finite }),
-		}),
-	),
-)
-
 const decodeStopReasonType = (payloadJson: string): string | null => {
 	const decoded = decodeStopReason(payloadJson)
 	return decoded._tag === "Some" ? decoded.value.stop_reason.type : null
@@ -2711,10 +2703,9 @@ FROM session_meta WHERE id=1`,
 			: decodeStopReasonType(settledBy.payloadJson)
 		const spent = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced, COALESCE(SUM(input_tokens - cache_read_tokens - cache_write_5m_tokens - cache_write_1h_tokens), 0) AS uncached_input, COALESCE(SUM(output_tokens), 0) AS output FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			run.turn,
 		)
-		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
 		const sessionId = rowString(meta, "session_id")
 		const candidate = runHandoffCandidate(run)
 		const evalRunId = meta["eval_run_id"]
@@ -2738,8 +2729,8 @@ FROM session_meta WHERE id=1`,
 						: (Option.getOrUndefined(decodeErrorType(run.error.payloadJson))?.error.type ?? null),
 				costMicroUsd: spent === undefined ? 0 : rowNumber(spent, "cost"),
 				unpricedRequests: spent === undefined ? 0 : rowNumber(spent, "unpriced"),
-				inputTokens: usage?.input_tokens ?? 0,
-				outputTokens: usage?.output_tokens ?? 0,
+				inputTokens: spent === undefined ? 0 : rowNumber(spent, "uncached_input"),
+				outputTokens: spent === undefined ? 0 : rowNumber(spent, "output"),
 				toolCalls: run.toolCallCount,
 				startedAt: run.startedAt,
 				finishedAt: settledBy.createdAt,

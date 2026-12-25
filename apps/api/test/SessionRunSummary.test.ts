@@ -296,7 +296,7 @@ describe("run summaries", () => {
 					stopReason: "retries_exhausted",
 					errorType: "model_overloaded_error",
 					costMicroUsd: 50,
-					inputTokens: 0,
+					inputTokens: 10,
 					firstTokenMs: null,
 				}),
 			])
@@ -587,7 +587,9 @@ describe("run summaries", () => {
 			expect(before).toEqual([expect.objectContaining({ cost_micro_usd: 70, first_token_ms: 7 })])
 
 			await Effect.runPromise(settleModelRequest(settled("req_late", 500)))
-			expect(await runs()).toEqual([{ ...before[0], cost_micro_usd: 570 }])
+			expect(await runs()).toEqual([
+				{ ...before[0], cost_micro_usd: 570, input_tokens: 20, output_tokens: 10 },
+			])
 			expect(sent).toEqual(["collector"])
 			expect(
 				(await Effect.runPromise(parent.listEvents())).data.filter(
@@ -601,7 +603,77 @@ describe("run summaries", () => {
 		}
 	})
 
-	it("keeps the corrected cost when the run's first summary is delivered after it", async () => {
+	it.each([
+		{
+			ending: "archiving its session",
+			end: (store: ReturnType<typeof makeSessionStore>, at: number) => store.archive(at),
+		},
+		{
+			ending: "a failure that ends its session",
+			end: (store: ReturnType<typeof makeSessionStore>, at: number) =>
+				store.endTurnSegment(
+					{
+						turn: 1,
+						segment: 1,
+						openRequestId: null,
+						usage: { input_tokens: 10, output_tokens: 5 },
+						ending: {
+							type: "failed",
+							error: { type: "billing_error", message: "No credit." },
+							terminal: true,
+						},
+					},
+					at,
+				),
+		},
+	])("counts the tokens of a turn cut by $ending, without the cached ones", async ({ end }) => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_archived",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "fake/fake-1",
+			})
+			store.applyAction({ type: "start_turn", runId: "run_1" })
+			await store.appendEvent({
+				eventId: "run_1",
+				turn: 1,
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			store.beginModelRequest({
+				request_id: "req_1",
+				turn: 1,
+				provider: "fake",
+				model: "fake/fake-1",
+			})
+			store.settleModelRequest({
+				request_id: "req_1",
+				status: "settled",
+				input_tokens: 100,
+				output_tokens: 5,
+				total_tokens: 105,
+				cost_micro_usd: 70,
+				priced: true,
+				cached: { cache_read_tokens: 60, cache_write_5m_tokens: 20, cache_write_1h_tokens: 10 },
+			})
+			end(store, clock)
+			expect(store.getState().status).toBe("terminated")
+			expect(await settledRuns(store, clock + 1)).toEqual([
+				expect.objectContaining({ costMicroUsd: 70, inputTokens: 10, outputTokens: 5 }),
+			])
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the corrected cost and tokens when the run's first summary is delivered after it", async () => {
 		const { sql, close } = makeTestDoSql()
 		const tenants = makeTenantClientMemory(() => 1000)
 		let clock = 1000
@@ -677,17 +749,17 @@ describe("run summaries", () => {
 					priced: true,
 				}),
 			)
-			const costs = async () =>
+			const sums = async () =>
 				(
 					await Effect.runPromise(
 						tenants.service.forTenant("ws_1").listRunIndex({ workspace_id: "ws_1" }, null, 10),
 					)
-				).data.map((run) => run.cost_micro_usd)
+				).data.map((run) => [run.cost_micro_usd, run.input_tokens, run.output_tokens])
 			await Effect.runPromise(flushTenantOutbox())
-			expect(await costs()).toEqual([500])
+			expect(await sums()).toEqual([[500, 10, 5]])
 			held.resolve()
 			await sending
-			expect(await costs()).toEqual([500])
+			expect(await sums()).toEqual([[500, 10, 5]])
 		} finally {
 			tenants.close()
 			close()
