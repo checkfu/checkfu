@@ -43,6 +43,15 @@ import {
 	makeAutomationRuntimeStore,
 } from "./AutomationRuntimeStore.ts"
 
+import {
+	ERASED_MESSAGE,
+	RUN_IDEM_KEY,
+	RUN_WITH_INPUT_SCOPE,
+	isRunInputFingerprint,
+	runInputFingerprint,
+	withoutRunContents,
+} from "./AutomationRunRecords.ts"
+
 export * from "./AutomationRuntimeStore.ts"
 
 /** A model request an Automation run made, kept by the run until its workspace has it. */
@@ -78,6 +87,11 @@ interface RunUsageOutboxItem {
 export interface RunModelSpend {
 	readonly spent_micro_usd: number
 	readonly unpriced_requests: number
+}
+
+/** What a run has spent of its own budget, with the Sessions and runs its steps started. */
+export interface RunBudgetUse extends RunModelSpend {
+	readonly limit_micro_usd: number
 }
 
 /** `stored` is false for a request the run already had. v0.0.9 does not say. */
@@ -476,6 +490,26 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		)
 	}
 
+	/** Deletes what this automation holds of a run's input, beside the run itself. */
+	const forgetRunInput = async (runId: string): Promise<void> => {
+		sql.exec("UPDATE mcp_event_firings SET payload_json = '{}' WHERE run_id = ?", runId)
+		for (const row of sqlAll(
+			sql,
+			"SELECT cursor_key, json_extract(cursor_value, '$.fingerprint') AS fingerprint FROM polling_cursors WHERE cursor_key GLOB ? AND json_extract(cursor_value, '$.run') = ?",
+			`${RUN_IDEM_KEY}:${RUN_WITH_INPUT_SCOPE}:*`,
+			automationRunPosition(runId)?.run ?? null,
+		)) {
+			const fingerprint = rowString(row, "fingerprint")
+			if (!isRunInputFingerprint(fingerprint)) {
+				sql.exec(
+					"UPDATE polling_cursors SET cursor_value = json_set(cursor_value, '$.fingerprint', ?) WHERE cursor_key = ?",
+					await runInputFingerprint(fingerprint),
+					rowString(row, "cursor_key"),
+				)
+			}
+		}
+	}
+
 	const pruneAdmissions = () => {
 		for (const row of sqlAll(
 			sql,
@@ -724,6 +758,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		}),
 		getPollingCursor,
 		setPollingCursor,
+		forgetRunInput,
 		admitRun,
 		runOfSlot,
 		releaseRun,
@@ -876,6 +911,16 @@ const batchItemRow = (row: SqlRow): RunBatchItem => {
 			message: rowNullableString(row, "error_message") ?? "This item's outcome could not be read.",
 		},
 	}
+}
+
+/** An item of a deleted run: how it ended, without what it said. */
+export const withoutItemContents = (item: RunBatchItem): RunBatchItem => {
+	const { state } = item
+	return state.type === "done"
+		? { ...item, state: { ...state, output: "" } }
+		: state.type === "failed"
+			? { ...item, state: { ...state, message: ERASED_MESSAGE } }
+			: item
 }
 
 export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now) => {
@@ -1224,6 +1269,29 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			: { spent_micro_usd: rowNumber(row, "spent"), unpriced_requests: rowNumber(row, "unpriced") }
 	}
 
+	const getTotalSpend = (): RunModelSpend => {
+		const steps = getModelSpend()
+		const reported = sqlOne(
+			sql,
+			"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM run_budget_spend",
+		)
+		return reported === undefined
+			? steps
+			: {
+					spent_micro_usd: steps.spent_micro_usd + rowNumber(reported, "spent"),
+					unpriced_requests: steps.unpriced_requests + rowNumber(reported, "unpriced"),
+				}
+	}
+
+	const getBudgetUse = (): RunBudgetUse | null => {
+		const run = sqlOne(
+			sql,
+			"SELECT json_extract(NULLIF(graph_json, ''), '$.run_budget_micro_usd') AS budget FROM run_meta WHERE id = 1",
+		)
+		const limit = run === undefined ? null : rowNullableNumber(run, "budget")
+		return limit === null ? null : { limit_micro_usd: limit, ...getTotalSpend() }
+	}
+
 	// A last agent step ends its run when its Session starts, so the budget still holds that first turn.
 	// A turn someone starts after the run has ended is not the run's.
 	const reportBudgetSpend = (report?: RunBudgetReport): RunBudgetAnswer =>
@@ -1249,19 +1317,13 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 					report.unpriced_requests,
 				)
 			}
-			const steps = getModelSpend()
-			const reported = sqlOne(
-				sql,
-				"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM run_budget_spend",
-			)
-			const spent = steps.spent_micro_usd + (reported ? rowNumber(reported, "spent") : 0)
-			const unpriced = steps.unpriced_requests + (reported ? rowNumber(reported, "unpriced") : 0)
+			const spend = getTotalSpend()
 			const standing =
 				budget === null
 					? "open"
-					: spent >= budget
+					: spend.spent_micro_usd >= budget
 						? "budget_reached"
-						: unpriced > 0
+						: spend.unpriced_requests > 0
 							? "budget_unavailable"
 							: "within"
 			return {
@@ -1273,8 +1335,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 								run_id: above,
 								report: {
 									payer_id: rowString(run, "run_id"),
-									spent_micro_usd: spent,
-									unpriced_requests: unpriced,
+									...spend,
 									...(report?.turn === undefined ? {} : { turn: report.turn }),
 								},
 							},
@@ -1366,8 +1427,62 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		})
 
 	const runRuntimeStore = makeAutomationRunRuntimeStore(sql, recordStep)
-	const patchDetails: typeof runRuntimeStore.patchDetails = (patch) =>
-		isErased() ? runRuntimeStore.getDetails() : runRuntimeStore.patchDetails(patch)
+	const patchDetails: typeof runRuntimeStore.patchDetails = (patch) => {
+		if (isErased()) {
+			return runRuntimeStore.getDetails()
+		}
+		sealed = patch.delivery_sealed ?? sealed
+		return runRuntimeStore.patchDetails(patch)
+	}
+
+	let sealed: boolean | undefined
+	const isSealed = () => (sealed ??= runRuntimeStore.getDetails().delivery_sealed)
+
+	const dropContents = (): void => {
+		const run = getRun()
+		if (run === null) {
+			return
+		}
+		const { meta, details } = withoutRunContents(run, runRuntimeStore.getDetails())
+		sql.exec(
+			"UPDATE run_meta SET trigger_json = ?, outputs_json = ?, error = ? WHERE id = 1",
+			meta.triggerJson,
+			meta.outputsJson,
+			meta.error,
+		)
+		runRuntimeStore.patchDetails(details)
+		sql.exec("UPDATE run_steps SET input_json = '{}', output_json = NULL, error = NULL")
+		sql.exec("UPDATE run_waits SET signal_payload_json = NULL")
+		sql.exec("UPDATE run_branches SET output_json = NULL")
+		sql.exec("UPDATE run_batch_items SET output = NULL, error_message = NULL")
+	}
+
+	/** A branch still at work when its run was deleted writes on, and nothing it says is kept. */
+	const dropping =
+		<A extends ReadonlyArray<unknown>, R>(write: (...args: A) => R) =>
+		(...args: A): R => {
+			const written = write(...args)
+			if (isSealed()) {
+				dropContents()
+			}
+			return written
+		}
+
+	/**
+	 * Deletes what the run was given and what it made, and seals it. Returns the inline branches to do
+	 * the same to; asked again, it answers the same.
+	 */
+	const eraseContents = (): ReadonlyArray<string> => {
+		patchDetails({ delivery_sealed: true })
+		dropContents()
+		return inlineBranches()
+	}
+
+	const inlineBranches = (): ReadonlyArray<string> =>
+		sqlAll(
+			sql,
+			String.raw`SELECT branch_id FROM run_branches WHERE branch_id LIKE 'wfbranch\_%' ESCAPE '\'`,
+		).map((row) => rowString(row, "branch_id"))
 
 	/** Keeps one item's state; an item that already has an outcome keeps it. */
 	const putBatchItem = (node: string, visit: number, item: RunBatchItem): void => {
@@ -1457,27 +1572,25 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			sql.exec("DELETE FROM run_budget_spend")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM run_meta")
-			return sqlAll(sql, "SELECT branch_id FROM run_branches").map((row) =>
-				rowString(row, "branch_id"),
-			)
+			return inlineBranches()
 		})
 
 	return {
 		...runRuntimeStore,
-		patchDetails,
+		patchDetails: dropping(patchDetails),
 		isErased,
 		migrationReport,
 		initRun,
 		getRun,
-		recordStep,
+		recordStep: dropping(recordStep),
 		listSteps,
 		getWait,
 		openWait,
-		resolveWait,
+		resolveWait: dropping(resolveWait),
 		openForkBranch,
-		settleForkBranch,
+		settleForkBranch: dropping(settleForkBranch),
 		listForkBranches,
-		putBatchItem,
+		putBatchItem: dropping(putBatchItem),
 		listBatchItems,
 		countBatchItems,
 		latestBatchVisit,
@@ -1486,10 +1599,12 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		isDispatchClaimed,
 		getModelSpend,
 		reportBudgetSpend,
+		getBudgetUse,
 		recordModelRequest,
 		nextUsageAttemptAt,
 		flushUsageOutbox,
-		finishRun,
+		finishRun: dropping(finishRun),
+		eraseContents,
 		eraseAll,
 	}
 }

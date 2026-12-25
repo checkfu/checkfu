@@ -5,6 +5,7 @@ import type * as Root from "../src/index.ts"
 import type * as Schemas from "../src/Schemas.ts"
 import type { PromiseOperationTypes } from "../src/generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
+import type { Secret } from "../src/SecretValue.ts"
 import type { UploadFileParams } from "../src/UploadBody.ts"
 import type {
 	EndpointJsonSuccess,
@@ -36,10 +37,36 @@ type Drift<Side extends "result" | "body" | "query"> = {
 		: Compare<O, Side>
 }[Operation]
 
+// Bodies with a repository token: the Promise client also takes `secret()` there, the Effect client a string only.
+type RepositoryTokenOperation =
+	| "codingTasks.delegateTask"
+	| "sessions.create"
+	| "sessions.resources.update"
+
+type TokenAsText<T> = T extends unknown
+	? {
+			[K in keyof T]: K extends "authorization_token" | "credential"
+				? Exclude<T[K], Secret>
+				: K extends "resources"
+					? ResourcesAsText<T[K]>
+					: T[K]
+		}
+	: never
+
+type ResourcesAsText<T> =
+	T extends ReadonlyArray<infer Resource> ? ReadonlyArray<TokenAsText<Resource>> : T
+
+type PlainSide<O extends Operation, Side extends "result" | "body" | "query"> = [Side, O] extends [
+	"body",
+	RepositoryTokenOperation,
+]
+	? TokenAsText<PromiseOperationTypes[O][Side]>
+	: PromiseOperationTypes[O][Side]
+
 type Compare<O extends Operation, Side extends "result" | "body" | "query"> =
 	Group<O> extends infer G extends keyof typeof Api.CheckfuApi.groups
 		? Same<
-				PromiseOperationTypes[O][Side],
+				PlainSide<O, Side>,
 				Side extends "result"
 					? O extends "sessions.events.list"
 						? KnownEvents<EndpointJsonSuccess<"sessions", "listEvents">>

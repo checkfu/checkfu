@@ -30,6 +30,7 @@ interface RunBody {
 	readonly status: string
 	readonly result?: string
 	readonly steps?: ReadonlyArray<AutomationRunStep>
+	readonly budget?: Readonly<Record<string, number>>
 }
 
 const modelNode = (credential: string, prompt: string, out: string) => ({
@@ -243,6 +244,24 @@ it.each([
 							],
 						})
 						expect(prompts).toHaveLength(4)
+						const budgetOf = Effect.fnUntraced(function* (automation: string, number: number) {
+							const read = yield* call<RunBody>(
+								"GET",
+								`/v1/automations/${automation}/runs/${number}`,
+							)
+							expect(read.status).toBe(200)
+							return read.body.budget
+						})
+						const spentOnce = { spent_micro_usd: 2500, unpriced_requests: 0 }
+						expect(yield* budgetOf(parent.body.id, 1)).toEqual({
+							limit_micro_usd: 2500,
+							...spentOnce,
+						})
+						expect(yield* budgetOf(child.body.id, 1)).toEqual({
+							limit_micro_usd: 100_000,
+							...spentOnce,
+						})
+						expect(yield* budgetOf(single.body.id, 1)).toBeUndefined()
 						return
 					}
 					const hook = yield* call("POST", "/v1/webhooks", {
@@ -791,6 +810,11 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 				)
 				// These models do not ask before a call, so both open Sessions still give their reply.
 				expect(run.result).toBe("1 failed")
+				expect(run.budget).toEqual({
+					limit_micro_usd: 1000,
+					spent_micro_usd: 1000,
+					unpriced_requests: 0,
+				})
 				expect(turns).toBe(3)
 				expect(
 					yield* call("GET", `/v1/automation_runs/${queued.id}/steps/classify/batch_items`),

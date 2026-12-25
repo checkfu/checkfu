@@ -1,4 +1,9 @@
-import { CheckfuConfigError, isAPIStatusError, isApiErrorEnvelope } from "./ErrorClasses.ts"
+import {
+	APIConnectionError,
+	CheckfuConfigError,
+	isAPIStatusError,
+	isApiErrorEnvelope,
+} from "./ErrorClasses.ts"
 import type { CheckfuSdkError } from "./ErrorClasses.ts"
 import { MAX_WORKSPACE_ID_LENGTH } from "./Limits.ts"
 import {
@@ -110,13 +115,59 @@ const NEVER_SENT_CODES = new Set([
 	"UND_ERR_CONNECT_TIMEOUT",
 ])
 
-/** What to say when a request got no answer. Bun puts the reason's code on the error, Node on its cause. */
-export const connectionFailureMessage = (error: unknown, methodAndUrl: string): string => {
-	const code = errorCode(error) ?? errorCode(error instanceof Error ? error.cause : undefined)
-	const mayBeDone =
-		!/^(?:GET|HEAD) /u.test(methodAndUrl) && (code === undefined || !NEVER_SENT_CODES.has(code))
-	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.${mayBeDone ? " It may have been done: look before you repeat it." : ""}`
+/** Said after a write whose outcome is unknown. */
+export const MAY_BE_DONE = "It may have been done: look before you repeat it."
+
+const isWrite = (method: string): boolean => method !== "GET" && method !== "HEAD"
+
+/** Bun puts the reason's code on the error, Node on its cause, and the SDK's errors wrap either. */
+const failureCode = (error: unknown): string | undefined =>
+	errorCode(error) ?? (error instanceof Error ? failureCode(error.cause) : undefined)
+
+const wasNeverSent = (error: unknown): boolean => {
+	const code = failureCode(error)
+	return code !== undefined && NEVER_SENT_CODES.has(code)
 }
+
+/** What to say when a request got no answer. `safeToRepeat` leaves out the warning about a write. */
+export const connectionFailureMessage = (
+	error: unknown,
+	methodAndUrl: string,
+	safeToRepeat = false,
+): string => {
+	const code = failureCode(error)
+	const mayBeDone =
+		!safeToRepeat && isWrite(methodAndUrl.split(" ", 1)[0] ?? "") && !wasNeverSent(error)
+	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.${mayBeDone ? ` ${MAY_BE_DONE}` : ""}`
+}
+
+/** What to say when a request got no answer in time. `method` is undefined when nothing was sent or repeating is safe. */
+export const timeoutMessage = (duration: string, method: string | undefined): string =>
+	`Request timed out after ${duration}.${method !== undefined && isWrite(method) ? ` ${MAY_BE_DONE}` : ""}`
+
+/** Whether a failed attempt at a request may have changed something. */
+export const attemptMayBeDone = (error: CheckfuSdkError, method: string | undefined): boolean => {
+	if (method === undefined || !isWrite(method)) {
+		return false
+	}
+	if (isAPIStatusError(error)) {
+		return error.status === 408 || error.status >= 500
+	}
+	return (
+		error._tag === "APIConnectionTimeoutError" ||
+		(error._tag === "APIConnectionError" && !wasNeverSent(error))
+	)
+}
+
+/** The failure of a request whose earlier attempt may have been done, when its last one was never sent. */
+export const afterUncertainAttempt = (error: CheckfuSdkError): CheckfuSdkError =>
+	error._tag === "APIConnectionError" && wasNeverSent(error)
+		? new APIConnectionError({
+				message: `${error.message} ${MAY_BE_DONE}`,
+				cause: error.cause,
+				transient: error.transient,
+			})
+		: error
 
 export const isRedirectStatus = (status: number): boolean =>
 	status === 301 || status === 302 || status === 303 || status === 307 || status === 308

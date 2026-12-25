@@ -24,12 +24,11 @@ import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "../src/Session/SessionDepCache.ts"
 import {
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	SESSION_SCHEMA_VERSION,
 	makeSessionStore,
-	sessionDepCacheArchiveKey,
-	sessionDepCachePrefix,
 	sessionSpilloverPrefix,
 } from "../src/Session/SessionStore.ts"
 import type { SessionSpilloverR2Port } from "../src/Session/SessionStore.ts"

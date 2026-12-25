@@ -1,16 +1,16 @@
-import { DEFAULT_WORKSPACE_ID, SessionId, VaultId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { SessionId, VaultId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { mintConnectToken } from "../Connection/ConnectToken.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { connectServicesRefusal } from "../Http/ConnectLinks.ts"
-import { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { ConnectionLink } from "../Workspace/ConnectionRequestTool.ts"
 import { conversationChannel, InboundChannels } from "./InboundChannels.ts"
+import { runningTurn } from "./SessionTurn.ts"
 
 const isSessionId = Schema.is(SessionId)
 const LINK_MINUTES = 15
@@ -24,32 +24,21 @@ export const sessionConnectionRequest = (sessionId: string, turn: number, servic
 		if (!isSessionId(sessionId)) {
 			return refused(NO_LINK)
 		}
-		const sessions = yield* SessionClient
-		const stub = sessions.forSession(sessionId)
-		const state = yield* stub.getState()
-		const details = yield* stub.getDetails()
-		if (details.deleted || details.archived || state.status === "terminated") {
-			return refused("The session has ended.")
-		}
-		if (state.status !== "running" || state.turn !== turn || details.interrupted) {
-			return refused("The turn is no longer running.")
+		const running = yield* runningTurn(sessionId, turn)
+		if (running.ended !== undefined) {
+			return refused(running.ended)
 		}
 		const {
 			channel_conversation: conversation,
 			connect_vault: vault,
 			connect_link: link,
-		} = decodeSessionExtendedContext(details.system_context_json)
+		} = decodeSessionExtendedContext(running.details.system_context_json)
 		const channels = yield* InboundChannels
 		if (vault === undefined) {
 			return refused(NO_LINK)
 		}
 		const tenants = yield* TenantClient
-		const meta = yield* stub.getMeta()
-		const workspace = WorkspaceId.make(
-			meta.tenantId === ""
-				? (yield* tenants.resolveSessionWorkspace(sessionId)) || DEFAULT_WORKSPACE_ID
-				: meta.tenantId,
-		)
+		const { workspace } = yield* running.owner
 		const origin =
 			link !== undefined
 				? link.origin

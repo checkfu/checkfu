@@ -3,6 +3,7 @@ import type { SubagentSessionToolName } from "@checkfu/pi/session-protocol"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { SubagentWorkspace } from "./SubagentFiles.ts"
+import { failed } from "./ToolText.ts"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
@@ -130,10 +131,7 @@ export const runSubagentTool = async (
 ): Promise<WorkspaceToolResult> => {
 	const body = subagentRequestOf(name, args)
 	if (body === undefined) {
-		return {
-			content: [{ type: "text", text: `The arguments of ${name} do not fit its parameters.` }],
-			isError: true,
-		}
+		return failed(`The arguments of ${name} do not fit its parameters.`)
 	}
 	const reply = await ask(body)
 	if (reply.workspace !== undefined) {

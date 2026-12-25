@@ -557,7 +557,7 @@ class AutomationRuns[Result, Stream, Content]:
     def delivery(self, automation_run_id: str | int, /) -> Result:
         "Retrieve an automation run's incoming delivery"
     def delete_delivery(self, automation_run_id: str | int, /) -> Result:
-        "Delete the stored delivery from a finished Automation run"
+        "Delete the stored data of a finished Automation run"
     def rerun(self, automation_run_id: str | int, /, *, params: Mapping[str, Any] | None = ..., idempotency_key: str | None = ...) -> Result:
         "Run a workflow again with its original delivery"
     def recover(self, automation_run_id: str | int, /, *, idempotency_key: str | None = ...) -> Result:

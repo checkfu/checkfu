@@ -35,6 +35,7 @@ import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
 import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
 import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
 import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { EnvironmentLayerObjects } from "@checkfu/api/Workspace/EnvironmentLayerObjects"
 import { WorkflowHttp, WorkflowTool } from "@checkfu/domain/Automation"
 import { OutputsUnsaved, boundedHarness } from "@checkfu/domain/Session"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
@@ -217,6 +218,7 @@ export const makeTestServer = Effect.gen(function* () {
 	const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 
 	const ApiLayer = Layer.mergeAll(
+		Layer.mock(EnvironmentLayerObjects, {}),
 		listingStore,
 		repoClient.layer,
 		SessionEventBusLive,

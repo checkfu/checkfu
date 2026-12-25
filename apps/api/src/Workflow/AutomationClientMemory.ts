@@ -163,6 +163,7 @@ export const makeAutomationClientMemory = (
 			return {
 				initRun: (input) => withCapturedClock(Effect.suspend(() => c().initRun(input))),
 				getRun: () => withCapturedClock(Effect.suspend(() => c().getRun())),
+				getRecord: () => withCapturedClock(Effect.suspend(() => c().getRecord())),
 				keepRunAlive: () => withCapturedClock(Effect.suspend(() => c().keepRunAlive())),
 				armDrive: (delayMs) => withCapturedClock(Effect.suspend(() => c().armDrive(delayMs))),
 				recordStep: (input) => withCapturedClock(Effect.suspend(() => c().recordStep(input))),
@@ -197,10 +198,12 @@ export const makeAutomationClientMemory = (
 				getModelSpend: () => withCapturedClock(Effect.suspend(() => c().getModelSpend())),
 				reportBudgetSpend: (report) =>
 					withCapturedClock(Effect.suspend(() => c().reportBudgetSpend(report))),
+				getBudgetUse: () => withCapturedClock(Effect.suspend(() => c().getBudgetUse())),
 				endRun: (finish) => withCapturedClock(Effect.suspend(() => c().endRun(finish))),
 				settled: () => withCapturedClock(Effect.suspend(() => c().settled())),
 				getDetails: () => withCapturedClock(Effect.suspend(() => c().getDetails())),
 				patchDetails: (patch) => withCapturedClock(Effect.suspend(() => c().patchDetails(patch))),
+				eraseContents: () => withCapturedClock(Effect.suspend(() => c().eraseContents())),
 				eraseWithBranches: () => withCapturedClock(Effect.suspend(() => c().eraseWithBranches())),
 			}
 		},
