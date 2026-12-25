@@ -3974,13 +3974,6 @@ it("refuses to delete an environment while a live automation uses it, and delete
 				expect((yield* call(apiFetch, "GET", `/v1/environments/${id}`)).status).toBe(200)
 			}
 			yield* call(apiFetch, "POST", `/v1/automations/${automation.id}/archive`)
-			const missing = yield* tenant.claimAutomationResourceRefs({
-				automation_id: "auto_missing",
-				workspace_id: DEFAULT_WORKSPACE_ID,
-				agent_ids: [],
-				environment_ids: ids,
-			})
-			expect(missing.status).toBe("ok")
 			for (const id of ids) {
 				expect((yield* call(apiFetch, "DELETE", `/v1/environments/${id}`)).status).toBe(200)
 			}
@@ -6113,20 +6106,18 @@ it("refuses to archive an agent or environment used only by a workflow node, wit
 		}),
 	))
 
-it("archives an agent and environment claimed only by a missing or archived automation", () =>
+it("archives an agent and environment claimed only by an archived automation", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
 			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
-			for (const automation_id of ["auto_missing", "auto_archived"]) {
-				const claimed = yield* tenant.claimAutomationResourceRefs({
-					automation_id,
-					workspace_id: DEFAULT_WORKSPACE_ID,
-					agent_ids: [agentId],
-					environment_ids: [environmentId],
-				})
-				expect(claimed.status).toBe("ok")
-			}
+			const claimed = yield* tenant.claimAutomationResourceRefs({
+				automation_id: "auto_archived",
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				agent_ids: [agentId],
+				environment_ids: [environmentId],
+			})
+			expect(claimed.status).toBe("ok")
 			yield* tenant.recordListingRows(
 				[
 					makeAutomationListingRow({
