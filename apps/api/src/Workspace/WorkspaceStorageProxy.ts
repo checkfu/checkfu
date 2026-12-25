@@ -220,9 +220,7 @@ export const makeWorkspaceStorageProxy = (options: {
 	readonly resolveRepo: (lineageId: string) => WorkspaceStorageRepoPort
 	readonly depCache: WorkspaceStorageDepCachePort
 	readonly limits?: Partial<WorkspaceStorageProxyLimits>
-	readonly author?: string
 }): ((request: Request) => Promise<Response>) => {
-	const defaultAuthor = options.author ?? "workspace-agent"
 	const limits: WorkspaceStorageProxyLimits = {
 		maxDepCacheUploadBytes: options.limits?.maxDepCacheUploadBytes ?? MAX_DEP_CACHE_UPLOAD_BYTES,
 		maxBlobUploadBytes: options.limits?.maxBlobUploadBytes ?? MAX_REPO_BLOB_UPLOAD_BYTES,
@@ -435,7 +433,7 @@ export const makeWorkspaceStorageProxy = (options: {
 				const committed = await repo.commitChanges(
 					{
 						refName: scope.refName,
-						author: defaultAuthor,
+						author: "workspace-agent",
 						message: url.searchParams.get("message") || "workspace-agent commit",
 						parentCommitId: parentCommitId === "" ? null : parentCommitId,
 						replace: replace === "true",

@@ -2,6 +2,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 interface Sweep {
 	readonly updated: number
@@ -77,7 +78,7 @@ it(
 			const { id: credential } = JSON.parse(savedText) as { readonly id: string }
 			const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Rotation",
-				model: { id: "gpt-4o-mini", provider_credential_id: credential },
+				model: { id: TEST_MODEL, provider_credential_id: credential },
 			})
 			const turn = async (text: string) => {
 				const session = await api.createResource<{ readonly id: string }>("/v1/sessions", {

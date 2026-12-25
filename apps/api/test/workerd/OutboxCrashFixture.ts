@@ -1,6 +1,6 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
-import { FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
+import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
 import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
 import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
@@ -20,7 +20,8 @@ import { ArtifactBucket } from "../../src/Artifacts/ArtifactBucket.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
-import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
 import {
 	SessionDO,
@@ -31,7 +32,8 @@ import { SessionClient, SessionClientLive } from "../../src/Session/SessionClien
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { decodeSessionExtendedContext } from "../../src/Session/SessionSnapshotCodec.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
-import { TenantDO, TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
 const WORKSPACE_ID = "ws_outbox_crash"
@@ -62,17 +64,20 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 	"OutboxCrashWorker",
 ) {}
 
+const FileObjectsLayer = FileObjectsLive.pipe(
+	Layer.provide(Layer.succeed(FileExpiredDriver, () => Effect.void)),
+)
 const PurgeLive = Layer.effect(
 	TenantBytePurge,
 	Effect.gen(function* () {
 		return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
 	}),
 ).pipe(
-	Layer.provide([FileObjectsLive, ArtifactObjectsLive]),
+	Layer.provide([FileObjectsLayer, ArtifactObjectsLive]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 )
 const FileStoreLayer = FileStoreR2.pipe(
-	Layer.provide(FileObjectsLive),
+	Layer.provide(FileObjectsLayer),
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
 const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
@@ -185,6 +190,7 @@ const probeLive = OutboxWakeProbe.make(
 					},
 					traces: {
 						sealTraceHeaders: () => Effect.succeed(null),
+						rewrapTraceHeaders: () => Effect.succeed({ status: "skipped" }),
 						sendTrace: (_workspace, id) =>
 							Effect.sync(() => {
 								traces.push(id)

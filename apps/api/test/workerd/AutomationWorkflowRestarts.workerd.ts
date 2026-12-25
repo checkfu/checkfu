@@ -29,6 +29,7 @@ import {
 	startAlchemyDev,
 	userMessage,
 } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 // Allow the Worker to boot before applying the alarm and HTTP polling deadlines below.
 const WORKER_RESTART_TIMEOUT = 540_000
@@ -1390,7 +1391,7 @@ it.for([
 				environmentId: () => "",
 			})
 			const [agent, environment] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Action fixture", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Action fixture", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Action workspace" }),
 			])
 			const saved = await api.apiJson<{ readonly id: string }>("/v1/automations", {

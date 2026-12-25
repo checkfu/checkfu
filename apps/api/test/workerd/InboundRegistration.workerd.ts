@@ -9,6 +9,7 @@ import type * as Schema from "effect/Schema"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"registers, delivers and removes a GitHub repository hook through the workspace Vault",
@@ -107,7 +108,7 @@ it(
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Repository listener",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment = await api.createResource("/v1/environments", {
 				name: "Repository fixture",
@@ -273,7 +274,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Form listener", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Form listener", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Form fixture" }),
 				api.createResource("/v1/vaults", { display_name: "Form webhooks" }),
 			])

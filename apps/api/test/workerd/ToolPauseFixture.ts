@@ -2,6 +2,7 @@ import type * as Schema from "effect/Schema"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 export const toolPauseExample = {
 	setup: "Start a reading list for tomorrow.",
@@ -99,7 +100,7 @@ export const startToolPauseFixture = async (signal: AbortSignal, config?: string
 		})
 		const agent = await helpers.createResource("/v1/agents", {
 			name: "Reading list helper",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [
 				{
 					type: "custom",

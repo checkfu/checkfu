@@ -59,7 +59,11 @@ export const tableStyles = stylex.create({
 	stackedBody: { display: { default: "table-row-group", [screen.compact]: "block" } },
 	stackedRow: {
 		display: { default: "table-row", [screen.compact]: "grid" },
-		gridTemplateColumns: { default: "none", [screen.compact]: "minmax(0, 1fr) auto" },
+		// a long second cell wraps and leaves the first one room
+		gridTemplateColumns: {
+			default: "none",
+			[screen.compact]: "minmax(0, 1fr) fit-content(60%)",
+		},
 		alignItems: { default: "normal", [screen.compact]: "start" },
 		gap: { default: "normal", [screen.compact]: space.sm },
 		paddingBlock: { default: 0, [screen.compact]: space.lg },

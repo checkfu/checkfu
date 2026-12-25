@@ -455,6 +455,77 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 			}),
 	)
 
+	const recording = (answer: (args: ReadonlyArray<string>) => string = () => "") => {
+		const calls: Array<ReadonlyArray<string>> = []
+		const spawner = ChildProcessSpawner.make((command) => {
+			if (command._tag !== "StandardCommand") {
+				return Effect.die(new Error("Expected StandardCommand"))
+			}
+			const args = command.args.map((arg) => (typeof arg === "string" ? arg : Redacted.value(arg)))
+			calls.push(args)
+			return Effect.succeed(
+				args[0] === "inspect"
+					? newSessionHandle(args)
+					: makeFakeHandle({ exitCode: 0, stdoutChunks: [utf8.encode(answer(args))] }),
+			)
+		})
+		return { calls, spawner }
+	}
+
+	it.effect("mounts the operator's folders read-only unless marked writable, written as them", () =>
+		Effect.gen(function* () {
+			const { calls, spawner } = recording()
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId: "r1",
+				hostMounts: [
+					{ name: "docs", source: "/home/me/docs", access: "read_only" },
+					{ name: "out", source: "/home/me/out", access: "read_write" },
+				],
+				writeAs: 1000,
+			}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+			yield* machines.start("ses_A")
+			const run = calls.find((args) => args[0] === "run") ?? []
+			expect(run.flatMap((arg, at) => (run[at - 1] === "--mount" ? [arg] : []))).toEqual([
+				"type=bind,source=/home/me/docs,target=/mnt/host/docs,bind-propagation=rprivate,readonly,bind-recursive=readonly",
+				"type=bind,source=/home/me/out,target=/mnt/host/out,bind-propagation=rprivate",
+			])
+			expect(run).toContain("--cap-drop=ALL")
+			expect(run.lastIndexOf("--mount")).toBeLessThan(run.indexOf("sandbox:test"))
+			expect(calls.at(-1)?.slice(0, 2)).toEqual(["exec", "checkfu-env_1-ses_A"])
+			expect(calls.at(-1)?.at(-1)).toBe("1000")
+		}),
+	)
+
+	it.effect("removes the machines an earlier runner left with other folders", () =>
+		Effect.gen(function* () {
+			const mount = { name: "docs", source: "/home/me/docs", access: "read_only" } as const
+			const withMount = recording()
+			const options = { image: "sandbox:test", environmentId: "env_1", runnerId: "r1" }
+			const machines = yield* dockerMachines({ ...options, hostMounts: [mount] }).pipe(
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, withMount.spawner),
+			)
+			yield* machines.start("ses_A")
+			const label = withMount.calls.flat().find((arg) => arg.startsWith("checkfu.mounts=")) ?? ""
+			const digest = label.slice("checkfu.mounts=".length)
+			expect(digest).not.toBe("")
+			const removedBy = (hostMounts: ReadonlyArray<typeof mount>) =>
+				Effect.gen(function* () {
+					const { calls, spawner } = recording((args) =>
+						args[0] === "ps" ? `mounted ${digest}\nplain \n` : "",
+					)
+					const restarted = yield* dockerMachines({ ...options, hostMounts }).pipe(
+						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+					)
+					yield* restarted.removeOutdated
+					return calls.filter((args) => args[0] === "rm")
+				})
+			expect(yield* removedBy([mount])).toEqual([["rm", "-f", "plain"]])
+			expect(yield* removedBy([])).toEqual([["rm", "-f", "mounted"]])
+		}),
+	)
+
 	it.effect(
 		"runs the image for the platform it was built for, and the host's when none is named",
 		() =>

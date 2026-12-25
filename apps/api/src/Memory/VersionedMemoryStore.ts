@@ -2,12 +2,15 @@ import * as Clock from "effect/Clock"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import type { RepoStub } from "../Repo/RepoClient.ts"
 import type { CommitRecord, TreeEntry } from "../Repo/RepoStore.ts"
 
 const MEMORY_MAIN_REF = "refs/heads/main"
 const REDACTIONS_PATH = ".checkfu/memory-redactions.json"
+const REDACT_ATTEMPTS = 16
 
 export interface MemoryVersionSummary {
 	readonly commitId: string
@@ -23,6 +26,9 @@ export class MemoryVersionNotFound extends Data.TaggedError("MemoryVersionNotFou
 	readonly commitId: string
 	readonly message: string
 }> {}
+
+/** Other changes to the store came first each time this one was tried. */
+export class MemoryStoreBusy extends Data.TaggedError("MemoryStoreBusy") {}
 
 /** One page of a memory's saved versions, newest first, and where the next page starts. */
 export interface MemoryVersionPage {
@@ -113,8 +119,8 @@ export const makeVersionedMemoryStoreFromStub = (
 			)
 		})
 
-	const readRedactions = (): Effect.Effect<RedactionMap> =>
-		Effect.map(stub.readFileAtRef(MEMORY_MAIN_REF, REDACTIONS_PATH), (file) =>
+	const readRedactions = (at?: string): Effect.Effect<RedactionMap> =>
+		Effect.map(stub.readFileAtRef(MEMORY_MAIN_REF, REDACTIONS_PATH, at), (file) =>
 			file === null ? {} : decodeRedactionMap(textDecoder.decode(file.bytes)),
 		)
 
@@ -156,29 +162,51 @@ export const makeVersionedMemoryStoreFromStub = (
 		readonly commitId: string
 		readonly reason: string
 		readonly author: string
-	}): Effect.Effect<void, MemoryVersionNotFound> =>
+	}): Effect.Effect<void, MemoryVersionNotFound | MemoryStoreBusy> =>
 		Effect.gen(function* () {
-			const commit = yield* stub.getCommit(input.commitId)
-			if (commit === null) {
-				return yield* new MemoryVersionNotFound({
-					commitId: input.commitId,
-					message: `Unknown memory version ${input.commitId}`,
-				})
+			const unknown = new MemoryVersionNotFound({
+				commitId: input.commitId,
+				message: `Unknown memory version ${input.commitId}`,
+			})
+			if ((yield* stub.getCommit(input.commitId)) === null) {
+				return yield* unknown
 			}
 			yield* ensureInitialized()
-			const current = yield* readRedactions()
 			const redactedAt = yield* Clock.currentTimeMillis
-			const next = {
-				...current,
-				[input.commitId]: { reason: input.reason, redactedAt },
-			}
-			yield* stub.applyFileChanges({
-				refName: MEMORY_MAIN_REF,
-				author: input.author,
-				message: `redact ${input.commitId.slice(0, 12)}`,
-				writes: [{ path: REDACTIONS_PATH, bytes: textEncoder.encode(JSON.stringify(next)) }],
-				metadata: { redacted_commit_id: input.commitId },
-			})
+			// The record is one file, so it is written only on top of the commit it was read from.
+			yield* Effect.gen(function* () {
+				const parent = (yield* stub.getRef(MEMORY_MAIN_REF))?.commitId ?? ""
+				const head = yield* stub.getCommit(parent)
+				const files = head === null ? null : yield* stub.getTree(head.treeId)
+				if (files === null) {
+					return yield* unknown
+				}
+				const next = {
+					...(yield* readRedactions(parent)),
+					[input.commitId]: { reason: input.reason, redactedAt },
+				}
+				const { sha256, size } = yield* stub.putBlob(textEncoder.encode(JSON.stringify(next)))
+				const outcome = yield* stub.commitRef({
+					refName: MEMORY_MAIN_REF,
+					treeId: yield* stub.createTree([
+						...files.filter(({ path }) => path !== REDACTIONS_PATH),
+						{ path: REDACTIONS_PATH, sha256, size, mode: 0o644 },
+					]),
+					author: input.author,
+					message: `redact ${input.commitId.slice(0, 12)}`,
+					expectedParentId: parent,
+					metadata: { redacted_commit_id: input.commitId },
+				})
+				if (!outcome.committed) {
+					return yield* new MemoryStoreBusy()
+				}
+			}).pipe(
+				Effect.retry({
+					while: Predicate.isTagged("MemoryStoreBusy"),
+					times: REDACT_ATTEMPTS - 1,
+					schedule: Schedule.spaced("50 millis").pipe(Schedule.jittered),
+				}),
+			)
 		})
 
 	const listVersions = (limit = 50): Effect.Effect<ReadonlyArray<MemoryVersionSummary>> =>
@@ -232,6 +260,15 @@ export const makeVersionedMemoryStoreFromStub = (
 			return { versions: found.map((saved) => summaryOf(saved, redactions)), next: from ?? null }
 		})
 
+	const contentAt = (commit: CommitRecord, path: string): Effect.Effect<string | null> =>
+		Effect.gen(function* () {
+			const tree = (yield* stub.getTree(commit.treeId)) ?? []
+			const wanted = withoutSlashes(path)
+			const entry = tree.find((candidate) => candidate.path === wanted)
+			const bytes = entry === undefined ? null : yield* stub.getBlob(entry.sha256)
+			return bytes === null ? null : textDecoder.decode(bytes)
+		})
+
 	/** One saved version of the memory at `path` with its content; null when that commit did not touch it. */
 	const readVersionOf = (
 		commitId: string,
@@ -250,8 +287,7 @@ export const makeVersionedMemoryStoreFromStub = (
 			if (summary.redacted) {
 				return { summary, content: null }
 			}
-			const read = yield* readAtVersion(commitId, path)
-			return { summary, content: read === null ? null : read.content }
+			return { summary, content: yield* contentAt(commit, path) }
 		})
 
 	const readAtVersion = (
@@ -264,17 +300,8 @@ export const makeVersionedMemoryStoreFromStub = (
 				return { content: "[REDACTED]", redacted: true }
 			}
 			const commit = yield* stub.getCommit(commitId)
-			if (commit === null) {
-				return null
-			}
-			const tree = (yield* stub.getTree(commit.treeId)) ?? []
-			const normalized = path.replace(/^\/+/, "").replace(/\/+$/, "")
-			const entry = tree.find((e) => e.path === normalized)
-			if (entry === undefined) {
-				return null
-			}
-			const bytes = yield* stub.getBlob(entry.sha256)
-			return bytes === null ? null : { content: textDecoder.decode(bytes), redacted: false }
+			const content = commit === null ? null : yield* contentAt(commit, path)
+			return content === null ? null : { content, redacted: false }
 		})
 
 	const listFiles = (): Effect.Effect<ReadonlyArray<TreeEntry>> =>

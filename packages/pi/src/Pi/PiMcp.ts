@@ -43,9 +43,10 @@ import type { PermissionSource, PermissionRule } from "../Protocol/SessionFields
 import { assignToolNames } from "./PiToolNames.ts"
 import type { ToolNames } from "./PiToolNames.ts"
 import { scriptOutputSchema } from "./PiToolSchema.ts"
-import { MODEL_TEXT_LIMITS, boundModelOutput, fitsModelText } from "./PiToolText.ts"
+import { boundModelOutput, fitsModelText } from "./PiToolText.ts"
 import { schemaFault } from "./PiSchemaFault.ts"
 import { isJsonObject } from "../Protocol/Json.ts"
+import { MODEL_TEXT_LIMITS } from "../Protocol/Limits.ts"
 
 const MCP_EXTENSION_PREFIX = "checkfu.mcp."
 

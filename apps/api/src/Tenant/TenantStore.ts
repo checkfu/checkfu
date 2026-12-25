@@ -13,6 +13,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
+import { DELETED } from "@checkfu/domain/Listing"
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -27,11 +28,12 @@ import type {
 	TenantWebhookPage,
 } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
-import { makeTenantResourceStore } from "./TenantResourceStore.ts"
+import { FILE_EXPIRY_JOB_KIND, makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type {
 	ByteKind,
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
+	TenantFileRecord,
 } from "./TenantResourceStore.ts"
 import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
@@ -94,6 +96,33 @@ const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
 const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
+
+export const fileDeletedListingRow = (
+	id: string,
+	workspaceId: string,
+	deletedAt: number,
+): TenantListingUpsertRow => ({
+	kind: "file",
+	id,
+	workspace_id: workspaceId,
+	created_at: deletedAt,
+	agent_id: null,
+	status: DELETED,
+	resource_created_at: null,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
 
 /** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
@@ -326,6 +355,8 @@ export interface TenantRunningClaimInput {
 	readonly limit: number | null
 	/** A refused claim waits in the workspace's admission queue until this time instead of being refused. */
 	readonly queue_until?: number
+	/** The same, for a claim that waits only when this object's workspace row says so. */
+	readonly queue_until_by_default?: number
 }
 
 /** Where a session waits in its workspace's admission queue, 1 for the head. */
@@ -908,6 +939,9 @@ ORDER BY 1 LIMIT ?`,
 				}
 			}
 			for (const row of rows) {
+				if (row.kind === "session" && row.status === 2) {
+					sql.exec("DELETE FROM admission_queue WHERE session_id = ?", row.id)
+				}
 				if (
 					row.kind === "session" &&
 					row.status === 2 &&
@@ -1967,18 +2001,20 @@ ORDER BY 1 LIMIT ?`,
 
 	const runningClaims = new Map<string, PendingRunningClaim>()
 
-	const admissionAhead = (workspaceId: string, sessionId: string): number => {
+	/** Places past their hour count for nobody: their session drops the message when it next looks. */
+	const admissionAhead = (workspaceId: string, sessionId: string, nowMs: number): number => {
 		const row = sqlOne(
 			sql,
-			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ?
+			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ? AND expires_at > ?
 			AND seq < COALESCE((SELECT seq FROM admission_queue WHERE session_id = ?), 9223372036854775807)`,
 			workspaceId,
+			nowMs,
 			sessionId,
 		)
 		return row === undefined ? 0 : rowNumber(row, "n")
 	}
 
-	const admissionPlace = (sessionId: string): TenantAdmissionPlace | null => {
+	const admissionPlace = (sessionId: string, nowMs: number): TenantAdmissionPlace | null => {
 		const row = sqlOne(
 			sql,
 			"SELECT workspace_id, queued_at, expires_at FROM admission_queue WHERE session_id = ?",
@@ -1988,7 +2024,7 @@ ORDER BY 1 LIMIT ?`,
 			return null
 		}
 		return {
-			position: admissionAhead(rowString(row, "workspace_id"), sessionId) + 1,
+			position: admissionAhead(rowString(row, "workspace_id"), sessionId, nowMs) + 1,
 			queued_at: rowNumber(row, "queued_at"),
 			expires_at: rowNumber(row, "expires_at"),
 		}
@@ -2007,7 +2043,9 @@ ORDER BY 1 LIMIT ?`,
 			nowMs,
 			expiresAt,
 		)
-		return admissionPlace(sessionId) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+		return (
+			admissionPlace(sessionId, nowMs) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+		)
 	}
 
 	/** Leaves the admission queue; true when the session was waiting in it. */
@@ -2056,7 +2094,7 @@ ORDER BY 1 LIMIT ?`,
 			return { ok: true, seq: null, at_limit: running >= limit }
 		}
 		// Slots that free up go to the sessions waiting in line first, in the order they joined it.
-		const ahead = admissionAhead(workspaceId, claim.session_id)
+		const ahead = admissionAhead(workspaceId, claim.session_id, nowMs)
 		if (running + ahead >= limit) {
 			return { ok: false, seq: null, at_limit: true }
 		}
@@ -2108,7 +2146,11 @@ ORDER BY 1 LIMIT ?`,
 				input.now_ms ?? now(),
 			)
 			if (!claimed.ok) {
-				const queueUntil = input.claim_running.queue_until
+				const queueUntil =
+					input.claim_running.queue_until ??
+					(localWorkspace?.queue_when_full === true
+						? input.claim_running.queue_until_by_default
+						: undefined)
 				return {
 					workspace_paused: false,
 					agent_version: null,
@@ -2279,7 +2321,7 @@ export const armTenantStorageCount = async (
 	return true
 }
 
-/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
+/** Executes due `TenantDO` alarm jobs (`byte_purge`, `file_expiry`, `webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
 export const runTenantAlarmJobs = async (
 	store: TenantStore,
 	alarms: ReturnType<typeof makeAlarmJobs>,
@@ -2292,6 +2334,8 @@ export const runTenantAlarmJobs = async (
 			ageMs: number,
 			success: boolean,
 		) => void
+		/** Publishes that a file reached the end of its lifetime; it hears of one again after a failure. */
+		readonly announceExpired?: (file: TenantFileRecord) => Promise<void>
 		readonly retentionBatchLimit?: number
 		readonly storageBatchLimit?: number
 		readonly onRetentionArmedChange?: (armed: boolean) => void
@@ -2310,6 +2354,20 @@ export const runTenantAlarmJobs = async (
 			} finally {
 				options.observePurge?.(kind, nowMs - job.dueAt, nowMs - deletedAt, success)
 			}
+		},
+		[FILE_EXPIRY_JOB_KIND]: async (job) => {
+			const file = store.expireFile(job.jobId, nowMs)
+			if (file === null || file.internal) {
+				return
+			}
+			store.recordListingRows(
+				[fileDeletedListingRow(file.id, file.workspace_id, file.updated_at)],
+				[],
+			)
+			if (options?.announceExpired === undefined) {
+				throw new Error("No publisher for expired files")
+			}
+			await options.announceExpired(file)
 		},
 		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
 			const report = store.countStorage(nowMs, options?.storageBatchLimit)

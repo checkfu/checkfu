@@ -596,7 +596,7 @@ it.skipIf(!required && !chrome)(
 								const expected = await evaluate<Record<string, string>>(`Object.fromEntries(
 									${JSON.stringify(saved)}.map(({ id, filename, size, created_at }) => [
 										id,
-										filename + " · " + size + " bytes · Upload · Saved " +
+										filename + " · " + size + " B · Upload · Saved " +
 											new Date(created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }),
 									]),
 								)`)
@@ -853,7 +853,7 @@ it.skipIf(!required && !chrome)(
 									"the older matching File",
 								)
 								expect(await options()).toEqual([
-									{ value: target.id, label: `Café %_!.csv · ${bytes.length} bytes · Upload` },
+									{ value: target.id, label: `Café %_!.csv · ${bytes.length} B · Upload` },
 								])
 								expect((await owner.sessions.list()).data).toEqual([])
 								await attach()

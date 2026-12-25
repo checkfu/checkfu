@@ -165,6 +165,8 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 			["list sessions", "sessions_listSessions"],
 			["create session", "sessions_createSession"],
 			["archive a session", "sessions_archiveSession"],
+			["How do I create a webhook?", "webhooks_createWebhook"],
+			["webhooks, delete.", "webhooks_deleteWebhook"],
 		] as const) {
 			const { result } = await callServedTool("search", { query, limit: 3 })
 			const found = result.structuredContent as {

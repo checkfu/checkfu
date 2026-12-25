@@ -914,8 +914,8 @@ const generateFetchBindingsFile = (
 	const promiseRuntimeMod = module("../PromiseRuntime.ts")
 
 	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
-	const CursorPage = promiseRuntimeMod.ident("CursorPage").ty()
 	const EventStreamPromise = promiseRuntimeMod.ident("EventStreamPromise").ty()
+	const PageOf = promiseRuntimeMod.ident("PageOf").ty()
 	const PagePromise = promiseRuntimeMod.ident("PagePromise").ty()
 	const PromiseRequestOptions = promiseRuntimeMod.ident("PromiseRequestOptions").ty()
 	const PromiseSdkRuntime = promiseRuntimeMod.ident("PromiseSdkRuntime").ty()
@@ -998,10 +998,9 @@ const generateFetchBindingsFile = (
 				out("params", op.hasRequiredQuery ? "" : "?", ": ", query, ",")
 				out("options?: ", PromiseRequestOptions, keyType, ",")
 			})
-			const item = [ItemOf, "<", result, ">"] as const
-			out("): ", PagePromise, "<", CursorPage, "<", ...item, ">, ", ...item, "> {")
+			out("): ", PagePromise, "<", PageOf, "<", result, ">, ", ItemOf, "<", result, ">> {")
 			out.indent(() => {
-				out("return ", listOperation, "(")
+				out("return ", listOperation, "<", result, ">(")
 				out.indent(() => {
 					out("this.#runtime,")
 					out(operationSpec(op), ",")
