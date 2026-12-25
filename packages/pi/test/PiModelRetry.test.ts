@@ -312,6 +312,32 @@ describe("retryTransientModelFailures", () => {
 		})
 	})
 
+	it.each([
+		["900", "OpenAI returned 429: Slow down (asks to wait 15 minutes)"],
+		["10800", "OpenAI returned 429: Slow down (asks to wait 3 hours)"],
+	])(
+		"says how long a provider asks to wait when it is not waited for (%s s)",
+		async (retryAfter, message) => {
+			const result = await run([{ kind: "http", status: 429, message: "Slow down", retryAfter }])
+			expect(result.requests).toHaveLength(1)
+			expect(providerFailureOf(result.message).message).toBe(message)
+		},
+	)
+
+	it.each([
+		"terminated",
+		"Network connection lost.",
+		"Stream ended without finish_reason",
+		"Anthropic stream ended before message_stop",
+		"OpenAI Responses stream ended before a terminal response event",
+	])("says that an answer broke off (%s)", (errorMessage) => {
+		expect(providerFailureOf(failed(model, errorMessage))).toEqual({
+			error_type: "model_request_failed_error",
+			retryable: true,
+			message: `OpenAI's answer broke off before it was complete: ${errorMessage}`,
+		})
+	})
+
 	it("never sends a request again after it streamed output", async () => {
 		const result = await run([
 			{ kind: "partial", text: "Half an ans" },
