@@ -91,6 +91,7 @@ export type {
 	AutomationEffects,
 	AutomationGraph,
 	AutomationGuardSnapshot,
+	GraphOutcome,
 	WorkflowParked,
 } from "./Automation/Graph.ts"
 export {

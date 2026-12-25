@@ -17,7 +17,7 @@ import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { SessionId } from "@checkfu/domain/Session"
 import { MAX_AUTOMATION_BATCH_CONCURRENCY, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { AutomationRunStep, AutomationQuestion } from "@checkfu/sdk/Schemas"
+import type { AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -44,6 +44,7 @@ import { makeRunStart } from "./AutomationRunStart.ts"
 import { makeAgentSessions } from "./AutomationRunAgentSession.ts"
 import { makeAgentSteps } from "./AutomationRunAgentSteps.ts"
 import { makeStepRecording } from "./AutomationRunRecording.ts"
+import { makeGraphOutcome } from "./AutomationRunOutcome.ts"
 import { makeRunUsage } from "./AutomationRunUsage.ts"
 import { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import { makeAutomationPoll } from "./AutomationPolling.ts"
@@ -64,7 +65,6 @@ import {
 	parseRunTrigger,
 	parseRunOutcome,
 	parseRunPosition,
-	parseRunProgress,
 } from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
@@ -73,12 +73,6 @@ import type {
 	StoredRunTrigger,
 	StoredRunPosition,
 } from "./AutomationRunRecords.ts"
-
-/** The inline paths that recorded steps joined. */
-const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
-	steps.flatMap(({ branch_runs }) =>
-		Object.values(branch_runs ?? {}).filter((id) => id.startsWith("wfbranch_")),
-	)
 
 const makeDeploymentRunListingRow = (input: {
 	readonly id: string
@@ -219,35 +213,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		})
 
 	// Every step recorded by the inline paths a run joined, including paths nested inside them.
-	const readInlineBranchSteps = (
-		steps: ReadonlyArray<AutomationRunStep>,
-		embedded: ReadonlyMap<string, ReadonlyArray<AutomationRunStep>>,
-	): Effect.Effect<ReadonlyArray<AutomationRunStep>> =>
-		Effect.gen(function* () {
-			const known = new Map(embedded)
-			const pending = new Set(branchesOf(steps))
-			const found: Array<AutomationRunStep> = []
-			for (const id of pending) {
-				let branchSteps = known.get(id)
-				if (branchSteps === undefined) {
-					const progress = parseRunProgress(
-						(yield* automations.forRun(id).getDetails()).progress_json,
-					)
-					branchSteps = progress.steps
-					for (const [nested, nestedSteps] of Object.entries(progress.branch_steps ?? {})) {
-						if (!known.has(nested)) {
-							known.set(nested, nestedSteps)
-						}
-					}
-				}
-				found.push(...branchSteps)
-				for (const nested of branchesOf(branchSteps)) {
-					pending.add(nested)
-				}
-			}
-			return found
-		})
-
 	const notifyParentOfSettlement = (
 		runId: string,
 		trigger: StoredRunTrigger,
@@ -451,8 +416,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 
 			const drive = yield* openDrive({ params, runStub, existingDetails, executionDeadline })
-			const { recordedSteps, recordedBranchSteps, hydrateSteps, hydratedInheritedSteps, progress } =
-				drive
+			const { hydratedInheritedSteps, progress } = drive
 
 			const decodedGraph = decodeGraph(params.graphJson || undefined)
 			const nearestBudget = Option.exists(
@@ -576,137 +540,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return
 			}
 
-			const joinedBranchSteps = yield* readInlineBranchSteps(recordedSteps, recordedBranchSteps)
-			if (joinedBranchSteps.some((step) => step.stored_output !== undefined)) {
-				progress.anyStoredOutputs = true
-			}
-			const meteredSteps = [...recordedSteps, ...joinedBranchSteps]
-			const latestDetails = yield* runStub.getDetails()
-			if (latestDetails.cancel_requested || outcome.kind === "cancelled") {
-				yield* settleRunOutcome(
-					params,
-					"cancelled",
-					"cancelled",
-					{
-						public_status: "cancelled",
-						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
-					},
-					null,
-					{ details: latestDetails },
-				)
-				return
-			}
-
-			if (outcome.kind === "agent") {
-				const lastNodeId = recordedSteps.at(-1)?.node ?? graph.start
-				const rawNode = graph.nodes[lastNodeId]
-				const agentNode = rawNode?.type === "agent" ? rawNode : undefined
-				const opened = yield* openAgentSession({
-					workspaceId: params.workspaceId,
-					automationId: params.automationId,
-					runId: params.runId,
-					rootRunId: params.rootRunId,
-					...(params.isInlineBranch ? { branchId: params.runId } : {}),
-					automationName: params.config.name,
-					config: params.config,
-					details: params.details,
-					trigger: params.trigger,
-					nodeId: lastNodeId,
-					node: agentNode,
-					steps: [...(hydratedInheritedSteps ?? []), ...(yield* hydrateSteps(recordedSteps))],
-					candidateSessionId: SessionId.make(params.trigger.session_id),
-					budgeted,
-				})
-				if (!opened.opened) {
-					yield* settleRunOutcome(
-						params,
-						"failed",
-						"failed",
-						{
-							public_status: "failed",
-							error: { type: opened.error_type, message: opened.message },
-							...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
-						},
-						opened.message,
-						{
-							steps: meteredSteps,
-							...(opened.unrecoverable ? { unrecoverableErrorType: opened.error_type } : {}),
-						},
-					)
-					return
-				}
-				yield* settleRunOutcome(
-					params,
-					"completed",
-					"started",
-					{
-						public_status: "started",
-						session_id: opened.session_id,
-						agent: opened.agent,
-						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
-					},
-					null,
-					{ steps: meteredSteps },
-				)
-				return
-			}
-
-			if (outcome.kind === "completed") {
-				yield* settleRunOutcome(
-					params,
-					"completed",
-					"succeeded",
-					{
-						public_status: "succeeded",
-						...(outcome.result === undefined ? {} : { result: outcome.result }),
-						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
-					},
-					null,
-					{ steps: meteredSteps, details: latestDetails },
-				)
-				return
-			}
-
-			if (outcome.kind === "ended") {
-				yield* settleRunOutcome(
-					params,
-					"completed",
-					"skipped",
-					{
-						public_status: "skipped",
-						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
-					},
-					null,
-					{ steps: meteredSteps },
-				)
-				return
-			}
-
-			const failureError =
-				outcome.kind === "failed"
-					? { type: outcome.error_type, message: outcome.message }
-					: {
-							type: "workflow_runtime_unavailable",
-							message: "The workflow could not schedule its wait.",
-						}
-			yield* settleRunOutcome(
-				params,
-				"failed",
-				"failed",
-				{
-					public_status: "failed",
-					error: failureError,
-					...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
-				},
-				failureError.message,
-				{
-					steps: meteredSteps,
-					details: latestDetails,
-					...(outcome.kind === "failed" && outcome.unrecoverable
-						? { unrecoverableErrorType: outcome.error_type }
-						: {}),
-				},
-			)
+			yield* settleGraphOutcome({ params, runStub, graph, outcome, budgeted, drive })
 		}).pipe(
 			Effect.catchDefect((defect) =>
 				Effect.gen(function* () {
@@ -1108,6 +942,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		notifyParentOfSettlement,
 		sendPlatformEvent,
 		requestCancel,
+	})
+
+	const settleGraphOutcome = makeGraphOutcome({
+		automations,
+		openAgentSession,
+		settleRunOutcome,
 	})
 
 	const executeLightweightGraph = makeLightweightRun({
