@@ -445,7 +445,21 @@ describe("Automation branch access and top-level run node validation", () => {
 				})
 				expect((yield* api.delete(`${path}/delivery`)).status).toBe(409)
 				expect((yield* api.get(path)).body).toMatchObject({ result: "kept" })
-				yield* parentRun.patchDetails({ position_json })
+				yield* parentRun.patchDetails({ position_json, cancel_requested: true })
+				const [direct] = parseRunPosition(position_json).branch_ids ?? []
+				expect(
+					yield* api.post(`/v1/automation_runs/${started.body.id}/approval`, {
+						node: "hold",
+						resolution: "approved",
+						branch_id: direct,
+					}),
+				).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("The run was cancelled.") } },
+				})
+				const directRun = (yield* AutomationClient).forRun(direct ?? "")
+				expect(yield* directRun.getRun()).toMatchObject({ status: "waiting" })
+				yield* parentRun.patchDetails({ cancel_requested: false })
 				yield* api.post(`/v1/automation_runs/${started.body.id}/cancel`)
 				yield* pollUntil(
 					api.get<RunBody>(`/v1/automation_runs/${started.body.id}`),
@@ -632,6 +646,27 @@ describe("Automation branch access and top-level run node validation", () => {
 					).toBe(404)
 					yield* runAStub.patchDetails({ position_json: JSON.stringify(originalPos) })
 
+					const leafRun = (yield* AutomationClient).forRun(nestedBranchId)
+					const between = originalPos.branch_ids ?? []
+					for (const [stopped, says] of [
+						[runAStub, "The run was cancelled."],
+						[(yield* AutomationClient).forRun(between[0] ?? ""), "The branch was cancelled."],
+					] as const) {
+						yield* stopped.patchDetails({ cancel_requested: true })
+						expect(
+							yield* api.post(`${runAPath}/approval`, {
+								node: "leaf_hold",
+								resolution: "approved",
+								branch_id: nestedBranchId,
+							}),
+						).toMatchObject({
+							status: 409,
+							body: { error: { message: expect.stringContaining(says) } },
+						})
+						expect(yield* leafRun.getRun()).toMatchObject({ status: "waiting" })
+						yield* stopped.patchDetails({ cancel_requested: false })
+					}
+
 					// Approve leaf wait and verify both direct and nested branch reads work after settlement.
 					expect(
 						(yield* api.post(`${runAPath}/approval`, {
@@ -651,12 +686,14 @@ describe("Automation branch access and top-level run node validation", () => {
 							resolution,
 							branch_id,
 						})
+					yield* runAStub.patchDetails({ cancel_requested: true })
 					expect((yield* answerAgain("approved", nestedBranchId)).status).toBe(200)
+					yield* runAStub.patchDetails({ cancel_requested: false })
 					expect(yield* answerAgain("declined", nestedBranchId)).toMatchObject({
 						status: 409,
 						body: {
 							error: {
-								message: expect.stringContaining("was already approved. The branch has finished."),
+								message: expect.stringContaining("was already approved. The run has finished."),
 							},
 						},
 					})

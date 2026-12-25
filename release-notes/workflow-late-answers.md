@@ -4,6 +4,8 @@ An answer that a workflow run cannot take still gets a 409, and its message now 
 
 Repeating the answer to an approval inside a parallel branch succeeds after the branch has finished, as it does for the run's own approvals.
 
+A branch takes no new answer once its run, or a branch above it, has ended or is being cancelled.
+
 While a workspace is paused, the message says that the answer was not recorded, when the wait ends and that you can answer again after the workspace resumes.
 
 Config changes: none.

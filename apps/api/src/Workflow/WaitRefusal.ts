@@ -85,15 +85,14 @@ export const runStanding = (
 	}
 }
 
-/** Why an answer to the named step cannot be taken: how that wait ended, then what the run does now. */
+/** Why an answer to the named step cannot be taken: how that wait ended, then `standing`, what the run does now. */
 export const waitRefusal = (
 	subject: "run" | "branch",
 	node: string,
 	saved: RunWaitRecord | null,
-	meta: Pick<AutomationRunMeta, "status">,
-	details: Pick<AutomationRunDetailsRecord, "position_json" | "cancel_requested">,
+	standing: string,
 ): string =>
 	[
 		endedWait(node, saved) ?? `The ${subject} does not wait for this answer at step ${node}.`,
-		runStanding(subject, meta, details),
+		standing,
 	].join(" ")
