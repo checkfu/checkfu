@@ -1633,6 +1633,59 @@ describe("Memory stores in a session", () => {
 			}),
 		))
 
+	it("knows the workspace of an agent's default store that a cut session left, once one is started again", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					let offline = true
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							directory: {
+								...tenants.directory,
+								registerMemoryStoreDirectory: (id, workspace) =>
+									Effect.suspend(() =>
+										offline
+											? Effect.die(new Error("offline"))
+											: tenants.directory.registerMemoryStoreDirectory(id, workspace),
+									),
+							},
+						}),
+					)
+					const environment = yield* json<{ id: string }>(
+						yield* request(fetch, "POST", "/v1/environments", { name: "Env" }),
+					)
+					const agent = yield* json<{ id: string }>(
+						yield* request(fetch, "POST", "/v1/agents", {
+							name: "Helper",
+							model: "gpt-4o-mini",
+							memory_stores: [{ type: "default" }],
+						}),
+					)
+					const open = request(fetch, "POST", "/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+					})
+					expect((yield* open).status).toBe(500)
+					offline = false
+					const { resources } = yield* json<{
+						readonly resources: ReadonlyArray<{ readonly memory_store_id?: string }>
+					}>(yield* open)
+					const store = yield* tenants.getMemoryStoreById(
+						MemoryStoreId.make(resources[0]?.memory_store_id ?? ""),
+					)
+					expect(store?.status).toBe("active")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("gives every session of an agent the agent's stores with no mount of its own, and makes the agent's default store once", () =>
 		withSessions((apiFetch, { memoryFiles, systems, onTurn }) =>
 			Effect.gen(function* () {
