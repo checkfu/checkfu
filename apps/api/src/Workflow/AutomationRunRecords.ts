@@ -262,6 +262,13 @@ export const StoredRunPositionSchema = Schema.Struct({
 		Schema.Struct({ step: Schema.String, session_id: Schema.String }),
 	),
 	script_result: Schema.optionalKey(StoredScriptResultSchema),
+	decision: Schema.optionalKey(
+		Schema.Struct({
+			key: Schema.String,
+			probabilities: Schema.Record(Schema.String, Schema.Array(Schema.Finite)),
+			input_tokens: Schema.optionalKey(Schema.Finite),
+		}),
+	),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
@@ -455,6 +462,12 @@ export type StoredPendingJoin = typeof StoredPendingJoinSchema.Type
 export type StoredPendingParallelBranch = typeof StoredPendingParallelBranchSchema.Type
 export type StoredEachChildPriorItem = typeof StoredEachChildPriorItemSchema.Type
 
+export interface StoredDecision {
+	readonly key: string
+	readonly probabilities: Readonly<Record<string, ReadonlyArray<number>>>
+	readonly input_tokens?: number
+}
+
 export interface StoredRunPosition {
 	readonly public_status?: PublicRunStatus
 	readonly execution_deadline?: number
@@ -482,6 +495,8 @@ export interface StoredRunPosition {
 	readonly keyed_session?: { readonly step: string; readonly session_id: string }
 	/** A script that wrote state and whose step may not be recorded yet: a drive that takes the step up again applies this, and runs no script. */
 	readonly script_result?: typeof StoredScriptResultSchema.Type
+	/** The last decision answered, kept until its step is recorded: a step taken up again asks nothing. */
+	readonly decision?: StoredDecision
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 	/** The step that last moved each cursor and where it began: taken up again, it reads from there. */
 	readonly session_cursor_starts?: Readonly<

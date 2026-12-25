@@ -1923,6 +1923,126 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		["decision", "recordStep", ""],
+		["guard", "patchDetails", "in_flight"],
+		["check of a reply", "recordStep", ""],
+	] as const)(
+		"asks once for a %s when the run is cut after the answer",
+		async (kind, on, saved) => {
+			let clockMs = 1_700_009_900_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_decision")
+			const step: Record<typeof kind, AutomationGraph["nodes"][string]> = {
+				decision: {
+					type: "decide",
+					input: "Printer on fire",
+					question: { type: "yes_no", ask: "Is it urgent?" },
+					then: { yes: "met", no: "other", unsure: "other", error: null },
+				},
+				guard: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/issues",
+					guard: { ask: "Only read issues." },
+					then: { out: "met", error: null, refused: "other" },
+				},
+				"check of a reply": {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_pieces", version: 1 },
+					environment_id: "env_pieces",
+					prompt: "Write the draft.",
+					criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 1 },
+					then: { done: "met", not_met: "other", needs_action: null, error: null },
+				},
+			}
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut decision", {
+				start: "ask",
+				nodes: {
+					ask: step[kind],
+					met: { type: "end", result: "met" },
+					other: { type: "end", result: "other" },
+				},
+			})
+			// a second answer would be the opposite of the first
+			let asked = 0
+			const sure = () => (asked === 1 ? 0.97 : 0.01)
+			const judgment: Judgment["Service"] = {
+				ask: ({ question }) =>
+					Effect.sync(() => {
+						asked += 1
+						const first = sure()
+						return {
+							probabilities:
+								question.type === "choose" ? [first, (1 - first) / 2, (1 - first) / 2] : [first],
+							input_tokens: 40,
+						}
+					}),
+				askMany: () =>
+					Effect.sync(() => {
+						asked += 1
+						return { probabilities: { ready: [sure()] }, input_tokens: 40 }
+					}),
+			}
+			const harness: Harness["Service"] = {
+				...noopHarness,
+				runTurn: () =>
+					Effect.succeed({
+						thinking: null,
+						text: "Draft",
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}),
+			}
+			const http: WorkflowHttp["Service"] = {
+				send: () => Effect.succeed({ output: { status: 200, body: "ok" } }),
+			}
+			const cut = silencingClient(
+				cluster.client,
+				(method, args) =>
+					asked > 0 && method === on && JSON.stringify(args[0] ?? null).includes(saved),
+			)
+			cluster.setRunWrapper(cut.hold)
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor, tenantMem }) =>
+					Effect.gen(function* () {
+						seedAgent(tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						const { run_id } = yield* startByHand(executor, automationId)
+						const { controller, db } = cluster.getRunEntry(run_id)
+						for (let ring = 0; ring < 20 && !cut.silenced(); ring += 1) {
+							clockMs += 2000
+							void controller.fireAlarm(clockMs)
+							yield* Effect.promise(
+								() =>
+									new Promise<void>((resolve) => {
+										setTimeout(resolve, 10)
+									}),
+							)
+						}
+						expect(cut.silenced()).toBe(true)
+						cut.speak()
+						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+							public_status: "succeeded",
+							result: "met",
+						})
+						expect(asked).toBe(1)
+						const counted = db
+							.prepare(
+								"SELECT json_extract(payload_json, '$.input_tokens') AS tokens FROM run_model_requests",
+							)
+							.all()
+						expect(counted.map((row) => row["tokens"])).toEqual([40])
+					}),
+				{ client: cut.client, judgment, http, ...(kind === "check of a reply" ? { harness } : {}) },
+			)
+		},
+	)
+
 	/**
 	 * An automation with one slot whose run's every piece is cut mid-action, taken to the tick
 	 * before its third strike. `strikeOut` rings that tick.
