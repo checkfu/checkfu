@@ -234,7 +234,12 @@ export const SessionHostCalls = {
 		result: Schema.NullOr(ConnectedRunner),
 	},
 	heartbeatWork: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.Array(Schema.String)]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.Array(Schema.String),
+			Schema.optionalKey(Schema.Boolean),
+		]),
 		result: Heartbeat,
 	},
 	leasedWork: {
