@@ -1153,11 +1153,16 @@ it("uses the original Vault revision for persisted subscription timers", async (
 		const checking = yield* Deferred.make<void>()
 		const resumeCheck = yield* Deferred.make<void>()
 		let holdAuthorization = false
+		let authorizationDown = false
 		const operations = makeInboundSubscription({
 			hasCredential: (_, selected) =>
 				Effect.succeed(selected.credential_id === credential.credential_id),
 			authorization: () =>
 				Effect.gen(function* () {
+					if (authorizationDown) {
+						authorizationDown = false
+						return yield* Effect.die(new Error("The session host is unavailable."))
+					}
 					if (holdAuthorization) {
 						holdAuthorization = false
 						yield* Deferred.succeed(checking, undefined)
@@ -1267,6 +1272,9 @@ it("uses the original Vault revision for persisted subscription timers", async (
 		})
 		yield* host.fire
 		expect(sent).toHaveLength(2)
+		expect(host.storage.peek(`binding:${interrupted}`)).toMatchObject({
+			registration: { renewal: "uncertain" },
+		})
 
 		const removed = "inb_000000000000000000000003"
 		yield* host.storage.put(`binding:${removed}`, {
@@ -1346,6 +1354,28 @@ it("uses the original Vault revision for persisted subscription timers", async (
 			subscription_cleanup: "removed",
 		})
 		expect(sent).toHaveLength(5)
+
+		// A renewal that could not ask whether its credential still holds sent nothing, so it asks again.
+		const unanswered = "inb_000000000000000000000006"
+		const unansweredExpiry = DateTime.formatIso(DateTime.makeUnsafe(now + 10 * 60_000))
+		yield* host.storage.put(`binding:${unanswered}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: unansweredExpiry },
+		})
+		yield* persistedTimer.schedule(unanswered, {
+			at: now,
+			payload: { id: unanswered, attempt, expiresAt: unansweredExpiry },
+		})
+		authorizationDown = true
+		yield* host.fire
+		expect(sent).toHaveLength(5)
+		expect(host.storage.peek(`binding:${unanswered}`)).not.toHaveProperty("registration.renewal")
+		now += 30_000
+		yield* host.fire
+		expect(sent).toHaveLength(6)
+		expect(host.storage.peek(`binding:${unanswered}`)).toMatchObject({
+			registration: { expiresAt: advanced },
+		})
 	})
 	try {
 		await Effect.runPromise(
