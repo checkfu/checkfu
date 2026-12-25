@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import type * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -86,7 +87,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"keeps every column in view when an API key or a member has a long name",
+	"keeps every column of a table in view, and its names readable, when a name is long",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -94,7 +95,7 @@ it.skipIf(!required && !chrome)(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
-					const create = async (path: string, body: Readonly<Record<string, string>>) => {
+					const create = async (path: string, body: Schema.JsonObject) => {
 						const response = await apiFetch(`https://api.test${path}`, {
 							method: "POST",
 							headers: {
@@ -103,7 +104,7 @@ it.skipIf(!required && !chrome)(
 							},
 							body: JSON.stringify(body),
 						})
-						expect(response.ok).toBe(true)
+						expect(response.ok, path).toBe(true)
 					}
 					const name = "northern_region_reading_room_".repeat(4).slice(0, 100)
 					await create("/v1/api_keys", { name })
@@ -111,6 +112,31 @@ it.skipIf(!required && !chrome)(
 						identifier: "reader@example.com",
 						display_name: name,
 						role: "member",
+					})
+					await create("/v1/eval_sets", {
+						name,
+						cases: [{ id: "first", input: "Which room?", expected: "The first" }],
+						graders: [{ type: "exact_match" }],
+					})
+					await create("/v1/webhooks", {
+						url: "https://hooks.example.com/room",
+						description: name,
+						event_types: ["session.status_idled"],
+					})
+					const owner = new Checkfu({
+						apiKey: TEST_API_KEY,
+						baseURL: "https://api.test",
+						fetch: apiFetch,
+					})
+					const agent = await owner.agents.create({ name: "Reader", model: "claude-sonnet-5-5" })
+					const environment = await owner.environments.create({ name: "Room" })
+					await owner.close()
+					await create("/v1/automations", {
+						name,
+						schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "Asia/Tokyo" },
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
 					})
 					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
@@ -145,6 +171,44 @@ it.skipIf(!required && !chrome)(
 									return width >= role.getBoundingClientRect().width
 								})()`),
 							).toBe(true)
+							for (const width of [1280, 390]) {
+								await send("Emulation.setDeviceMetricsOverride", {
+									width,
+									height: 900,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								for (const path of ["/evals", "/webhooks"]) {
+									await send("Page.navigate", { url: origin + path })
+									await until(
+										() => evaluate<boolean>("Boolean(document.querySelector('main tbody a'))"),
+										path,
+									)
+									expect(
+										await evaluate<boolean>(
+											"[...document.querySelectorAll('main tbody td')].every(cell => cell.getBoundingClientRect().right <= document.querySelector('main').getBoundingClientRect().right)",
+										),
+										`${path} at ${width} px`,
+									).toBe(true)
+								}
+							}
+							// Beside the open sidebar the other columns leave a name little room.
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 768,
+								height: 900,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
+							await send("Page.navigate", { url: origin + "/automations" })
+							await until(
+								() => evaluate<boolean>("Boolean(document.querySelector('main tbody a'))"),
+								"the automation",
+							)
+							expect(
+								await evaluate<number>(
+									"document.querySelector('main tbody a').getBoundingClientRect().width",
+								),
+							).toBeGreaterThanOrEqual(128)
 						}),
 					)
 				})
