@@ -4871,8 +4871,12 @@ describe("@checkfu/sdk", () => {
 
 		it.live("passes on a stop reason and a status this release does not know", () =>
 			Effect.gen(function* () {
-				const frame = (seq: number, type: string, fields: Readonly<Record<string, Schema.Json>>) =>
-					sseFrame({
+				const frame = (
+					seq: number,
+					type: string,
+					fields: Readonly<Record<string, Schema.Json>>,
+				) => {
+					const event = {
 						id: `sevt_${seq}`,
 						seq,
 						created_at: "2026-12-24T00:00:00.000Z",
@@ -4880,7 +4884,9 @@ describe("@checkfu/sdk", () => {
 						type,
 						turn: seq,
 						...fields,
-					})
+					}
+					return sseFrame(event)
+				}
 				const waiting = { type: "requires_action", event_ids: ["sevt_call"] }
 				const fetch = async () =>
 					new Response(
