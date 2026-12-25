@@ -50,8 +50,8 @@ export const projectNodeAgentReference = Schema.Union([
 	AgentFileReference,
 ])
 
-const projectEnvironmentId = Schema.optionalKey(
-	Schema.Union([CreateAutomationBody.fields.environment_id.schema, ScalarResourcePath]),
+const stepEnvironmentId = Schema.optionalKey(
+	Schema.Union([AutomationAgentNode.fields.environment_id.schema, ScalarResourcePath]),
 )
 
 const projectVaultIds = Schema.optionalKey(
@@ -62,14 +62,14 @@ const ProjectAutomationNode = Schema.Union([
 	Schema.Struct({
 		...AutomationAgentNode.fields,
 		agent: Schema.optionalKey(projectNodeAgentReference),
-		environment_id: projectEnvironmentId,
+		environment_id: stepEnvironmentId,
 		vault_ids: projectVaultIds,
 	}),
 	Schema.Struct({
 		...AutomationBatchNode.fields,
 		agent: Schema.optionalKey(projectNodeAgentReference),
-		environment_id: projectEnvironmentId,
-	}),
+		environment_id: stepEnvironmentId,
+	}).annotate({ ...Schema.resolveAnnotations(AutomationBatchNode) }),
 	...AutomationNode.members.filter(
 		(node) => node !== AutomationAgentNode && node !== AutomationBatchNode,
 	),
@@ -108,7 +108,9 @@ const automationProject = Schema.Struct({
 			}),
 		]),
 	),
-	environment_id: projectEnvironmentId,
+	environment_id: Schema.optionalKey(
+		Schema.Union([CreateAutomationBody.fields.environment_id.schema, ScalarResourcePath]),
+	),
 	nodes: Schema.optionalKey(
 		Schema.Record(AutomationNodeId, ProjectAutomationNode).annotate({
 			description: Schema.resolveAnnotations(CreateAutomationBody.fields.nodes.schema)?.description,
