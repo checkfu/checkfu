@@ -31,8 +31,13 @@ def sync() -> None:
     print(verify_webhook(b"{}", {}, "whsec_AA==")["id"])
 
 
+async def key() -> str:
+    return "ck_1"
+
+
 async def main() -> None:
-    async with AsyncCheckfu() as client:
+    Checkfu(api_key=lambda: "ck_1").close()
+    async with AsyncCheckfu(api_key=key) as client:
         first, second = await asyncio.gather(
             asyncio.create_task(client.agents.retrieve("agent_1")), client.agents.list(params={"limit": 1})
         )

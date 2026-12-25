@@ -21,7 +21,8 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
-import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, collectionError, CollectionError, routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { byteSize } from "../artifact-view.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
@@ -852,9 +853,7 @@ const Memory = Html.component({
 						: Callout(h, "error", [
 								readError.message,
 								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", MemoryMessage.ClickedRetryRead())
-									.children("Try again"),
+								retryButton(h, readError, MemoryMessage.ClickedRetryRead()),
 							]),
 					writable
 						? h.form

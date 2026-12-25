@@ -56,7 +56,7 @@ import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepUsableFile } from "../Tenant/TenantClient.ts"
 
 const service = Effect.gen(function* () {
 	const inbound = yield* Inbound
@@ -612,6 +612,20 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								400,
 								"A channel's sessions answer people who cannot save artifacts, so mount the artifact read_only.",
 							)
+						}
+						for (const resource of rest.resources ?? []) {
+							if (
+								resource.type === "file" &&
+								(yield* keepUsableFile(
+									tenants.forTenant(workspace),
+									workspace,
+									resource.file_id,
+								)) === null
+							) {
+								return yield* reject(404, `File ${resource.file_id} not found.`, {
+									resource_id: resource.file_id,
+								})
+							}
 						}
 						const origin = yield* publicOrigin
 						if (credential === undefined) {

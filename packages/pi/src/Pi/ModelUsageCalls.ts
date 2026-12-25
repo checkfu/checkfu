@@ -5,7 +5,11 @@ import {
 } from "../Protocol/UsageRpc.ts"
 import * as Schema from "effect/Schema"
 
-const Accepted = Schema.Struct({ ok: Schema.Literal(true) })
+const Accepted = Schema.Struct({
+	ok: Schema.Literal(true),
+	/** Whether a spend cap holds the turn. A Session of an earlier release leaves it out, which counts as capped. */
+	capped: Schema.optionalKey(Schema.Boolean),
+})
 
 /** RPC schema definitions for beginning and settling model usage against the spend ledger. */
 export const ModelUsageCalls = {
@@ -77,8 +81,8 @@ export type SettleUsageInput = (typeof ModelUsageCalls.settleModelUsage.args.Typ
 
 /** Interface recording model request admission and settlement against a usage ledger. */
 export interface ModelUsageRecorder {
-	/** Stops asking once `signal` aborts. */
-	readonly begin: (input: BeginUsageInput, signal?: AbortSignal) => Promise<void>
+	/** Stops asking once `signal` aborts. Answers `capped` when a spend cap holds the turn. */
+	readonly begin: (input: BeginUsageInput, signal?: AbortSignal) => Promise<"capped" | undefined>
 	/** Answers `stopped` when spend stopped the turn. */
 	readonly settle: (input: SettleUsageInput) => Promise<"stopped" | undefined>
 }
@@ -104,6 +108,7 @@ export const makeModelUsageRecorder = (ledger: {
 			}
 			throw new Error("Model usage admission refused.")
 		}
+		return receipt.capped === false ? undefined : "capped"
 	},
 	settle: async (input) => {
 		const receipt = await reach(ledger.settle(input))

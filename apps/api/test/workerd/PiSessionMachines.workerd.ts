@@ -1100,7 +1100,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	}, 300_000)
 
 	it(
-		"keeps a sparse checkout's other folders in Git through commits, saves and a fork's new machine",
+		"keeps a sparse checkout's other folders in Git through commits, saves, a fork's new machine and a restore",
 		{ timeout: 300_000, tags: ["acceptance"] },
 		async () => {
 			const tree = mkdtempSync(join(tmpdir(), "folders-"))
@@ -1172,6 +1172,9 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					.trimEnd(),
 			)
 			expect(await changesOf(session.id, 1)).toEqual(["modified api/a.txt"])
+			const commits = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				`/v1/sessions/${session.id}/workspace/commits`,
+			)
 
 			const both = checkoutReport(
 				"",
@@ -1187,6 +1190,19 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			)
 			expect(await replyAfterTurn(fork.id, "Look again.", fork.turn + 1)).toContain(both)
 			expect(await changesOf(fork.id, fork.turn + 1)).toEqual([])
+
+			const restored = await apiJson(`/v1/sessions/${session.id}/workspace/restore`, {
+				method: "POST",
+				body: { commit_id: commits.body.data[0]?.id },
+			})
+			expect(restored.status, JSON.stringify(restored.body)).toBe(200)
+			expect(await replyAfterTurn(session.id, "Look again.", 3)).toContain(
+				checkoutReport(
+					"",
+					"api/a.txt docs/d.txt root.txt web/w.txt web/x.txt",
+					"./api/a.txt ./root.txt",
+				),
+			)
 		},
 	)
 

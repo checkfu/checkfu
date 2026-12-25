@@ -130,7 +130,7 @@ Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-i
 
 ### Model spend limits
 
-Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model`, `consolidate` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
+Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model`, `consolidate` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. It does not count or stop a Session the run did not start, also when a `message` step writes to it, nor a turn that starts after the run has ended; [workspace budgets](/concepts/budgets) count those. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
 
 ```sh
 checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-usd 250000
@@ -138,7 +138,7 @@ checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-u
 
 In a project file, write `run_budget_micro_usd: 250000` in the Automation's file; leaving the line out removes the limit on the next `checkfu apply`. Through the API, send `null` in an update to remove it.
 
-To see what a run has spent, read it: `budget` holds the limit the run started with, `spent_micro_usd` so far, and `unpriced_requests`, whose cost is not in the spend. The run's page in the Dashboard shows the same under **Model spend**. Lists of runs leave `budget` out.
+To see what a run has spent, read it: `budget` holds the limit the run started with, what counts toward it so far (`spent_micro_usd`), and `unpriced_requests`, whose cost is not in the spend. The run's page in the Dashboard shows the same under **Model spend**. Lists of runs leave `budget` out.
 
 You can also configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
 
@@ -277,6 +277,8 @@ Each answer holds the values a `decide` node exposes: `answer` is the exit it wo
 
 An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
+The error of a failed `http` step names the request's method and host, and never its path, query, headers or body. When a template can change the host, only the reason is given.
+
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
 
 ### Generate text or JSON with a model
@@ -388,6 +390,10 @@ Open **Approvals** from the Automations page to see and answer pending requests 
 
 To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with its exits under `then: { out: ..., timed_out: ... }`. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
 
+Each wait takes one answer. An answer that comes too late gets a 409 whose message says how the wait ended and what the run does now. Repeating the approval answer you already sent succeeds until the run waits again, so you can retry after a lost reply. Repeating a signal gets a 409 that says it was already received.
+
+While the workspace is paused, an answer gets `409 workspace_paused` and is not recorded. Send it again after the workspace resumes. The timeout keeps counting during the pause, so an approval can take its `timed_out` exit before anyone can answer. You can still cancel the run.
+
 ## Check and preview a workflow
 
 ### Check MCP tools before saving
@@ -413,6 +419,8 @@ Open **Draft workflow** to start from the current published workflow. Save your 
 The draft has its own edit revision. Read it with `checkfu automations retrieve-draft --automation-id ID`. To save changes, pass `revision`, `base_revision` and `definition` on stdin to `checkfu automations save-draft --automation-id ID`. Use the current draft revision for `publish-draft` or `discard-draft`. The definition uses the same workflow document fields as Automation creation, including triggers and default Session inputs. The SDK and MCP expose the same operations and revision checks.
 
 To roll back, open an earlier revision in **Version history** and choose **Restore as draft**. Review the two revision numbers, select **Create draft**, then select **Open draft** to see the restored definition. Publishing the draft creates the next live revision, and earlier versions remain available. If there is already a saved draft, review or discard it before restoring a version.
+
+A restored version brings back its name, description, schedule, triggers, run budget and default Session inputs along with its steps. Metadata, the pinned sample and whether the Automation is paused stay as they are now. If the version has a one-time schedule whose time has passed, publishing returns 400: save a later time or `schedule: null` in the draft first.
 
 Pass the current draft `revision`, current published `base_revision` and earlier `source_revision` to `checkfu automations restore-draft --automation-id ID` on stdin. The same request is available through `client.automations.restoreDraft(id, body)` and the `automations_restoreDraft` MCP operation.
 
@@ -558,7 +566,7 @@ Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK. In the CLI, `au
 
 `POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id`. Its `session_id` is the Session the run opens for an Automation without a workflow, and `null` for a workflow, whose `agent` steps open their own Sessions. For an automation without a workflow, `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
-A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
+A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A run also succeeds when its path stops after an Agent or a `batch` step finished its work. A `skipped` run followed any other exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
 
 If a Worker loses the response to an HTTP write or a tool call, the workflow takes the action's error exit and reports an unconfirmed outcome. Check the destination before starting a fresh run.
 
@@ -578,7 +586,7 @@ To run a saved delivery again, select **Rerun**. The new run uses the current pu
 
 When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start <node>` with a node ID from your workflow to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
 
-For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
+For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. A step you changed since then is not used: to run it, publish the change and rerun. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
 
 If that step failed inside an inline branch, recovery is available when it was the sole failing branch at each enclosing join, every other branch finished, and their results are kept. It is not offered when the run's deadline stopped a branch, or when a child automation finished and the results of the branches were together too large to keep. The new run resumes the failed step and shows **reused** beside each sibling whose result it carried forward. A fork that could revisit a completed branch cannot be resumed this way.
 
@@ -600,6 +608,6 @@ For a typed decision, label the expected answer with `POST /v1/automation_runs/{
 
 - **Pause** suspends schedules, platform events, and polling and keeps manual runs available. A new, valid signed delivery to a paused Automation returns 409 with `This automation is paused.` Retry it after unpausing. A delivery that already started a run gets that run again, paused or not.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped. If a one-time run was missed, unpausing returns 400 and names its time. Send the new time in the same request, or `schedule: null` to unpause for the other triggers only: `checkfu automations unpause --automation-id "$AUTOMATION_ID" --schedule null`.
-- **Archive** stops the Automation permanently and frees a live slot. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
+- **Archive** stops the Automation permanently and frees a live slot. A run that already started goes on, and one that waits can still be answered or cancelled. If another workflow starts this Automation, that step fails with `workflow_child_unavailable` from then on. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
 An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause. An Automation whose schedule has no run left, and that nothing else starts, pauses with `schedule_exhausted`. Give it a new schedule, which changes the reason to `manual`, and unpause it to start that schedule.

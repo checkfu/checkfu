@@ -155,7 +155,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 				if (agent !== undefined) {
 					return yield* reject(
 						409,
-						`Agent ${agent.id} runs on "${alias}". Choose another model for the workspace, or give each such agent a model of its own first.`,
+						`Agent "${agent.name}" (${agent.id}) runs on "${alias}". Choose another model for the workspace, or give each such agent a model of its own first.`,
 						{ resource_id: agent.id },
 					)
 				}

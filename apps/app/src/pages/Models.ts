@@ -183,7 +183,7 @@ export const ProviderCredentialsPanel = Html.component({
 					h.p
 						.attrs(sx(ui.hint))
 						.children(
-							"Save a named key, then select it under Model credential in the ",
+							"Save a named key, then select it under Model credential below or in the ",
 							h.a.attr("href", "/agents").attrs(sx(ui.link)).children("agent’s settings"),
 							".",
 						),

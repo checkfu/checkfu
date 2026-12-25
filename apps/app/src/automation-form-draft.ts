@@ -33,8 +33,6 @@ export const scheduleOf = (draft: AutomationDraft): Automation["schedule"] => {
 	return expression === "" && timezone === "" ? null : { type: "cron", expression, timezone }
 }
 
-export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
-
 export const emptyDraft = (timezone: string): AutomationDraft => ({
 	name: "",
 	description: "",

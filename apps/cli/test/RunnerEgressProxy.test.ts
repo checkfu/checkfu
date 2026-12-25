@@ -63,29 +63,34 @@ const proxyConnect = (
 	payload?: string,
 	headers?: Readonly<Record<string, string>>,
 ) =>
-	new Promise<{ readonly status: number; readonly data: string }>((resolve, reject) => {
-		const req = httpRequest({
-			host: "127.0.0.1",
-			port: proxyPort,
-			method: "CONNECT",
-			path: authority,
-			headers,
-		})
-		req.on("connect", (res, socket: Socket) => {
-			const status = res.statusCode ?? 0
-			if (status !== 200 || payload === undefined) {
-				socket.destroy()
-				resolve({ status, data: "" })
-				return
-			}
-			const chunks: Array<Buffer> = []
-			socket.on("data", (chunk: Buffer) => chunks.push(chunk))
-			socket.on("end", () => resolve({ status, data: Buffer.concat(chunks).toString("utf8") }))
-			socket.end(payload)
-		})
-		req.on("error", reject)
-		req.end()
-	})
+	new Promise<{ readonly status: number; readonly phrase: string; readonly data: string }>(
+		(resolve, reject) => {
+			const req = httpRequest({
+				host: "127.0.0.1",
+				port: proxyPort,
+				method: "CONNECT",
+				path: authority,
+				headers,
+			})
+			req.on("connect", (res, socket: Socket, head: Buffer) => {
+				const status = res.statusCode ?? 0
+				const phrase = res.statusMessage ?? ""
+				if (status === 200 && payload === undefined) {
+					socket.destroy()
+					resolve({ status, phrase, data: "" })
+					return
+				}
+				const chunks = [head]
+				socket.on("data", (chunk: Buffer) => chunks.push(chunk))
+				socket.on("end", () =>
+					resolve({ status, phrase, data: Buffer.concat(chunks).toString("utf8") }),
+				)
+				socket.end(payload ?? "")
+			})
+			req.on("error", reject)
+			req.end()
+		},
+	)
 
 describe("self-hosted runner egress and relay proxy", () => {
 	it("enforces C15 allowed_hosts and blocks private hosts under unrestricted mode", () => {
@@ -250,6 +255,11 @@ describe("self-hosted runner egress and relay proxy", () => {
 		try {
 			const denied = await proxyConnect(proxy.port, "blocked.example:443")
 			expect(denied.status).toBe(403)
+			for (const text of [denied.phrase, denied.data]) {
+				expect(text).toContain("The workspace cannot reach blocked.example: add it to")
+				expect(text).toContain("allowed_hosts")
+				expect(text).toContain("--allowed-hosts")
+			}
 			expect((await proxyConnect(proxy.port, "allowed.example:8443")).status).toBe(403)
 			expect((await proxyConnect(proxy.port, "other.example:443")).status).toBe(403)
 
@@ -431,6 +441,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 				expect(httpRes.status, `HTTP ${host}`).toBe(403)
 				const connectRes = await proxyConnect(proxy.port, `${host}:443`)
 				expect(connectRes.status, `CONNECT ${host}`).toBe(403)
+				expect(connectRes.data).toBe(httpRes.body)
 			}
 			expect(fetchCalls).toEqual([])
 			expect(dialedHosts).toEqual([])

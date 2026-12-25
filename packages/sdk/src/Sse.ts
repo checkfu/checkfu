@@ -27,7 +27,6 @@ import type {
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
-	BadRequestError,
 	isApiErrorEnvelope,
 	isTransientHttpStatus,
 	mapRawClientError,
@@ -46,6 +45,7 @@ import {
 	streamResponseBody,
 } from "./Transport.ts"
 import type { HeaderMap, HeadersLike } from "./Transport.ts"
+import { invalidRequest } from "./TransportCore.ts"
 import {
 	DEFAULT_MAX_SSE_RECONNECTS,
 	DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS,
@@ -637,23 +637,10 @@ export function streamSessionEvents(
 		Effect.gen(function* () {
 			yield* forbidIdempotencyKey("sessions.events.stream", options, { headers: baseHeaders })
 			const parsedSessionId = yield* Schema.decodeEffect(SessionId)(sessionId).pipe(
-				Effect.mapError(
-					(err) =>
-						new BadRequestError({
-							status: 400,
-							errorType: "invalid_request_error",
-							message: `Invalid session_id: ${err.message}`,
-						}),
-				),
+				Effect.mapError((err) => invalidRequest(`Invalid session_id: ${err.message}`)),
 			)
 			if (after !== undefined && (!Number.isInteger(after) || after < 0)) {
-				return yield* Effect.fail(
-					new BadRequestError({
-						status: 400,
-						errorType: "invalid_request_error",
-						message: "after must be a non-negative integer.",
-					}),
-				)
+				return yield* Effect.fail(invalidRequest("after must be a non-negative integer."))
 			}
 			const effectiveInitialHeaders = mergeHeaderMaps(baseHeaders, options?.headers)
 			const rawHeaderLastEventId = lookupHeader(effectiveInitialHeaders, "last-event-id")

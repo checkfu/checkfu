@@ -42,21 +42,70 @@ describe("formatClientError", () => {
 })
 
 describe("formatClientError after a gateway's answer", () => {
+	const answered = (method: "GET" | "POST", status: number, ownKey?: boolean) => {
+		const request = HttpClientRequest.make(method)("http://127.0.0.1:9/v1/runs")
+		const response = HttpClientResponse.fromWeb(request, new Response("", { status }))
+		const [message, ...others] = [
+			new HttpClientError.StatusCodeError({ request, response }),
+			new HttpClientError.DecodeError({
+				request,
+				response,
+				description: "undeclared status code",
+			}),
+		].map((reason) =>
+			formatClientError(new HttpClientError.HttpClientError({ reason }), undefined, ownKey),
+		)
+		expect(others.map((other) => other.message)).toEqual([message?.message])
+		return message ?? expect.unreachable()
+	}
+
+	it("keeps where a redirect points", () => {
+		const request = HttpClientRequest.get("http://127.0.0.1:9/v1/runs")
+		const reason = new HttpClientError.StatusCodeError({
+			request,
+			response: HttpClientResponse.fromWeb(request, new Response("", { status: 302 })),
+			description: "Moved to https://new.example.",
+		})
+		expect(formatClientError(new HttpClientError.HttpClientError({ reason })).message).toContain(
+			"Moved to https://new.example.",
+		)
+	})
+
 	it.each([
 		["POST", 502, "HTTP 502 Bad Gateway. It may have been done: look before you repeat it."],
+		[
+			"POST",
+			503,
+			"HTTP 503 Service Unavailable. It may have been done: look before you repeat it.",
+		],
 		["POST", 504, "HTTP 504 Gateway Timeout. It may have been done: look before you repeat it."],
-		["POST", 503, "HTTP 503 Service Unavailable; try again."],
 		["GET", 502, "HTTP 502 Bad Gateway; try again."],
+		["GET", 503, "HTTP 503 Service Unavailable; try again."],
 	] as const)("tells what to do after a %s met %i", (method, status, said) => {
-		const request = HttpClientRequest.make(method)("http://127.0.0.1:9/v1/runs")
-		const reason = new HttpClientError.DecodeError({
-			request,
-			response: HttpClientResponse.fromWeb(request, new Response("", { status })),
-			description: "undeclared status code",
-		})
-		const failure = formatClientError(new HttpClientError.HttpClientError({ reason }))
+		const failure = answered(method, status)
 		expect(failure.message).toBe(`The API answered ${said}`)
 		expect(failure.exitCode).toBe(RETRY_EXIT_CODE)
+	})
+
+	it("warns about a write that met a 408, as the SDKs do", () => {
+		expect(answered("POST", 408).message).toBe(
+			"The API answered HTTP 408. It may have been done: look before you repeat it.",
+		)
+	})
+
+	it("says to repeat a write that was given its own key", () => {
+		expect(answered("POST", 503, true).message).toBe(
+			"The API answered HTTP 503 Service Unavailable; try again with the same --idempotency-key.",
+		)
+		const reason = new HttpClientError.TransportError({
+			request: HttpClientRequest.post("http://127.0.0.1:9/v1/runs"),
+			cause: Object.assign(new TypeError("fetch failed"), { code: "ECONNRESET" }),
+		})
+		expect(
+			formatClientError(new HttpClientError.HttpClientError({ reason }), undefined, true).message,
+		).toBe(
+			"The connection failed with ECONNRESET (POST http://127.0.0.1:9/v1/runs). Check the address and your network. Then try again with the same --idempotency-key.",
+		)
 	})
 })
 

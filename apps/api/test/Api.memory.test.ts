@@ -163,6 +163,7 @@ describe("Memory stores", () => {
 					type: "memory_store",
 					name: "User Preferences",
 					description: "Per-user preferences.",
+					memory_count: 0,
 					metadata: {},
 					created_at: expect.any(String),
 					updated_at: store.created_at,
@@ -237,6 +238,38 @@ describe("Memory stores", () => {
 				for (const body of [{}, { name: "" }, { name: "x".repeat(257) }, { name: 7 }]) {
 					expect((yield* request(apiFetch, "POST", "/v1/memory_stores", body)).status).toBe(400)
 				}
+			}),
+		))
+
+	it("counts the memories a store holds, on the store and in the list", () =>
+		withApi((apiFetch) =>
+			Effect.gen(function* () {
+				const store = yield* json<StoreBody>(
+					yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Counted" }),
+				)
+				const path = `/v1/memory_stores/${store.id}`
+				const counts = Effect.gen(function* () {
+					const one = yield* json<{ memory_count: number }>(yield* request(apiFetch, "GET", path))
+					const list = yield* json<{ data: ReadonlyArray<{ memory_count: number }> }>(
+						yield* request(apiFetch, "GET", "/v1/memory_stores"),
+					)
+					return [one.memory_count, ...list.data.map(({ memory_count }) => memory_count)]
+				})
+				const write = (at: string, content: string) =>
+					Effect.flatMap(
+						request(apiFetch, "POST", `${path}/memories`, { path: at, content }),
+						json<{ id: string }>,
+					)
+				const first = yield* write("/a.md", "one")
+				yield* write("/b.md", "two")
+				expect(yield* counts).toEqual([2, 2])
+
+				// Repeating the same content returns the memory that is there.
+				yield* write("/b.md", "two")
+				expect(yield* counts).toEqual([2, 2])
+
+				yield* request(apiFetch, "DELETE", `${path}/memories/${first.id}`)
+				expect(yield* counts).toEqual([1, 1])
 			}),
 		))
 

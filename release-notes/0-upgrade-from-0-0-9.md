@@ -2,20 +2,29 @@
 
 The TypeScript SDK has two clients, and they are upgraded at different times: the Promise client, imported from `@checkfu/sdk`, and the Effect client, imported from `@checkfu/sdk/effect`.
 
+This page gives the order of the steps and what most apps meet. Everything under "Breaking changes" in these release notes holds for this upgrade too.
+
 Before you deploy:
 
 1. Test the upgrade on a separate stage. There is no way back to 0.0.9 with `checkfu deploy --rollback`: the command stops with "This release has no verified rollback to the requested revision."
-2. Check the settings. `CHECKFU_API_KEY` needs at least 16 characters, and `CHECKFU_PROVIDERS` cannot use `workspace-default` or `workspace-fast` as the ID of a provider or model: the deploy stops on either. `DEEPSEEK_API_KEY` is no longer read, so have that key at hand for after the deploy.
-3. Export again every setting that `checkfu deploy` does not save, such as `CHECKFU_API_DOMAIN`, `CHECKFU_JURISDICTION` and `CHECKFU_VAULT_ENCRYPTION_KEYS`. The [configuration page](https://docs.checkfu.com/self-hosting/configuration) lists them.
-4. In apps that call `sessions.events.stream` on the Promise client of 0.0.9 or older, pass `allowUnknownEventTypes: true` to it.
-5. Remove `harness` from agent files and from the requests that create or update an agent. Release 0.0.9 does not need it there. Also remove code that reads `harness` from an answer (note "The app and CLI no longer use the agent harness").
-6. Give the times in time filters a time zone, such as `2026-12-01T00:00:00Z`. This release answers 400 without one (note "Names refuse control characters, and time filters take only documented times").
-7. Give apps that send `user.interrupt` and then wait for `session.status_idle` a time limit: an idle session now accepts the interrupt, and no such event follows (note "Let a bash call hand a long command over to the background").
+2. Decide what a turn may cost. A turn may now run for an hour instead of 10 minutes and make 500 tool calls instead of 64, so the same agent can cost more, and no error tells you. To keep the old time limit, set `turn_timeout_seconds: 600` on the agent now; the limit on calls can be set only after the deploy, see below. A new setting on an agent holds for sessions created after it; an existing session keeps its agent version until you move it. A workspace [budget](https://docs.checkfu.com/concepts/budgets) with `action: "block"` covers every session, and you can create it now. Also look at the automations that start on `automation_run.succeeded`: they now start after a workflow that ends with a `batch` step too, which can cost money (note "A batch run ends as succeeded once its items are worked through").
+3. Check the settings. `CHECKFU_API_KEY` needs at least 16 characters, and `CHECKFU_PROVIDERS` cannot use `workspace-default` or `workspace-fast` as the ID of a provider or model: the deploy stops on either. `DEEPSEEK_API_KEY` is no longer read, so have that key at hand for after the deploy.
+4. Export again every setting that `checkfu deploy` does not save, such as `CHECKFU_API_DOMAIN`, `CHECKFU_JURISDICTION` and `CHECKFU_VAULT_ENCRYPTION_KEYS`. The [configuration page](https://docs.checkfu.com/self-hosting/configuration) lists them.
+5. In apps that call `sessions.events.stream` on the Promise client of 0.0.9 or older, pass `allowUnknownEventTypes: true` to it.
+6. Remove `harness` from agent files and from the requests that create or update an agent. Release 0.0.9 does not need it there. Also remove code that reads `harness` from an answer (note "The app and CLI no longer use the agent harness").
+7. Give the times in time filters a time zone, such as `2026-12-01T00:00:00Z`. This release answers 400 without one (note "Names refuse control characters, and time filters take only documented times").
+8. Give apps that send `user.interrupt` and then wait for `session.status_idle` a time limit: an idle session now accepts the interrupt, and no such event follows (note "Let a bash call hand a long command over to the background").
+9. Look for these requests in your apps. They need no client upgrade to change:
+   - Archiving an agent or environment, or deleting an environment, answers 409 while an automation uses it, even a paused one. Archive that automation first, or point it elsewhere.
+   - Archiving an agent, environment, automation, memory store or vault over plain HTTP with a body, even `{}`, answers 400. Send no body.
+   - `POST /v1/runs` answers `status: stopped` with an `error` of type `timeout` for a run still going at its `timeout_ms`. 0.0.9 answers `running`.
+   - Creating or updating an eval set with a `contains` or `exact_match` grader answers 400 when a case has no `expected` text. Stored sets keep running.
 
 Then deploy the server with the `checkfu` command of this release. As soon as the new server answers, and not before:
 
-- Upgrade every other installed `checkfu` command, such as the one in CI, but not runners, and every app on the Effect client: those of 0.0.9 cannot read an agent or a session from the new server. A create that such a client reports as failed may have been made: look before you repeat it.
-- Upgrade every app that calls `runWithLocalTools`. The one of 0.0.9 stops at an event type it does not know, and takes no option against it.
+- To keep the old limit on tool calls, set `max_tool_calls_per_turn: 64` on the agent. 0.0.9 does not know this field.
+- Upgrade every other installed `checkfu` command, such as the one in CI, but not runners, and every app on the Effect client: those of 0.0.9 cannot read an agent or a session from the new server, and they fail on an event type they do not know, such as `session.machine_used`, which any session gets whose turn uses its machine. `checkfu apply` of 0.0.9 stops with `Unknown field "harness"` on an agent it creates, even when your file has no such field. A create that such a client reports as failed may have been made: look before you repeat it.
+- Upgrade every app that calls `runWithLocalTools`. The one of 0.0.9 stops at an event type it does not know, and takes no option against it: your tool then does not run, and the session stays at `requires_action`.
 - In an app that changes a session's model with `POST /v1/sessions/{session_id}/runtime`, drop `harness` from that request: 0.0.9 requires it and this release refuses it. The types of the 0.0.9 Promise client do not allow this: send it with `client.request({ method, path, body })` until you upgrade the client.
 - In an app that uses session tokens and names an `actor` anywhere, in a token's requests or when its server starts a turn, mint a new token for each person with that `actor`. 0.0.9 refuses the field when a token is minted. This release refuses an `actor` that the token was not minted for, and a token without one cannot answer an approval or a question in a turn started for a person. On the 0.0.9 Promise client, mint the token with `client.request` too.
 

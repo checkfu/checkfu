@@ -243,15 +243,7 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 						kind: "exit",
 						value: `route:${source}:${name}`,
 						label:
-							(node.type === "agent" ||
-								node.type === "code" ||
-								node.type === "http" ||
-								node.type === "each" ||
-								node.type === "run" ||
-								node.type === "tool" ||
-								node.type === "model") &&
-							name === "error" &&
-							target === null
+							node.type !== "decide" && name === "error" && target === null
 								? `${source} · ${exitLabel(node, name)} → Fail run`
 								: routeLabel(source, exitLabel(node, name), target),
 						target,

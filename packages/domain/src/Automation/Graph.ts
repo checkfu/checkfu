@@ -1933,6 +1933,14 @@ const missingConnection = (reference: string) =>
 		unrecoverable: false,
 	})
 
+/** The host written in a step's address, unless a template could still change it. */
+const writtenHost = (template: string): string | undefined => {
+	const open = template.indexOf(OPEN)
+	const written = open === -1 ? template : template.slice(0, open)
+	const host = URL.parse(written)?.host
+	return host === "" || (open !== -1 && URL.parse(`${written}1`)?.host !== host) ? undefined : host
+}
+
 const renderAction = <R>(
 	id: string,
 	node: Extract<AutomationNode | ActionNode, { type: "http" | "tool" | "code" }>,
@@ -1957,10 +1965,20 @@ const renderAction = <R>(
 			...(node.credential === undefined ? {} : { credential: node.credential }),
 			...(node.retry === undefined ? {} : { retry: node.retry }),
 		}
+		const host = writtenHost(node.url)
 		return {
 			summary,
 			httpRequest: request,
-			execute: effects?.http(id, request),
+			execute: effects?.http(id, request).pipe(
+				Effect.mapError((failure) =>
+					host === undefined || !failure.error_type.startsWith("http_")
+						? failure
+						: {
+								...failure,
+								message: `${failure.message} The request was ${node.method} ${host}.`,
+							},
+				),
+			),
 		}
 	}
 	if (node.type === "tool") {
@@ -2670,6 +2688,9 @@ export const walkGraph = <R>(
 					unrecoverable: false,
 				}
 			}
+			if (node?.type === "batch" && step.exit === "out") {
+				return { kind: "completed", steps }
+			}
 			if (node?.type === "decide" && (step.error === undefined || node.then[ERROR_EXIT] === null)) {
 				return { kind: "ended", steps }
 			}
@@ -2884,8 +2905,17 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				if (result.exit === "out") {
-					yield* append({ node: id, type: "batch", exit: "out", output: result.output })
+					const step: AutomationRunStep = {
+						node: id,
+						type: "batch",
+						exit: "out",
+						output: result.output,
+					}
+					yield* append(step)
 					at = node.then.out
+					if (at === null) {
+						return outcomeAfter(step)
+					}
 					continue
 				}
 				yield* append({ node: id, type: "batch", exit: "error", error: result.error })

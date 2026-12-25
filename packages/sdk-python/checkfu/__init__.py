@@ -12,7 +12,7 @@ import random
 import re
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import aclosing, closing, suppress
 from dataclasses import dataclass
 from functools import partial
@@ -88,7 +88,9 @@ class APIError(Exception):
                 if isinstance(code, str) and _REASON.fullmatch(code):
                     self.code = code
         reason = self.code or (self.type if self.type != "invalid_request_error" else None)
-        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''} (request {self.request_id})"
+        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''}"
+        if self.request_id is not None:
+            summary += f" (request {self.request_id})"
         if self.status == 400 and self.type == "invalid_request_error":
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())
@@ -165,7 +167,11 @@ def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict
         event = json.loads(body)
     except ValueError as error:
         raise WebhookVerificationError("Malformed webhook event") from error
-    if not isinstance(event, dict) or event.get("type") != "event":
+    data = event.get("data") if isinstance(event, dict) and event.get("type") == "event" else None
+    if not isinstance(data, dict) or not all(
+        isinstance(value, str) and value
+        for value in (event.get("id"), event.get("created_at"), data.get("type"), data.get("id"))
+    ):
         raise WebhookVerificationError("Expected a webhook event")
     return event
 
@@ -186,16 +192,20 @@ def _query(params):
     return {k: v for k, v in params.items() if v is not None} if isinstance(params, Mapping) else params
 
 
-def _request(route, *ids, body=None, params=None, idempotency_key=None):
+def _request(route, *ids, body=None, params=None, idempotency_key=None, **fields):
     method, path, kind, supports_key, _ = route
+    if fields:
+        place, name = "body" if kind == "body" else "params", next(iter(fields))
+        raise TypeError(f'Pass {", ".join(fields)} in {place}={{"{name}": ...}}')
     if body is not None and kind != "body":
         raise TypeError("This operation does not accept a body")
     names = re.findall(r"\{(\w+)\}", path)
     if len(ids) != len(names):
-        raise TypeError(f"Expected path arguments: {', '.join(names)}")
+        expected = f"Expected path arguments: {', '.join(names) or 'none'}"
+        raise TypeError(f"{expected}. Pass a request as body={{...}}" if kind == "body" else expected)
     for name, value in zip(names, ids):
         if value is None or str(value) in ("", ".", ".."):
-            raise ValueError(f"Invalid {name}")
+            raise ValueError(f"Invalid {name}: {value!r}")
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
     if idempotency_key is not None and not supports_key:
@@ -535,26 +545,52 @@ def _setting(name, value):
     return value
 
 
+def _bearer(key):
+    key = _setting("api_key", key).strip()
+    if not key.isascii() or not key.isprintable():
+        raise ValueError("Invalid api_key or CHECKFU_API_KEY")
+    return f"Bearer {key}"
+
+
+class _ChangingKey(httpx.Auth):
+    """Asks for the API key before each request, so that a new one is used without a new client."""
+
+    def __init__(self, source):
+        self._source = source
+
+    def sync_auth_flow(self, request):
+        key = self._source()
+        if inspect.isawaitable(key):
+            if inspect.iscoroutine(key):
+                key.close()
+            raise TypeError("The function for api_key is async: use AsyncCheckfu, or give a function that is not")
+        request.headers["Authorization"] = _bearer(key or "")
+        yield request
+
+    async def async_auth_flow(self, request):
+        key = self._source()
+        request.headers["Authorization"] = _bearer((await key if inspect.isawaitable(key) else key) or "")
+        yield request
+
+
 class _Client:
     def __init__(
         self,
         *,
         base_url: str | None = None,
-        api_key: str | None = None,
+        api_key: str | Callable[[], str | Awaitable[str]] | None = None,
         workspace: str | None = None,
         timeout: float | httpx.Timeout | None = 600,
         max_retries: int = 2,
     ) -> None:
         self._max_retries = max_retries
         url = httpx.URL(_setting("base_url", base_url))
-        key = _setting("api_key", api_key).strip()
-        if not key.isascii() or not key.isprintable():
-            raise ValueError("Invalid api_key or CHECKFU_API_KEY")
+        changing = {"auth": _ChangingKey(api_key)} if callable(api_key) else {}
+        headers = {} if changing else {"Authorization": _bearer(api_key)}
         if not url.host or url.userinfo or url.query or url.fragment or not (
             url.scheme == "https" or url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
         ):
             raise ValueError("Use an HTTPS server or loopback HTTP")
-        headers = {"Authorization": f"Bearer {key}"}
         if workspace is None:
             workspace = os.getenv("CHECKFU_WORKSPACE")
         if workspace is not None:
@@ -568,7 +604,7 @@ class _Client:
                 raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
-        self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
+        self._http = self._transport(base_url=base, headers=headers, timeout=timeout, **changing)
         calls = {"stream": self._stream, "bytes": self._download}
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
@@ -627,6 +663,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         `tools` maps the name of a custom tool of the agent to a function that takes the call's input. An
         exception it raises is sent to the agent as the call's error. A call without a function here, such as
         one that waits for an approval, ends the wait with the stop reason `requires_action`.
+
+        A prompt never answers a waiting call. Sent while the session waits, even "yes" ends that wait and the
+        waiting calls never run: approve one with a `user.tool_confirmation` event instead.
 
         When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
         session's next message. The result then has that turn's stop reason and an empty `text`.

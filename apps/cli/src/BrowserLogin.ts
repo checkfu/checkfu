@@ -9,7 +9,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { configError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
-import { COMMAND } from "./Invocation.ts"
+import { COMMAND, LOGIN_COMMAND } from "./Invocation.ts"
 import { writeStderrLine } from "./TerminalOutput.ts"
 
 export const dashboardOrigin = (value: string) => {
@@ -50,7 +50,7 @@ const send = (issuer: string, path: string, values: Readonly<Record<string, stri
 		Effect.timeout("15 seconds"),
 		Effect.mapError(() =>
 			configError(
-				`Could not reach the dashboard at ${issuer}. Check the URL and your connection, then run the command again.`,
+				`Could not reach the dashboard at ${issuer}. Check your connection and run the command again. If the dashboard moved, run \`${LOGIN_COMMAND} --browser <dashboard address>\`.`,
 			),
 		),
 	)

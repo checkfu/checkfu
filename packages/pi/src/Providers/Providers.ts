@@ -1,6 +1,7 @@
 import { providers } from "@checkfu/integrations/providers"
 import { CATALOG_PROVIDERS } from "./CatalogProviders.ts"
 import { parsePinnedProviderBaseUrl } from "./Fetch.ts"
+import { hasControlOrWhitespace } from "./ModelFamilies.ts"
 import { isWireFormat, ownProperty } from "./Types.ts"
 import type {
 	ProviderAuthSpec,
@@ -166,16 +167,6 @@ const isSupportedAuthKind = (kind: string): kind is ProviderAuthSpec["kind"] =>
 	kind === "cloudflare_ai_gateway" ||
 	kind === "cloudflare_workers_ai"
 
-const hasControlOrWhitespace = (value: string): boolean => {
-	for (let i = 0; i < value.length; i += 1) {
-		const code = value.charCodeAt(i)
-		if (code <= 0x20 || code === 0x7f) {
-			return true
-		}
-	}
-	return /\s/.test(value)
-}
-
 export const assertValidProviderSpec = (spec: ProviderSpec): void => {
 	if (spec.id.length === 0) {
 		throw new Error("Provider id must be non-empty.")
@@ -280,55 +271,41 @@ export const findProvider = (
 export const providerRequiredSecretEnvs = (
 	providers: ReadonlyArray<ProviderSpec> = BUILTIN_PROVIDERS,
 ): ReadonlyArray<string> => {
-	const seen = new Set<string>()
-	const envs: Array<string> = []
-	const add = (envName: string) => {
-		if (!seen.has(envName)) {
-			seen.add(envName)
-			envs.push(envName)
-		}
-	}
+	const envs = new Set<string>()
 	for (const provider of providers) {
 		switch (provider.auth.kind) {
 			case "bearer":
 			case "api_key_header":
-				add(provider.auth.env)
+				envs.add(provider.auth.env)
 				break
 			case "cloudflare_ai_gateway":
 			case "cloudflare_workers_ai":
-				add(provider.auth.apiKeyEnv)
+				envs.add(provider.auth.apiKeyEnv)
 				break
 			case "none":
 				break
 		}
 		if (provider.secretHeaders !== undefined) {
 			for (const envName of Object.values(provider.secretHeaders)) {
-				add(envName)
+				envs.add(envName)
 			}
 		}
 	}
-	return envs
+	return [...envs]
 }
 
 export const providerRequiredConfigEnvs = (
 	providers: ReadonlyArray<ProviderSpec> = BUILTIN_PROVIDERS,
 ): ReadonlyArray<string> => {
-	const seen = new Set<string>()
-	const envs: Array<string> = []
-	const add = (envName: string) => {
-		if (!seen.has(envName)) {
-			seen.add(envName)
-			envs.push(envName)
-		}
-	}
+	const envs = new Set<string>()
 	for (const provider of providers) {
 		switch (provider.auth.kind) {
 			case "cloudflare_ai_gateway":
-				add(provider.auth.accountIdEnv)
-				add(provider.auth.gatewayIdEnv)
+				envs.add(provider.auth.accountIdEnv)
+				envs.add(provider.auth.gatewayIdEnv)
 				break
 			case "cloudflare_workers_ai":
-				add(provider.auth.accountIdEnv)
+				envs.add(provider.auth.accountIdEnv)
 				break
 			case "bearer":
 			case "api_key_header":
@@ -336,7 +313,7 @@ export const providerRequiredConfigEnvs = (
 				break
 		}
 	}
-	return envs
+	return [...envs]
 }
 
 const hasEnvValue = (env: Readonly<Record<string, string | undefined>>, name: string): boolean => {

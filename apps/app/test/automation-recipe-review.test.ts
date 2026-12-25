@@ -106,6 +106,7 @@ it("sets no schedule for a new workflow, which has no steps to run yet", async (
 		await click(button(page.container, "Build a workflow"))
 		await page.findByText(/add its steps, then set a schedule/u)
 		expect(page.queryByRole("button", { name: "On a schedule" })).toBeNull()
+		expect(page.queryByText(/^Start a run from the dashboard/u)).toBeNull()
 		await type(page.getByLabelText<HTMLInputElement>("Name"), "Starter")
 		await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
 		await click(button(page.container, "Create automation"))

@@ -115,7 +115,7 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/runs/batch" \
   }'
 ```
 
-`concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. Set `run_budget_micro_usd` to hold the whole run to one limit, or `item_spend_limit_micro_usd` to hold each item to one. With neither, only the Agent's own Session limit holds each item, and the workspace's [budgets](/concepts/budgets) hold the rest.
+`concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. The run ends `succeeded` once every item has an outcome, also when some failed, so read `summary.failed` for how many did. Set `run_budget_micro_usd` to hold the whole run to one limit, or `item_spend_limit_micro_usd` to hold each item to one. With neither, only the Agent's own Session limit holds each item, and the workspace's [budgets](/concepts/budgets) hold the rest.
 
 A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since.
 
@@ -144,7 +144,7 @@ Supports strict `output_schema` JSON validation. At-most-once execution: an inte
 
 ### `consolidate`
 
-Folds what an Agent's Sessions said since the last run into a notes file of a [Memory store](/concepts/memory-stores), one chunk at a time. Fields: `agent_id` (the Agent whose Sessions are read), `memory_store_id`, `path` (the notes file, such as `/notes.md`), `model`, `provider_credential_id`, and optional `max_cost_micro_usd`, which stops the step after the chunk that brings its model spend to that amount.
+Folds what an Agent's Sessions said since the last run into a notes file of a [Memory store](/concepts/memory-stores), one chunk at a time. Fields: `agent_id` (the Agent whose Sessions are read), `memory_store_id`, `path` (the notes file, such as `/notes.md`), `model`, `provider_credential_id` (as for a `model` step, its provider must serve Chat Completions), and optional `max_cost_micro_usd`, which stops the step after the chunk that brings its model spend to that amount.
 
 Each chunk is written together with how far each Session was read, so a later run starts where this one stopped. An edit made to the file meanwhile is merged; one that cannot be merged goes to the model once more, then to the `conflict` exit. Exits: `out`, `none` (no Session had anything new), `conflict`, `error`. Its model calls are metered and held to budgets like a `model` step's.
 

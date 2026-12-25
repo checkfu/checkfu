@@ -5,7 +5,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { localTimezone } from "../automation-form-draft.ts"
+import { localTimezone } from "../automation-firing-label.ts"
 import {
 	intervalFrequencies,
 	readSchedulePreset,
