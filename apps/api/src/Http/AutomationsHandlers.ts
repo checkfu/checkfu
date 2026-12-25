@@ -94,6 +94,7 @@ import {
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
 	workflowResourceId,
@@ -226,9 +227,6 @@ const StoredSamplePinJson = Schema.fromJsonString(
 	}),
 )
 const decodeSamplePin = Schema.decodeUnknownOption(StoredSamplePinJson)
-const decodeSavedWaitAnswer = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ resolution: Schema.String })),
-)
 
 const parseSamplePin = (raw: string | null): StoredSamplePin => {
 	if (raw === null || raw === "") {
@@ -755,18 +753,32 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			branchId: string,
 			workspaceId: WorkspaceId,
 		) =>
-			findBranchSteps(runId, rootDetails, branchId, workspaceId).pipe(
-				Effect.map((steps) =>
+			findBranch(runId, rootDetails, branchId, workspaceId).pipe(
+				Effect.map(({ steps }) =>
 					rootDetails.delivery_erased ? steps.map(withoutStepContents) : steps,
 				),
 			)
 
-		const findBranchSteps = Effect.fnUntraced(function* (
+		type RunState = Pick<RunRecord, "meta" | "details">
+		const isEnding = ({ meta, details }: RunState) =>
+			details.cancel_requested ||
+			meta.status === "completed" ||
+			meta.status === "failed" ||
+			meta.status === "cancelled"
+
+		/** A branch's steps, and the first branch between it and the run that has ended or is being cancelled. */
+		const findBranch = Effect.fnUntraced(function* (
 			runId: string,
 			rootDetails: RunRecord["details"],
 			branchId: string,
 			workspaceId: WorkspaceId,
-		): Effect.fn.Return<ReadonlyArray<AutomationRun["steps"][number]>, HandlerError> {
+		): Effect.fn.Return<
+			{
+				readonly steps: ReadonlyArray<AutomationRun["steps"][number]>
+				readonly endingAbove?: RunState | undefined
+			},
+			HandlerError
+		> {
 			const rootProgress = parseRunProgress(rootDetails.progress_json)
 			if (
 				rootProgress.branch_steps !== undefined &&
@@ -774,15 +786,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			) {
 				const embedded = rootProgress.branch_steps[branchId]
 				if (embedded !== undefined) {
-					return embedded
+					return { steps: embedded }
 				}
 			}
 			const visited = new Set<string>([runId])
-			const queue: Array<{ readonly id: string; readonly depth: number }> = []
+			const queue: Array<{
+				readonly id: string
+				readonly depth: number
+				readonly endingAbove: RunState | undefined
+			}> = []
 			const enqueueChildren = (
 				positionJson: string,
 				progress: ReturnType<typeof parseRunProgress>,
 				depth: number,
+				endingAbove?: RunState,
 			) => {
 				const pos = parseRunPosition(positionJson)
 				const ids = new Set<string>(pos.branch_ids ?? [])
@@ -807,12 +824,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				if (ids.has(branchId) && !visited.has(branchId)) {
 					visited.add(branchId)
-					queue.push({ id: branchId, depth })
+					queue.push({ id: branchId, depth, endingAbove })
 				}
 				for (const childId of ids) {
 					if (!visited.has(childId)) {
 						visited.add(childId)
-						queue.push({ id: childId, depth })
+						queue.push({ id: childId, depth, endingAbove })
 					}
 				}
 			}
@@ -833,21 +850,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const branchDetails = yield* branchStub.getDetails()
 				const branchProgress = parseRunProgress(branchDetails.progress_json)
 				if (current.id === branchId) {
-					return branchProgress.steps
+					return { steps: branchProgress.steps, endingAbove: current.endingAbove }
 				}
+				const state = { meta: branchMeta, details: branchDetails }
+				const endingAbove = current.endingAbove ?? (isEnding(state) ? state : undefined)
 				if (
 					branchProgress.branch_steps !== undefined &&
 					Object.hasOwn(branchProgress.branch_steps, branchId)
 				) {
 					const nestedEmbedded = branchProgress.branch_steps[branchId]
 					if (nestedEmbedded !== undefined) {
-						return nestedEmbedded
+						return { steps: nestedEmbedded, endingAbove }
 					}
 				}
 				if (current.depth >= MAX_BRANCH_TRAVERSAL_DEPTH) {
 					continue
 				}
-				enqueueChildren(branchDetails.position_json, branchProgress, current.depth + 1)
+				enqueueChildren(branchDetails.position_json, branchProgress, current.depth + 1, endingAbove)
 			}
 			return yield* reject(404, "This run has no branch with that ID.")
 		})
@@ -2414,27 +2433,40 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const waitingTarget = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
-			const { meta, details } = yield* loadRunRecord(raw)
+			const root = yield* loadRunRecord(raw)
+			const { meta, details } = root
 			if (branch === undefined) {
-				return { targetRunId: raw, meta, details }
+				return {
+					targetRunId: raw,
+					meta,
+					details,
+					endingAbove: undefined,
+					standing: runStanding("run", meta, details),
+				}
 			}
-			const branchWaits = yield* loadBranchWaits(parseRunPosition(details.position_json).branch_ids)
-			if (!branchWaits.some((w) => w.branch_id === branch)) {
-				return yield* reject(409, "This run no longer owns an active wait for the branch.")
+			const { endingAbove } = yield* findBranch(raw, details, branch, yield* CurrentWorkspace).pipe(
+				Effect.catch(() => reject(409, "This run has no branch with that ID.")),
+			)
+			const record = yield* automations.forRun(branch).getRecord()
+			if (record.meta === null) {
+				return yield* reject(409, "This run has no branch with that ID.")
 			}
-			const branchStub = automations.forRun(branch)
-			const branchMeta = yield* branchStub.getRun()
-			if (branchMeta === null) {
-				return yield* reject(409, "This run no longer owns an active wait for the branch.")
+			const target = { targetRunId: branch, meta: record.meta, details: record.details }
+			if (isEnding(root)) {
+				return { ...target, endingAbove: root, standing: runStanding("run", meta, details) }
 			}
-			const branchDetails = yield* branchStub.getDetails()
-			return { targetRunId: branch, meta: branchMeta, details: branchDetails }
+			const branchState = endingAbove ?? target
+			return {
+				...target,
+				endingAbove,
+				standing: runStanding("branch", branchState.meta, branchState.details),
+			}
 		})
 
 		const signalToken = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
-			const { meta, details } = yield* waitingTarget(raw, branch)
+			const { meta, details, endingAbove, standing } = yield* waitingTarget(raw, branch)
 			const pos = parseRunPosition(details.position_json)
-			const wait = openWaitOf(meta, pos)
+			const wait = endingAbove === undefined ? openWaitOf(meta, pos) : null
 			const now = yield* Clock.currentTimeMillis
 			if (
 				wait === null ||
@@ -2443,7 +2475,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				details.cancel_requested ||
 				now >= automationWaitDeadline(wait.deadline_at, pos.execution_deadline)
 			) {
-				return yield* reject(409, "This run has no active signal token.")
+				return yield* reject(409, `This run has no active signal token. ${standing}`)
 			}
 			return {
 				node: wait.node,
@@ -2452,26 +2484,30 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
-		const answeredAlready = Effect.fnUntraced(function* (
-			runId: string,
+		// Until the run waits again, repeating the saved answer succeeds, so a client can retry a lost reply.
+		const settledAnswer = Effect.fnUntraced(function* <
+			Resolution extends "approved" | "declined" | "cancelled" | "received",
+		>(
+			raw: string,
 			node: string,
-			resolution: "approved" | "declined" | "cancelled" | "received",
+			resolution: Resolution,
 			visit: number | undefined,
+			branch: string | undefined,
 		) {
-			if (resolution === "received") {
-				return false
+			const { targetRunId, meta, standing } = yield* waitingTarget(raw, branch)
+			const saved = yield* automations.forRun(targetRunId).getWait(nodeVisitKey(node, visit ?? 1))
+			if (
+				meta.status !== "waiting" &&
+				resolution !== "received" &&
+				(resolution === "cancelled" || saved?.kind === "approval") &&
+				savedAnswer(saved) === resolution
+			) {
+				return { run_id: raw, resolution }
 			}
-			const saved = yield* automations.forRun(runId).getWait(nodeVisitKey(node, visit ?? 1))
-			if (saved === null || saved.status !== "resolved" || saved.signalPayloadJson === null) {
-				return false
-			}
-			if (resolution !== "cancelled" && saved.kind !== "approval") {
-				return false
-			}
-			return Option.match(decodeSavedWaitAnswer(saved.signalPayloadJson), {
-				onNone: () => false,
-				onSome: (answer) => answer.resolution === resolution,
-			})
+			return yield* reject(
+				409,
+				waitRefusal(branch === undefined ? "run" : "branch", node, saved, standing),
+			)
 		})
 
 		const resolveWaitEndpoint = Effect.fnUntraced(function* <
@@ -2484,9 +2520,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			token?: string,
 			branch?: string,
 		) {
-			const { targetRunId, meta, details } = yield* waitingTarget(raw, branch)
+			const { targetRunId, meta, details, endingAbove } = yield* waitingTarget(raw, branch)
 			const pos = parseRunPosition(details.position_json)
-			const wait = openWaitOf(meta, pos)
+			const wait =
+				details.cancel_requested || endingAbove !== undefined ? null : openWaitOf(meta, pos)
 			const expectedKind = resolution === "received" ? "signal" : "approval"
 			if (
 				wait === null ||
@@ -2494,14 +2531,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				(wait.visit ?? 1) !== (visit ?? 1) ||
 				(resolution !== "cancelled" && wait.kind !== expectedKind)
 			) {
-				// Until the run waits again, repeating the saved answer succeeds, so a client can retry a lost reply.
-				if (
-					meta.status !== "waiting" &&
-					(yield* answeredAlready(targetRunId, node, resolution, visit))
-				) {
-					return { run_id: raw, resolution }
-				}
-				return yield* reject(409, "This run is no longer waiting at the named step.")
+				return yield* settledAnswer(raw, node, resolution, visit, branch)
 			}
 			if (resolution === "received" && wait.token !== undefined && token !== wait.token) {
 				return yield* reject(400, "The signal token does not match this wait.", {
@@ -2509,7 +2539,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				})
 			}
 			if (resolution !== "cancelled" && (yield* tenants.workspacePaused(meta.tenantId))) {
-				return yield* rejectWorkspacePaused(meta.tenantId)
+				const until = automationWaitDeadline(wait.deadline_at, pos.execution_deadline)
+				return yield* reject(
+					409,
+					`Workspace ${meta.tenantId} is paused, so the answer was not recorded. Answer again after the workspace resumes. The wait still ends at ${DateTime.formatIso(DateTime.makeUnsafe(until))}.`,
+					{ code: ERROR_CODES.workspacePaused },
+				)
 			}
 			const res = yield* executor.resolveWait({
 				run_id: targetRunId,
@@ -2517,7 +2552,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				payload: { resolution, ...(token === undefined ? {} : { token }) },
 			})
 			if (!res.resolved) {
-				return yield* reject(409, "The wait already ended with another outcome.")
+				return yield* settledAnswer(raw, node, resolution, visit, branch)
 			}
 			return { run_id: raw, resolution }
 		})
@@ -2534,9 +2569,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (visit !== undefined || branch !== undefined) {
 				return yield* reject(400, "A branch or step visit requires a node.")
 			}
-			const { meta } = yield* loadRunRecord(raw)
+			const { meta, details } = yield* loadRunRecord(raw)
 			if (meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled") {
-				return yield* reject(409, "This workflow is no longer running.")
+				return yield* reject(409, runStanding("run", meta, details))
 			}
 			const res = yield* executor.requestCancel(raw)
 			if (!res.cancelled) {
