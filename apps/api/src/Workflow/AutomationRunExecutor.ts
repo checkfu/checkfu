@@ -1004,17 +1004,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					opener.branch_id === params.branchId &&
 					opener.node === params.nodeId
 				) {
-					// v0.0.9 opened it for this step and gave the prompt the ID of a first message.
+					// v0.0.9 opened it for this step and numbered its first messages: an incoming event, then the prompt.
+					const promptId = submittedSessionEventId(
+						sessionId,
+						`evt_initial_${incomingEvent === undefined ? 0 : 1}`,
+					)
 					const firstTurn = yield* sessions
 						.forSession(sessionId)
 						.readTurnEvents(1, ["user.message"])
 					const sentIds = new Set(
 						firstTurn.flatMap((event) => (event.type === "user.message" ? [event.eventId] : [])),
 					)
-					if (
-						sentIds.has(submittedSessionEventId(sessionId, "evt_initial_0")) &&
-						!sentIds.has(eventId)
-					) {
+					if (sentIds.has(promptId) && !sentIds.has(eventId)) {
 						return {
 							opened: true as const,
 							session_id: sessionId,
