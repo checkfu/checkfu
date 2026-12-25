@@ -4773,6 +4773,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								return yield* rejectQueueFull(id, res.queue_length)
 							}
+							if (res.event.type !== "user.message") {
+								return yield* eventConflict
+							}
 							return yield* persistReceipt({
 								type: "user.message" as const,
 								id: eventId,

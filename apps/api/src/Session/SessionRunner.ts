@@ -2350,7 +2350,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 								fork: null,
 							}
 						})
-					if (taken !== null && !taken.waiting) {
+					if (taken?.status === "dropped") {
+						return { result: { status: "terminated" as const }, fork: null }
+					}
+					if (taken?.status === "taken") {
 						return yield* alreadyTaken(taken.event, taken.event.turn <= snapshot.state.turn)
 					}
 					const eventPayload = {

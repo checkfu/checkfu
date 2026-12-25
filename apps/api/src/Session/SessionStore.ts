@@ -625,10 +625,10 @@ export type SubmitUserInputResult =
 			readonly event: SessionEventRow | null
 	  }
 
-/** A message in the session's log, and whether it still waits for a turn. */
+/** A message in the session's log. A dropped one still waited when the session ended, so it never runs. */
 export interface TakenInput {
 	readonly event: SessionEventRow
-	readonly waiting: boolean
+	readonly status: "waiting" | "taken" | "dropped"
 }
 
 /** Atomic outcome returned by `SessionStore.drainPendingInputs` and `SessionDO.drainPendingInputs`. */
@@ -4328,13 +4328,21 @@ FROM session_meta WHERE id=1`,
 			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
 			inputId,
 		)
-		return row === undefined
-			? null
-			: {
-					event: decodeEventRow(row),
-					waiting:
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId) !== undefined,
-				}
+		if (row === undefined) {
+			return null
+		}
+		const snapshot = getSnapshot()
+		if (snapshot === null) {
+			return null
+		}
+		const event = decodeEventRow(row)
+		const { state, details } = snapshot
+		if (sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId) !== undefined) {
+			return { event, status: "waiting" }
+		}
+		const hadTurn = event.turn > 0 && event.turn <= state.turn
+		const ended = details.archived || state.status === "terminated"
+		return { event, status: ended && !hadTurn ? "dropped" : "taken" }
 	}
 
 	/** What a message taken before answers. Asked ahead of every refusal: a refused repeat would be sent as a new message. */
@@ -4343,8 +4351,11 @@ FROM session_meta WHERE id=1`,
 		if (taken === null) {
 			return null
 		}
-		const { event, waiting } = taken
-		return waiting
+		const { event, status } = taken
+		if (status === "dropped") {
+			return { status: "archived" as const }
+		}
+		return status === "waiting"
 			? {
 					status: "queued" as const,
 					turn: event.turn,
