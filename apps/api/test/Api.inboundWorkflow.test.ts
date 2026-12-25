@@ -45,7 +45,8 @@ import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
-import { SessionClient, type SessionClientService } from "../src/Session/SessionClient.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
@@ -5902,7 +5903,14 @@ const pendingMessage = (id: string, text: string, app = "ALOCAL", user = "UHUMAN
 		authorizations: [
 			{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
 		],
-		event: { type: "message", channel_type: "im", channel: `D${user}`, user, text, ts: id },
+		event: {
+			type: "message",
+			channel_type: "im",
+			channel: user === "UHUMAN" ? "DLOCAL" : `D${user}`,
+			user,
+			text,
+			ts: id,
+		},
 	})
 
 it(
