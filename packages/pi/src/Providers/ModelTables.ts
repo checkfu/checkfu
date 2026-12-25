@@ -34,6 +34,8 @@ const TABLES = {
 	xiaomi: async () => (await import("@earendil-works/pi-ai/providers/xiaomi.models")).XIAOMI_MODELS,
 } satisfies Readonly<Record<string, () => Promise<ModelTable>>>
 
+export type TableProvider = keyof typeof TABLES
+
 const loaded = new Map<string, ModelTable>()
 
 /**
