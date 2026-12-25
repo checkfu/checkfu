@@ -2855,7 +2855,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}
 				const asked = (payload.resources ?? []).map(askedResource)
-				const storeInitialImages = Effect.fnUntraced(function* (sessionId: SessionId) {
+				const storeInitialImages = Effect.fnUntraced(function* (
+					sessionId: SessionId,
+					request: string | undefined,
+				) {
 					const fitted = yield* fitImages(
 						intake,
 						"initial_events",
@@ -2866,7 +2869,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* Effect.forEach(splits, ({ pending }, index) => {
 						const group = fitted.slice(offset, offset + pending.length)
 						offset += pending.length
-						return storeImages(intake, group, [sessionId, "initial", index], workspaceId)
+						return storeImages(
+							intake,
+							group,
+							[sessionId, "initial", ...(request === undefined ? [] : [request]), index],
+							workspaceId,
+						)
 					})
 				})
 				const bodyForFingerprint = {
@@ -2926,6 +2934,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
 				const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
+				// Several requests may share a key, and each has a first message of its own.
+				const request =
+					key === undefined
+						? undefined
+						: yield* sha256Json(digest, [
+								bodyFingerprint,
+								(payload.initial_events ?? []).map(({ actor }) => actor ?? null),
+							])
+				const initialEventIds = (index: number) =>
+					request === undefined
+						? {}
+						: {
+								event_id: submittedSessionEventId(id, `evt_initial_${request}_${index}`),
+								former_event_id: submittedSessionEventId(id, `evt_initial_${index}`),
+							}
 				/** Stores the tokens the request gives for the session's repositories that have none yet. */
 				const storeTokens = Effect.fnUntraced(function* (stored: SessionResources) {
 					const unstored: Array<string> = []
@@ -2970,7 +2993,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (messages.length === 0) {
 							return
 						}
-						const retryImages = imageCount === 0 ? [] : yield* storeInitialImages(id)
+						const retryImages = imageCount === 0 ? [] : yield* storeInitialImages(id, request)
 						const resent = yield* runner.sendInitialMessages({
 							session_id: id,
 							workspace_id: workspaceId,
@@ -2982,6 +3005,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									blocks,
 									...(imgs.length > 0 ? { images: imgs } : {}),
 									...(actor === undefined ? {} : { actor }),
+									...initialEventIds(idx),
 								}
 							}),
 						})
@@ -3120,7 +3144,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						"user_message",
 						workspaceId,
 					)
-					initialImages = yield* storeInitialImages(id)
+					initialImages = yield* storeInitialImages(id, request)
 				}
 				const resources = yield* decodeResources(
 					yield* Effect.forEach(
@@ -3233,6 +3257,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								blocks,
 								...(imgs.length > 0 ? { images: imgs } : {}),
 								...(actor === undefined ? {} : { actor }),
+								...initialEventIds(idx),
 							}
 						}),
 					})
