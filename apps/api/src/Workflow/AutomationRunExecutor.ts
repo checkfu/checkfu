@@ -95,7 +95,6 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -242,6 +241,8 @@ export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
 
 const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
+
+const isBranchOutputs = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
 /** A finished branch of a resumed run, with the branch run it was done in. */
 interface ReusedBranch {
@@ -1987,7 +1988,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						sourceFork = { key: forkKey, failed }
 						const settledMap: Record<string, ReusedBranch> = {}
 						const [{ output: kept } = failedParallel] = yield* hydrateSteps([failedParallel])
-						const keptOutputs = Predicate.isObject(kept) ? kept : {}
+						const keptOutputs = isBranchOutputs(kept) ? kept : {}
 						for (const [idx, [branchName, spec]] of Object.entries(
 							parallelNode.branches,
 						).entries()) {
