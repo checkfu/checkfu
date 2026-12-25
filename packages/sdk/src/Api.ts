@@ -1844,7 +1844,7 @@ export type WhileRunning = typeof WhileRunning.Type
 /** Schema for what a message does when the workspace already runs as many sessions as it may. */
 export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 	description:
-		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
@@ -13234,6 +13234,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
 			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+			when_full: Schema.optionalKey(Schema.Literals(["reject", "queue"])),
 		}).annotate({
 			description:
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",

@@ -338,6 +338,8 @@ export interface TenantRunningClaimInput {
 	readonly limit: number | null
 	/** A refused claim waits in the workspace's admission queue until this time instead of being refused. */
 	readonly queue_until?: number
+	/** The same, for a claim that waits only when this object's workspace row says so. */
+	readonly queue_until_by_default?: number
 }
 
 /** Where a session waits in its workspace's admission queue, 1 for the head. */
@@ -2120,7 +2122,11 @@ ORDER BY 1 LIMIT ?`,
 				input.now_ms ?? now(),
 			)
 			if (!claimed.ok) {
-				const queueUntil = input.claim_running.queue_until
+				const queueUntil =
+					input.claim_running.queue_until ??
+					(localWorkspace?.queue_when_full === true
+						? input.claim_running.queue_until_by_default
+						: undefined)
 				return {
 					workspace_paused: false,
 					agent_version: null,

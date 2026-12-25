@@ -4252,8 +4252,14 @@ export const WorkspaceLimits = Schema.Struct({
 	}),
 	max_running_sessions: WorkspaceMaxRunningSessions.annotate({
 		description:
-			"Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited.",
+			"Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full.",
 	}),
+	when_full: Schema.Literals(["reject", "queue"])
+		.annotate({
+			description:
+				"What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed("reject"))),
 })
 export type WorkspaceLimits = typeof WorkspaceLimits.Type
 

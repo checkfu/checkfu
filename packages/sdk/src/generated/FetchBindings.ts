@@ -10131,6 +10131,7 @@ export type JsonWorkspaceStatus = "active" | "archived" | "erasing" | "erased"
 export type JsonWorkspaceLimits = {
 	readonly requests_per_minute: 3000 | 15_000 | 60_000
 	readonly max_running_sessions: number
+	readonly when_full: "reject" | "queue"
 }
 export type JsonWorkspaceEventArchiveAfterTurns = number | null
 export type JsonCreateWorkspaceBodyInput = {
@@ -10155,6 +10156,7 @@ export type JsonUpdateWorkspaceBodyInput = {
 		| {
 				readonly requests_per_minute?: 3000 | 15_000 | 60_000 | undefined
 				readonly max_running_sessions?: number | undefined
+				readonly when_full?: "reject" | "queue" | undefined
 		  }
 		| undefined
 	readonly event_archive_after_turns?: number | null | undefined

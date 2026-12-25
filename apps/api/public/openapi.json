@@ -6902,7 +6902,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -7710,7 +7715,12 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 10000,
-																"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+																"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+															},
+															"when_full": {
+																"type": "string",
+																"enum": ["reject", "queue"],
+																"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 															}
 														},
 														"required": ["requests_per_minute", "max_running_sessions"],
@@ -8355,7 +8365,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -8974,7 +8989,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -9628,6 +9648,10 @@
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 10000
+											},
+											"when_full": {
+												"type": "string",
+												"enum": ["reject", "queue"]
 											}
 										},
 										"additionalProperties": false,
@@ -10268,7 +10292,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -10889,7 +10918,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -107647,7 +107681,7 @@
 									"admission": {
 										"type": "string",
 										"enum": ["reject", "queue"],
-										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 									},
 									"output_schema": {
 										"type": "object",
@@ -144314,7 +144348,7 @@
 														"admission": {
 															"type": "string",
 															"enum": ["reject", "queue"],
-															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 														},
 														"scheduled_for": {
 															"type": "string",

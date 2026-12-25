@@ -304,7 +304,7 @@ export interface SessionRunnerService {
 		/** Queues a steering message when the running turn is not for the message's actor. */
 		readonly steers_own_turn_only?: true
 		/** What the message does at the workspace's running-session limit; it is refused unless told to queue. */
-		readonly admission?: "reject" | "queue"
+		readonly admission?: "reject" | "queue" | "workspace_default"
 		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
 		readonly output?: TurnOutputContract
 		readonly verify?: RunVerifyStep
@@ -760,8 +760,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		claimSessionId: string,
 		// A queued follow-up is counted but never refused, so its inputs are not stranded.
 		refusable = true,
-		// A refused claim waits in the workspace's admission queue until then instead.
-		queueUntil?: number,
+		admission: "reject" | "queue" | "workspace_default" = "reject",
 	): Effect.Effect<
 		| { readonly paused: true }
 		| {
@@ -781,13 +780,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const isDefaultWorkspace = workspaceId === DEFAULT_WORKSPACE_ID
 			let limit: number | null = null
 			let archiveAfterTurns: number | null = null
+			let queues = admission === "queue"
 			if (!isDefaultWorkspace) {
-				const admission = yield* tenants.workspaceAdmission(workspaceId)
-				if (admission.paused) {
+				const workspace = yield* tenants.workspaceAdmission(workspaceId)
+				if (workspace.paused) {
 					return { paused: true as const }
 				}
-				limit = admission.max_running_sessions
-				archiveAfterTurns = admission.event_archive_after_turns
+				limit = workspace.max_running_sessions
+				archiveAfterTurns = workspace.event_archive_after_turns
+				queues ||= admission === "workspace_default" && workspace.queue_when_full
 			}
 			const webhookLimit =
 				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
@@ -803,7 +804,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					session_id: claimSessionId,
 					seq: nowMs,
 					limit: refusable ? limit : Number.MAX_SAFE_INTEGER,
-					...(queueUntil === undefined ? {} : { queue_until: queueUntil }),
+					...(queues
+						? { queue_until: nowMs + ADMISSION_WAIT_MS }
+						: admission === "workspace_default"
+							? { queue_until_by_default: nowMs + ADMISSION_WAIT_MS }
+							: {}),
 				},
 			})
 			if (ctx.workspace_paused) {
@@ -2560,7 +2565,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							true,
 							input.session_id,
 							true,
-							input.admission === "queue" ? nowMs + ADMISSION_WAIT_MS : undefined,
+							input.admission,
 						)
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }

@@ -646,4 +646,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN model_fallbacks TEXT NOT NULL DEFAULT '[]'",
 		],
 	},
+	{
+		version: 67,
+		name: "workspace_queue_when_full",
+		statements: ["ALTER TABLE workspaces ADD COLUMN queue_when_full INTEGER NOT NULL DEFAULT 0"],
+	},
 ]

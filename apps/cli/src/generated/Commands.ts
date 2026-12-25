@@ -14530,7 +14530,7 @@ const sessionsRunsCreateCommand = CommandMake(
 		),
 		admission: FlagLiterals("admission", ["reject", "queue"]).pipe(
 			FlagWithDescription(
-				"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+				"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 			),
 			FlagOptional,
 		),

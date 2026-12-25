@@ -1579,7 +1579,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
-		...(input.admission === undefined ? {} : { admission: input.admission }),
+		admission: input.admission ?? "workspace_default",
 		...(input.output === undefined ? {} : { output: input.output }),
 		...(input.verify === undefined ? {} : { verify: input.verify }),
 		...(input.runSpendLimitMicroUsd === undefined
@@ -4564,7 +4564,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								event_id: eventId,
 								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
-								...(item.admission === undefined ? {} : { admission: item.admission }),
+								admission: item.admission ?? "workspace_default",
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
