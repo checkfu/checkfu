@@ -268,7 +268,9 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import type { SummaryRefusal } from "../Session/SessionRunner.ts"
 import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
+import { archiveWithSubagents, deleteWithSubagents } from "../Session/SubagentArchive.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import { makeSessionConfiguration, withConfiguration } from "./SessionConfiguration.ts"
@@ -287,6 +289,7 @@ import type {
 	SessionRunRecord,
 } from "../Session/SessionStore.ts"
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
+import { openCounted } from "../Session/UnpinnedVersion.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
@@ -798,6 +801,32 @@ const serializeSession = (
 	agent: pinnedAgent(agentInSession(agent, workspace_model)),
 	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
+
+const rejectSummarySpend = (sessionId: SessionId, by: SummaryRefusal) => {
+	if (by.limit === "unknown") {
+		return reject(503, "The session's budgets could not be read. Try again.")
+	}
+	const spent = by.reason === "limit_reached"
+	const [name, advice] =
+		by.limit === "workspace"
+			? [
+					`Budget "${by.budget.name}" (${by.budget.id})`,
+					`${spent ? "Raise its hard_limit, pause it" : "Pause it"}, or wait for its window to end.`,
+				]
+			: by.limit === "session"
+				? [
+						`The model_spend_limit_micro_usd of session ${sessionId}`,
+						`${spent ? "Raise" : "Remove"} the limit first.`,
+					]
+				: [
+						`The budget of the automation run that session ${sessionId} belongs to`,
+						"It holds until that run ends.",
+					]
+	return reject(
+		429,
+		`${name} ${spent ? "is spent" : "covers a model request of unknown price"}, so the summary was not written. ${advice}`,
+	)
+}
 
 const noWaitingMessage = (sessionId: string, inputId: string) =>
 	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
@@ -2603,45 +2632,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
-		const rejectSummarySpend = (
-			sessionId: SessionId,
-			workspaceId: WorkspaceId,
-			stop: "budget_reached" | "budget_unavailable",
-		) =>
-			Effect.gen(function* () {
-				const session = yield* existing(sessionId)
-				const blocking = yield* tenants
-					.forTenant(workspaceId)
-					.blockingWorkspaceBudget({
-						workspace_id: workspaceId,
-						agent_id: session.agent_id,
-						session_id: sessionId,
-					})
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (blocking !== null) {
-					return yield* reject(
-						429,
-						blocking.reason === "limit_reached"
-							? `Budget "${blocking.budget.name}" (${blocking.budget.id}) has reached its hard limit, so the summary was not written. Raise its hard_limit or pause it, or wait for its window to end.`
-							: `Budget "${blocking.budget.name}" (${blocking.budget.id}) covers a request of unknown price, so the summary was not written. Pause it, or wait for its window to end.`,
-					)
-				}
-				if (session.model_spend_limit_micro_usd !== null) {
-					return yield* reject(
-						429,
-						stop === "budget_reached"
-							? `Session ${sessionId} has reached its model_spend_limit_micro_usd, so the summary was not written. Raise the limit first.`
-							: `Session ${sessionId} has a model_spend_limit_micro_usd and made a request of unknown price, so the summary was not written. Remove the limit first.`,
-					)
-				}
-				return yield* stop === "budget_reached"
-					? reject(
-							429,
-							`The budget of the automation run that session ${sessionId} belongs to is spent, so the summary was not written.`,
-						)
-					: reject(503, "The session's budgets could not be read. Try again.")
-			})
-
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2674,13 +2664,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					case "no_context":
 						return yield* reject(
 							409,
-							`Session ${sessionId} has no context yet: it has not run a turn.`,
+							`Session ${sessionId} has not run a turn of its own yet. Send it a message first.`,
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
-					case "budget_reached":
-					case "budget_unavailable":
-						return yield* rejectSummarySpend(sessionId, workspaceId, result.status)
+					case "spend_refused":
+						return yield* rejectSummarySpend(sessionId, result.by)
 				}
 			})
 
@@ -2688,23 +2677,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			400,
 			`Metadata key ${SUBAGENT_PARENT_KEY} is set by Checkfu on a subagent session and cannot be written.`,
 		)
-		// Archiving a session archives the subagent sessions its turns started, and theirs.
-		const archiveWithSubagents = (
-			sessionId: SessionId,
-			workspaceId: WorkspaceId,
-		): Effect.Effect<SessionViewSnapshot | null> =>
-			Effect.gen(function* () {
-				const result = yield* runner.archiveSession(sessionId, workspaceId)
-				if (result !== null) {
-					const subagents = yield* sessions.forSession(sessionId).listSubagentSessions()
-					yield* Effect.forEach(
-						subagents,
-						(child) => archiveWithSubagents(SessionId.make(child.sessionId), workspaceId),
-						{ discard: true },
-					)
-				}
-				return result
-			})
 		const taskBaseline = Effect.fn(function* (
 			sourceTask: SessionId,
 			id: SessionId,
@@ -3184,12 +3156,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
-				// Before the session exists: a repeat of a create that was cut short only finds the session.
-				if (given.experimentId !== undefined) {
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, given.agent_version)
-				}
 				const opened = yield* runner
 					.openSession({
 						...baseline,
@@ -3237,6 +3203,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? rejectWorkspaceErasing(workspaceId)
 								: Effect.die(defect),
 						),
+						(open) =>
+							openCounted(
+								tenants.forTenant(workspaceId),
+								given.experimentId,
+								{ session_id: id, agent_version: given.agent_version },
+								open,
+							),
 					)
 				if (opened.existed) {
 					return yield* answerExisting(opened)
@@ -4212,7 +4185,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("archive", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const result = yield* archiveWithSubagents(params.session_id, workspaceId)
+					const result = yield* archiveWithSubagents(
+						sessions,
+						runner.archiveSession,
+						params.session_id,
+						workspaceId,
+					)
 					if (result === null) {
 						return yield* reject(404, `Session ${params.session_id} not found.`, {
 							resource_id: params.session_id,
@@ -4230,12 +4208,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					yield* existing(id)
-					// Deletion erases the list of subagent sessions, which a request sent again still needs.
-					if ((yield* sessions.forSession(id).listSubagentSessions()).length > 0) {
-						yield* archiveWithSubagents(id, workspaceId)
-					}
-					if (!(yield* runner.deleteSession(id, workspaceId))) {
+					const { status } = yield* existing(id)
+					const session = { id, running: status === "running" }
+					if (!(yield* deleteWithSubagents(sessions, runner, session, workspaceId))) {
 						return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 					}
 					return { id, type: "session_deleted" as const }
@@ -4641,6 +4616,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 
 					const stub = sessions.forSession(id)
+					if (prepared.some((item) => item.type === "user.message" && item.repeat !== undefined)) {
+						// A session object of v0.0.9 would drop `repeat` and send the message once. It lacks this
+						// method, so asking it first ends the request with a retry before anything is stored.
+						yield* stub.resultTakenBy(0)
+					}
 					if (idempotencyKey !== undefined) {
 						const fingerprint = yield* eventBatchFingerprint(digest, prepared)
 						const batchKeyHash = yield* idempotentCommandId(digest, "batch", [id, idempotencyKey])
@@ -4851,6 +4831,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								if (held.status === "conflict") {
 									return yield* eventConflict
+								}
+								if (held.status === "dropped") {
+									return yield* reject(409, DROPPED_MESSAGE, {
+										code: ERROR_CODES.admissionTimeout,
+									})
 								}
 								if (held.status === "full") {
 									return yield* reject(
@@ -5311,7 +5296,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						// request that died without an answer leaves its session to a repeat, or to the session's own end.
 						return yield* Effect.onExit(answered, (exit) =>
 							key === undefined || Exit.isSuccess(exit) || (isFirst && Cause.hasFails(exit.cause))
-								? Effect.ignore(runner.deleteSession(sessionId, workspaceId))
+								? // The session's own timers finish what fails here; the answer is not lost to it.
+									Effect.ignoreCause(
+										deleteWithSubagents(
+											sessions,
+											runner,
+											{ id: sessionId, running: !Exit.isSuccess(exit) },
+											workspaceId,
+										),
+									)
 								: Effect.void,
 						)
 					})

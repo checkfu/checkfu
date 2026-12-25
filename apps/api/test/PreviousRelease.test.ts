@@ -689,5 +689,9 @@ it("keeps an event that names its turn or run from a dispatcher without the guar
 		expect(
 			(yield* send("of-run", { automationId: "auto_1", originRunId: "arun_auto_1_1" }))._tag,
 		).toBe("Failure")
-		expect(dispatched).toEqual(["uploaded"])
+		// The object has always had this event, so it keeps it.
+		expect((yield* send("idle", { eventType: "session.status_idled", originTurn: 1 }))._tag).toBe(
+			"Success",
+		)
+		expect(dispatched).toEqual(["uploaded", "idle"])
 	}).pipe(Effect.scoped, Effect.runPromise))

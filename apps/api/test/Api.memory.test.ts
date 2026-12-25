@@ -21,6 +21,7 @@ import {
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { makeSessionMemoryOfV009 } from "./helpers/SessionMemoryOfV009.ts"
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
@@ -1619,6 +1620,49 @@ describe("Memory stores in a session", () => {
 					code: "ENOENT",
 					message: "The memory store no longer exists.",
 				})
+			}),
+		))
+
+	it("keeps listing the memories of a session object of v0.0.9 after it wrote and replaced one", () =>
+		withSessions((apiFetch, { sessionMemoryCalls }) =>
+			Effect.gen(function* () {
+				const { store, createSession } = yield* setUp(apiFetch, {})
+				const session = yield* json<{ id: string }>(
+					yield* createSession([
+						{ type: "memory_store", memory_store_id: store.id, access: "read_write" },
+					]),
+				)
+				const { list, write, replace } = sessionMemoryCalls(session.id)
+				if (replace === undefined) {
+					throw new Error("a session's memories can be replaced")
+				}
+				// Left from a write before the deploy: v0.0.9 sends it along when it lists.
+				let pending: ReturnType<Parameters<typeof makeSessionMemoryOfV009>[1]["get"]> = {
+					"team-notes": [{ stream: "earlier", version: 1 }],
+				}
+				const memory = makeSessionMemoryOfV009(
+					{ list, write, replace },
+					{
+						get: () => pending,
+						put: (next) => {
+							pending = next
+						},
+					},
+				)
+				const paths = async () => (await memory.list("team-notes")).map(({ path }) => path)
+				yield* Effect.promise(async () => {
+					const written = await memory.write("team-notes", "/a.md", "v1", true)
+					expect(await paths()).toEqual(["/a.md"])
+					const replaced = await memory.replace(
+						"team-notes",
+						"/a.md",
+						"v2",
+						written.ok ? written.content_sha256 : "",
+					)
+					expect(replaced.ok).toBe(true)
+					expect(await paths()).toEqual(["/a.md"])
+				})
+				expect(pending).toEqual({})
 			}),
 		))
 
