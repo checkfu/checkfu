@@ -762,6 +762,11 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					const cases: ReadonlyArray<readonly [path: string, body: unknown, diagnostic: string]> = [
 						[
 							"/v1/agents",
+							{ ...agent, nmae: "Assistant" },
+							'Unknown field "nmae". Did you mean "name"?',
+						],
+						[
+							"/v1/agents",
 							{ ...agent, sytem: "Be brief." },
 							'Unknown field "sytem". Did you mean "system"?',
 						],
