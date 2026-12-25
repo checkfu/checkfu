@@ -85727,6 +85727,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -91001,6 +91008,13 @@
 														},
 														"maxItems": 8
 													},
+													"machine": {
+														"$ref": "#/components/schemas/SessionMachine"
+													},
+													"settled": {
+														"type": "boolean",
+														"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+													},
 													"id": {
 														"type": "string",
 														"minLength": 1,
@@ -94198,6 +94212,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -97331,6 +97352,13 @@
 												"additionalProperties": false
 											},
 											"maxItems": 8
+										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 										},
 										"id": {
 											"type": "string",
@@ -102347,6 +102375,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -106099,7 +106134,7 @@
 						}
 					}
 				},
-				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events.",
+				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 				"summary": "Mint a scoped session token",
 				"requestBody": {
 					"content": {
@@ -106121,6 +106156,12 @@
 										"minimum": 60,
 										"maximum": 86400,
 										"description": "Token lifetime in seconds (60 to 86400, default 3600)."
+									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person the token speaks for. Its messages, runs and answers are recorded for that person, and naming anyone else is refused with 403. Left out, the token can name no one, and cannot answer for a turn that was started for a person."
 									}
 								},
 								"additionalProperties": false
@@ -131635,6 +131676,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -136187,6 +136235,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -140601,6 +140656,13 @@
 												"additionalProperties": false
 											},
 											"maxItems": 8
+										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 										},
 										"id": {
 											"type": "string",
@@ -204940,6 +205002,7 @@
 												"automation_run.skipped",
 												"automation_run.waiting",
 												"automation_run.cancelled",
+												"eval_run.completed",
 												"artifact.created",
 												"artifact.version_added",
 												"artifact.deleted",
@@ -206940,6 +207003,7 @@
 												"automation_run.skipped",
 												"automation_run.waiting",
 												"automation_run.cancelled",
+												"eval_run.completed",
 												"artifact.created",
 												"artifact.version_added",
 												"artifact.deleted",
@@ -242504,6 +242568,49 @@
 					}
 				]
 			},
+			"SessionMachine": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["asleep"]
+							}
+						},
+						"required": ["state"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["awake"]
+							},
+							"reason": {
+								"type": "string",
+								"enum": ["command", "background_process", "idle_timer"],
+								"description": "What keeps the machine up. command: something runs in it now, or it is starting. background_process: a process left running holds it. idle_timer: nothing runs, and it waits for more work."
+							},
+							"sleeps_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When the machine is saved and stopped if no more work reaches it. While a background process holds it, this is the latest time: the machine stops sooner when the process ends. Null while a command runs."
+							}
+						},
+						"required": ["state", "reason", "sleeps_at"],
+						"additionalProperties": false
+					}
+				],
+				"description": "The state of the session's machine. Present when one session is read and it has used a machine; lists leave it out."
+			},
 			"SessionWorkspaceCommit": {
 				"type": "object",
 				"properties": {
@@ -245988,6 +246095,7 @@
 									"automation_run.skipped",
 									"automation_run.waiting",
 									"automation_run.cancelled",
+									"eval_run.completed",
 									"artifact.created",
 									"artifact.version_added",
 									"artifact.deleted",

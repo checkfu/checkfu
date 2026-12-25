@@ -9,8 +9,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import { WORKSPACE_RELAY_ORIGIN } from "./EgressProxy.ts"
 
-export const DEFAULT_MAX_STDOUT_BYTES = MAX_WORK_BODY_BYTES + 1
-export const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
+const DEFAULT_MAX_STDOUT_BYTES = MAX_WORK_BODY_BYTES + 1
+const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
 
 const text = new TextDecoder()
 const empty = new Uint8Array()
@@ -191,7 +191,7 @@ export const DEFAULT_CONTAINER_LIMITS: ContainerLimits = {
  * (CHOWN, DAC_OVERRIDE, FOWNER, FSETID), dropping to the agent's user with setpriv (SETUID,
  * SETGID), and stopping the agent's processes (KILL).
  */
-export const CONTAINER_CAPABILITIES = [
+const CONTAINER_CAPABILITIES = [
 	"CHOWN",
 	"DAC_OVERRIDE",
 	"FOWNER",
@@ -201,7 +201,7 @@ export const CONTAINER_CAPABILITIES = [
 	"SETUID",
 ] as const
 
-export const containerSecurityArgs = (limits: ContainerLimits): ReadonlyArray<string> => [
+const containerSecurityArgs = (limits: ContainerLimits): ReadonlyArray<string> => [
 	"--cap-drop=ALL",
 	...CONTAINER_CAPABILITIES.map((capability) => `--cap-add=${capability}`),
 	"--security-opt=no-new-privileges",
@@ -285,7 +285,10 @@ export const dockerMachines = (options: {
 			)
 
 		let execs = 0
-		const runnerLabel = `checkfu.runner=${options.runnerId}`
+		const ownLabels = [
+			`checkfu.runner=${options.runnerId}`,
+			`checkfu.environment=${options.environmentId}`,
+		]
 		const name = (session: string) =>
 			`checkfu-${safeName(options.environmentId)}-${safeName(session)}`
 
@@ -386,10 +389,7 @@ export const dockerMachines = (options: {
 					"-d",
 					"--name",
 					container,
-					"--label",
-					runnerLabel,
-					"--label",
-					`checkfu.environment=${options.environmentId}`,
+					...ownLabels.flatMap((label) => ["--label", label]),
 					"--label",
 					`checkfu.session=${session}`,
 					...containerSecurityArgs(options.limits ?? DEFAULT_CONTAINER_LIMITS),
@@ -449,7 +449,12 @@ export const dockerMachines = (options: {
 			)
 
 		const removeAll = Effect.gen(function* () {
-			const listed = yield* docker(["ps", "-aq", "--no-trunc", "--filter", `label=${runnerLabel}`])
+			const listed = yield* docker([
+				"ps",
+				"-aq",
+				"--no-trunc",
+				...ownLabels.flatMap((label) => ["--filter", `label=${label}`]),
+			])
 			if (listed.stdoutTruncated) {
 				return yield* new MachineFailed({ message: "docker ps: incomplete container list" })
 			}

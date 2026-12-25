@@ -9,11 +9,7 @@ import {
 } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentGitIdentity, DEFAULT_MACHINE_MAX_AWAKE_SECONDS } from "@checkfu/sdk/Schemas"
-import type {
-	EnvironmentBuild,
-	EnvironmentServiceStatus,
-	EnvironmentConfig,
-} from "@checkfu/sdk/Schemas"
+import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
 import type { MachineScript } from "./ProcessTools.ts"
@@ -116,6 +112,7 @@ import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
+	MachineStatus,
 	ProcessAnswer,
 	ProcessCall,
 	RepositoryMount,
@@ -472,9 +469,8 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		when: "on_tool_call" | "at_turn_start",
 	) => Effect.Effect<void>
-	readonly serviceStatus: (
-		sessionId: string,
-	) => Effect.Effect<ReadonlyArray<EnvironmentServiceStatus>>
+	/** What the machine is doing, read without waking it or counting as work in it. */
+	readonly machineStatus: (sessionId: string) => Effect.Effect<MachineStatus>
 	readonly environmentBuild: (
 		id: string,
 		config: EnvironmentConfig,
@@ -1194,7 +1190,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					storage.kv.put(RECORDED_COMMIT, commitId)
 				}
 				const workspaceFetch = createWorkspaceFetch({
-					sessionId,
 					egress,
 					storageProxy,
 				})
@@ -1900,6 +1895,48 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						void runPromise(Effect.logWarning("Pause not read", sessionId, error))
 						return false
 					})
+				/** When a machine that only processes hold stops at the latest. */
+				const heldUntil = (workedAt: number): number => {
+					const seconds =
+						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
+					return workedAt + seconds * 1000
+				}
+				const machineStatus = async (): Promise<MachineStatus> => {
+					if (storage.kv.get(DISCARDED) === true || !machine.engaged()) {
+						return { services: [], machine: null, working: false }
+					}
+					if (machine.busy()) {
+						return {
+							services: await runPromise(machine.serviceStatus()),
+							machine: { state: "awake", reason: "command", sleepsAt: null },
+							working: true,
+						}
+					}
+					const untold = waking().length > 0
+					if (!machine.awake()) {
+						return { services: [], machine: { state: "asleep" }, working: untold }
+					}
+					noteAwake()
+					const { workedAt = Date.now(), processes = "none" } = awakeMachine() ?? {}
+					const [services, runs] = await Promise.all([
+						runPromise(machine.serviceStatus()),
+						// A machine that does not answer may still run one.
+						processes === "none"
+							? false
+							: machine.processesRun().then((answer) => answer !== false),
+					])
+					const idleUntil = workedAt + machineSize().idleMs
+					const held = runs || untold
+					return {
+						services,
+						machine: {
+							state: "awake",
+							reason: held ? "background_process" : "idle_timer",
+							sleepsAt: held ? Math.max(idleUntil, heldUntil(workedAt)) : idleUntil,
+						},
+						working: held,
+					}
+				}
 				/** How long until the machine is looked at again, or undefined when it is to sleep now. */
 				const nextCheck = async (
 					held: Awaited<ReturnType<typeof machine.shouldStayAwake>>,
@@ -1908,16 +1945,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (machine.busy() || held === "unanswered") {
 						return Math.min(idleMs, RECHECK_MS)
 					}
-					const quietMs = Date.now() - (awakeMachine()?.workedAt ?? 0)
+					const workedAt = awakeMachine()?.workedAt ?? 0
+					const quietMs = Date.now() - workedAt
 					if (quietMs < idleMs) {
 						return idleMs - quietMs
 					}
 					if (!held) {
 						return undefined
 					}
-					const seconds =
-						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
-					const leftMs = seconds * 1000 - quietMs
+					const leftMs = heldUntil(workedAt) - Date.now()
 					if (leftMs > 0 && !(await workPaused())) {
 						return Math.min(idleMs, leftMs)
 					}
@@ -2318,7 +2354,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
 						Effect.promise(() => fence.stopTask(token, taskId)),
-					serviceStatus: machine.serviceStatus,
+					machineStatus: () => Effect.promise(machineStatus),
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
 						Effect.promise(async () => {
 							const plan = machineSetupOf(config)

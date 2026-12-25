@@ -119,6 +119,34 @@ it("links directly to docs pages instead of redirects", () => {
 	expect(indirect).toEqual([])
 })
 
+it("points every absolute docs link at a page", () => {
+	const absolute = /(?:\]\(|href=")(\/[^)\s"#?]*)/gu
+	const broken = tracked
+		.filter((file) => file.startsWith("apps/docs/"))
+		.flatMap((file) =>
+			[...readFileSync(join(root, file), "utf8").matchAll(absolute)].flatMap((match) => {
+				const path = (match[1] ?? "").replace(/\/$/u, "")
+				// The site makes these pages from openapi.json.
+				return path.startsWith("/api-reference/") ||
+					docsPage(path) !== undefined ||
+					existsSync(join(root, "apps/docs", path))
+					? []
+					: [`${file}: ${path}`]
+			}),
+		)
+	expect(broken).toEqual([])
+})
+
+it("describes every variable of .env.example in the configuration page", () => {
+	const example = readFileSync(join(root, ".env.example"), "utf8")
+	const configuration = readFileSync(join(root, "apps/docs/self-hosting/configuration.mdx"), "utf8")
+	const names = [...example.matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gmu)].map(
+		(match) => match[1] ?? "",
+	)
+	expect(names).toContain("CHECKFU_API_KEY")
+	expect(names.filter((name) => !configuration.includes(`\`${name}\``))).toEqual([])
+})
+
 it("points every docs link with a section anchor at a heading that exists on its page", () => {
 	const anchored = /(?:\]\(|href=")((?:\/[^)\s"#]*)?#[^)\s"]+)[)"]/gu
 	const broken = tracked

@@ -1340,6 +1340,9 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 		await send("alice", true)
 		await send("carol", true)
 		sql.exec("DELETE FROM pending_inputs WHERE input_id = 'alice'")
+		// An earlier release gave every waiting message the next turn.
+		sql.exec("UPDATE events SET turn = 1")
+		sql.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 1)")
 		sql.exec("UPDATE schema_meta SET schema_version = 26")
 
 		const after = makeSessionStore(sql, { now: () => 2000 })
@@ -1354,6 +1357,112 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 			inputs: [{ event_id: "carol" }],
 		})
 		expect(after.getRun(1)).toMatchObject({ actor: "carol" })
+	} finally {
+		close()
+	}
+})
+
+const waitingStore = () => {
+	const { sql, close } = makeTestDoSql()
+	const store = makeSessionStore(sql, { now: () => 1000 })
+	store.initSession({
+		sessionId: "sess_waiting",
+		tenantId: "t_1",
+		agentId: "agnt_1",
+		agentVersion: 1,
+		environmentId: "env_1",
+		harness: "pi",
+		model: "provider/model",
+	})
+	const send = (inputId: string, actor: string, more: { readonly steeredTurn?: number } = {}) =>
+		store.submitUserInput({
+			runId: `run_${inputId}`,
+			inputId,
+			text: inputId,
+			images: [],
+			maxPending: 2,
+			eventPayload: { type: "user.message", content: [], actor },
+			...more,
+		})
+	const waiting = () =>
+		store.listPendingInputs().map(({ inputId, payload }) => [inputId, payload.turn])
+	const logged = () => store.listEvents().data.map(({ eventId, turn }) => [eventId, turn])
+	return { store, send, waiting, logged, close }
+}
+
+it("queues a late steer behind the messages already waiting, in a turn of its own sender", async () => {
+	const { store, send, waiting, logged, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("b", "bob")
+		await send("late", "alice", { steeredTurn: 1 })
+		await send("later", "bob", { steeredTurn: 1 })
+		store.applyAction({ type: "complete_turn", stopReason: "interrupted" })
+		expect(waiting()).toEqual([
+			["b", 2],
+			["late", 3],
+			["later", 4],
+		])
+		expect(logged()).toEqual([
+			["one", 1],
+			["b", 2],
+			["late", 3],
+			["later", 4],
+		])
+	} finally {
+		close()
+	}
+})
+
+it("gives a scheduled message that comes due a turn of its own sender", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("b", "bob")
+		for (const [inputId, actor] of [
+			["due", "bob"],
+			["due_too", "alice"],
+		] as const) {
+			store.scheduleUserMessage({
+				inputId,
+				text: inputId,
+				images: [],
+				eventPayload: { type: "user.message", content: [], actor },
+				scheduledFor: 2000,
+				maxScheduled: 5,
+				atMs: 1000,
+			})
+			store.releaseScheduledInput(inputId, 2000)
+		}
+		expect(waiting()).toEqual([
+			["b", 2],
+			["due", 2],
+			["due_too", 3],
+		])
+	} finally {
+		close()
+	}
+})
+
+it("takes another sender's message while a full queue is held, and lets the held turn start first", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a1", "alice")
+		await send("a2", "alice")
+		store.applyAction({ type: "complete_turn", stopReason: "refusal" })
+		expect(await send("b", "bob")).toMatchObject({
+			status: "queued",
+			turn: 3,
+			startsWaiting: true,
+		})
+		expect(store.getState()).toMatchObject({ status: "idle", lastStopReason: null })
+		expect(store.drainPendingInputs({ runId: "run_a" })).toMatchObject({
+			claimed: true,
+			turn: 2,
+			inputs: [{ event_id: "a1" }, { event_id: "a2" }],
+		})
+		expect(waiting()).toEqual([["b", 3]])
 	} finally {
 		close()
 	}

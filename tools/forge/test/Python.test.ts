@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { expect, it } from "vitest"
 import { pythonClient } from "../src/Python.ts"
 
-it("derives Python idempotency support from operation headers independently of body style", () => {
+it("derives Python idempotency support and retry safety from the operation", () => {
 	const operation = {
 		"x-forge-group-name": "items",
 		responses: {},
@@ -16,12 +16,22 @@ it("derives Python idempotency support from operation headers independently of b
 		},
 		"/run": { post: { ...operation, ...keyed, "x-forge-method-name": "run" } },
 		"/copy": { post: { ...operation, ...body, "x-forge-method-name": "copy" } },
+		"/pause": {
+			post: { ...operation, "x-forge-method-name": "pause", "x-checkfu-idempotent": true },
+		},
+		"/state": {
+			put: { ...operation, "x-forge-method-name": "replace" },
+			delete: { ...operation, "x-forge-method-name": "reset", "x-checkfu-idempotent": false },
+		},
 	}
 	expect(JSON.parse(pythonClient(JSON.stringify({ paths })).content)).toEqual({
-		"items.create": ["POST", "/items", "body", true],
-		"items.list": ["GET", "/items", "query", false],
-		"items.run": ["POST", "/run", "query", true],
-		"items.copy": ["POST", "/copy", "body", false],
+		"items.create": ["POST", "/items", "body", true, false],
+		"items.list": ["GET", "/items", "query", false, true],
+		"items.run": ["POST", "/run", "query", true, false],
+		"items.copy": ["POST", "/copy", "body", false, false],
+		"items.pause": ["POST", "/pause", "query", false, true],
+		"items.replace": ["PUT", "/state", "query", false, true],
+		"items.reset": ["DELETE", "/state", "query", false, false],
 	})
 })
 

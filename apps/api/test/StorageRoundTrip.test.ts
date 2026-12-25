@@ -1,12 +1,28 @@
 import { readdirSync, readFileSync } from "node:fs"
 import type { SQLInputValue } from "node:sqlite"
+import { ProviderCredentialId, WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import type { DoMigration } from "../src/Sqlite/Migrations.ts"
 import { applyMigrations, currentSchemaVersion } from "../src/Sqlite/Migrations.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
+import { makeAesGcmCustodyCipher } from "../src/Connection/CustodyCipher.ts"
+import { OAUTH_CLIENT_REGISTRY } from "../src/Connection/OAuthClientRegistry.ts"
+import { makeOAuthClients } from "../src/Connection/OAuthClients.ts"
+import { PROVIDER_CREDENTIAL_REGISTRY } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { makeProviderCredentials } from "../src/Connection/ProviderCredentials.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
+import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
 import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
+import { makeWebhookDeliveryEngine } from "../src/Webhooks/WebhookDeliveryEngine.ts"
+import {
+	parseRunOutcome,
+	parseRunPosition,
+	parseRunProgress,
+	parseRunTrigger,
+} from "../src/Workflow/AutomationRunRecords.ts"
+import { makeAutomationRunStore } from "../src/Workflow/AutomationStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { MIGRATION_LISTS } from "./helpers/StorageReads.ts"
 
@@ -37,12 +53,12 @@ const releases = readdirSync(FIXTURES)
 	.filter((file) => /^server-v\d+\.\d+\.\d+\.json$/u.test(file))
 	.map((file) => ({
 		release: file.slice("server-".length, -".json".length),
-		databases: (
-			JSON.parse(readFileSync(new URL(file, FIXTURES), "utf8")) as {
-				readonly databases: ReadonlyArray<RecordedDatabase>
-			}
-		).databases,
+		...(JSON.parse(readFileSync(new URL(file, FIXTURES), "utf8")) as {
+			readonly made: Readonly<Record<string, string>>
+			readonly databases: ReadonlyArray<RecordedDatabase>
+		}),
 	}))
+	.sort((a, b) => a.release.localeCompare(b.release, "en", { numeric: true }))
 
 /** The class a recorded database belongs to: the last part of its directory's name. */
 const classOf = ({ directory }: RecordedDatabase) => directory.slice(directory.lastIndexOf("-") + 1)
@@ -146,6 +162,14 @@ const restore = (database: RecordedDatabase) => {
 	return store
 }
 
+/** Each table's columns, as SQLite describes them. */
+const columnsOf = (db: ReturnType<typeof makeTestDoSql>["db"]) =>
+	db
+		.prepare(
+			'SELECT t.name AS "table", c.name, c.type, c."notnull", c.dflt_value, c.pk FROM sqlite_schema t, pragma_table_info(t.name) c WHERE t.type = \'table\' ORDER BY t.name, c.cid',
+		)
+		.all()
+
 const recorded = releases.flatMap(({ release, databases }) =>
 	databases.map((database) => ({ release, database, name: classOf(database) })),
 )
@@ -157,6 +181,11 @@ describe("a release's storage round trips through this code and back", () => {
 
 	it("names a round trip, or the issue that will add one, for every recorded class", () => {
 		expect(recorded.map(({ name }) => name).filter((name) => !ROUND_TRIPS.has(name))).toEqual([])
+	})
+
+	it("has recorded storage of every class in the newest release", () => {
+		const names = new Set(releases.at(-1)?.databases.map(classOf))
+		expect([...ROUND_TRIPS.keys()].filter((name) => !names.has(name))).toEqual([])
 	})
 
 	for (const { release, database, name } of recorded) {
@@ -184,15 +213,124 @@ describe("a release's storage round trips through this code and back", () => {
 			const list = roundTrip.migrations
 			const before = database.schemaVersion ?? 0
 			const store = restore(database)
+			const fresh = makeTestDoSql()
 			try {
 				expect(currentSchemaVersion(store.sql)).toBe(before)
 				expect(applyMigrations(store.sql, list).currentVersion).toBe(list.length)
+				applyMigrations(fresh.sql, list)
+				expect(columnsOf(store.db)).toEqual(columnsOf(fresh.db))
 
 				expect(() => applyMigrations(store.sql, list.slice(0, before))).not.toThrow()
 				readAndWriteBack(store.db, database)
 			} finally {
 				store.close()
+				fresh.close()
 			}
 		})
 	}
 })
+
+// Releases before v0.0.9 were recorded without these records.
+describe.each(releases.filter(({ made }) => made["finished_run"] !== undefined))(
+	"this code reads the records of server $release",
+	({ made, databases }) => {
+		const id = (name: string) => made[name] ?? ""
+		const holding = (className: string, text: string) => {
+			const database = databases.find(
+				(candidate) => classOf(candidate) === className && JSON.stringify(candidate).includes(text),
+			)
+			if (database === undefined) {
+				throw new Error(`No ${className} holds ${text}.`)
+			}
+			return database
+		}
+		// The key RecordStorage.workerd.ts gives the server it records.
+		const cipher = makeAesGcmCustodyCipher({ keys: ["recorded-storage-key"] })
+		const workspace = WorkspaceId.make("ws_default")
+
+		it.each([
+			["finished_run", "completed", "shelf 7"],
+			["waiting_run", "waiting", undefined],
+		] as const)("reads the %s whole", (name, status, result) => {
+			const database = holding("AutomationRunDO", `"run_id":"${id(name)}"`)
+			const { sql, close } = restore(database)
+			try {
+				const store = makeAutomationRunStore(sql)
+				const run = store.getRun()
+				const details = store.getDetails()
+				expect(run).toMatchObject({ runId: id(name), status })
+				expect(parseRunTrigger(run?.triggerJson ?? "")).toMatchObject(
+					JSON.parse(run?.triggerJson ?? ""),
+				)
+				expect(parseRunPosition(details.position_json)).toEqual(JSON.parse(details.position_json))
+				expect(parseRunProgress(details.progress_json)).toEqual(JSON.parse(details.progress_json))
+				expect(parseRunOutcome(run?.outputsJson ?? "")?.result).toBe(result)
+			} finally {
+				close()
+			}
+		})
+
+		it("reads and opens the credentials", async () => {
+			const provider = restore(holding("Connection", id("provider_credential")))
+			const clients = restore(holding("Connection", id("oauth_client")))
+			const vault = restore(holding("Connection", id("credential")))
+			try {
+				const sent: Array<string | null> = []
+				const network = async (request: RequestInfo | URL, init?: RequestInit) => {
+					sent.push(new Request(request, init).headers.get("authorization"))
+					return new Response("{}")
+				}
+				const credentials = makeProviderCredentials(provider.sql, network, Date.now, {
+					cipher,
+					scope: PROVIDER_CREDENTIAL_REGISTRY,
+				})
+				const credentialId = ProviderCredentialId.make(id("provider_credential"))
+				expect(credentials.get(credentialId, workspace)).toMatchObject({
+					provider: "openai",
+					display_name: "Library models",
+					metadata: { team: "library" },
+				})
+				await credentials.dispatch(
+					credentialId,
+					"openai",
+					new Request("https://api.openai.com/v1/responses", { method: "POST", body: "{}" }),
+				)
+				expect(sent).toEqual(["Bearer reading-list-provider-key"])
+
+				const { data } = makeOAuthClients(clients.sql, Date.now, {
+					cipher,
+					scope: OAUTH_CLIENT_REGISTRY,
+				}).list(workspace, null, 10, null)
+				expect(data).toMatchObject([
+					{ id: id("oauth_client"), service: "github", client_id: "reading-list-app" },
+				])
+
+				const secrets = makeSecretCustody(vault.sql, undefined, { cipher, scope: id("vault") })
+				expect(secrets.read(id("credential"))).toMatchObject({ token: "reading-list-token" })
+			} finally {
+				provider.close()
+				clients.close()
+				vault.close()
+			}
+		})
+
+		it("reads the queued webhook deliveries", async () => {
+			const entries =
+				holding("WebhookDeliverer", "session.status_idled").tables["_cf_KV"]?.rows ?? []
+			const storage = makeMemoryObjectStorage()
+			const engine = makeWebhookDeliveryEngine(WebhookId.make(id("webhook")), storage)
+			const { data, nextAlarmAt } = await Effect.runPromise(
+				Effect.gen(function* () {
+					yield* storage.put(
+						Object.fromEntries(entries.map(({ key, value }) => [String(key), value])),
+					)
+					const page = yield* engine.listDeliveries({})
+					return { data: page.data, nextAlarmAt: yield* engine.nextAlarmAt }
+				}),
+			)
+			expect(data).toHaveLength(entries.filter(({ key }) => String(key).startsWith("wd/d/")).length)
+			expect(data.map(({ status }) => status)).toEqual(data.map(() => "pending"))
+			expect(nextAlarmAt).toBe(Math.min(...data.map((row) => row.next_attempt_at ?? 0)))
+		})
+	},
+)

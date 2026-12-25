@@ -1,10 +1,7 @@
 import { isAllowedHost, PACKAGE_REGISTRY_HOSTS } from "@checkfu/authoring/environment-setup"
-import { canonicalSessionOf } from "@checkfu/pi/session-protocol"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
-export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
-export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-conversation"
 export const WORKSPACE_STORAGE_ORIGIN = "http://checkfu-storage.internal"
 
 export const notAllowed = (host: string) =>
@@ -16,35 +13,10 @@ export {
 	SETUP_REGISTRY_HOSTS,
 } from "@checkfu/authoring/environment-setup"
 
-export const resolveRelayConversation = (
-	sessionId: string,
-	request: Request,
-	defaultConversation?: string,
-): string | null => {
-	const { origin } = new URL(request.url)
-	if (origin !== NATIVE_RELAY_ORIGIN) {
-		return null
-	}
-	const requested = request.headers.get(NATIVE_RELAY_CONVERSATION_HEADER)?.trim()
-	if (requested === undefined || requested === "") {
-		if (
-			defaultConversation !== undefined &&
-			canonicalSessionOf(defaultConversation) === sessionId
-		) {
-			return defaultConversation
-		}
-		return sessionId
-	}
-	return canonicalSessionOf(requested) === sessionId ? requested : null
-}
-
 export const createWorkspaceFetch =
 	(options: {
-		readonly sessionId: string
 		readonly egress: (request: Request) => Promise<Response>
 		readonly storageProxy?: (request: Request) => Promise<Response>
-		readonly relay?: (conversation: string, request: Request) => Promise<Response>
-		readonly defaultConversation?: () => string | undefined
 	}) =>
 	async (request: Request): Promise<Response> => {
 		const url = new URL(request.url)
@@ -55,26 +27,6 @@ export const createWorkspaceFetch =
 				})
 			}
 			return options.storageProxy(request)
-		}
-		if (url.origin === NATIVE_RELAY_ORIGIN) {
-			const conversation = resolveRelayConversation(
-				options.sessionId,
-				request,
-				options.defaultConversation?.(),
-			)
-			if (conversation === null) {
-				return new Response("The workspace cannot reach another session's native relay.", {
-					status: 403,
-				})
-			}
-			if (options.relay === undefined) {
-				return new Response("The native harness relay is unavailable for this session.", {
-					status: 503,
-				})
-			}
-			const headers = new Headers(request.headers)
-			headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
-			return options.relay(conversation, new Request(request, { headers }))
 		}
 		return options.egress(request)
 	}

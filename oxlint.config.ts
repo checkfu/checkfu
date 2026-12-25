@@ -27,16 +27,7 @@ const OWNED = [
 		imports: [],
 		properties: ["getByName", "idFromName", "idFromString", "newUniqueId"],
 	},
-	{
-		owner: "packages/domain/src/Session/RunTurnActivities.ts",
-		message:
-			"Declare RunTurn workflow activities through runTurnActivity in packages/domain/src/Session/RunTurnActivities.ts so they are covered by Persisted.lock.json.",
-		imports: [{ name: "effect/workflow", importNames: ["Activity"] }],
-		properties: [],
-	},
 ]
-
-const automationActivities = "packages/domain/src/Automation/AutomationRunActivities.ts"
 
 const DOMAIN = "packages/domain/src/"
 const HARNESS_INTERNAL_IMPORT = {
@@ -52,18 +43,15 @@ const SEALED_MODELS = [
 	"Artifact",
 	"Audit",
 	"Automation",
-	"AutomationRuns",
 	"Budgets",
 	"Bytes",
 	"Environment",
-	"Erasure",
 	"File",
 	"Listing",
 	"Mcp",
 	"Memory",
 	"Outputs",
 	"Session",
-	"SiteAccess",
 	"Usage",
 	"Vault",
 	"Webhook",
@@ -99,14 +87,7 @@ const confined = ({
 	readonly pkg?: boolean
 	readonly src?: boolean
 } = {}): NonNullable<OxlintConfig["rules"]> => {
-	const enforced = OWNED.filter(
-		({ owner }) =>
-			owner !== exempt &&
-			!(
-				owner === "packages/domain/src/Session/RunTurnActivities.ts" &&
-				exempt === automationActivities
-			),
-	)
+	const enforced = OWNED.filter(({ owner }) => owner !== exempt)
 	return {
 		"no-restricted-imports": [
 			"error",
@@ -281,14 +262,6 @@ export default defineConfig({
 			},
 		},
 		{
-			// The persisted-shape lock erases each model's schemas to one fingerprintable type.
-			files: ["apps/api/persisted/*.ts"],
-			rules: {
-				"quality/no-chained-type-assertions": "off",
-				"typescript/no-unsafe-type-assertion": "off",
-			},
-		},
-		{
 			files: ["packages/pi/src/Log.ts"],
 			rules: {
 				"no-console": "off",
@@ -323,12 +296,6 @@ export default defineConfig({
 			],
 			rules: {
 				"typescript/no-unsafe-type-assertion": "off",
-			},
-		},
-		{
-			files: ["apps/api/test/Persisted.lock.test.ts"],
-			rules: {
-				"effecttsgo/schema-number": "off",
 			},
 		},
 		{
@@ -375,7 +342,7 @@ export default defineConfig({
 			rules: confined({ host: true, src: true }),
 		},
 		{
-			files: ["alchemy.run.ts", "apps/api/persisted/**/*.ts"],
+			files: ["alchemy.run.ts"],
 			rules: confined({ src: true }),
 		},
 		...OWNED.flatMap(({ owner }) =>
@@ -394,10 +361,6 @@ export default defineConfig({
 						},
 					],
 		),
-		{
-			files: [automationActivities],
-			rules: confined({ exempt: automationActivities, domain: true, pkg: true, src: true }),
-		},
 		{
 			files: ["**/*.story.{test,spec}.ts"],
 			rules: {
