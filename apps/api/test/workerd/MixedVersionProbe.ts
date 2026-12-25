@@ -15,10 +15,9 @@ import {
 import { SessionDO } from "../../src/Session/SessionDoDef.ts"
 import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantWorker } from "../../src/Tenant/TenantWorker.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
-export class MixedProbe extends Cloudflare.Worker<MixedProbe, Record<never, never>>()(
-	"MixedProbe",
-) {}
+export class MixedProbe extends Cloudflare.Worker<MixedProbe, WorkerFixture>()("MixedProbe") {}
 
 export default MixedProbe.make(
 	{

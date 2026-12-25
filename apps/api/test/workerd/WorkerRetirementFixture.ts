@@ -6,6 +6,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const RETIRE_COUNTER = "CHECKFU_TEST_RETIRE_COUNTER"
 const retiredCounterClass = "RetiringCounter"
@@ -33,7 +34,7 @@ class RetiringCounter extends Cloudflare.DurableObject<RetiringCounter>()(
 
 export class WorkerRetirementFixture extends Cloudflare.Worker<
 	WorkerRetirementFixture,
-	Record<never, never>
+	WorkerFixture
 >()("WorkerRetirementFixture") {}
 
 export default WorkerRetirementFixture.make(

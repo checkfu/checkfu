@@ -16,6 +16,7 @@ import {
 	makeSessionOutputs,
 	makeStoredOutputFiles,
 } from "../../src/Workspace/SessionOutputs.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const captureLimits = [MAX_OUTPUT_ENTRIES + 1, 8 * MAX_TOOL_ARTIFACT_FILES + 1]
 
@@ -282,7 +283,7 @@ class StoredCaptureFixture extends Cloudflare.DurableObject<StoredCaptureFixture
 
 export class StoredCaptureTestWorker extends Cloudflare.Worker<
 	StoredCaptureTestWorker,
-	Record<never, never>
+	WorkerFixture
 >()("StoredCaptureTestWorker") {}
 
 export default StoredCaptureTestWorker.make(

@@ -6,11 +6,11 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { SandboxesCloudflare } from "../../src/Sandbox/CloudflareSandboxes.do.ts"
 import { Sandboxes } from "../../src/Sandbox/Sandboxes.ts"
 import { sandboxesContract } from "./SandboxesContract.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
-export class SandboxesTestWorker extends Cloudflare.Worker<
-	SandboxesTestWorker,
-	Record<never, never>
->()("SandboxesTestWorker") {}
+export class SandboxesTestWorker extends Cloudflare.Worker<SandboxesTestWorker, WorkerFixture>()(
+	"SandboxesTestWorker",
+) {}
 
 export default SandboxesTestWorker.make(
 	{ main: import.meta.url, compatibility: { date: COMPATIBILITY_DATE }, dev: { port: 1391 } },

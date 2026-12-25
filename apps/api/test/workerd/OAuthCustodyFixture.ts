@@ -33,6 +33,7 @@ import {
 	rotation,
 	target,
 } from "../helpers/OAuthCustodyFixture.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const makeLazyCipher = (resolve: () => CustodyCipherService): CustodyCipherService => {
 	let cached: CustodyCipherService | undefined
@@ -366,7 +367,7 @@ const DefaultCustodyProbeLive = DefaultCustodyProbe.make(
 
 export class OAuthCustodyTestWorker extends Cloudflare.Worker<
 	OAuthCustodyTestWorker,
-	Record<never, never>
+	WorkerFixture
 >()("OAuthCustodyTestWorker") {}
 export default OAuthCustodyTestWorker.make(
 	{
