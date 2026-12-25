@@ -192,6 +192,48 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("stores a blob again after a collection that was cut once R2 had deleted it", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		try {
+			let cut = true
+			const store = makeRepoStore(sql, {
+				...r2.port,
+				deleteMany: async (keys) => {
+					await r2.port.deleteMany(keys)
+					if (cut) {
+						throw new Error("cut")
+					}
+				},
+			})
+			store.ensureLineage("t_acme", "lin_cut")
+			const contents = [new Uint8Array(300 * 1024).fill(7), new TextEncoder().encode("small")]
+			const put = async () => {
+				const shas: Array<string> = []
+				for (const bytes of contents) {
+					shas.push((await store.putBlob(bytes)).sha256)
+				}
+				await store.flushR2Outbox(Date.now() + 1000)
+				return shas
+			}
+			const shas = await put()
+			expect(r2.objects.size).toBe(2)
+			await expect(store.collectGarbage()).rejects.toThrow("cut")
+			expect(r2.objects.size).toBe(0)
+			expect(store.hasBlobs(shas)).toEqual(shas)
+			await put()
+			expect(r2.objects.size).toBe(2)
+			expect(store.hasBlobs(shas)).toEqual([])
+
+			await expect(store.collectGarbage()).rejects.toThrow("cut")
+			cut = false
+			expect((await store.collectGarbage()).deletedBlobs).toBe(2)
+			expect((await store.collectGarbage()).deletedBlobs).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
 	it("lists a directory of a ref's head a page at a time, and its history from a commit back", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
@@ -404,6 +446,33 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 					text: "\turl = https://github.com/octocat/Hello-World",
 				},
 			])
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the files of every change that is applied side by side", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			store.ensureLineage("t_acme", "lin_beside")
+			const refName = "refs/heads/main"
+			const change = (path: string, deletes: ReadonlyArray<string> = []) =>
+				store.applyFileChanges({
+					refName,
+					author: "agent",
+					message: path,
+					writes: [{ path, bytes: new TextEncoder().encode(path) }],
+					deletes,
+				})
+			await change("old.txt")
+			await Promise.all([change("a.txt"), change("b.txt", ["old.txt"]), change("c.txt")])
+			expect(store.entriesOfRef(refName).map(({ path }) => path)).toEqual([
+				"a.txt",
+				"b.txt",
+				"c.txt",
+			])
+			expect(store.listCommitHistory(refName, 10)).toHaveLength(4)
 		} finally {
 			close()
 		}

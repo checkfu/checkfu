@@ -6902,7 +6902,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -7710,7 +7715,12 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 10000,
-																"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+																"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+															},
+															"when_full": {
+																"type": "string",
+																"enum": ["reject", "queue"],
+																"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 															}
 														},
 														"required": ["requests_per_minute", "max_running_sessions"],
@@ -8355,7 +8365,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -8974,7 +8989,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -9628,6 +9648,10 @@
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 10000
+											},
+											"when_full": {
+												"type": "string",
+												"enum": ["reject", "queue"]
 											}
 										},
 										"additionalProperties": false,
@@ -10268,7 +10292,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -10889,7 +10918,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -27293,6 +27327,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -29345,6 +29383,10 @@
 																		},
 																		"required": ["type"],
 																		"additionalProperties": false
+																	},
+																	"take_replies": {
+																		"type": "boolean",
+																		"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																	}
 																},
 																"required": ["name"],
@@ -30658,6 +30700,10 @@
 																						},
 																						"required": ["type"],
 																						"additionalProperties": false
+																					},
+																					"take_replies": {
+																						"type": "boolean",
+																						"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																					}
 																				},
 																				"required": ["name"],
@@ -32385,6 +32431,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -34083,6 +34133,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -36160,6 +36214,10 @@
 																		},
 																		"required": ["type"],
 																		"additionalProperties": false
+																	},
+																	"take_replies": {
+																		"type": "boolean",
+																		"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																	}
 																},
 																"required": ["name"],
@@ -37497,6 +37555,10 @@
 																						},
 																						"required": ["type"],
 																						"additionalProperties": false
+																					},
+																					"take_replies": {
+																						"type": "boolean",
+																						"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																					}
 																				},
 																				"required": ["name"],
@@ -39219,6 +39281,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -41271,6 +41337,10 @@
 																		},
 																		"required": ["type"],
 																		"additionalProperties": false
+																	},
+																	"take_replies": {
+																		"type": "boolean",
+																		"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																	}
 																},
 																"required": ["name"],
@@ -42503,6 +42573,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -44195,6 +44269,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -46002,6 +46080,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -47827,6 +47909,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -68945,7 +69031,7 @@
 												"type": "null"
 											}
 										],
-										"description": "Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay."
+										"description": "Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it."
 									},
 									"connection_requests": {
 										"anyOf": [
@@ -87164,6 +87250,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -88382,6 +88472,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -90642,6 +90736,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -92461,6 +92559,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -93686,6 +93788,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -95669,6 +95775,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -96887,6 +96997,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -98818,6 +98932,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -100036,6 +100154,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -102239,6 +102361,10 @@
 																				},
 																				"required": ["type"],
 																				"additionalProperties": false
+																			},
+																			"take_replies": {
+																				"type": "boolean",
+																				"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																			}
 																		},
 																		"required": ["name"],
@@ -103852,6 +103978,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -105070,6 +105200,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -108286,7 +108420,7 @@
 									"admission": {
 										"type": "string",
 										"enum": ["reject", "queue"],
-										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 									},
 									"output_schema": {
 										"type": "object",
@@ -109397,7 +109531,7 @@
 						}
 					}
 				},
-				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 				"summary": "Run a prompt without keeping a session",
 				"requestBody": {
 					"content": {
@@ -110648,6 +110782,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -133171,6 +133309,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -134389,6 +134531,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -136618,6 +136764,10 @@
 																				},
 																				"required": ["type"],
 																				"additionalProperties": false
+																			},
+																			"take_replies": {
+																				"type": "boolean",
+																				"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																			}
 																		},
 																		"required": ["name"],
@@ -137742,6 +137892,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -138960,6 +139114,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -142172,6 +142330,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -143390,6 +143552,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -144991,7 +145157,7 @@
 														"admission": {
 															"type": "string",
 															"enum": ["reject", "queue"],
-															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 														},
 														"scheduled_for": {
 															"type": "string",
@@ -184166,7 +184332,7 @@
 					"repeatArrayField": {
 						"field": "files",
 						"flag": "file",
-						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)"
+						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)"
 					},
 					"examples": [
 						{
@@ -187013,7 +187179,7 @@
 					"repeatArrayField": {
 						"field": "files",
 						"flag": "file",
-						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)"
+						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)"
 					}
 				},
 				"x-checkfu-access": {
@@ -246099,6 +246265,10 @@
 																},
 																"required": ["type"],
 																"additionalProperties": false
+															},
+															"take_replies": {
+																"type": "boolean",
+																"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 															}
 														},
 														"required": ["name"],

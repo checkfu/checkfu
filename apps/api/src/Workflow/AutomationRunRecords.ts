@@ -224,6 +224,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 				visit: Schema.optionalKey(Schema.Finite),
 				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
 				since: Schema.optionalKey(Schema.Finite),
+				criteria: AutomationRunStep.fields.criteria,
 			}),
 		),
 	),
@@ -246,6 +247,7 @@ const StoredRunProgressSchema = Schema.Struct({
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
 	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(AutomationRunStep))),
 	inherited_steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	next: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 const StoredRunRecoveryMetaSchema = Schema.Struct({
@@ -428,6 +430,8 @@ export interface StoredRunPosition {
 		readonly agent?: { readonly id: string; readonly version: number }
 		/** When the turn was sent, which its step's timeout counts from. */
 		readonly since?: number
+		/** How the turns before this one met the step's criteria; this one revises the last. */
+		readonly criteria?: AutomationRunStep["criteria"]
 	} | null
 	/** The batch step whose items' Sessions run; any drive takes it up from its kept items. */
 	readonly active_batch?: { readonly node: string; readonly visit: number } | null
@@ -443,6 +447,8 @@ export interface StoredRunProgress {
 	readonly steps: ReadonlyArray<AutomationRunStep>
 	readonly branch_steps?: Readonly<Record<string, ReadonlyArray<AutomationRunStep>>>
 	readonly inherited_steps?: ReadonlyArray<AutomationRunStep>
+	/** The node after the last step, or null when that step was the run's last. */
+	readonly next?: string | null
 }
 
 export interface StoredRunRecoveryMeta {
@@ -578,6 +584,7 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		steps: parsed.steps ?? [],
 		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
+		...(parsed.next === undefined ? {} : { next: parsed.next }),
 	}
 }
 
