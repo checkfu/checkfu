@@ -8,6 +8,7 @@ import type {
 import { CustomWebhookVerificationKind } from "@checkfu/sdk/InboundSources"
 import { Schema } from "effect"
 import * as Predicate from "effect/Predicate"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
 
@@ -141,7 +142,7 @@ const isSetup = (value: unknown): value is InboundSetup => {
 }
 
 const fetchInbound = (path: string, init?: RequestInit): Promise<Response> =>
-	fetch(path, {
+	dashboardFetch(path, {
 		...init,
 		cache: "no-store",
 		mode: "same-origin",
