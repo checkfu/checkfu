@@ -23,7 +23,7 @@ const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
 const MAX_STATE_BYTES = 64 * 1024
 const MAX_STATE_KEY_LENGTH = 128
-const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
+export const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
 export const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
 const PublicRunStatusSchema = Schema.Union([
@@ -311,7 +311,6 @@ const AutomationInternalStatsSchema = Schema.Struct({
 	last_run_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 	started_count: Schema.optionalKey(Schema.Finite),
 	skipped_count: Schema.optionalKey(Schema.Finite),
-	delivery_erasure_revision: Schema.optionalKey(Schema.Finite),
 	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 })
 
@@ -511,15 +510,14 @@ export interface AutomationInternalStats {
 	readonly last_run_at: number | null
 	readonly started_count: number
 	readonly skipped_count: number
-	readonly delivery_erasure_revision: number
 	readonly workflow_usage?: AutomationWorkflowUsage
 	/** The last poll, kept apart from these counters and written only by the poll alarm. */
 	readonly last_poll?: PollState
 }
 
-const parseAutomationStats = (
+export const parseAutomationStats = (
 	raw: string | null | undefined,
-	rawPoll: string | null | undefined,
+	rawPoll?: string | null,
 ): AutomationInternalStats => {
 	const parsed = raw ? Option.getOrUndefined(decodeAutomationStatsJson(raw)) : undefined
 	const lastPoll = rawPoll ? Option.getOrUndefined(decodePollState(rawPoll)) : undefined
@@ -527,7 +525,6 @@ const parseAutomationStats = (
 		last_run_at: parsed?.last_run_at ?? null,
 		started_count: parsed?.started_count ?? 0,
 		skipped_count: parsed?.skipped_count ?? 0,
-		delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
 		...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
 		...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
 	}
@@ -553,18 +550,6 @@ export const readAutomationRecord = (stub: AutomationStub) =>
 			awaitingReceipt: awaitingReceipt === "1",
 		}),
 	)
-
-export const patchAutomationStats = (
-	stub: AutomationStub,
-	update: (current: AutomationInternalStats) => AutomationInternalStats,
-): Effect.Effect<AutomationInternalStats> =>
-	Effect.gen(function* () {
-		const current = yield* readAutomationStats(stub)
-		const next = update(current)
-		const { last_poll: _lastPoll, ...counters } = next
-		yield* stub.setPollingCursor(INTERNAL_STATS_CURSOR_KEY, JSON.stringify(counters))
-		return next
-	})
 
 export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 	if (raw === "") {

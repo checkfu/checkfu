@@ -394,6 +394,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				)
 			auto.admitRun({ runId: "running", slotId: "a" })
 			auto.admitRun({ runId: "done", slotId: "b", platformAttempt: "attempt" })
+			clock += 5
 			auto.releaseRun("done", "completed")
 			clock += ADMISSION_KEPT_MS
 			auto.admitRun({ runId: "last_in_window", slotId: "c" })

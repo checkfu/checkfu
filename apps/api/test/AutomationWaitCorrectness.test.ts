@@ -3049,7 +3049,50 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	for (const cut of ["releasing its slot", "clearing its settlement"] as const) {
+	it("counts two runs that settle together, and the steps of a run stopped before it goes on", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_count_together")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Count", {
+			start: "hold",
+			nodes: {
+				hold: { type: "wait", for: 600, then: { out: "last" } },
+				last: { type: "wait", for: 600, then: { out: null } },
+			},
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const runs = yield* Effect.forEach([1, 2], () => startByHand(executor, automationId))
+					for (const { run_id } of runs) {
+						const entry = cluster.getRunEntry(run_id)
+						yield* waitUntil(
+							() => entry.controller.store.getRun()?.status === "waiting",
+							"the run to wait",
+						)
+						yield* executor.resumeAfterWait({
+							runId: run_id,
+							waitId: "hold",
+							resolution: "elapsed",
+							timedOut: true,
+						})
+					}
+					const steps = (id: string) =>
+						parseRunProgress(cluster.getRunEntry(id).controller.store.getDetails().progress_json)
+							.steps.length
+					yield* waitUntil(() => runs.every(({ run_id }) => steps(run_id) === 1), "the first step")
+					yield* Effect.forEach(runs, ({ run_id }) => executor.requestCancel(run_id), {
+						concurrency: "unbounded",
+					})
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					expect(stats.workflow_usage).toEqual({ metered_runs: 2, steps: 2, tool_calls: 0 })
+				}),
+		)
+	})
+
+	for (const cut of ["releasing its slot", "counting it", "clearing its settlement"] as const) {
 		it(`settles an ended run from its alarm when ${cut} failed, and counts it once`, async () => {
 			let clockMs = 1_700_013_000_000
 			const cluster = makeSharedAutomationCluster(() => clockMs)
@@ -3075,6 +3118,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						...stub,
 						releaseRun: (runId, status) =>
 							failOnce("releasing its slot", stub.releaseRun(runId, status)),
+						countRun: (...args) => failOnce("counting it", stub.countRun(...args)),
 					}
 				},
 				forRun: (runId) => {
@@ -3262,7 +3306,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 				failed: { type: "end", result: "child-failed" },
 			},
 		})
-		// An Automation object of the release before answers no release and has no `pauseAfterRun`.
+		// An Automation object of the release before answers no release and has no `pauseAfterRun` or `countRun`.
 		let updated = false
 		const client: AutomationClient["Service"] = {
 			...cluster.client,
@@ -3279,6 +3323,12 @@ describe("Automation run recovery after its driver goes silent", () => {
 							updated
 								? object.pauseAfterRun(...args)
 								: Effect.die(new ObjectUpdating({ method: "pauseAfterRun" })),
+						),
+					countRun: (...args) =>
+						Effect.suspend(() =>
+							updated
+								? object.countRun(...args)
+								: Effect.die(new ObjectUpdating({ method: "countRun" })),
 						),
 				}
 			},
@@ -3333,9 +3383,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 						"agent_unavailable",
 					])
 					expect(child.listAlarmJobs()).toEqual([])
-					// a settlement delivered three times counts its run at most once
+					// a settlement delivered three times counts its run once
 					const stats = yield* readAutomationStats(cluster.client.forAutomation(childId))
-					expect(stats.workflow_usage?.steps ?? 0).toBeLessThanOrEqual(1)
+					expect(stats.workflow_usage?.steps).toBe(1)
 				}),
 			{ client },
 		)

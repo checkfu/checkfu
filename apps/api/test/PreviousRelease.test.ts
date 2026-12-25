@@ -90,6 +90,7 @@ const liveAutomations = (
 					...lacking([
 						"archive",
 						"changeDraft",
+						"countRun",
 						"dispatchPlatform",
 						"forgetRunInput",
 						"getRecord",

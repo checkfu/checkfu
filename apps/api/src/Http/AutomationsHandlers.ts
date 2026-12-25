@@ -82,7 +82,6 @@ import {
 	parseRunProgress,
 	parseRunRecovery,
 	parseRunTrigger,
-	patchAutomationStats,
 	readAutomationRecord,
 	readAutomationStats,
 	readAutomationUserState,
@@ -1065,10 +1064,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			yield* eraseContents(raw)
 			yield* automations.forAutomation(position.id).forgetRunInput(raw)
 			yield* automations.forRun(raw).patchDetails({ delivery_erased: true })
-			yield* patchAutomationStats(automations.forAutomation(position.id), (cur) => ({
-				...cur,
-				delivery_erasure_revision: cur.delivery_erasure_revision + 1,
-			}))
 			return { deleted: true as const }
 		})
 

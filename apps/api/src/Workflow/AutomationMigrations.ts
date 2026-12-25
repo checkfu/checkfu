@@ -67,6 +67,14 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "admission_runs_paused_at",
 		statements: ["ALTER TABLE admission_runs ADD COLUMN paused_at INTEGER"],
 	},
+	{
+		version: 9,
+		name: "admission_runs_counted_at",
+		statements: [
+			"ALTER TABLE admission_runs ADD COLUMN counted_at INTEGER",
+			"UPDATE admission_runs SET counted_at = finished_at WHERE status IN ('completed', 'failed', 'cancelled')",
+		],
+	},
 ]
 
 const runSchemaThroughBatchItems = (withClaim: boolean): ReadonlyArray<DoMigration> => [
