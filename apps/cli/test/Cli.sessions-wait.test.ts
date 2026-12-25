@@ -52,7 +52,7 @@ describe("checkfu sessions wait", () => {
 				const early = yield* wait("--timeout", "1")
 				expect(early.exitCode).toBe(RETRY_EXIT_CODE)
 				expect(early.stdout).toBe("")
-				expect(early.errorMessage).toContain("is not finished after 1 seconds")
+				expect(early.errorMessage).toContain("is not finished after 1 seconds. Turn 2 still runs.")
 
 				const waiting = yield* Effect.forkChild(wait("--timeout", "20"))
 				yield* Deferred.succeed(gate, undefined)
@@ -62,6 +62,62 @@ describe("checkfu sessions wait", () => {
 				expect(JSON.parse(waited.stdout)).toMatchObject({ turn: 2, text: "Done: slow" })
 
 				expect((yield* wait("--timeout", "0")).exitCode).toBe(USAGE_EXIT_CODE)
+			}),
+		),
+	)
+
+	it.live("says at the timeout what the session was last seen doing", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const id = sessionOf((yield* cli.run(["run", "first"], { env })).stdout)
+				const seen = (
+					more: {
+						readonly machine?: {
+							readonly state: string
+							readonly reason: string
+							readonly sleeps_at: string | null
+						}
+					} | null,
+				) =>
+					cli
+						.run(["sessions", "wait", "--session-id", id, "--timeout", "1"], {
+							env,
+							interceptFetch: async (dispatch, request) => {
+								const answer = await dispatch(request)
+								return more === null
+									? new Response("", { status: 502 })
+									: Response.json({ ...(await answer.json()), settled: false, ...more })
+							},
+						})
+						.pipe(
+							Effect.map(({ exitCode, errorMessage }) => {
+								expect(exitCode).toBe(RETRY_EXIT_CODE)
+								return errorMessage
+							}),
+						)
+				const awake = { state: "awake", sleeps_at: null }
+				const [held, busy, other, unanswered] = yield* Effect.all(
+					[
+						seen({
+							machine: {
+								...awake,
+								reason: "background_process",
+								sleeps_at: "2026-12-25T20:00:00.000Z",
+							},
+						}),
+						seen({ machine: { ...awake, reason: "command" } }),
+						seen({}),
+						seen(null),
+					],
+					{ concurrency: "unbounded" },
+				)
+				expect(held).toContain(
+					"A background process holds its machine, until 2026-12-25T20:00:00.000Z at the latest.",
+				)
+				expect(busy).toContain("Its machine is starting or runs a command.")
+				expect(other).toContain("a subagent session still runs")
+				expect(unanswered).toContain("The deployment did not answer")
 			}),
 		),
 	)
