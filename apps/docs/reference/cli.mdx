@@ -14,7 +14,7 @@ checkfu --base-url "$CHECKFU_BASE_URL" login
 checkfu models list
 ```
 
-Run `checkfu <command> --help` for full flag help, or `checkfu deploy` to [deploy Checkfu](/self-hosting/deploy).
+Run `checkfu --help` for the commands and global flags, `checkfu <command> --help` for a command's own flags, or `checkfu deploy` to [deploy Checkfu](/self-hosting/deploy).
 
 ## Connect to a deployment
 
@@ -32,7 +32,7 @@ Run `checkfu <command> --help` for full flag help, or `checkfu deploy` to [deplo
 | `--base-url URL`                   | Target API URL.                                                                                                                                               |
 | `--format FORMAT`                  | `auto` (default), `json`, `jsonl`, `yaml`, `pretty`, or `raw`. `auto` picks `pretty` in a terminal, `json` in a pipe, and `jsonl` for streams.                |
 | `--transform EXPR`                 | Extract fields: a dotted path (`data.0.id`), `#` to count or map an array (`data.#.id`), and a pick (`{id,name}`, `data.#.{id,name}`). Anything else exits 2. |
-| `--raw-output`, `-r`               | Print string values without JSON quotes.                                                                                                                      |
+| `--raw-output`, `-r`               | Print string values without JSON quotes, and nothing for a missing value.                                                                                     |
 | `--help`, `-h` / `--version`, `-v` | Print help or version.                                                                                                                                        |
 
 ```sh
@@ -42,7 +42,7 @@ checkfu agents retrieve --agent-id "$AGENT_ID" --transform '{id,name}'
 
 ## Input and idempotency
 
-Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). When you give no body flags and none is required, it waits two seconds for the first byte. When a required field is missing, it waits for the document. Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
+Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). When you give no body flags and none is required, it waits two seconds for the first byte. When a required field is missing, it waits for the document. A flag for a list takes a JSON array, as in `--vault-ids '["vlt_1"]'`; its `--help` text shows the form. Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
 
 In both project files and piped YAML, repeat values instead of using aliases. For example, replace `description: *agent` with `description: Review`. Quote keys that look like numbers or booleans, as in `metadata: { "2026": year }`.
 
@@ -137,17 +137,19 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 
 ## Exit codes
 
-| Code  | Meaning                                                          |
-| :---- | :--------------------------------------------------------------- |
-| `0`   | Success                                                          |
-| `1`   | General failure                                                  |
-| `2`   | Invalid arguments or configuration                               |
-| `3`   | Action required (for example, turn paused on `requires_action`)  |
-| `4`   | Not found (`404`)                                                |
-| `5`   | Conflict (`409`, `412`)                                          |
-| `6`   | Authentication or permission denied (`401`, `403`)               |
-| `7`   | Transient failure (`429`, `502`, `503`, `504`, or network)—retry |
-| `130` | Ctrl-C                                                           |
-| `143` | `SIGTERM`                                                        |
+| Code  | Meaning                                                         |
+| :---- | :-------------------------------------------------------------- |
+| `0`   | Success                                                         |
+| `1`   | General failure                                                 |
+| `2`   | Invalid arguments or configuration                              |
+| `3`   | Action required (for example, turn paused on `requires_action`) |
+| `4`   | Not found (`404`)                                               |
+| `5`   | Conflict (`409`, `412`)                                         |
+| `6`   | Authentication or permission denied (`401`, `403`)              |
+| `7`   | Transient failure (`429`, `502`, `503`, `504`, or network)      |
+| `130` | Ctrl-C                                                          |
+| `143` | `SIGTERM`                                                       |
+
+After exit code `7`, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
 
 API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.

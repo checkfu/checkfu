@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { DEFAULT_WORKSPACE_ID, MemoryId, MemoryStoreId } from "@checkfu/sdk/Schemas"
@@ -6,6 +7,7 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeVersionedMemoryStoreFromStub } from "../src/Memory/VersionedMemoryStore.ts"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
@@ -179,6 +181,326 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 		)
 	} finally {
 		await world.closeAll()
+	}
+})
+
+it("starts a history of its own for a memory created again at the path of a deleted one", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "Again",
+				})
+				const base = `/v1/memory_stores/${store.body.id}/memories`
+				const { id } = (yield* call<Memory>("POST", base, { path: "/a.md", content: "one" })).body
+				const memory = `${base}/${id}`
+				const versionIds = (query = "") =>
+					Effect.map(call<VersionPage>("GET", `${memory}/versions${query}`), ({ body }) =>
+						body.data.map((version) => version.id),
+					)
+				yield* call("POST", memory, { content: "two" })
+				const [second = "", first = ""] = yield* versionIds()
+
+				// A deletion that stopped before the memory was gone leaves the memory its versions.
+				const record = yield* (yield* TenantClient).getMemoryStoreById(store.body.id)
+				const repo = (yield* RepoClient).forLineage(record?.lineage_id ?? "")
+				yield* makeVersionedMemoryStoreFromStub(repo).deleteMemory({ path: "/a.md", author: "api" })
+				expect(yield* versionIds()).toEqual([second, first])
+				yield* call("POST", memory, { content: "two again" })
+				const [kept = "", ...before] = yield* versionIds()
+				expect(before).toEqual([second, first])
+				for (const version_id of [kept, second, first]) {
+					expect((yield* call("GET", `${memory}/versions/${version_id}`)).status).toBe(200)
+				}
+
+				yield* Effect.sleep("5 millis")
+				expect((yield* call("DELETE", memory)).status).toBe(200)
+				yield* call("POST", base, { path: "/b.md", content: "beside" })
+				const again = yield* call<Memory>("POST", base, { path: "/a.md", content: "three" })
+				expect(again.status).toBe(201)
+				const [third = "", ...older] = yield* versionIds()
+				expect(older).toEqual([])
+				expect((yield* call<Version>("GET", `${memory}/versions/${third}`)).body.content).toBe(
+					"three",
+				)
+				for (const version_id of [second, first]) {
+					expect((yield* call("GET", `${memory}/versions/${version_id}`)).status).toBe(404)
+					expect(
+						(yield* call("POST", `${memory}/redact`, { reason: "old", version_id })).status,
+					).toBe(200)
+					expect((yield* call("GET", `${memory}/versions/${version_id}`)).status).toBe(404)
+				}
+				expect(yield* versionIds()).toEqual([third])
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("three")
+				expect(yield* versionIds(`?page=${second}`)).toEqual([])
+
+				yield* call("POST", memory, { content: "four" })
+				const [fourth = ""] = yield* versionIds("?limit=1")
+				expect(yield* versionIds(`?limit=1&page=${fourth}`)).toEqual([third])
+				expect(yield* versionIds(`?page=${third}`)).toEqual([])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("keeps the versions of a memory whose deletion was refused", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const send = (handler: typeof fetch, method: string, path: string, body?: unknown) =>
+					sendRequest(handler, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+				const store = yield* json<{ readonly id: string }>(
+					yield* send(fetch, "POST", "/v1/memory_stores", { name: "Refused" }),
+				)
+				const base = `/v1/memory_stores/${store.id}/memories`
+				const { id, content_sha256 } = yield* json<Memory & { readonly content_sha256: string }>(
+					yield* send(fetch, "POST", base, { path: "/a.md", content: "one" }),
+				)
+				const memory = `${base}/${id}`
+				const versionIds = Effect.gen(function* () {
+					const page = yield* json<VersionPage>(yield* send(fetch, "GET", `${memory}/versions`))
+					return page.data.map((version) => version.id)
+				})
+				const [first = ""] = yield* versionIds
+
+				const tenants = yield* TenantClient
+				const raced = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (workspace) => {
+							const tenant = tenants.forTenant(workspace)
+							return {
+								...tenant,
+								deleteMemoryV2: (input) =>
+									Effect.andThen(
+										Effect.orDie(send(fetch, "POST", memory, { content: "two" })),
+										tenant.deleteMemoryV2(input),
+									),
+							}
+						},
+					}),
+				)
+				const refused = yield* send(
+					raced.fetch,
+					"DELETE",
+					`${memory}?expected_content_sha256=${content_sha256}`,
+				)
+				expect(refused.status).toBe(409)
+				const [second = "", ...older] = yield* versionIds
+				expect(older).toEqual([first])
+				for (const version of [second, first]) {
+					expect((yield* send(fetch, "GET", `${memory}/versions/${version}`)).status).toBe(200)
+				}
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it.each(["refused", "accepted"])(
+	"keeps the version that is there when a save beside it is %s, and redacts that one",
+	async (beside) => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) => Effect.promise(() => response.json() as Promise<A>),
+						)
+					const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+						name: "Beside",
+					})
+					const base = `/v1/memory_stores/${store.id}/memories`
+					const gone = yield* call<Memory>("POST", base, { path: "/a.md", content: "gone" })
+					yield* call("DELETE", `${base}/${gone.id}`)
+					yield* Effect.sleep("5 millis")
+
+					const tenants = yield* TenantClient
+					/** Saves the version, then runs `first` before it writes the memory. */
+					const save = (content: string, first: Effect.Effect<unknown>) =>
+						Effect.flatMap(MemoryAccess, (memories) =>
+							memories.write({
+								storeId: MemoryStoreId.make(store.id),
+								memoryId: MemoryId.make(gone.id),
+								path: "/a.md",
+								content,
+								content_sha256: content.padEnd(64, "0"),
+								content_size_bytes: content.length,
+								precondition: { type: beside === "refused" ? "absent" : "none" },
+								sessionId: null,
+							}),
+						).pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspace) => {
+									const tenant = tenants.forTenant(workspace)
+									return {
+										...tenant,
+										writeMemoryV2: (input) => Effect.andThen(first, tenant.writeMemoryV2(input)),
+									}
+								},
+							}),
+						)
+					const context = yield* Effect.context<Effect.Services<ReturnType<typeof save>>>()
+					const saved = yield* Deferred.make<void>()
+					const written = yield* Deferred.make<void>()
+					const other = yield* Deferred.make<boolean>()
+					const saveBeside = Effect.exit(
+						save(
+							"beside",
+							beside === "refused"
+								? Effect.andThen(Deferred.succeed(saved, undefined), Deferred.await(written))
+								: Effect.void,
+						),
+					).pipe(
+						Effect.flatMap((exit) => Deferred.succeed(other, Exit.isSuccess(exit))),
+						Effect.provideContext(context),
+					)
+					yield* save(
+						"there",
+						Effect.andThen(
+							Effect.forkDetach(saveBeside),
+							beside === "refused" ? Deferred.await(saved) : Deferred.await(other),
+						),
+					)
+					yield* Deferred.succeed(written, undefined)
+					expect(yield* Deferred.await(other)).toBe(beside === "accepted")
+
+					const memory = `${base}/${gone.id}`
+					expect((yield* call<Memory>("GET", memory)).content).toBe("there")
+					const { data } = yield* call<VersionPage>("GET", `${memory}/versions`)
+					const contents = yield* Effect.forEach(data, ({ id }) =>
+						Effect.map(call<Version>("GET", `${memory}/versions/${id}`), ({ content }) => content),
+					)
+					expect(contents).toEqual(["beside", "there"])
+
+					const redacted = yield* call<Version>("POST", `${memory}/redact`, { reason: "private" })
+					expect(redacted).toMatchObject({ id: data[1]?.id, redacted: true, content: null })
+					expect((yield* call<Memory>("GET", memory)).content).not.toBe("there")
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it("finds a version by its time, and an unknown one without reading the history", async () => {
+	let time = 0
+	const repos = makeRepoClientMemory(() => time)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				let pages = 0
+				let questions = 0
+				const repo = repos.service.forLineage("mem_times")
+				const store = makeVersionedMemoryStoreFromStub(
+					{
+						...repo,
+						listCommitHistory: (...args) =>
+							Effect.suspend(() => {
+								pages += 1
+								return repo.listCommitHistory(...args)
+							}),
+						placeInMemoryHistory: (...args) =>
+							Effect.suspend(() => {
+								questions += 1
+								return repo.placeInMemoryHistory(...args)
+							}),
+					},
+					{ tenantId: "t", lineageId: "mem_times" },
+				)
+				const path = "/a.md"
+				const save = (at: number, content: string, to = path) => {
+					time = at
+					return Effect.map(
+						store.writeMemory({ path: to, content, author: "api" }),
+						({ commitId }) => commitId,
+					)
+				}
+				const old = yield* save(100, "old")
+				time = 200
+				const deletion = (yield* store.deleteMemory({ path, author: "api" })).commitId
+				// The memory is written a moment after its first version, with other commits in between.
+				const since = 310
+				const first = yield* save(300, "first")
+				const beside = yield* save(302, "beside", "/b.md")
+				const second = yield* save(304, "second")
+				time = 306
+				const late = (yield* store.deleteMemory({ path, author: "api" })).commitId
+				const later = yield* save(400, "later")
+				time = 500
+				yield* store.deleteMemory({ path, author: "api" })
+
+				const list = (limit: number, before?: string) =>
+					Effect.map(store.listVersionsOf(path, since, limit, before), ({ versions, next }) => ({
+						ids: versions.map(({ commitId }) => commitId),
+						next,
+					}))
+				expect(yield* list(10)).toEqual({ ids: [later, second, first], next: null })
+				expect(yield* list(1)).toEqual({ ids: [later], next: later })
+				expect(yield* list(1, later)).toEqual({ ids: [second], next: second })
+				expect(yield* list(1, late)).toEqual({ ids: [second], next: second })
+				expect(yield* list(1, second)).toEqual({ ids: [first], next: null })
+				expect(yield* list(1, beside)).toEqual({ ids: [first], next: null })
+				expect(yield* list(1, first)).toEqual({ ids: [], next: null })
+				expect(yield* list(1, deletion)).toEqual({ ids: [], next: null })
+				expect(yield* list(1, old)).toEqual({ ids: [], next: null })
+
+				pages = 0
+				questions = 0
+				expect((yield* store.readVersionOf(later, path, since))?.content).toBe("later")
+				expect(yield* store.readVersionOf("0".repeat(64), path, since)).toBeNull()
+				expect(yield* store.readVersionOf(deletion, path, since)).toBeNull()
+				expect(yield* store.readVersionOf(beside, path, since)).toBeNull()
+				expect(questions).toBe(0)
+				expect((yield* store.readVersionOf(second, path, since))?.content).toBe("second")
+				expect((yield* store.readVersionOf(first, path, since))?.content).toBe("first")
+				expect(yield* store.readVersionOf(old, path, since)).toBeNull()
+				expect(questions).toBe(3)
+				expect(pages).toBe(0)
+				expect((yield* store.readVersionOf(old, path))?.content).toBe("old")
+			}),
+		)
+	} finally {
+		repos.close()
 	}
 })
 

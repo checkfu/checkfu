@@ -22,7 +22,6 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
 import { MAX_OLDER_COPIES, mergeArtifactChanges } from "./Artifacts/ArtifactMerge.ts"
-import { ArtifactStore } from "./Artifacts/ArtifactStore.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
 import {
@@ -130,10 +129,9 @@ const explained = <A, E, R>(what: string, sessionId: string, effect: Effect.Effe
 export const SessionArtifactSaves = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
-	const store = yield* ArtifactStore
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
-	const { build, loadFiles, copyIn, stage } = yield* artifactWrites
+	const { build, loadFiles, copyIn, stage, releaseUnfinished } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
 	const publishEvent = yield* makeResourceEvents
@@ -650,17 +648,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							}
 							reservation = reserved.reservation
 						}
-						const releaseReservation = Effect.gen(function* () {
-							const expired = yield* tenant
-								.expireArtifactReservationV2(id, reservation)
-								.pipe(Effect.catchDefect(() => Effect.succeed(false)))
-							if (expired) {
-								yield* store.release(id, reservation).pipe(
-									Effect.ignore,
-									Effect.catchDefect(() => Effect.void),
-								)
-							}
-						})
+						const releaseReservation = releaseUnfinished(tenant, id, reservation)
 						const ended = yield* Effect.gen(function* () {
 							yield* stage(id, null, reservation)
 							yield* copyIn(id, resolved, reservation)

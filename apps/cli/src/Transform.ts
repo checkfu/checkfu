@@ -223,6 +223,9 @@ export const formatOutput = (value: unknown, options: FormatOptions): string => 
 	if (options.rawOutput && typeof transformed === "string") {
 		return options.isTerminal ? escapeTerminalControlCharacters(transformed) : transformed
 	}
+	if (options.rawOutput && (transformed === undefined || transformed === null)) {
+		return ""
+	}
 
 	if (effectiveFormat === "raw") {
 		if (typeof transformed === "string") {

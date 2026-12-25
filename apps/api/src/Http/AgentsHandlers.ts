@@ -6,7 +6,6 @@ import {
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
 	NO_AGENT_SUBAGENTS,
-	decodeAgentGitIdentity,
 	decodeAgentSkills,
 	encodeAgentMemoryStores,
 	decodeAgentSubagents,
@@ -65,6 +64,7 @@ import {
 	agentMemoryStoresField,
 	decodeHandoffTools,
 	encodeHandoffTools,
+	gitIdentityField,
 	handoffToolsField,
 	maxToolCallsField,
 	modelFallbacksField,
@@ -239,11 +239,6 @@ const agentListingRow = (
 	session_status_seq: null,
 	session_requires_action: null,
 })
-
-const gitIdentityField = (text: string) => {
-	const identity = decodeAgentGitIdentity(text)
-	return identity === undefined ? {} : { git_identity: identity }
-}
 
 /** An update less where it goes: the fields to change, and the version it expects. */
 type AgentUpdate = Omit<UpdateAgentBody, "target">

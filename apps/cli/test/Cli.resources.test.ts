@@ -490,7 +490,16 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(rootHelp.stdout).toContain("environments")
 					expect(rootHelp.stdout).toContain("sessions")
 					expect(rootHelp.stdout).toContain("sessions:events")
-					expect(rootHelp.stdout).toContain("Exit codes")
+					expect(rootHelp.stdout).toMatch(/START HERE:\n +login .*RESOURCES:\n.*EXIT CODES\n/su)
+					expect(rootHelp.stdout).not.toContain("Secrets are never written")
+					expect(rootHelp.stdout.split("powershell")).toHaveLength(2)
+					const agentsHelp = (yield* cli.run(["agents", "--help"], { env: {} })).stdout
+					expect(agentsHelp).toMatch(
+						/ message +Send one message to an agent and return its answer\n/u,
+					)
+					expect(agentsHelp).not.toMatch(/accepts flags|--completions/u)
+					const messageHelp = yield* cli.run(["agents", "message", "--help"], { env: {} })
+					expect(messageHelp.stdout).toContain("A repeat with the same Idempotency-Key")
 					expect(rootHelp.stdout).toContain(`${NOT_FOUND_EXIT_CODE}  Resource not found`)
 					expect(rootHelp.stdout).toContain("130  Interrupted")
 					expect(rootHelp.stdout.toLowerCase()).not.toContain("beta")
@@ -836,6 +845,15 @@ describe("CLI help, errors, and resource commands", () => {
 					const missing = yield* cli.run(["agents", "list", "--transform", "data.0.missing"])
 					expect(missing.exitCode).toBe(0)
 					expect(missing.stdout.trim()).toBe("null")
+					const missingRaw = yield* cli.run([
+						"agents",
+						"list",
+						"--transform",
+						"data.0.missing",
+						"-r",
+					])
+					expect(missingRaw.exitCode).toBe(0)
+					expect(missingRaw.stdout.trim()).toBe("")
 					for (const [expression, part] of [
 						["data.#(name==x).id", "#(name==x)"],
 						["data.@reverse", "@reverse"],
@@ -1994,6 +2012,39 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(badItem.stdout).toBe("")
 					expect(badItem.stderr).toContain("Invalid artifacts create payload")
 					expect(requests).toBe(0)
+				}),
+			),
+		)
+	})
+
+	it("says how to write a flag that takes a list when it gets one entry", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const create = (flag: string, value: string) =>
+						cli.run(["sessions", "create", "--agent", "agnt_1", flag, value])
+					for (const [value, list] of [
+						["vlt_1", '["vlt_1"]'],
+						["vlt_1, vlt_2", '["vlt_1","vlt_2"]'],
+					] as const) {
+						const bare = yield* create("--vault-ids", value)
+						expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(bare.stderr).toContain(
+							`--vault-ids takes a list. Write it as --vault-ids '${list}'.`,
+						)
+						expect((yield* create("--vault-ids", list)).stderr).not.toContain("takes a list")
+					}
+					const object = yield* create(
+						"--mcp-server-credentials",
+						'{"mcp_server_name":"docs","credential_id":"cred_1"}',
+					)
+					expect(object.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(object.stderr).toContain(
+						"--mcp-server-credentials takes a list. Put the value in square brackets: [ ... ].",
+					)
+					const other = yield* create("--metadata", "docs")
+					expect(other.stderr).toContain("Expected object\n  at metadata")
 				}),
 			),
 		)

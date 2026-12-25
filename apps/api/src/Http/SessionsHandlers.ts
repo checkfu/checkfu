@@ -1,3 +1,4 @@
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	sessionModelSpendLimitOf,
@@ -81,7 +82,7 @@ import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { mintSessionToken } from "../Session/SessionToken.ts"
 import { TokenSigning } from "../Session/TokenSigning.ts"
-import type { CustomToolResultSource } from "../Session/SessionDoDef.ts"
+import type { MessageRefusal, CustomToolResultSource } from "../Session/SessionDoDef.ts"
 import type { SessionTokenScope } from "../Session/SessionToken.ts"
 import {
 	MAX_EVAL_SET_BYTES,
@@ -301,6 +302,15 @@ import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
 } from "../Tenant/TenantResourceHelpers.ts"
+
+/**
+ * The first program a command runs, or null when a quoted or computed word comes before it: a guess
+ * there could name a part of an argument or of an environment value, which can be secret.
+ */
+const programOf = (command: string) =>
+	/^\s*(?:[A-Za-z_]\w*=[^\s'"`\\$;|&()<>]*\s+)*([\w./+@-]{1,256})(?=[\s;|&]|$)/u.exec(
+		command,
+	)?.[1] ?? null
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
 const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
@@ -1674,6 +1684,29 @@ const sessionHandoffTools = (
 
 const isGoing = (run: SessionRunRecord) => run.status === "queued" || run.status === "running"
 
+/** Answers a message that its session did not take. */
+const rejectRefusedMessage = Effect.fnUntraced(function* (
+	runner: SessionRunner["Service"],
+	sessionId: SessionId,
+	workspaceId: WorkspaceId,
+	refusal: MessageRefusal,
+) {
+	switch (refusal.status) {
+		case "not_found":
+			return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
+		case "terminated":
+			return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
+		case "workspace_paused":
+			return yield* rejectWorkspacePaused(workspaceId)
+		case "queue_full":
+			return refusal.awaiting_action === true
+				? yield* reject(409, `Session ${sessionId} is awaiting an action.`, {
+						code: ERROR_CODES.sessionAwaitingAction,
+					})
+				: yield* rejectQueueFull(sessionId, refusal.queue_length)
+	}
+})
+
 /** Sends a prompt to a session and reads its run, held until the run settles when a wait is given. */
 export const runSessionPrompt = Effect.fnUntraced(function* (
 	runner: SessionRunner["Service"],
@@ -1715,25 +1748,11 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 			? {}
 			: { run_spend_limit_micro_usd: input.runSpendLimitMicroUsd }),
 	})
-	if (sent.status === "not_found") {
-		return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
-	}
-	if (sent.status === "terminated") {
-		return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
-	}
-	if (sent.status === "workspace_paused") {
-		return yield* rejectWorkspacePaused(workspaceId)
-	}
 	if (sent.status === "concurrency_limited") {
 		return yield* rejectConcurrencyLimited(workspaceId, sent.limit)
 	}
-	if (sent.status === "queue_full") {
-		if (sent.awaiting_action === true) {
-			return yield* reject(409, `Session ${sessionId} is awaiting an action.`, {
-				code: ERROR_CODES.sessionAwaitingAction,
-			})
-		}
-		return yield* rejectQueueFull(sessionId, sent.queue_length)
+	if (sent.status !== "ok") {
+		return yield* rejectRefusedMessage(runner, sessionId, workspaceId, sent)
 	}
 	// The run is read through the message, which moves to a later turn when the one it joined ends unread.
 	const stub = sessions.forSession(sessionId)
@@ -2128,6 +2147,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (admission === "unavailable" || admission === "unpriced") {
 					return yield* reject(503, "The session's budgets could not be read. Try again.")
 				}
+				return session
 			})
 
 		const existingWithDetails = (id: SessionId) =>
@@ -2886,6 +2906,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								resent.concurrency_limited.limit,
 							)
 						}
+						if (resent.refused !== undefined) {
+							return yield* rejectRefusedMessage(runner, id, workspaceId, resent.refused)
+						}
 					})
 					if (existingSnap !== null && idempotencyKey === undefined) {
 						if (existingSnap.turn === 0 && existingSnap.status === "idle") {
@@ -3119,6 +3142,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					if (sent.concurrency_limited !== undefined) {
 						return yield* rejectFirstTurnLimited(workspaceId, id, sent.concurrency_limited.limit)
+					}
+					if (sent.refused !== undefined) {
+						return yield* rejectRefusedMessage(runner, id, workspaceId, sent.refused)
 					}
 				}
 
@@ -5840,16 +5866,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("startProcess", ({ params, payload }) =>
 				Effect.gen(function* () {
-					yield* requireMachineBudget(params.session_id)
+					const session = yield* requireMachineBudget(params.session_id)
 					const answer = yield* processOf(params.session_id, {
 						type: "start",
 						command: payload.command,
 						...(payload.cwd === undefined ? {} : { cwd: payload.cwd }),
 						maxSeconds: payload.max_seconds ?? DEFAULT_PROCESS_SECONDS,
 					})
-					return answer.type === "started"
-						? { type: "session_process_started" as const, id: answer.id }
-						: yield* reject(500, "The process could not be started.")
+					if (answer.type !== "started") {
+						return yield* reject(500, "The process could not be started.")
+					}
+					yield* appendWorkspaceAudit({
+						workspace_id: session.workspace_id,
+						action: "session.process_started",
+						resource_id: session.id,
+						detail: { process_id: answer.id, program: programOf(payload.command) },
+					})
+					return { type: "session_process_started" as const, id: answer.id }
 				}).pipe(handled),
 			)
 			.handle("readProcessOutput", ({ params, query }) =>

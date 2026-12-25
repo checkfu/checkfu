@@ -91,6 +91,7 @@ const liveAutomations = (
 						"archive",
 						"changeDraft",
 						"dispatchPlatform",
+						"forgetRunInput",
 						"getRecord",
 						"pauseAfterRun",
 						"publishRevision",
@@ -149,7 +150,11 @@ const liveAutomations = (
 									}),
 								)
 							: object.patchDetails(patch),
-					...lacking(["endRun", "settled", "eraseWithBranches", "announced"], refused),
+					...lacking(["getRecord"]),
+					...lacking(
+						["endRun", "settled", "eraseWithBranches", "eraseContents", "announced"],
+						refused,
+					),
 				}
 	}
 	const objects = Layer.mergeAll(

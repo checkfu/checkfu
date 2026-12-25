@@ -59,6 +59,23 @@ flowchart TB
 | Vault credentials, OAuth grants, caller signing keys | `Connection` Durable Objects, one per Vault (`SessionHostWorker`)                          |
 | Operational counters and turn latency                | `Metrics` Workers Analytics Engine dataset (`checkfu_<stage>_metrics`)                     |
 
+### Objects in the bucket
+
+A stage has one R2 bucket, `ArtifactBucket`. Each key starts with the kind of data it holds. `<scope>` is the stage's jurisdiction, or `default` when none is set.
+
+| Key starts with                                           | What it holds                                              | Deleted                                                                                                    |
+| :-------------------------------------------------------- | :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `blobs/<workspace>/<lineage>/`                            | File contents of Session workspaces and Memory Stores      | When no Session, fork or memory version uses them any more                                                 |
+| `session-spillover/<workspace>/<session>/`                | Events and steps too large for SQLite, and archived events | With the Session                                                                                           |
+| `dep-cache/<workspace>/sessions/`                         | One dependency archive per Session                         | With the Session                                                                                           |
+| `files/<scope>/<file>/`                                   | Files                                                      | With the File, or when it expires                                                                          |
+| `artifacts/<scope>/<artifact>/`                           | Contents and file lists of Artifact versions               | With the Artifact                                                                                          |
+| `workflow-output/<scope>/<workspace>/<automation>/<run>/` | Step outputs of Automation runs                            | With `DELETE /v1/automation_runs/{automation_run_id}/delivery`, or with the workspace                      |
+| `env-layers/<environment>/`                               | Installed packages and setup results of an Environment     | With the workspace, or 30 days after they were written; the next Session that needs them builds them again |
+| `prices/refreshed.json`                                   | The daily model price list, when price refresh is on       | Replaced by each refresh                                                                                   |
+
+Deleting a workspace deletes its Sessions, Files, Artifacts, Automations, Memory Stores and Environments, and their objects in the bucket with them. A layer that a rebuild stores during the deletion stays until it expires. Checkfu can also save a container snapshot of a machine with an Environment's setup. Cloudflare keeps it outside the bucket, and deleting the workspace does not delete it.
+
 ## During a deploy
 
 A deploy reaches the Workers at once, but each Durable Object moves to the new code on its own. A busy `TenantDO` or `RepoLineageDO` keeps the previous code for up to 5 minutes; the Durable Objects of `ApiWorker` and `SessionHostWorker` keep it for up to 24 hours, so a running turn can finish. A request in that window that needs a method only the new code has gets `503` with `x-should-retry: true` and `Retry-After: 10`; the SDKs retry it for reads and for writes that are safe to repeat or carry an idempotency key ([retries](/reference/typescript-sdk#retries)). Stored data stays readable by the release before, so going back to it is safe.

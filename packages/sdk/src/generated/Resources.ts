@@ -3786,7 +3786,7 @@ export class EffectArtifactsResource {
 		this.versions = new EffectArtifactsVersionsResource(runtime)
 	}
 
-	/** Create an artifact from a set of files (version 1). An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		params: RequestBody<"artifacts", "create">,
 		options: WithResponseRequestOptions,
@@ -4355,7 +4355,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries. */
+	/** Remove the trigger body, step outputs of any size, result, batch items, answers to waits, and error messages of a finished run and its inline branches. The run history keeps each step's exit, times, output size, checksum, tokens, cost, and error type. The run can no longer be replayed, resumed, or used for calibration. Reruns, resumed runs, and child runs keep what was copied into them, and each has its own delete. A child run answers 409 until the run that started it has finished. Repeat an interrupted delete to finish it. */
 	deleteDelivery(
 		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
 		options: WithResponseRequestOptions<never>,
@@ -4490,7 +4490,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
+	/** List runs across automations, newest first by default, each with the error that made it fail. A run that only opens a session stays started when its turn fails, so find failed runs with outcome=failed, and read why at GET /v1/sessions/{session_id}/runs. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -4552,7 +4552,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
+	/** Auto-paginate pages for List runs across automations, newest first by default, each with the error that made it fail. A run that only opens a session stays started when its turn fails, so find failed runs with outcome=failed, and read why at GET /v1/sessions/{session_id}/runs. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -4567,7 +4567,7 @@ export class EffectAutomationRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
+	/** Auto-paginate items for List runs across automations, newest first by default, each with the error that made it fail. A run that only opens a session stays started when its turn fails, so find failed runs with outcome=failed, and read why at GET /v1/sessions/{session_id}/runs. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -5198,7 +5198,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
+	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: WithResponseRequestOptions,
@@ -7799,7 +7799,7 @@ export class EffectFilesResource {
 		)
 	}
 
-	/** Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed. */
+	/** Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed. Parts are raw bytes and cannot be sent over MCP: there, create an artifact with the text of the file. */
 	createUpload(
 		params: RequestBody<"files", "createUpload">,
 		options: WithResponseRequestOptions<never>,
@@ -14622,7 +14622,7 @@ export class EffectVaultsConnectSessionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
+	/** Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
 	create(
 		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
 		params: RequestBody<"vaults", "createConnectSession"> | undefined,
@@ -15111,7 +15111,7 @@ export class EffectVaultsResource {
 		)
 	}
 
-	/** Create a vault to hold credentials for agents to use */
+	/** Create a vault to hold credentials for agents to use. A new vault is empty: create a connect session for a person to add a credential, then name the vault in vault_ids on a session or automation. */
 	create(
 		params: RequestBody<"vaults", "create">,
 		options: WithResponseRequestOptions,

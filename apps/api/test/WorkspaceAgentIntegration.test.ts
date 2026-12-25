@@ -13,6 +13,7 @@ import { MAX_CACHED_BLOB_BYTES, makeRepoStore } from "../src/Repo/RepoStore.ts"
 import { makeWorkspaceAgentClient } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import { resolveWorkspaceStorageScope } from "../src/Workspace/SessionWorkspace.do.ts"
+import { sessionDepCacheArchiveKey } from "../src/Session/SessionDepCache.ts"
 import {
 	MAX_BLOBS_CHECK_BODY_BYTES,
 	MAX_BLOBS_CHECK_COUNT,
@@ -21,7 +22,6 @@ import {
 	MAX_REPO_BLOB_UPLOAD_BYTES,
 	makeRepoStoragePortFromStore,
 	makeWorkspaceStorageProxy,
-	sessionDepCacheKey,
 } from "../src/Workspace/WorkspaceStorageProxy.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { memoryArchives } from "./helpers/MemoryArchives.ts"
@@ -251,7 +251,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			const savedDep = await agent.saveDepCache()
 			expect(savedDep.saved).toBe(true)
 			expect(
-				depCacheObjects.get(sessionDepCacheKey("ten_e2e", "sess_e2e"))?.byteLength,
+				depCacheObjects.get(sessionDepCacheArchiveKey("ten_e2e", "sess_e2e"))?.byteLength,
 			).toBeGreaterThan(largeDependency.byteLength)
 
 			// 5. Wipe workspace completely (simulate cold container restart) and restore both repo + dep cache

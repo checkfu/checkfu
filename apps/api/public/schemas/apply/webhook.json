@@ -62,6 +62,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",

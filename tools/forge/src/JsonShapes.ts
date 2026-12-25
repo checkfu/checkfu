@@ -10,6 +10,8 @@ const membersOf = (type: Type): ReadonlyArray<Type> => {
 	return resolved.kind === "union" ? resolved.members.flatMap(membersOf) : [resolved]
 }
 
+const isNull = (type: Type) => type.kind === "scalar" && type.scalar === "null"
+
 /** The one text a field can hold, such as the `type` that tells the shapes of a union apart. */
 const tagOf = (field: Field): string | undefined => {
 	const type = resolve(field.type)
@@ -50,9 +52,7 @@ export const readBounds = (openApiJson: string): Bounds => {
 }
 
 const exampleOf = (type: Type, name: string, bounds: Bounds): Json => {
-	const [first = type] = membersOf(type).filter(
-		(member) => !(member.kind === "scalar" && member.scalar === "null"),
-	)
+	const [first = type] = membersOf(type).filter((member) => !isNull(member))
 	switch (first.kind) {
 		case "enum":
 			return first.values[0] ?? null
@@ -124,14 +124,16 @@ const tagsOf = (shapes: ReadonlyArray<Shape>): ReadonlyArray<string> => [
 ]
 
 /**
- * Says in a flag's help how to write a JSON value whose objects carry a fixed `type` or like field: one example
- * for each shape, with the fields it must have, or only the types when the examples would fill the screen.
+ * Says in a flag's help how to write a list, or a JSON value whose objects carry a fixed `type` or like field: one
+ * example for each shape, with the fields it must have, or only the types when the examples would fill the screen.
  */
-export const shapesHelp = (type: Type, bounds: Bounds): string | undefined => {
+export const shapesHelp = (type: Type, name: string, bounds: Bounds): string | undefined => {
 	const shapes = shapesOf(type, bounds)
 	const tags = tagsOf(shapes)
 	if (tags.length === 0) {
-		return undefined
+		return membersOf(type).every((member) => member.kind === "array" || isNull(member))
+			? `A list, for example ${JSON.stringify(exampleOf(type, name, bounds))}`
+			: undefined
 	}
 	const examples = shapesText(shapes)
 	return examples === undefined

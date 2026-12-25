@@ -10,10 +10,14 @@ const elementFrom = (node: Node | null, step: "nextSibling" | "previousSibling")
 	return next
 }
 
+/** Its last row, so that Tab goes on from the end of a list and not from its start. */
+const endOf = (element: HTMLElement | null) =>
+	[...(element?.querySelectorAll<HTMLElement>("tr, li") ?? [])].at(-1) ?? element
+
 /** The element that stood next to what a mutation removed, else the one that held it. */
 const besides = (record: MutationRecord): HTMLElement | null =>
 	elementFrom(record.nextSibling, "nextSibling") ??
-	elementFrom(record.previousSibling, "previousSibling") ??
+	endOf(elementFrom(record.previousSibling, "previousSibling")) ??
 	(isElement(record.target) ? record.target : null)
 
 const takesFocus = (element: HTMLElement): boolean => {
@@ -90,7 +94,9 @@ export const keepFocus = (main: HTMLElement) => {
 				}
 			}
 		}
-		if (!waiting && document.activeElement === document.body) {
+		// A button that is off keeps its claim: the wait starts once it is on again, with what came of it.
+		const off = held.isConnected && held.closest(":disabled") !== null
+		if (!off && !waiting && document.activeElement === document.body) {
 			waiting = true
 			// A page that places the focus itself does so within one frame.
 			view?.requestAnimationFrame(() => {

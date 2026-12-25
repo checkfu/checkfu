@@ -132,7 +132,7 @@ const confined = ({
 	}
 }
 
-export default defineConfig({
+export default defineConfig<OxlintConfig>({
 	...cloudflare,
 	extends: [effectStrict],
 	ignorePatterns: [

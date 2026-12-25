@@ -13,7 +13,6 @@ import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
 import { tenantCallsWithoutAlarms } from "./TenantCalls.ts"
 import type {
-	TenantAgentRecord,
 	TenantArtifactRecord,
 	TenantCredentialRecord,
 	TenantEnvironmentRecord,
@@ -95,7 +94,6 @@ export interface TenantClientService {
 		vaultId: string,
 		credentialId: string,
 	) => Effect.Effect<TenantCredentialRecord | null>
-	readonly resolveMcpEventSubscriptionWorkspace: (subscriptionId: string) => Effect.Effect<string>
 	readonly getMcpEventSubscriptionById: (
 		subscriptionId: string,
 	) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
@@ -109,20 +107,16 @@ export interface TenantClientService {
 		readonly event_id: string
 		readonly delivery_digest: string
 	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
-	readonly resolveFileWorkspace: (fileId: string) => Effect.Effect<string>
 	readonly getFileById: (fileId: string) => Effect.Effect<TenantFileRecord | null>
 	readonly resolveEnvironmentWorkspace: (environmentId: string) => Effect.Effect<string>
 	readonly getEnvironmentById: (
 		environmentId: string,
 	) => Effect.Effect<TenantEnvironmentRecord | null>
 	readonly resolveAgentWorkspace: (agentId: string) => Effect.Effect<string>
-	readonly getAgentById: (agentId: string) => Effect.Effect<TenantAgentRecord | null>
 	readonly resolveArtifactWorkspace: (artifactId: string) => Effect.Effect<string>
 	readonly getArtifactById: (artifactId: string) => Effect.Effect<TenantArtifactRecord | null>
-	readonly resolveMemoryStoreWorkspace: (storeId: string) => Effect.Effect<string>
 	readonly getMemoryStoreById: (storeId: string) => Effect.Effect<TenantMemoryStoreRecord | null>
 	readonly resolveSessionWorkspace: (sessionId: string) => Effect.Effect<string>
-	readonly resolveAutomationWorkspace: (automationId: string) => Effect.Effect<string>
 	/**
 	 * Whether the workspace starts no new work: the operator paused it or it is being deleted. Every
 	 * start of a turn, run, or machine asks this first. A failed read fails the caller, so nothing
@@ -185,11 +179,6 @@ const makeClientService = (
 		Effect.map(directory.lookupSessionDirectory(sessionId), (row) =>
 			row === null ? DEFAULT_WORKSPACE_ID : row.workspace_id,
 		)
-	const resolveAutomationWorkspace = (automationId: string): Effect.Effect<string> =>
-		Effect.map(
-			directory.lookupAutomationWorkspace(automationId),
-			(ws) => ws ?? DEFAULT_WORKSPACE_ID,
-		)
 	return {
 		forTenant,
 		directory,
@@ -219,7 +208,6 @@ const makeClientService = (
 			Effect.flatMap(resolveVaultWorkspace(vaultId), (workspaceId) =>
 				forTenant(workspaceId).getCredential(credentialId),
 			),
-		resolveMcpEventSubscriptionWorkspace,
 		getMcpEventSubscriptionById: (subscriptionId) =>
 			Effect.flatMap(resolveMcpEventSubscriptionWorkspace(subscriptionId), (workspaceId) =>
 				forTenant(workspaceId).getMcpEventSubscription(subscriptionId),
@@ -228,7 +216,6 @@ const makeClientService = (
 			Effect.flatMap(resolveMcpEventSubscriptionWorkspace(input.subscription_id), (workspaceId) =>
 				forTenant(workspaceId).authorizeMcpEventDelivery(input),
 			),
-		resolveFileWorkspace,
 		getFileById: (fileId) =>
 			Effect.flatMap(resolveFileWorkspace(fileId), (workspaceId) =>
 				forTenant(workspaceId).getFile(fileId),
@@ -239,22 +226,16 @@ const makeClientService = (
 				forTenant(workspaceId).getEnvironmentV2(environmentId),
 			),
 		resolveAgentWorkspace,
-		getAgentById: (agentId) =>
-			Effect.flatMap(resolveAgentWorkspace(agentId), (workspaceId) =>
-				forTenant(workspaceId).getAgentV2(agentId),
-			),
 		resolveArtifactWorkspace,
 		getArtifactById: (artifactId) =>
 			Effect.flatMap(resolveArtifactWorkspace(artifactId), (workspaceId) =>
 				forTenant(workspaceId).getArtifactV2(artifactId),
 			),
-		resolveMemoryStoreWorkspace,
 		getMemoryStoreById: (storeId) =>
 			Effect.flatMap(resolveMemoryStoreWorkspace(storeId), (workspaceId) =>
 				forTenant(workspaceId).getMemoryStoreV2(storeId),
 			),
 		resolveSessionWorkspace,
-		resolveAutomationWorkspace,
 	}
 }
 

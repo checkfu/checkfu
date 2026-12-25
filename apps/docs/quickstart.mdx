@@ -3,21 +3,26 @@ title: "Quickstart"
 description: "Deploy Checkfu to your Cloudflare account, create an Agent, and run your first Session."
 ---
 
-You need macOS or Linux (arm64 or x64), Node.js 22 or later, a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
+You need macOS or Linux (arm64 or x64), Node.js 22 or later, a Cloudflare Workers Paid account with R2 enabled, and an API key from Anthropic, OpenAI, or OpenRouter. If your Cloudflare account is new, [prepare it](/self-hosting/deploy#prepare-the-cloudflare-account) first.
+
+Export the provider key as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`, then deploy from the same shell:
 
 ```sh
+export ANTHROPIC_API_KEY='sk-ant-...'
 npm install -g checkfu
 checkfu deploy
 checkfu run "Reply with just the word hello."
 ```
 
-`checkfu deploy` signs you in to Cloudflare, prints the API, MCP, and Dashboard URLs, and saves the API URL and generated key in your local `config.json`.
+On its first run, `checkfu deploy` asks you to sign in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** in the browser before you approve. It then shows its plan and asks `Deploy Checkfu to "live"?`, where `live` is the name of your first [stage](/self-hosting/deploy#stages-and-safeguards). Answer `y`: Enter alone means no.
 
-Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
+When it finishes, it prints the API, MCP, and Dashboard URLs. It also prints the path of the file that holds your connection, by default `~/.config/checkfu/config.json`. In that file, `url` is the API URL and `api_key` is the generated root key. The other `checkfu` commands read it by themselves. To sign in to the [Dashboard](/dashboard), paste the `api_key` value.
 
-If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-6.2-sol "Reply with just the word hello."` with an OpenAI key.
+Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` takes the first model that `checkfu models list` prints and creates an Agent named `default` with it. To choose the model yourself, pass `--model`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
-See [Deploy](/self-hosting/deploy) for upgrades. You can also [start the dev stack](https://github.com/checkfu/checkfu#development) without Cloudflare, run `checkfu --base-url http://127.0.0.1:1337 login`, and try the same prompt.
+If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`, or add the key under **Models** in the Dashboard. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-6.2-sol "Reply with just the word hello."` with an OpenAI key.
+
+See [Deploy](/self-hosting/deploy) for upgrades. You can also [start the dev stack](https://github.com/checkfu/checkfu#development) without Cloudflare. It needs a source checkout, Bun, and a running Docker. Then run `checkfu --base-url http://127.0.0.1:1337 login`, enter the `CHECKFU_API_KEY` you set in `.env`, and try the same prompt.
 
 ## Choose your own Agent and Session
 
@@ -44,17 +49,18 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
     checkfu sessions connect "$SESSION_ID"
     ```
 
-    Ask the agent to write a file in `/workspace` and read it back. Disconnect and run `checkfu sessions connect "$SESSION_ID"` later to pick up where you left off, or watch it live in the [Dashboard](/dashboard).
+    Ask the agent to write a file in `/workspace` and read it back. Type `/exit` to disconnect, and run `checkfu sessions connect "$SESSION_ID"` later to pick up where you left off, or watch it live in the [Dashboard](/dashboard).
 
   </Step>
 
   <Step title="Run a turn from TypeScript">
-    Install `@checkfu/sdk` and export the API URL and key from the `config.json` path printed by `checkfu deploy` (or create a named key with `checkfu api-keys create --name quickstart`):
+    Install `@checkfu/sdk` and export the `url` and `api_key` values from the `config.json` path printed by `checkfu deploy` (or create a named key with `checkfu api-keys create --name quickstart`):
 
     ```sh
     npm install @checkfu/sdk
     export CHECKFU_BASE_URL='https://<api-worker>.workers.dev'
     export CHECKFU_API_KEY='...'
+    export CHECKFU_MODEL_ID=anthropic/claude-sonnet-5-5
     ```
 
     Save `quickstart.mts` and run `npx tsx quickstart.mts`. The script creates its own Agent, so it runs without the steps above:

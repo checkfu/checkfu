@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { ERRORS } from "../src/Api.ts"
 import Checkfu from "../src/Checkfu.ts"
+import { CheckfuClient } from "../src/Effect.ts"
 import { ERROR_CODES } from "../src/ErrorCodes.ts"
 import {
 	APIConnectionError,
@@ -133,6 +135,34 @@ describe("errors for a non-2xx response", () => {
 	})
 
 	it.each([
+		["ECONNRESET", " It may have been done: look before you repeat it."],
+		["ConnectionRefused", ""],
+		["ENOTFOUND", ""],
+	])("says after %s whether a write may have been done", async (code, warning) => {
+		const lost = async () => {
+			throw Object.assign(new Error("no"), { code })
+		}
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: lost,
+		})
+		const start = `The connection failed with ${code}`
+		const check = "Check the address and your network."
+		try {
+			await expect(client.agents.create({ name: "A", model: "gpt-4o-mini" })).rejects.toMatchObject(
+				{ message: `${start} (POST http://localhost:1337/v1/agents). ${check}${warning}` },
+			)
+			await expect(client.agents.list({ limit: 1 })).rejects.toMatchObject({
+				message: `${start} (GET http://localhost:1337/v1/agents). ${check}`,
+			})
+		} finally {
+			await client.close()
+		}
+	})
+
+	it.each([
 		["on the error, as Bun does", Object.assign(new Error("no"), { code: "ConnectionRefused" })],
 		[
 			"on its cause, as Node does",
@@ -158,6 +188,104 @@ describe("errors for a non-2xx response", () => {
 			})
 		} finally {
 			await client.close()
+		}
+	})
+
+	const warning = " It may have been done: look before you repeat it."
+	const agent = { name: "A", model: "gpt-4o-mini" }
+	const connectionError = (code: string) => Object.assign(new Error("no"), { code })
+	/** What the Promise and the Effect client say when a request fails after `attempts`. */
+	const messagesAfter = async (
+		attempts: ReadonlyArray<(signal: AbortSignal | null | undefined) => Promise<Response>>,
+		method: "create" | "list",
+		timeout: number,
+		callerKey?: { readonly idempotencyKey: string },
+	) => {
+		const options = () => {
+			let sent = 0
+			return {
+				apiKey: "ck_test",
+				baseURL: "http://localhost:1337",
+				maxRetries: attempts.length - 1,
+				timeout,
+				fetch: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+					const answer = attempts[sent]
+					sent += 1
+					if (answer === undefined) {
+						throw new Error("sent too often")
+					}
+					return answer(init?.signal)
+				}) as typeof globalThis.fetch,
+			}
+		}
+		const client = new Checkfu(options())
+		const failed: unknown = await (
+			method === "create"
+				? client.agents.create(agent, callerKey)
+				: client.agents.list({ limit: 1 })
+		).then(
+			() => undefined,
+			(error: unknown) => error,
+		)
+		await client.close()
+		const effectFailed = await Effect.runPromise(
+			Effect.gen(function* () {
+				const { agents } = yield* CheckfuClient
+				return yield* method === "create"
+					? Effect.flip(agents.create(agent, callerKey))
+					: Effect.flip(agents.list({ limit: 1 }))
+			}).pipe(Effect.provide(CheckfuClient.layerFetch(options()))),
+		)
+		return [failed instanceof Error ? failed.message : failed, effectFailed.message]
+	}
+	const stalled = (signal: AbortSignal | null | undefined) =>
+		new Promise<Response>((_resolve, reject) => {
+			signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))
+		})
+	const fails = (code: string) => async (): Promise<Response> => {
+		throw connectionError(code)
+	}
+	const answers = (status: number) => async () => new Response("", { status })
+
+	it("says after a timeout that a write may have been done", async () => {
+		for (const message of await messagesAfter([stalled], "create", 20)) {
+			expect(message).toMatch(
+				/^Request timed out after 20 ?m\w*\. It may have been done: look before/u,
+			)
+		}
+		for (const message of await messagesAfter([stalled], "list", 20)) {
+			expect(message).toMatch(/^Request timed out after 20 ?m\w*\.$/u)
+		}
+	})
+
+	it.each([
+		["a cut connection", fails("ECONNRESET"), "create", warning],
+		["a 502", answers(502), "create", warning],
+		["a refused connection", fails("ECONNREFUSED"), "create", ""],
+		["a cut connection", fails("ECONNRESET"), "list", ""],
+	] as const)(
+		"remembers %s when the last attempt is refused (%#)",
+		async (_, first, method, said) => {
+			const verb = method === "create" ? "POST" : "GET"
+			const message = `The connection failed with ECONNREFUSED (${verb} http://localhost:1337/v1/agents). Check the address and your network.${said}`
+			expect(await messagesAfter([first, fails("ECONNREFUSED")], method, 5000)).toEqual([
+				message,
+				message,
+			])
+		},
+	)
+
+	it("does not warn about a write that the caller can repeat with its own key", async () => {
+		const key = { idempotencyKey: "mine" }
+		for (const attempts of [
+			[stalled],
+			[fails("ECONNRESET")],
+			[fails("ECONNRESET"), fails("ECONNREFUSED")],
+		]) {
+			for (const message of await messagesAfter(attempts, "create", 300, key)) {
+				expect(message).toMatch(/^(?:Request timed out|The connection failed)/u)
+				expect(message).not.toContain("may have been done")
+			}
 		}
 	})
 
