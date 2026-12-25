@@ -156,21 +156,38 @@ const extractRawPath = (rawUrl: string | undefined): string => {
 
 const isRelayMethod = Schema.is(RelayMethod)
 
-// The machine's body goes on as it arrives, so a large push is not held in memory.
-const requestStream = (incoming: IncomingMessage): ReadableStream<Uint8Array> =>
-	new ReadableStream<Uint8Array>({
+// The machine's body goes on as it is read, so a large push is not held in memory.
+const requestStream = (incoming: IncomingMessage): ReadableStream<Uint8Array> => {
+	let stop: (() => void) | undefined
+	return new ReadableStream<Uint8Array>({
 		start(controller) {
-			incoming.on("data", (chunk: Buffer) => {
+			const onData = (chunk: Buffer) => {
 				controller.enqueue(new Uint8Array(chunk))
-			})
-			incoming.on("end", () => {
+				if ((controller.desiredSize ?? 0) <= 0) {
+					incoming.pause()
+				}
+			}
+			const onEnd = () => {
 				controller.close()
-			})
+			}
+			stop = () => {
+				incoming.off("data", onData)
+				incoming.off("end", onEnd)
+			}
+			incoming.on("data", onData)
+			incoming.on("end", onEnd)
 			incoming.on("error", (error) => {
 				controller.error(error)
 			})
 		},
+		pull() {
+			incoming.resume()
+		},
+		cancel() {
+			stop?.()
+		},
 	})
+}
 
 /** The https URL a relay request names, or null when its path does not name one plainly. */
 const isPlainPath = (rawPath: string): boolean =>
