@@ -1159,12 +1159,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 						!details.interrupted
 					const requestId = `${segmentKey(sessionId, turn, segment)}:req:${segment}`
 
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						turn_usage: segment === 1 ? EMPTY_MODEL_USAGE : cur.turn_usage,
-						preview: { ...EMPTY_PREVIEW_STATE, request_id: requestId },
-					}))
 					yield* stub.patchDetails({
+						system_context_json: JSON.stringify({
+							...ext,
+							turn_usage: segment === 1 ? EMPTY_MODEL_USAGE : ext.turn_usage,
+							preview: { ...EMPTY_PREVIEW_STATE, request_id: requestId },
+						}),
 						open_model_request_id: requestId,
 						model_requests_started: Math.max(details.model_requests_started + 1, segment),
 					})
@@ -1188,7 +1188,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						runId: state.activeRunId,
 						isFreshDispatch,
 					}
-				}),
+					// The details are written from the read above, so no other fiber may run between the two.
+				}).pipe(Effect.provideService(References.PreventSchedulerYield, true)),
 			)
 			if (setup === null) {
 				return
