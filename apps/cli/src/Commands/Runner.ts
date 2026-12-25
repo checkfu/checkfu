@@ -30,6 +30,7 @@ import {
 	operatorAllowlist,
 	sessionAllowlists,
 } from "../SelfHosted/SessionAllowlists.ts"
+import { DOCKER_WAITING } from "../SelfHosted/DockerWait.ts"
 import { EGRESS_ALIAS, EGRESS_PORT, scopedEgressNetwork } from "../SelfHosted/EgressNetwork.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { MAX_HOST_MOUNTS, resolveHostMounts } from "../SelfHosted/HostMounts.ts"
@@ -207,6 +208,16 @@ export const runnerCommand = Command.make(
 				const operator = operatorAllowlist(Option.getOrUndefined(flags.allowedHosts))
 				const allowlists = sessionAllowlists(operator)
 				const ownNetwork = Option.getOrUndefined(flags.network)
+				const stdio = yield* Stdio.Stdio
+				const log = (line: string) =>
+					Effect.ignore(
+						Effect.provideService(
+							writeStderrLine(escapeTerminalControlCharacters(line)),
+							Stdio.Stdio,
+							stdio,
+						),
+					)
+				const waiting = { ...DOCKER_WAITING, log }
 				const proxy = yield* scopedRunnerEgressProxy({
 					baseUrl,
 					environmentId,
@@ -228,6 +239,7 @@ export const runnerCommand = Command.make(
 								...(platform === undefined ? {} : { platform }),
 								proxyHost: flags.containerProxyHost,
 								proxyPort: proxy.port,
+								waiting,
 							}).pipe(
 								Effect.mapBoth({
 									onSuccess: (egress): ContainerNetwork => ({
@@ -259,6 +271,7 @@ export const runnerCommand = Command.make(
 					mounts: hostMounts.map(({ name, access }) => ({ name, access })),
 				})
 				const machines = yield* dockerMachines({
+					waiting,
 					image,
 					...(platform === undefined ? {} : { platform }),
 					environmentId,
@@ -288,15 +301,6 @@ export const runnerCommand = Command.make(
 					),
 				)
 				const stop = yield* Deferred.make<void>()
-				const stdio = yield* Stdio.Stdio
-				const log = (line: string) =>
-					Effect.ignore(
-						Effect.provideService(
-							writeStderrLine(escapeTerminalControlCharacters(line)),
-							Stdio.Stdio,
-							stdio,
-						),
-					)
 				yield* log(
 					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? "each session's container on its own internal network, whose only way out is the proxy" : `containers on your network ${ownNetwork}`}). Press Ctrl-C to stop.`,
 				)
