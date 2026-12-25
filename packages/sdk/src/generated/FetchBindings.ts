@@ -4171,6 +4171,25 @@ export class SessionsInputsResource {
 			options,
 		)
 	}
+
+	/** Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later. */
+	steer(
+		sessionId: PromiseOperationTypes["sessions.inputs.steer"]["path"]["session_id"],
+		inputId: PromiseOperationTypes["sessions.inputs.steer"]["path"]["input_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.inputs.steer"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.inputs.steer",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId, input_id: inputId } },
+			options,
+		)
+	}
 }
 
 export class SessionsOutputsResource {
@@ -9814,6 +9833,11 @@ export type JsonSessionQueuedInputCancelled = {
 	readonly type: "session_input_cancelled"
 	readonly id: string
 }
+export type JsonSessionQueuedInputSteered = {
+	readonly type: "session_input_steered"
+	readonly id: string
+	readonly turn: number
+}
 export type JsonSessionProcess = {
 	readonly type: "session_process"
 	readonly id: string
@@ -10197,6 +10221,15 @@ export type JsonUserMessageCancelledSessionEvent = {
 	readonly processed_at: string | null
 	readonly cancelled_event_id: string
 }
+export type JsonUserMessageSteeredSessionEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "user.message_steered"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly steered_event_id: string
+	readonly turn: number
+}
 export type JsonUserToolConfirmationSessionEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10448,6 +10481,7 @@ export type JsonSessionEvent =
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
+	| JsonUserMessageSteeredSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -10486,6 +10520,7 @@ export type JsonSessionStreamEvent =
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
+	| JsonUserMessageSteeredSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -16221,6 +16256,7 @@ export interface PromiseOperationTypes {
 						| "user.message"
 						| "user.interrupt"
 						| "user.message_cancelled"
+						| "user.message_steered"
 						| "user.tool_confirmation"
 						| "user.custom_tool_result"
 						| "session.status_running"
@@ -16285,6 +16321,15 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly cancelled_event_id: string
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "user.message_steered"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly steered_event_id: string
+						readonly turn: number
 				  }
 				| {
 						readonly id: string
@@ -16625,6 +16670,12 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 		}
+	}
+	"sessions.inputs.steer": {
+		readonly path: { readonly session_id: string; readonly input_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionQueuedInputSteered
 	}
 	"sessions.outputs.history": {
 		readonly path: { readonly session_id: string }

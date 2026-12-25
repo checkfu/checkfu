@@ -384,6 +384,13 @@
 		false,
 		true
 	],
+	"sessions.inputs.steer": [
+		"POST",
+		"/v1/sessions/{session_id}/inputs/{input_id}/steer",
+		"query",
+		false,
+		false
+	],
 	"sessions.runs.retrieve": [
 		"GET",
 		"/v1/sessions/{session_id}/runs/{run_id}",

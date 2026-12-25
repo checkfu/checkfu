@@ -1891,6 +1891,12 @@ export const SessionEventFields = {
 			description: "The id of the queued user.message that was taken back.",
 		}),
 	},
+	"user.message_steered": {
+		steered_event_id: ResourceId.annotate({
+			description: "The id of the queued user.message that was handed to the running turn.",
+		}),
+		turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
+	},
 	"user.tool_confirmation": {
 		actor: Schema.optionalKey(Actor),
 		tool_use_id: ResourceId,

@@ -4885,6 +4885,15 @@ export const SessionQueuedInputCancelled = Schema.Struct({
 /** Decoded type answered when a queued message is taken back. */
 export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Type
 
+/** Wire schema answered when a queued message is handed to the running turn. */
+export const SessionQueuedInputSteered = Schema.Struct({
+	type: Schema.Literal("session_input_steered"),
+	id: Schema.String,
+	turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
+})
+/** Decoded type answered when a queued message is handed to the running turn. */
+export type SessionQueuedInputSteered = typeof SessionQueuedInputSteered.Type
+
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.interrupt"),
@@ -4983,6 +4992,14 @@ export const UserMessageCancelledSessionEvent = wireSessionEvent(
 ).annotate({
 	description:
 		"A queued user.message was taken back before it joined a turn. That message is no longer in the log; a client that already showed it drops it.",
+})
+/** Wire schema for a `user.message_steered` session event. */
+export const UserMessageSteeredSessionEvent = wireSessionEvent(
+	"user.message_steered",
+	SessionEventFields["user.message_steered"],
+).annotate({
+	description:
+		"A queued user.message was handed to the running turn, which reads it before its next model call. The message no longer waits for a turn of its own.",
 })
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
@@ -5143,6 +5160,7 @@ export const SessionEvent = Schema.Union([
 	UserMessageSessionEvent,
 	UserInterruptSessionEvent,
 	UserMessageCancelledSessionEvent,
+	UserMessageSteeredSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,
@@ -9622,6 +9640,29 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "cancel",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "cancelInput" },
 				"x-checkfu-mcp": { name: "sessions_cancelInput", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("steerInput", "/v1/sessions/:session_id/inputs/:input_id/steer", {
+			params: {
+				...sessionParams,
+				input_id: Schema.String.annotate({
+					description: "The ID of the queued message's user.message event",
+				}),
+			},
+			success: SessionQueuedInputSteered,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Steer the running turn with a queued message")
+			.annotate(
+				OpenApi.Description,
+				"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "steer",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "steerInput" },
+				"x-checkfu-mcp": { name: "sessions_steerInput", destructive: false },
 			}),
 	)
 	.add(

@@ -1748,6 +1748,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "listInputs">,
 		EndpointJsonBody<"sessions", "listInputs">
 	>
+	readonly "sessions.inputs.steer": OperationShape<
+		EndpointParams<"sessions", "steerInput">,
+		EndpointQuery<"sessions", "steerInput">,
+		RequestBody<"sessions", "steerInput">,
+		EndpointSuccess<"sessions", "steerInput">,
+		EndpointJsonSuccess<"sessions", "steerInput">,
+		EndpointJsonBody<"sessions", "steerInput">
+	>
 	readonly "sessions.outputs.history": OperationShape<
 		EndpointParams<"sessions", "listOutputHistory">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
@@ -11977,6 +11985,52 @@ export class EffectSessionsInputsResource {
 							options,
 							() =>
 								this.#runtime.raw.sessions.listInputs({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later. */
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "steerInput">>, CheckfuSdkError>
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "steerInput">, CheckfuSdkError>
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "steerInput">
+		| WithResponse<EndpointSuccess<"sessions", "steerInput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "steerInput", {
+					session_id: sessionId,
+					input_id: inputId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.inputs.steer", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.inputs.steer",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.steerInput({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),

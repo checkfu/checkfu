@@ -120,6 +120,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
+				steerPendingInput: w2("steerPendingInput", c.steerPendingInput),
 				listScheduledInputs: w0("listScheduledInputs", c.listScheduledInputs),
 				scheduleUserMessage: w1("scheduleUserMessage", c.scheduleUserMessage),
 				countPendingInputs: w0("countPendingInputs", c.countPendingInputs),
@@ -206,6 +207,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				runnerOpenSession: w1("runnerOpenSession", c.runnerOpenSession),
 				runnerSendInitialMessages: w1("runnerSendInitialMessages", c.runnerSendInitialMessages),
 				runnerSendUserMessage: w1("runnerSendUserMessage", c.runnerSendUserMessage),
+				runnerSteerQueuedMessage: w1("runnerSteerQueuedMessage", c.runnerSteerQueuedMessage),
 				runnerSendSystemMessage: w1("runnerSendSystemMessage", c.runnerSendSystemMessage),
 				runnerSendUserInterrupt: w1("runnerSendUserInterrupt", c.runnerSendUserInterrupt),
 				runnerAnswerToolConfirmation: w1(

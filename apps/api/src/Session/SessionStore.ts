@@ -1748,6 +1748,58 @@ export const makeSessionStore = (
 		})
 	}
 
+	const markInputInTx = (
+		eventId: string,
+		turn: number,
+		payload: { readonly type: string; readonly [field: string]: string | number },
+	): SessionEventRow => {
+		const payloadJson = JSON.stringify(payload)
+		const row = sqlOne(
+			sql,
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
+			eventId,
+			turn,
+			payload.type,
+			payloadJson,
+			textEncoder.encode(payloadJson).byteLength,
+			Math.floor(now()),
+		)
+		if (row === undefined) {
+			throw new Error(`The event ${eventId} was not recorded.`)
+		}
+		return decodeEventRow(row)
+	}
+
+	const steerPendingInput = (inputId: string, turn: number): SessionEventRow | null =>
+		sql.transaction(() => {
+			const state = getState()
+			if (state.status !== "running" || state.turn !== turn) {
+				return null
+			}
+			const queued = sqlOne(
+				sql,
+				"DELETE FROM pending_inputs WHERE input_id = ? RETURNING payload_json, created_at",
+				inputId,
+			)
+			if (queued === undefined) {
+				return null
+			}
+			sql.exec(
+				"INSERT INTO steered_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+				inputId,
+				rowString(queued, "payload_json"),
+				rowNumber(queued, "created_at"),
+			)
+			sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
+			applyActionInTx({ type: "input_steered" }, now())
+			// A message the turn did not answer waits again, and may steer a later one.
+			return markInputInTx(`${inputId}_steered_${turn}`, turn, {
+				type: "user.message_steered",
+				steered_event_id: inputId,
+				turn,
+			})
+		})
+
 	const cancelPendingInput = async (inputId: string): Promise<PendingInputCancellation> => {
 		const scheduled = sqlOne(
 			sql,
@@ -1776,24 +1828,11 @@ export const makeSessionStore = (
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
 				inputId,
 			)
-			const payloadJson = JSON.stringify({
-				type: "user.message_cancelled",
-				cancelled_event_id: inputId,
-			})
-			const row = sqlOne(
-				sql,
-				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message_cancelled', ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
-				`${inputId}_cancelled`,
-				turn,
-				payloadJson,
-				textEncoder.encode(payloadJson).byteLength,
-				Math.floor(now()),
-			)
-			if (row === undefined) {
-				throw new Error(`The take-back of ${inputId} was not recorded.`)
-			}
 			return {
-				row: decodeEventRow(row),
+				row: markInputInTx(`${inputId}_cancelled`, turn, {
+					type: "user.message_cancelled",
+					cancelled_event_id: inputId,
+				}),
 				spilloverKey: event === undefined ? null : rowNullableString(event, "spillover_r2_key"),
 			}
 		})
@@ -4133,6 +4172,7 @@ FROM session_meta WHERE id=1`,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		steerPendingInput,
 		recordSubagentSession,
 		listSubagentSessions,
 		listScheduledInputs,

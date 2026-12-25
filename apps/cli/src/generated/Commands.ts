@@ -13866,6 +13866,50 @@ const sessionsInputsListCommand = CommandMake(
 	),
 )
 
+const sessionsInputsSteerCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:inputs steer",
+	apiGroup: "sessions",
+	apiEndpoint: "steerInput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "inputId",
+			flagName: "input-id",
+			wireName: "input_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsInputsSteerCommand = CommandMake(
+	"steer",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		inputId: FlagString("input-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The ID of the queued message's user.message event"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInputsSteerCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+	),
+)
+
 const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:outputs history",
 	apiGroup: "sessions",
@@ -18671,6 +18715,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsInputsCancelCommand,
 				sessionsInputsListCommand,
+				sessionsInputsSteerCommand,
 				...(extras?.["sessions:inputs"] ?? ([] as const)),
 			]),
 		),

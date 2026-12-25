@@ -130,6 +130,22 @@ export type RunnerSendUserMessageResult =
 			readonly queue_length?: number
 	  }
 
+/** Wire-safe input payload for `SessionDO.runnerSteerQueuedMessage`. */
+export interface RunnerSteerQueuedMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly input_id: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSteerQueuedMessage`. Only `ok` moves the message. */
+export type RunnerSteerQueuedMessageResult =
+	| { readonly status: "ok"; readonly turn: number }
+	| { readonly status: "not_waiting" }
+	| { readonly status: "workspace_paused" }
+	| { readonly status: "needs_own_turn" }
+	| { readonly status: "other_sender" }
+	| { readonly status: "no_turn" }
+
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
 export interface RunnerSendSystemMessageInput {
 	readonly session_id: SessionId
@@ -292,6 +308,11 @@ export type SessionObjectShape = {
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	/** Removes a message still waiting behind the running turn or scheduled for later. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
+	/** Moves a waiting message to the running turn that was handed it; null when either is over. */
+	readonly steerPendingInput: (
+		inputId: string,
+		turn: number,
+	) => Effect.Effect<SessionEventRow | null>
 	/** Messages held for later, soonest first. */
 	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
 	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */
@@ -522,6 +543,9 @@ export type SessionObjectShape = {
 	readonly runnerSendUserMessage: (
 		input: RunnerSendUserMessageInput,
 	) => Effect.Effect<RunnerSendUserMessageResult>
+	readonly runnerSteerQueuedMessage: (
+		input: RunnerSteerQueuedMessageInput,
+	) => Effect.Effect<RunnerSteerQueuedMessageResult>
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>
