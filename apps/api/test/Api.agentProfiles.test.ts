@@ -207,6 +207,13 @@ it("keeps a profile that follows the latest version on the baseline until the ex
 					["early", 1, 1],
 					["late", 1, 1],
 				])
+				// One that is on the candidate comes back to the baseline and keeps following.
+				yield* call("POST", `${agent}/profiles/late`, { generation: 1, version: 2 })
+				yield* call("POST", `${agent}/profiles/late`, { generation: 2, follow: "latest" })
+				expect(yield* versions).toEqual([
+					["early", 1, 1],
+					["late", 1, 1],
+				])
 				yield* change("promote")
 				expect(yield* versions).toEqual([
 					["early", 2, 2],
