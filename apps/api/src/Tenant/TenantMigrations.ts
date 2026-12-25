@@ -659,4 +659,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "workspace_queue_when_full",
 		statements: ["ALTER TABLE workspaces ADD COLUMN queue_when_full INTEGER NOT NULL DEFAULT 0"],
 	},
+	{
+		version: 69,
+		name: "file_expiry_jobs",
+		statements: [
+			"INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) SELECT random(), 'file_expiry:' || id, 'file_expiry', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2 WHERE status = 'ready' AND expires_at IS NOT NULL",
+		],
+	},
 ]

@@ -17,6 +17,8 @@ import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { applyMigrations } from "../src/Sqlite/Migrations.ts"
+import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
 import { TenantAuditStore, TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
 import {
 	AUDIT_RECORD_RETENTION_MS,
@@ -699,6 +701,51 @@ describe("TenantDO SQLite store", () => {
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).machine_ms).toBe(7)
 			store.eraseWorkspaceRecords("ws_1")
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
+	it("announces an expired file until that succeeds, and not one that was deleted before", async () => {
+		const { sql, close } = makeTestDoSql()
+		const start = Date.UTC(2026, 11, 21)
+		try {
+			// v0.0.9 stored a lifetime without a job that ends it.
+			applyMigrations(
+				sql,
+				TENANT_MIGRATIONS.filter(({ version }) => version < 69),
+			)
+			for (const id of ["file_expiring", "file_deleted"]) {
+				sql.exec(
+					"INSERT INTO files_v2 (id, workspace_id, status, filename, filename_search, content_type, size, sha256, created_at, updated_at, expires_in_seconds, expires_at) VALUES (?, 'ws_1', 'ready', 'a', 'a', 'text/plain', 1, '', ?, ?, 3600, ?)",
+					id,
+					start,
+					start,
+					start + 3_600_000,
+				)
+			}
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => undefined })
+			makeTenantStore(sql, () => start).deleteFile("file_deleted")
+			const announced: Array<string> = []
+			for (const minute of [59, 60, 61, 62]) {
+				const at = start + minute * 60_000
+				await runTenantAlarmJobs(
+					makeTenantStore(sql, () => at),
+					alarms,
+					at,
+					{
+						purge: async () => undefined,
+						announceExpired: async ({ id, updated_at }) => {
+							announced.push(`${id} ${(updated_at - start) / 60_000}`)
+							if (announced.length === 1) {
+								throw new Error("unavailable")
+							}
+						},
+					},
+				)
+			}
+			expect(announced).toEqual(["file_expiring 60", "file_expiring 60"])
+			expect(alarms.list().filter(({ kind }) => kind === "file_expiry")).toEqual([])
 		} finally {
 			close()
 		}

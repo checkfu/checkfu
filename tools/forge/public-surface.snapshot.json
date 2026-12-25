@@ -7643,7 +7643,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data"],
 						"requiredFields": ["data"],
-						"schemaHash": "22012ba5d6adb06a042dd43970c03399434b283e0dcdeb697c5417424760f9fd"
+						"schemaHash": "63f3ff820e5e1f44b125c69e63d8c8168c3273661be06737fa4fdbe193c621bd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7712,7 +7712,7 @@
 							"protocol",
 							"sample_rate"
 						],
-						"schemaHash": "a4c152fdc2618951252b1a1707b88030de3775915fd684067e30b1bed1a7a1c0"
+						"schemaHash": "16617626cc8f60806be5092d372cee849611865acdfdd14a03b59d52c8f112ee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17625,7 +17625,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["enabled", "endpoint", "headers", "name", "protocol", "sample_rate"],
 					"requiredFields": ["enabled", "endpoint", "name", "protocol", "sample_rate"],
-					"schemaHash": "0a861ddfa9bedb2b855574f4a47a0325b4f46e1e0e83c5f459903dd6ed3a12b8"
+					"schemaHash": "6c49a22bad96f949d8617025e00835607fd1a37e446e15f67c919c22b1b7a49a"
 				},
 				"responses": {
 					"201": {
@@ -17650,7 +17650,7 @@
 							"protocol",
 							"sample_rate"
 						],
-						"schemaHash": "a4c152fdc2618951252b1a1707b88030de3775915fd684067e30b1bed1a7a1c0"
+						"schemaHash": "16617626cc8f60806be5092d372cee849611865acdfdd14a03b59d52c8f112ee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -26007,6 +26007,7 @@
 					"StopReason",
 					"streamApiSse",
 					"streamSessionEvents",
+					"SUBAGENT_TOOL_NAMES",
 					"SystemMessageContent",
 					"TaggedError",
 					"TextBlock",
@@ -26973,6 +26974,7 @@
 					"MAX_TITLE_LENGTH",
 					"MAX_TOOL_CALLS_PER_TURN",
 					"MAX_TOOL_INPUT_JSON_LENGTH",
+					"MAX_TRACE_EXPORTERS",
 					"MAX_WORK_BODY_BYTES",
 					"MAX_WORKSPACE_FILE_CONTENT_BYTES",
 					"MAX_WORKSPACE_ID_LENGTH",
@@ -27627,6 +27629,7 @@
 					"SkillName",
 					"skillsOf",
 					"StopReason",
+					"SUBAGENT_TOOL_NAMES",
 					"SystemMessageContent",
 					"TextBlock",
 					"TextBlocks",

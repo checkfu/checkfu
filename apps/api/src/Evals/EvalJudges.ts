@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { JsonReplyGrader } from "../Http/ToolSchemas.ts"
+import type { BudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { JUDGMENT_REQUEST_REFUSED } from "../Judgment/SystemOne.ts"
 import type { EvalJudges, GradedReply, Judged } from "./EvalGrading.ts"
 
@@ -33,13 +34,13 @@ const later: Judged = { _tag: "Later" }
  * The judges of one case of an eval run: the decision model answers a rubric, the workflow sandbox runs a
  * code grader, and the session host Worker checks a reply against a JSON Schema. A refusal that may pass is asked again on the next read; one that will not fails the grader.
  */
-export const makeEvalJudges = Effect.gen(function* () {
+export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJudgment) {
 	const judgment = yield* Judgment
 	const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 	const checkJson = yield* JsonReplyGrader
 	return (workspaceId: WorkspaceId, callId: string): EvalJudges => ({
 		rubric: (grader, reply: GradedReply) =>
-			judgment
+			budgeted(judgment, workspaceId)
 				.ask({
 					node: "rubric",
 					model: grader.model ?? DEFAULT_DECIDE_MODEL,
