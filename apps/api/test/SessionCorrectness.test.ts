@@ -630,6 +630,58 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 	})
 })
 
+it("sends a turn's outputs webhook from the outbox when its first send fails", async () => {
+	using db = new DatabaseSync(":memory:")
+	const tenant = makeTenantClientMemory(() => 1000)
+	let reachable = false
+	const published: Array<string> = []
+	const controller = makeSessionObjectController({
+		sql: makeNodeDoSql(db),
+		now: () => 1000,
+		alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+		tenants: tenant.service,
+		webhookEvents: {
+			publish: (event) =>
+				Effect.suspend(() => {
+					if (!reachable) {
+						return Effect.die(new Error("The webhook store is unavailable"))
+					}
+					published.push(`${event.event_type} ${event.event_id}`)
+					return Effect.void
+				}),
+		},
+	})
+	const queued = () =>
+		db.prepare("SELECT count(*) AS n FROM tenant_outbox WHERE kind = 'outputs_webhook'").get()
+	try {
+		controller.store.initSession({
+			sessionId: "sess_1",
+			tenantId: "ws_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "model",
+		})
+		const outputs = { turn: 1, saved_json: "[]", skipped_json: "[]" }
+		expect(await Effect.runPromise(controller.putSessionOutputs(outputs))).toMatchObject(outputs)
+		expect(published).toEqual([])
+		expect(queued()).toMatchObject({ n: 1 })
+		reachable = true
+		await controller.fireAlarm(5000)
+		expect(published).toEqual(["session.outputs_recorded evt_session_outputs_sess_1_1"])
+		expect(queued()).toMatchObject({ n: 0 })
+		await controller.fireAlarm(60_000)
+		expect(published).toHaveLength(1)
+		// A send that succeeds at once leaves nothing for the alarm.
+		await Effect.runPromise(controller.putSessionOutputs({ ...outputs, turn: 2 }))
+		expect(published.at(-1)).toBe("session.outputs_recorded evt_session_outputs_sess_1_2")
+		expect(queued()).toMatchObject({ n: 0 })
+	} finally {
+		tenant.close()
+	}
+})
+
 for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 	it.each([null, "request"])(
 		"commits " + cause + " exactly once for request %s",

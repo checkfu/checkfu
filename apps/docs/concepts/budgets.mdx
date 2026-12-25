@@ -78,6 +78,13 @@ Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 mi
 
 A run's cap is checked before each model request: what the run has spent, its requests in flight at the most they may cost, and the new request at its most (its input plus its largest output at the saved price) must fit under the cap, or the request is not sent and the run ends with stop reason `budget_reached`. A request with no price is not sent under a run cap (`budget_unavailable`). The next run on the Session starts without the cap. A Session's own cap keeps its rule above: confirmed spend is checked, and a request already in flight may pass it.
 
+About an Automation's `run_budget_micro_usd`:
+
+- Once the run has ended, later turns of its Sessions count toward the workspace's budgets, not toward the run's. A subagent that such a Session starts later is still held by the run's budget.
+- If the run's total cannot be read, the model request is refused with `budget_unavailable`.
+- If the report of a Session's last request is lost, the total is short by that request, so one request too many can be sent.
+- A run that you resume or rerun is a new run. It starts from zero, and outside the budget of a run that had started the first one.
+
 Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and leave `soft_limit` out, a `soft_limit` at 80% of the old limit moves to 80% of the new one, even if you set it yourself. Any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`. Pass `reason` to keep why the budget changed in the audit log.
 
 To see what a change would do, send it with `dry_run: true` (`--dry-run` in the CLI). Nothing is saved. The answer is the budget as it would be, with `effect`:

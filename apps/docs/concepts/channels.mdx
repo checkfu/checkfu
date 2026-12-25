@@ -87,8 +87,10 @@ Two binding options let users connect their own accounts straight from chat with
 }
 ```
 
-- **`sender_vaults: { "type": "create" }`**: On an admitted sender's first direct message without an identity, creates a dedicated Vault (`metadata: { channel_id, channel_sender }`, up to 10,000 per channel) and links it. Cannot combine with `senders: { "type": "linked" }`.
+- **`sender_vaults: { "type": "create" }`**: On an admitted sender's first direct message without an identity, creates a dedicated Vault (`metadata: { channel_id, channel_sender }`, up to 10,000 per channel) and links it. Cannot combine with `senders: { "type": "linked" }`. After you turn it off, the Vaults and identities it made stay. Those senders count as linked, so they stay admitted if you then set `senders` to `linked`; delete the identities you do not want first.
 - **`connection_requests: { "type": "reply" }`**: Grants the Agent the `request_connection` tool in direct conversations whose sender has exactly one Vault. Calling `{ "service": "github" }` returns a 15-minute signed [connect link](/concepts/vaults#end-user-connect-links-and-oauth-clients); once the user connects, their next message uses the credential in the same Session. Never offered in shared conversations.
+
+Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; `null` turns it off. Linked senders keep their identity, Vaults and open Session. A sender without an identity gets a Vault and a new Session with their next direct message after `sender_vaults` is on, and a Session opened before `connection_requests` was turned on does not get the tool.
 
 ## Conversations, proactive sends, typing, and approvals
 
