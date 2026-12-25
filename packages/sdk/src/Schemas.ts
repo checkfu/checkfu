@@ -677,6 +677,8 @@ export const SUBAGENT_TOOL_NAMES = [
 	"subagent_read",
 	"subagent_message",
 	"subagent_wait",
+	"subagent_diff",
+	"subagent_merge",
 	"subagent_stop",
 	"subagent_list",
 ] as const
