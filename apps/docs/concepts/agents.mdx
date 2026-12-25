@@ -75,7 +75,7 @@ Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` on models that 
 ```ts
 await client.agents.create({
 	name: "Support",
-	model: { id: "openai/gpt-5.4", effort: "high" },
+	model: { id: "openai/gpt-6.2-sol", effort: "high" },
 })
 ```
 
@@ -88,7 +88,7 @@ Updating `model` without `effort` preserves the current value; `effort: null` cl
 ```ts
 await client.agents.update(agent.id, {
 	version: agent.version,
-	model: { id: "openai/gpt-5.4", fallbacks: [{ id: "anthropic/claude-sonnet-5-5" }] },
+	model: { id: "openai/gpt-6.2-sol", fallbacks: [{ id: "anthropic/claude-sonnet-5-5" }] },
 })
 ```
 
