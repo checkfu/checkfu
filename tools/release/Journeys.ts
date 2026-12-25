@@ -66,6 +66,7 @@ const workerdGroups = {
 		"VaultKeyRotation",
 		"TurnExecutor",
 		"SessionAdmission",
+		"RunSpendReport",
 	]),
 	// The coding groups split the same files: one takes the tag and the other every test without it.
 	"coding-sdk-mcp": workerd("!coding-cli-yaml", [...codingFiles, "ToolRecoveryClients"]),
