@@ -68,7 +68,7 @@ export const TENANT_RETENTION_PRUNE_BATCH = 500
 /** Recurring interval in milliseconds between scheduled `TenantDO` retention maintenance ticks (24 hours). */
 export const TENANT_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000
 /** Shortest wait in milliseconds before the next tick, so an expired idempotency key outlives its 24 hours by at most this. */
-export const TENANT_RETENTION_MIN_INTERVAL_MS = 60 * 60 * 1000
+const TENANT_RETENTION_MIN_INTERVAL_MS = 60 * 60 * 1000
 /** Follow-up delay in milliseconds when a retention batch hits its limit and more backlog remains. */
 export const TENANT_RETENTION_CONTINUATION_DELAY_MS = 5000
 /** Alarm job kind used by `TenantDO` to expire rotated previous webhook secrets. */
@@ -99,6 +99,7 @@ const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
 const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
 
+/** The listing row that marks a file as deleted, so that lists leave it out. */
 export const fileDeletedListingRow = (
 	id: string,
 	workspaceId: string,
