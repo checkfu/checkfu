@@ -30,6 +30,7 @@ import type {
 	RunForkBranchRecord,
 	RunBudgetAnswer,
 	RunBudgetReport,
+	RecordedModelRequest,
 	RunModelSpend,
 	RunModelUsage,
 	RunStepRecord,
@@ -213,7 +214,10 @@ export type AutomationRunObjectShape = {
 	 * delivers it to the workspace's usage ledger and budgets, again from the run's alarm until the
 	 * workspace has it. Returns the run's model spend with it.
 	 */
-	readonly recordModelUsage: (usage: RunModelUsage, priced: boolean) => Effect.Effect<RunModelSpend>
+	readonly recordModelUsage: (
+		usage: RunModelUsage,
+		priced: boolean,
+	) => Effect.Effect<RecordedModelRequest>
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
 	/** Records what a Session or a child run has spent, when given, and answers whether this run's own budget allows another model request. */
 	readonly reportBudgetSpend: (report?: RunBudgetReport) => Effect.Effect<RunBudgetAnswer>

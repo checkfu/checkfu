@@ -40,9 +40,39 @@ it(
 		let writeByHand: (content: string) => void = () => {}
 		const notesNow = { read: (): string => "" }
 		let hang = false
+		let free = false
+		// where the next drive is cut: once a request's usage is stored, or before a refusal is
+		let cutAt: "usage stored" | "refusal" | undefined
 		const { layer, closeAll, tenantClient, automationClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "Noted.", 1, 1),
 			{
+				wrapAutomationClient: (client) => ({
+					...client,
+					forRun: (runId) => {
+						const run = client.forRun(runId)
+						return {
+							...run,
+							recordModelUsage: (usage, priced) =>
+								Effect.tap(run.recordModelUsage(usage, priced), () => {
+									if (cutAt !== "usage stored") {
+										return Effect.void
+									}
+									cutAt = undefined
+									return Effect.never
+								}),
+							patchDetails: (patch) => {
+								if (
+									cutAt !== "refusal" ||
+									patch.progress_json?.includes("budget_reached") !== true
+								) {
+									return run.patchDetails(patch)
+								}
+								cutAt = undefined
+								return Effect.never
+							},
+						}
+					},
+				}),
 				workflowModelDispatch: (_workspace, _credential, body) =>
 					Effect.gen(function* () {
 						const prompt = (JSON.parse(body) as { messages: [{ content: string }] }).messages[0]
@@ -63,6 +93,8 @@ it(
 								(fact) => `- ${fact}`,
 							)
 							reply = [notes === "" ? "# Notes" : notes, ...learned].join("\n")
+						} else if (prompt === "Hello") {
+							reply = "Hi"
 						} else {
 							const person = between(prompt, "<edit by a person>", "</edit by a person>")
 							const job = between(
@@ -79,7 +111,12 @@ it(
 							status: 200,
 							text: JSON.stringify({
 								choices: [{ finish_reason: "stop", message: { content: reply } }],
-								usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.001, is_byok: false },
+								usage: {
+									prompt_tokens: 100,
+									completion_tokens: 20,
+									cost: free ? 0 : 0.001,
+									is_byok: false,
+								},
 							}),
 						}
 					}),
@@ -363,6 +400,76 @@ it(
 						spent_micro_usd: 1000,
 						unpriced_requests: 1,
 					})
+
+					// A request whose usage was stored before the cut keeps its price: a free one leaves a
+					// blocking budget open, for a consolidation and for a model step.
+					const budget = (hard_limit: number) =>
+						call<{ readonly id: string }>("POST", "/v1/budgets", {
+							name: `Cap ${hard_limit}`,
+							scope_kind: "workspace",
+							metric: "total_spend_micro_usd",
+							window_kind: "lifetime",
+							soft_limit: 0,
+							hard_limit,
+							action: "block",
+						})
+					const cutAndTakeUp = (automationId: string, at: NonNullable<typeof cutAt>) =>
+						Effect.gen(function* () {
+							cutAt = at
+							const { id } = (yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`))
+								.body
+							yield* until(() => cutAt === undefined)
+							const runStore = automationClient.runStoreFor(id)
+							const run = runStore.getRun()
+							if (cutAt !== undefined || run === null) {
+								throw new Error("Expected the run to be cut")
+							}
+							yield* executor.drivePiece({ runId: id, meta: run, recovering: true })
+							yield* until(() => runStore.getRun()?.status !== "running")
+							return { status: runStore.getRun()?.status, spend: runStore.getModelSpend() }
+						})
+					const open = yield* budget(1_000_000)
+					expect(open.status).toBe(201)
+					free = true
+					yield* laterTurn(sessions[4] ?? "", "Later: fact free")
+					const known = { spent_micro_usd: 0, unpriced_requests: 0 }
+					expect(yield* cutAndTakeUp(automation.body.id, "usage stored")).toEqual({
+						status: "completed",
+						spend: known,
+					})
+					expect(notesNow.read()).toContain("- fact free")
+					const ask = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+						name: "Ask",
+						start: "ask",
+						nodes: {
+							ask: {
+								type: "model",
+								model: "lab/small",
+								provider_credential_id: credential.body.id,
+								prompt: "Hello",
+								then: { out: "done", error: "lost" },
+							},
+							done: { type: "end", result: "answered" },
+							lost: { type: "end", result: "lost" },
+						},
+					})
+					expect(ask.status).toBe(201)
+					expect(yield* cutAndTakeUp(ask.body.id, "usage stored")).toEqual({
+						status: "completed",
+						spend: known,
+					})
+					expect(yield* runOnce(ask.body.id)).toMatchObject({
+						result: "answered",
+					})
+					free = false
+
+					// A request the budget refused was never sent, so a run cut there counts none.
+					expect((yield* call("POST", `/v1/budgets/${open.body.id}/archive`)).status).toBe(200)
+					const spentOut = yield* budget(1000)
+					expect(yield* runOnce(ask.body.id)).toMatchObject({ result: "answered" })
+					yield* laterTurn(sessions[5] ?? "", "Later: fact refused")
+					expect(yield* cutAndTakeUp(automation.body.id, "refusal")).toMatchObject({ spend: known })
+					expect((yield* call("POST", `/v1/budgets/${spentOut.body.id}/archive`)).status).toBe(200)
 
 					const askedBefore = prompts.length
 					const reserved = yield* call<{ readonly id: string }>(
