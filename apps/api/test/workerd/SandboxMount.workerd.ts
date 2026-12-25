@@ -1483,7 +1483,7 @@ assert before.st_ctime_ns != after.st_ctime_ns
 					Effect.gen(function* () {
 						if (
 							typeof command !== "string" &&
-							command[4] === "read" &&
+							command[command.indexOf("-c") + 2] === "read" &&
 							typeof options?.stdin === "string"
 						) {
 							const batchPaths = JSON.parse(options.stdin) as ReadonlyArray<string>
