@@ -178,6 +178,7 @@ const makeConnection = connectionInit.pipe(
 					sealed: () => {
 						openGrants().sealed()
 						openAttempts().sealed()
+						signIns().sealed()
 					},
 				},
 				encryption(),
