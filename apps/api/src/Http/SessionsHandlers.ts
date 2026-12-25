@@ -4368,12 +4368,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(event.traceparent === undefined ? {} : { traceparent: event.traceparent }),
 							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
 							...(event.admission === undefined ? {} : { admission: event.admission }),
-							...(event.scheduled_for === undefined
-								? {}
-								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index) }),
 							...(event.repeat === undefined
 								? {}
 								: { repeat: yield* checkRepeat({ ...event, repeat: event.repeat }, index) }),
+							...(event.scheduled_for === undefined
+								? {}
+								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index) }),
 						})
 					}
 
