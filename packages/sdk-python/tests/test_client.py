@@ -23,7 +23,13 @@ from checkfu import (
 )
 
 LOCAL_TOOLS_CASES = Path(__file__).parents[2] / "sdk/test/local-tools-cases.json"
-BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
+EVENT = {
+    "type": "event",
+    "id": "evt_test",
+    "created_at": "2026-12-25T00:00:00.000Z",
+    "data": {"type": "future.test", "id": "sess_test"},
+}
+BODY = json.dumps(EVENT).encode()
 KEY = b"fixture-signing-key"
 SECRET = "whsec_" + base64.b64encode(KEY).decode()
 
@@ -71,8 +77,35 @@ class Webhooks(unittest.TestCase):
             with self.subTest(body), self.assertRaises(WebhookVerificationError):
                 verify_webhook(body, headers(body=body), SECRET)
 
+    def test_rejects_a_signed_event_without_what_every_event_has(self, _):
+        data = EVENT["data"]
+        for changed in (
+            {"id": ""},
+            {"created_at": None},
+            {"data": None},
+            {"data": []},
+            {"data": {**data, "type": ""}},
+            {"data": {"type": "future.test"}},
+        ):
+            body = json.dumps({**EVENT, **changed}).encode()
+            with self.subTest(changed), self.assertRaises(WebhookVerificationError):
+                verify_webhook(body, headers(body=body), SECRET)
+
 
 class Client(unittest.TestCase):
+    def test_says_where_an_argument_belongs(self):
+        with Checkfu(base_url="http://localhost", api_key="test") as client:
+            for call, told in [
+                (lambda: client.sessions.create(agent="agent_1"), 'Pass agent in body={"agent": ...}'),
+                (lambda: client.agents.list(limit=5), 'Pass limit in params={"limit": ...}'),
+                (lambda: client.agents.create({"name": "A"}), "Pass a request as body="),
+            ]:
+                with self.subTest(told), self.assertRaises(TypeError) as raised:
+                    call()
+                self.assertIn(told, str(raised.exception))
+            with self.assertRaisesRegex(ValueError, "Invalid agent_id: ''"):
+                client.agents.retrieve("")
+
     def test_path_values_are_required(self):
         with Checkfu(base_url="http://localhost", api_key="test") as client:
             with self.assertRaises(TypeError):

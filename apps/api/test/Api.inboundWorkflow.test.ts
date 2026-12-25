@@ -4032,6 +4032,7 @@ const installationFixture =
 			readonly events: Array<WebhookEventPublication>
 			readonly until: (done: () => boolean) => Effect.Effect<void>
 			readonly channels: NonNullable<typeof InboundChannels.Service>
+			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 		}) => Effect.Effect<void>,
 		messages: Readonly<Record<string, { readonly sender: string; readonly text: string }>> = {},
 		/** Holds the model's answer to a message. Given, a message sent into a running turn steers it. */
@@ -4079,7 +4080,8 @@ const installationFixture =
 										read: unexpected,
 										reply: unexpected,
 									},
-									checkShared: unexpected,
+									checkShared: () =>
+										Effect.succeed({ identity: "U_bot", authorization: "revision" }),
 									check: unexpected,
 									checkCustom: unexpected,
 									tokenSigner: unexpected,
@@ -4185,6 +4187,7 @@ const installationFixture =
 						events,
 						until,
 						api,
+						storage: host.storage,
 						channels,
 						interleaved: (body) =>
 							host.during(resource("/v1/inbound_channels", target(body)), channels),
@@ -4477,28 +4480,77 @@ it(
 	),
 )
 
+/** A new comment on one issue, as the repository's webhook sends it. */
+const issueComment = (index: number) =>
+	Effect.promise(() =>
+		signedRequest(
+			"github",
+			JSON.stringify({
+				action: "created",
+				repository: { node_id: "R_fixture" },
+				issue: { node_id: "I_fixture" },
+				comment: { node_id: `IC_${index}`, body: `Comment ${index}` },
+				sender: { node_id: "U_person", type: "User" },
+			}),
+			signedNumberSecret,
+		),
+	)
+
 it(
-	"answers 429 to a conversation's ninth waiting message, says why, and takes it when it is sent again",
+	"takes every comment of a burst on one issue, in order, since the platform sends none again",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, inputs }) =>
+		Effect.gen(function* () {
+			const binding = yield* create({
+				type: "github",
+				identity_id: "R_fixture",
+				space: "I_fixture",
+				signing_secret: signedNumberSecret,
+			})
+			const comments = Array.from({ length: 12 }, (_, index) => index + 1)
+			const answers = yield* Effect.forEach(comments, (index) =>
+				Effect.flatMap(issueComment(index), (delivery) => post(binding.path, delivery)),
+			)
+			expect(answers.map(({ status }) => status)).toEqual(comments.map(() => 200))
+			for (const index of comments) {
+				yield* until(() => inputs.length >= index)
+			}
+			expect(inputs).toEqual(comments.map((index) => `Comment ${index}`))
+			expect(yield* channelEvents(api, binding.id)).not.toContain("failed queue_full")
+		}),
+	),
+)
+
+it(
+	"answers 429 to a message past 32 waiting in a conversation or 128 in the channel, says why, and takes it when it is sent again",
 	{ timeout: 90_000 },
 	installationFixture(({ api, create, post, until, inputs }) =>
 		Effect.gen(function* () {
 			const binding = yield* create(signedNumberInput)
-			const send = (index: number) =>
+			const send = (sender: string, index: number) =>
 				Effect.flatMap(
-					signedNumberText(`wamid.${btoa(`message-${index}`)}`, `Message ${index}`),
+					signedNumberText(
+						`wamid.${btoa(`${sender}-${index}`)}`,
+						`Message ${index}`,
+						`US.${sender}`,
+					),
 					(delivery) => Effect.map(post(binding.path, delivery), ({ status }) => status),
 				)
-			for (let index = 1; index <= 8; index++) {
-				expect(yield* send(index)).toBe(200)
+			const refusals = Effect.map(channelEvents(api, binding.id), (events) =>
+				events.filter((event) => event !== "received"),
+			)
+			for (const sender of ["1", "2", "3", "4"]) {
+				for (let index = 1; index <= 32; index++) {
+					expect(yield* send(sender, index)).toBe(200)
+				}
+				if (sender === "1") {
+					expect(yield* send(sender, 33)).toBe(429)
+					expect(yield* refusals).toEqual(["failed queue_full"])
+				}
 			}
-			expect(yield* send(9)).toBe(429)
-			expect(
-				(yield* channelEvents(api, binding.id)).filter((event) => event !== "received"),
-			).toEqual(["failed queue_full"])
-			yield* until(() => inputs.length === 8)
-			expect(yield* send(9)).toBe(200)
-			yield* until(() => inputs.length === 9)
-			expect(inputs).toEqual(Array.from({ length: 9 }, (_, index) => `Message ${index + 1}`))
+			expect(yield* send("5", 1)).toBe(429)
+			yield* until(() => inputs.length > 0)
+			expect(yield* send("5", 1)).toBe(200)
 		}),
 	),
 )
@@ -4689,6 +4741,48 @@ it(
 			expect(yield* identities(binding.id)).toHaveLength(1)
 			expect(made().slice(2)).toEqual([created(binding.id, paired?.id ?? "")])
 			expect(new Set(made().map(({ event_id }) => event_id)).size).toBe(3)
+		}),
+	),
+)
+
+it(
+	"repeats the same event, records it once and answers once when linking a sender is cut after its event went out",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, until, events, replies, storage }) =>
+		Effect.gen(function* () {
+			const made = () =>
+				events.filter(({ event_type }) => event_type === "inbound_channel.identity_created")
+			const binding = yield* create(signedNumberInput)
+			const at = `/v1/inbound_channels/${binding.id}`
+			const stored = yield* api("POST", "/v1/vaults", { display_name: "One person" })
+			const vault = (yield* Effect.promise(() => stored.json())) as { id: string }
+			const offered = yield* api("POST", `${at}/pairing_codes`, { vault_ids: [vault.id] })
+			const { code } = (yield* Effect.promise(() => offered.json())) as { code: string }
+
+			const put = storage.put
+			let cuts = 0
+			Object.assign(storage, {
+				put: (key: string, value: unknown) =>
+					key.startsWith("pairing-reply:") && made().length === 1 && cuts++ === 0
+						? Effect.die(new Error("The channel stopped after the event went out."))
+						: put(key, value),
+			})
+			yield* post(binding.path, yield* signedNumberText("wamid.Y3V0", code))
+			yield* until(() => replies.length > 0)
+
+			expect(cuts).toBeGreaterThan(0)
+			expect(made()).toHaveLength(2)
+			expect(made()[1]?.event_id).toBe(made()[0]?.event_id)
+			expect(made()[1]?.data).toEqual(made()[0]?.data)
+			expect(replies).toHaveLength(1)
+			const listed = yield* api("GET", `${at}/identities`)
+			expect(yield* Effect.promise(() => listed.json())).toMatchObject({
+				data: [{ id: made()[0]?.data?.["identity_id"] }],
+			})
+			const audit = yield* api("GET", "/v1/audit?action=channel_identity.created")
+			expect(yield* Effect.promise(() => audit.json())).toMatchObject({
+				data: [{ resource_id: made()[0]?.data?.["identity_id"] }],
+			})
 		}),
 	),
 )

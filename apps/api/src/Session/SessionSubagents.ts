@@ -7,6 +7,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { decodeAgentSubagents } from "@checkfu/domain/Agent"
+import type { SessionViewSnapshot } from "@checkfu/domain/Session"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { SessionClient } from "./SessionClient.ts"
@@ -31,6 +32,11 @@ export const SUBAGENT_PARENT_KEY = "parent_session_id"
 const MAX_READ_EVENTS = 50
 const MAX_ANSWER_LENGTH = 16_384
 const MAX_EVENT_TEXT_LENGTH = 2000
+
+const statusText = (view: SessionViewSnapshot | null) =>
+	view?.requires_action === true
+		? "not finished: a tool call waits for an approval or an answer that you cannot give; a message from you ends its turn and drops the call"
+		: (view?.status ?? "idle")
 
 const withOp = <Op extends string, Fields extends Schema.Struct.Fields>(
 	op: Op,
@@ -166,7 +172,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		const describe = (childId: string) =>
 			Effect.gen(function* () {
 				const view = yield* runner.getSession(childId, workspaceId)
-				return view === null ? `${childId}: gone` : `${childId}: ${view.status}, turn ${view.turn}`
+				return view === null
+					? `${childId}: gone`
+					: `${childId}: ${statusText(view)} (turn ${view.turn})`
 			})
 
 		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
@@ -448,7 +456,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 								return `${id}: still running`
 							}
 							const answer = yield* lastAnswer(id)
-							return `${id}: ${settled.snapshot?.status ?? "idle"}\n${answer}`
+							return `${id}: ${statusText(settled.snapshot)}\n${answer}`
 						}),
 					{ concurrency: "unbounded" },
 				)

@@ -59,7 +59,7 @@ import {
 	decodeSessionResourcesJson,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
-import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import type { SessionDetailsRecord, SessionModelRequestRecord } from "./SessionRuntimeStore.ts"
 import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
@@ -175,6 +175,9 @@ export type SessionStatusSyncOutboxPayload = typeof SessionStatusSyncOutboxPaylo
 const usageModelId = (provider: string, model: string): string =>
 	provider === "" || model.startsWith(`${provider}/`) ? model : `${provider}/${model}`
 
+/** How long a deletion waits for the cost of a model call it cut before it records the call without a price. */
+const CUT_CALL_WAIT_MS = 15 * 60_000
+
 /** Strict zero-default payload schema for `usage_settlement` rows in `SessionDO.tenant_outbox`. */
 export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	actor: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -188,6 +191,18 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	totalTokens: Schema.Int,
 	costMicroUsd: Schema.NullOr(Schema.Int),
 	settledAt: Schema.Int,
+	/** What the run whose budget holds the session is told, kept here once the session's own rows are erased. */
+	runBudget: Schema.optionalKey(
+		Schema.Struct({
+			runId: Schema.String,
+			report: Schema.Struct({
+				payer_id: Schema.String,
+				turn: Schema.Int,
+				spent_micro_usd: Schema.Int,
+				unpriced_requests: Schema.Int,
+			}),
+		}),
+	),
 })
 
 /** A model request that this call settled, with the session's state after its cost. */
@@ -3585,6 +3600,123 @@ FROM session_meta WHERE id=1`,
 		{ initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null },
 	)
 
+	const queueUsageSettlementInTx = (
+		request: SessionModelRequestRecord,
+		costMicroUsd: number | null,
+		settledAt: number,
+		dueAt: number,
+	): void => {
+		sql.exec(
+			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+			request.turn,
+			request.request_id,
+			usageModelId(request.provider, request.model),
+			request.input_tokens,
+			request.output_tokens,
+			request.total_tokens,
+			costMicroUsd,
+			settledAt,
+			settledAt,
+			dueAt,
+		)
+	}
+
+	/**
+	 * Keeps what a deletion's erase would take from the workspace's ledger. A call of the turn it stops, or
+	 * one just begun, may still report its cost: its debit waits for that, then goes out without a price.
+	 */
+	const keepUnsettledCostInTx = (stopTurn: number | null, nowMs: number): void => {
+		const cut = sqlAll(
+			sql,
+			"SELECT request_id FROM session_model_requests WHERE status = 'started' AND (turn = ? OR started_at > ?)",
+			stopTurn,
+			nowMs - CUT_CALL_WAIT_MS,
+		)
+		for (const row of cut) {
+			const request = runtimeStore.getModelRequest(rowString(row, "request_id"))
+			if (request !== null) {
+				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS)
+			}
+		}
+		const unsettled = new Set(cut.map((row) => rowString(row, "request_id")))
+		const queued = sqlAll(
+			sql,
+			"SELECT seq, json_extract(payload_json, '$.requestId') AS request_id FROM tenant_outbox WHERE kind = 'usage_settlement'",
+		)
+		for (const row of queued) {
+			const requestId = rowString(row, "request_id")
+			const held = getRunBudgetReport(requestId)
+			if (held !== null) {
+				const { report } = held
+				sql.exec(
+					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget', json(?)) WHERE seq = ?",
+					JSON.stringify({
+						runId: held.runId,
+						report: {
+							...report,
+							unpriced_requests: report.unpriced_requests + (unsettled.has(requestId) ? 1 : 0),
+						},
+					}),
+					rowNumber(row, "seq"),
+				)
+			}
+		}
+	}
+
+	/** Settles a call its session's deletion cut. False when nothing here waits for its cost. */
+	const settleCutCall = (
+		input: Pick<
+			Parameters<typeof settleModelRequestInTx>[0],
+			| "request_id"
+			| "status"
+			| "input_tokens"
+			| "output_tokens"
+			| "total_tokens"
+			| "cost_micro_usd"
+			| "priced"
+		>,
+		nowMs: number,
+	): boolean =>
+		sql.transaction(() => {
+			const row = sqlOne(
+				sql,
+				"SELECT seq, claim_id, json_extract(payload_json, '$.costMicroUsd') AS cost, json_extract(payload_json, '$.runBudget.report.turn') AS turn FROM tenant_outbox WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.requestId') = ?",
+				input.request_id,
+			)
+			if (row === undefined) {
+				return false
+			}
+			if (rowNullableNumber(row, "cost") !== null || rowNullableString(row, "claim_id") !== null) {
+				return true
+			}
+			const seq = rowNumber(row, "seq")
+			if (input.status === "failed") {
+				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
+				return true
+			}
+			sql.exec(
+				"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.inputTokens', ?, '$.outputTokens', ?, '$.totalTokens', ?, '$.costMicroUsd', ?, '$.settledAt', ?), next_attempt_at = ? WHERE seq = ?",
+				input.input_tokens,
+				input.output_tokens,
+				input.total_tokens,
+				input.priced ? input.cost_micro_usd : null,
+				nowMs,
+				nowMs,
+				seq,
+			)
+			const turn = rowNullableNumber(row, "turn")
+			if (input.priced && turn !== null) {
+				// The totals of this turn and the later ones hold the call.
+				sql.exec(
+					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget.report.spent_micro_usd', json_extract(payload_json, '$.runBudget.report.spent_micro_usd') + ?, '$.runBudget.report.unpriced_requests', json_extract(payload_json, '$.runBudget.report.unpriced_requests') - (seq = ?)) WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.runBudget.report.turn') >= ?",
+					input.cost_micro_usd,
+					seq,
+					turn,
+				)
+			}
+			return true
+		})
+
 	/** Settles a request once: its record, its cost in the session's spend and its debit commit together. */
 	const settleModelRequest = (
 		input: Parameters<typeof settleModelRequestInTx>[0],
@@ -3596,16 +3728,9 @@ FROM session_meta WHERE id=1`,
 			}
 			const settledAt = settled.settled_at ?? now()
 			if (settled.status === "settled") {
-				sql.exec(
-					`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
-					settled.turn,
-					settled.request_id,
-					usageModelId(settled.provider, settled.model),
-					settled.input_tokens,
-					settled.output_tokens,
-					settled.total_tokens,
+				queueUsageSettlementInTx(
+					settled,
 					settled.priced ? settled.cost_micro_usd : null,
-					settledAt,
 					settledAt,
 					settledAt,
 				)
@@ -4672,6 +4797,7 @@ FROM session_meta WHERE id=1`,
 				terminated_webhook: input?.webhookPending === true ? latestTerminatedEvent() : null,
 			}
 			recordDeletionMarkerInTx(marker)
+			keepUnsettledCostInTx(marker.stop_turn, requestedAt)
 			eraseSessionDataInTx()
 			return { status: "started" as const, marker }
 		})
@@ -4803,6 +4929,7 @@ FROM session_meta WHERE id=1`,
 	return {
 		...runtimeStore,
 		settleModelRequest,
+		settleCutCall,
 		changeMount,
 		putSessionOutputs,
 		commitToolAnswer,

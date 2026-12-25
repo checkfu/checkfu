@@ -909,6 +909,8 @@ describe("checkfu run", () => {
 				expect(paused.errorMessage).toContain(
 					`Session ${output.session_id} is waiting for a tool call to be answered.`,
 				)
+				expect(paused.errorMessage).toContain(` sessions connect --session-id ${output.session_id}`)
+				expect(paused.errorMessage).toContain('Any other message, even "yes", cancels the call.')
 			}),
 		),
 	)

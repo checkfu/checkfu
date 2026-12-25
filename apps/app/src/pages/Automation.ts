@@ -13,7 +13,7 @@ import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { messageOf } from "../automation-labels.ts"
-import { automationZone } from "../automation-form-draft.ts"
+import { automationZone } from "../automation-firing-label.ts"
 import {
 	matchesRunHistory,
 	readRunHistoryFilter,

@@ -122,7 +122,7 @@ export const endWithRun = (run: SessionRunResource): Effect.Effect<void, CliFail
 		case "Paused":
 			return Effect.fail(
 				actionRequired(
-					`Session ${run.session_id} is waiting for a tool call to be answered. Send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}, and the turn continues.`,
+					`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
 				),
 			)
 		case "Failed":

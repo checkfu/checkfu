@@ -1,7 +1,6 @@
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { describe, expect, it, vi } from "vitest"
-import { makeFiringLabel } from "../src/automation-firing-label.ts"
-import { automationZone } from "../src/automation-form-draft.ts"
+import { automationZone, makeFiringLabel } from "../src/automation-firing-label.ts"
 import {
 	changesOf,
 	conflictsOf,

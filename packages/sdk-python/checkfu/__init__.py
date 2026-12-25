@@ -165,7 +165,11 @@ def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict
         event = json.loads(body)
     except ValueError as error:
         raise WebhookVerificationError("Malformed webhook event") from error
-    if not isinstance(event, dict) or event.get("type") != "event":
+    data = event.get("data") if isinstance(event, dict) and event.get("type") == "event" else None
+    if not isinstance(data, dict) or not all(
+        isinstance(value, str) and value
+        for value in (event.get("id"), event.get("created_at"), data.get("type"), data.get("id"))
+    ):
         raise WebhookVerificationError("Expected a webhook event")
     return event
 
@@ -186,16 +190,20 @@ def _query(params):
     return {k: v for k, v in params.items() if v is not None} if isinstance(params, Mapping) else params
 
 
-def _request(route, *ids, body=None, params=None, idempotency_key=None):
+def _request(route, *ids, body=None, params=None, idempotency_key=None, **fields):
     method, path, kind, supports_key, _ = route
+    if fields:
+        place, name = "body" if kind == "body" else "params", next(iter(fields))
+        raise TypeError(f'Pass {", ".join(fields)} in {place}={{"{name}": ...}}')
     if body is not None and kind != "body":
         raise TypeError("This operation does not accept a body")
     names = re.findall(r"\{(\w+)\}", path)
     if len(ids) != len(names):
-        raise TypeError(f"Expected path arguments: {', '.join(names)}")
+        expected = f"Expected path arguments: {', '.join(names) or 'none'}"
+        raise TypeError(f"{expected}. Pass a request as body={{...}}" if kind == "body" else expected)
     for name, value in zip(names, ids):
         if value is None or str(value) in ("", ".", ".."):
-            raise ValueError(f"Invalid {name}")
+            raise ValueError(f"Invalid {name}: {value!r}")
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
     if idempotency_key is not None and not supports_key:

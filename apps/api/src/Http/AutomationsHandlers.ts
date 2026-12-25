@@ -1488,6 +1488,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (draftProblem !== null) {
 				return yield* rejectUnusableSchedule(draftProblem)
 			}
+			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
+			if (
+				scheduleJson !==
+				encodeAutomationScheduleJson(parseAutomationScheduleJson(details.schedule_json))
+			) {
+				const passed = automationScheduleProblem(
+					definition.schedule,
+					definition.graph || undefined,
+					yield* Clock.currentTimeMillis,
+				)
+				if (passed !== null) {
+					return yield* rejectUnusableSchedule(
+						`${passed} Save it in the draft, or save schedule: null, then publish.`,
+					)
+				}
+			}
 			yield* validateCatalogPoll(decodeAutomationPolling(definition.polling || undefined))
 			yield* requireJudgment(graph, workspace_id)
 			yield* validateAgentAndEnvironment(
@@ -1504,7 +1520,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 			const nextRevision = details.revision + 1
 			const nextDraftRevision = draft.revision + 1
-			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
 			const graphJson = definition.graph
 			const pollingJson = definition.polling === "" ? null : definition.polling
 			const platformJson = definition.platform_triggers === "" ? null : definition.platform_triggers
