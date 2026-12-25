@@ -15,19 +15,8 @@ import {
 	RESOURCE_UNAVAILABLE,
 	SessionInputs,
 	WORKFLOW_PARKED,
-	WorkflowCode,
-	WorkflowCodeRefused,
-	WorkflowHttp,
-	WorkflowHttpRefused,
-	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
-	WorkflowModel,
-	WorkflowModelRefused,
 	WorkflowOutputs,
-	WorkflowResourceRefused,
 	WorkflowResources,
-	WorkflowScriptDispatch,
-	WorkflowTool,
-	WorkflowToolRefused,
 	addRunUsage,
 	criteriaArtifactRead,
 	decodeGraph,
@@ -40,19 +29,16 @@ import {
 	overrideAutomationSessionInputs,
 	renderStartingMessage,
 	startingMessage,
-	retryWorkflowAction,
 	sessionIdOfNextRun,
 	triggerContext,
 	walkGraph,
 	workflowForkBranchId,
 	workflowForkId,
-	workflowToolOutcomeUnconfirmed,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
 	AutomationBatchResult,
 	AutomationGraph,
-	AutomationSessionPosition,
 	WorkflowParked,
 } from "@checkfu/domain/Automation"
 import { LISTED } from "@checkfu/domain/Listing"
@@ -69,7 +55,6 @@ import {
 	MAX_BATCH_ITEM_JSON_LENGTH,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
 	MAX_AUTOMATION_RUN_STEPS,
-	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	PositiveInt,
 	ResourceId,
 	WorkspaceId,
@@ -100,10 +85,10 @@ import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
+import { makeActionSteps } from "./AutomationRunActions.ts"
 import { makeOpenDrive } from "./AutomationRunDrive.ts"
 import type { ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { makeRunUsage } from "./AutomationRunUsage.ts"
-import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
 import { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import { makeAutomationPoll } from "./AutomationPolling.ts"
 import { makeRunRecovery } from "./AutomationRunRecovery.ts"
@@ -128,7 +113,6 @@ import type {
 	RunBatchItemState,
 } from "./AutomationStore.ts"
 import {
-	decodeSessionPositionJson,
 	decodeLightweightGraphJson,
 	decodeResolveWaitPayload,
 	decodeChildRunOutcomeJson,
@@ -138,8 +122,6 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
-	readAutomationUserState,
-	commitAutomationUserState,
 	inlineWorkflowRunId,
 } from "./AutomationRunRecords.ts"
 import type {
@@ -536,14 +518,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
 		)
 	const judgmentOpt = yield* Effect.serviceOption(Judgment)
-	const modelOpt = yield* Effect.serviceOption(WorkflowModel)
-	const httpOpt = yield* Effect.serviceOption(WorkflowHttp)
-	const codeOpt = yield* Effect.serviceOption(WorkflowCode)
-	const toolOpt = yield* Effect.serviceOption(WorkflowTool)
 	const resourcesOpt = yield* Effect.serviceOption(WorkflowResources)
 	const outputsOpt = yield* Effect.serviceOption(WorkflowOutputs)
 	const sessionInputsOpt = yield* Effect.serviceOption(SessionInputs)
-	const consolidateNotes = yield* makeWorkflowConsolidation
 
 	const activeRunFibers = new Map<string, Fiber.Fiber<void, never>>()
 
@@ -690,6 +667,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
 		recordRunListing(...row).pipe(Effect.ignoreCause)
 
+	const actionStepsOf = yield* makeActionSteps({ automations, withRuntime, nextUuid })
 	const openDrive = makeOpenDrive({ withRuntime, outputsOpt })
 	const { refusedByRunBudget, usageOfRun } = makeRunUsage({
 		automations,
@@ -1317,6 +1295,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				})
 			}
 
+			const drive = yield* openDrive({ params, runStub, existingDetails, executionDeadline })
 			const {
 				recordedSteps,
 				persistedInheritedSteps,
@@ -1330,8 +1309,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				checkStopStatus,
 				patchPosition,
 				markInFlight,
-				dispatchOnce,
-			} = yield* openDrive({ params, runStub, existingDetails, executionDeadline })
+			} = drive
 
 			const decodedGraph = decodeGraph(params.graphJson || undefined)
 			const nearestBudget = Option.exists(
@@ -1342,7 +1320,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				: params.trigger.parent_budget_run_id
 			const budgeted = nearestBudget !== undefined
 			const childBudget = budgeted ? { parent_budget_run_id: nearestBudget } : {}
-			const { admitModelCall, recordModelCall, judgment } = usageOfRun(params, runStub, budgeted)
+			const usage = usageOfRun(params, runStub, budgeted)
+			const { judgment } = usage
 
 			if (Option.isNone(decodedGraph)) {
 				// Fallback for lightweight custom graphs containing set_state / fork / wait / end
@@ -2139,406 +2118,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									: patchPosition((cur) => ({ ...cur, active_session: null })),
 							),
 						),
-					consolidate: (step, node) =>
-						Effect.gen(function* () {
-							const model = Option.getOrUndefined(modelOpt)
-							if (model === undefined) {
-								return yield* Effect.fail(
-									WorkflowModelRefused.make({
-										error_type: "workflow_model_unavailable",
-										message: "Workflow model steps are unavailable.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							yield* markInFlight
-							// Each chunk is its own metered model call; how far each Session was read is kept
-							// with the notes, so a step taken up again goes on from there.
-							const complete = (prompt: string) =>
-								Effect.gen(function* () {
-									const admission = yield* Effect.mapError(admitModelCall, (refused) =>
-										WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
-									)
-									const outcome = yield* Effect.exit(
-										withRuntime(
-											model.complete({
-												workspace_id: params.workspaceId,
-												request: {
-													model: node.model,
-													provider_credential_id: node.provider_credential_id,
-													prompt,
-												},
-											}),
-										),
-									)
-									yield* recordModelCall(
-										`${step}/${yield* nextUuid()}`,
-										node.model,
-										admission,
-										outcome,
-									)
-									const done = yield* Effect.mapError(outcome, ({ usage: _billed, ...refused }) =>
-										WorkflowModelRefused.make(refused),
-									)
-									return {
-										text:
-											typeof done.output === "string" ? done.output : JSON.stringify(done.output),
-										cost_micro_usd: done.cost_micro_usd ?? 0,
-										input_tokens: done.input_tokens ?? 0,
-										output_tokens: done.output_tokens ?? 0,
-									}
-								})
-							const consolidated = yield* withRuntime(
-								consolidateNotes({
-									workspace_id: params.workspaceId,
-									run_id: params.runId,
-									node,
-									complete,
-								}),
-							)
-							return {
-								exit: consolidated.exit,
-								output: consolidated.output,
-								input_tokens: consolidated.input_tokens,
-								output_tokens: consolidated.output_tokens,
-							}
-						}),
-					model: (step, request) =>
-						Effect.gen(function* () {
-							const model = Option.getOrUndefined(modelOpt)
-							if (model === undefined) {
-								return yield* Effect.fail(
-									WorkflowModelRefused.make({
-										error_type: "workflow_model_unavailable",
-										message: "Workflow model steps are unavailable.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							const admission = yield* Effect.mapError(admitModelCall, (refused) =>
-								WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
-							)
-							yield* markInFlight
-							const outcome = yield* Effect.exit(
-								dispatchOnce(
-									step,
-									withRuntime(
-										model.complete({
-											workspace_id: params.workspaceId,
-											request,
-										}),
-									),
-									WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
-								),
-							)
-							yield* recordModelCall(step, request.model, admission, outcome)
-							const completed = yield* Effect.mapError(
-								outcome,
-								({ usage: _billed, ...refused }) => refused,
-							)
-							if (outputStorage === undefined) {
-								return completed
-							}
-							const compacted = yield* outputStorage.compact(step, completed.output)
-							const restored = yield* outputStorage.restore(compacted)
-							if ("stored_output" in compacted) {
-								progress.anyStoredOutputs = true
-							}
-							return {
-								...restored,
-								...(completed.input_tokens === undefined
-									? {}
-									: { input_tokens: completed.input_tokens }),
-								...(completed.output_tokens === undefined
-									? {}
-									: { output_tokens: completed.output_tokens }),
-							}
-						}),
-					http: (id, request) =>
-						Effect.gen(function* () {
-							const http = Option.getOrUndefined(httpOpt)
-							if (http === undefined) {
-								return yield* Effect.fail(
-									WorkflowHttpRefused.make({
-										error_type: "http_unavailable",
-										message: "HTTP workflow actions are unavailable on this deployment.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							const { retry, ...req } = request
-							const sendOnce = (attemptId: string) =>
-								withRuntime(
-									http.send({
-										call_id: `${params.runId}/${attemptId}`,
-										workspace_id: params.workspaceId,
-										request: req,
-										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
-									}),
-								).pipe(Effect.map(({ output }) => output))
-							const canRetry = req.method === "GET" || req.method === "HEAD"
-							yield* markInFlight
-							const result =
-								retry !== undefined && canRetry
-									? yield* retryWorkflowAction(
-											retry,
-											(attempt) => sendOnce(`${id}/attempt-${attempt}`),
-											(_attempt, seconds) => Effect.sleep(Duration.seconds(seconds)),
-										)
-									: {
-											output: yield* canRetry
-												? sendOnce(id)
-												: dispatchOnce(
-														id,
-														sendOnce(id),
-														WorkflowHttpRefused.make({
-															error_type: "http_outcome_unconfirmed",
-															message:
-																"Check the HTTP destination to confirm whether the previous request took effect.",
-															unrecoverable: false,
-														}),
-													),
-										}
-							if (outputStorage === undefined) {
-								return result
-							}
-							const compacted = yield* outputStorage.compact(id, result.output)
-							const restored = yield* outputStorage.restore(compacted)
-							if ("stored_output" in compacted) {
-								progress.anyStoredOutputs = true
-							}
-							return { ...result, ...restored }
-						}),
-					tool: (id, request) =>
-						Effect.gen(function* () {
-							const tool = Option.getOrUndefined(toolOpt)
-							if (tool === undefined) {
-								return yield* Effect.fail(
-									WorkflowToolRefused.make({
-										error_type: "tool_unavailable",
-										message: "Workflow tools are unavailable on this deployment.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							const { retry, ...req } = request
-							const callOnce = (attemptId: string) =>
-								withRuntime(
-									tool.call({
-										call_id: `${params.runId}/${attemptId}`,
-										workspace_id: params.workspaceId,
-										request: req,
-										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
-									}),
-								).pipe(Effect.map(({ output }) => output))
-							yield* markInFlight
-							const result =
-								retry !== undefined && req.idempotent === true
-									? yield* retryWorkflowAction(
-											retry,
-											(attempt) => callOnce(`${id}/attempt-${attempt}`),
-											(_attempt, seconds) => Effect.sleep(Duration.seconds(seconds)),
-										)
-									: {
-											output: yield* req.idempotent === true
-												? callOnce(id)
-												: dispatchOnce(id, callOnce(id), workflowToolOutcomeUnconfirmed),
-										}
-							if (outputStorage === undefined) {
-								return result
-							}
-							const compacted = yield* outputStorage.compact(id, result.output)
-							const restored = yield* outputStorage.restore(compacted)
-							if ("stored_output" in compacted) {
-								progress.anyStoredOutputs = true
-							}
-							return { ...result, ...restored }
-						}),
-					code: (id, request) =>
-						Effect.gen(function* () {
-							const code = Option.getOrUndefined(codeOpt)
-							if (code === undefined) {
-								return yield* Effect.fail(
-									WorkflowCodeRefused.make({
-										error_type: "code_unavailable",
-										message: "The workflow script sandbox is unavailable.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							const currentState = yield* readAutomationUserState(autoStub)
-							const call_id = `${params.runId}/${id}`
-							const kept = existingPos.script_result
-							let script = kept?.call_id === call_id ? kept : undefined
-							if (script === undefined) {
-								const execute = code.run({
-									call_id,
-									workspace_id: params.workspaceId,
-									request: {
-										...request,
-										state: currentState.values,
-										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
-									},
-								})
-								// A script's first non-idempotent tool call claims this marker, so a script
-								// restarted after a Worker crash reports its writes as unconfirmed.
-								const marker = `${call_id}/script-writes`
-								yield* markInFlight
-								const { output, ...answered } = yield* withRuntime(
-									Object.keys(request.tools ?? {}).length === 0
-										? execute
-										: execute.pipe(
-												Effect.provideService(WorkflowScriptDispatch, {
-													claimed: runStub.isDispatchClaimed(marker),
-													claim: runStub.claimDispatch(marker),
-												}),
-											),
-								)
-								const compacted =
-									outputStorage === undefined
-										? { output }
-										: yield* outputStorage.compact(id, output)
-								const answer = {
-									call_id,
-									revision: currentState.revision,
-									result: { ...answered, ...compacted },
-								}
-								if (answered.state_writes !== undefined) {
-									yield* patchPosition((cur) => ({ ...cur, script_result: answer }))
-								}
-								script = answer
-							}
-							const { output = null, stored_output, ...result } = script.result
-							const writes = result.state_writes
-							if (
-								writes !== undefined &&
-								(Object.keys(writes.set).length > 0 || writes.delete.length > 0)
-							) {
-								const nextMap = new Map(Object.entries(currentState.values))
-								for (const deleted of writes.delete) {
-									nextMap.delete(deleted)
-								}
-								for (const [key, value] of Object.entries(writes.set)) {
-									nextMap.set(key, value)
-								}
-								const committed = yield* commitAutomationUserState(
-									autoStub,
-									call_id,
-									script.revision,
-									Object.fromEntries(nextMap),
-								)
-								if (!committed.ok) {
-									return yield* Effect.fail(
-										WorkflowCodeRefused.make({
-											error_type:
-												committed.reason === "over_budget"
-													? "code_state_limit"
-													: "code_state_conflict",
-											message:
-												committed.reason === "over_budget"
-													? "Automation state exceeds 32 keys or 64 KiB, or has an invalid key."
-													: "Automation state changed while the script was running.",
-											unrecoverable: false,
-											...(result.script_calls === undefined
-												? {}
-												: { script_calls: result.script_calls }),
-										}),
-									)
-								}
-							}
-							if (outputStorage === undefined || stored_output === undefined) {
-								return { ...result, output }
-							}
-							progress.anyStoredOutputs = true
-							return { ...result, ...(yield* outputStorage.restore({ stored_output })) }
-						}),
-					resource: (nodeId, step, request) =>
-						Effect.gen(function* () {
-							const resources = Option.getOrUndefined(resourcesOpt)
-							if (resources === undefined) {
-								return yield* Effect.fail(
-									WorkflowResourceRefused.make({
-										error_type: "workflow_resource_unavailable",
-										message: "Workflow resource steps are unavailable.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							const cursorKey =
-								request.type === "sessions"
-									? JSON.stringify([nodeId, request.agent_id, request.status ?? null])
-									: null
-							// The run stages its cursor moves and the Automation keeps them only if the run
-							// does not fail, so a failed run leaves the same Sessions for the next one.
-							const cursorRun = automations.forRun(params.rootRunId)
-							const staged =
-								cursorKey === null
-									? undefined
-									: parseRunPosition((yield* cursorRun.getDetails()).position_json)
-											.session_cursors?.[cursorKey]
-							const rawPosition =
-								cursorKey === null || staged !== undefined
-									? null
-									: yield* autoStub.getSessionCursor(cursorKey)
-							const previousPosition: AutomationSessionPosition | undefined =
-								staged ??
-								(rawPosition === null || rawPosition === ""
-									? undefined
-									: Option.getOrUndefined(decodeSessionPositionJson(rawPosition)))
-							const execute = withRuntime(
-								resources.execute({
-									workspace_id: params.workspaceId,
-									automation_id: params.automationId,
-									run_id: params.runId,
-									step,
-									request,
-									...(previousPosition === undefined ? {} : { position: previousPosition }),
-								}),
-							)
-							yield* markInFlight
-							const res = yield* (request.type === "file" && request.action === "write") ||
-							(request.type === "memory" && request.action !== "read")
-								? dispatchOnce(
-										step,
-										execute,
-										WorkflowResourceRefused.make({
-											error_type: "workflow_resource_write_unconfirmed",
-											message:
-												"Check the resource to confirm whether the previous write took effect.",
-											unrecoverable: false,
-										}),
-									)
-								: execute
-							const bytes = utf8.encode(JSON.stringify(res.output)).byteLength
-							if (bytes > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
-								return yield* Effect.fail(
-									WorkflowResourceRefused.make({
-										error_type: "workflow_resource_output_too_large",
-										message: "The resource step result exceeds 256 KiB.",
-										unrecoverable: false,
-									}),
-								)
-							}
-							if (cursorKey !== null && res.position !== undefined) {
-								const moved = res.position
-								const current = parseRunPosition((yield* cursorRun.getDetails()).position_json)
-								yield* cursorRun.patchDetails({
-									position_json: JSON.stringify({
-										...current,
-										session_cursors: { ...current.session_cursors, [cursorKey]: moved },
-									} satisfies StoredRunPosition),
-								})
-							}
-							if (outputStorage === undefined) {
-								return { exit: res.exit, output: res.output }
-							}
-							const compacted = yield* outputStorage.compact(step, res.output)
-							const restored = yield* outputStorage.restore(compacted)
-							if ("stored_output" in compacted) {
-								progress.anyStoredOutputs = true
-							}
-							return { exit: res.exit, ...restored }
-						}),
+					...actionStepsOf({ params, runStub, autoStub, existingPos, drive, usage }),
 					wait: (id, request, visit, waitCtx) =>
 						Effect.gen(function* () {
 							if (

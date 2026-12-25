@@ -88,6 +88,7 @@ export {
 } from "./Automation/Graph.ts"
 export type {
 	AutomationBatchResult,
+	AutomationEffects,
 	AutomationGraph,
 	AutomationGuardSnapshot,
 	WorkflowParked,

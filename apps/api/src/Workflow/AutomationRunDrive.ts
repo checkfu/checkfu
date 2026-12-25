@@ -333,3 +333,6 @@ export const makeOpenDrive = ({
 		}
 	})
 }
+
+/** One drive of a run. */
+export type RunDrive = Effect.Success<ReturnType<ReturnType<typeof makeOpenDrive>>>

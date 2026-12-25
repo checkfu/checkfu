@@ -237,3 +237,6 @@ export const makeRunUsage = ({
 
 	return { refusedByRunBudget, usageOfRun }
 }
+
+/** What one drive admits and records its model calls with. */
+export type RunUsage = ReturnType<ReturnType<typeof makeRunUsage>["usageOfRun"]>
