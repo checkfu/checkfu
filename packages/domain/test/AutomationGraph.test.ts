@@ -1639,6 +1639,8 @@ it.effect(
 				"https://s3cret:{{trigger.body.secret}}@api.example.com/orders",
 				"https://s3cret{{trigger.body.path}}",
 				"https://api.example.com:84{{trigger.body.path}}",
+				"https://api.example.com:0{{trigger.body.path}}",
+				"https://s3cret:0{{trigger.body.secret}}@api.example.com/",
 				"not a url",
 			]) {
 				expect(yield* messageFor(url), url).toBe("The server returned HTTP 404.")

@@ -1938,7 +1938,7 @@ const writtenHost = (template: string): string | undefined => {
 	const open = template.indexOf(OPEN)
 	const written = open === -1 ? template : template.slice(0, open)
 	const host = URL.parse(written)?.host
-	return host === "" || (open !== -1 && URL.parse(`${written}0`)?.host !== host) ? undefined : host
+	return host === "" || (open !== -1 && URL.parse(`${written}1`)?.host !== host) ? undefined : host
 }
 
 const renderAction = <R>(
