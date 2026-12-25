@@ -88,7 +88,7 @@ export type Resource =
 	| ProjectWebhook
 	| Budget
 
-export const liveWebhook = (webhook: Webhook): ProjectWebhook => ({ ...webhook, archived_at: null })
+const liveWebhook = (webhook: Webhook): ProjectWebhook => ({ ...webhook, archived_at: null })
 
 const webhookDefinition = ({ url, description, event_types, filters }: CreateWebhookBody) => ({
 	kind: "webhook" as const,
