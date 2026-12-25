@@ -79,7 +79,7 @@ export const NOT_AN_EVAL_CASE =
 export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "actor" | "day"
 
 /** The runs that share one key, and how they went. */
-export interface TenantRunIndexGroup {
+interface TenantRunIndexGroup {
 	readonly key: string | null
 	readonly runs: number
 	readonly completed: number
@@ -89,6 +89,12 @@ export interface TenantRunIndexGroup {
 	readonly p50_duration_ms: number | null
 	readonly p90_duration_ms: number | null
 	readonly p90_first_token_ms: number | null
+}
+
+/** At most `MAX_GROUPS` groups; `truncated` says that the read left others out. */
+export interface TenantRunIndexGroups {
+	readonly groups: ReadonlyArray<TenantRunIndexGroup>
+	readonly truncated: boolean
 }
 
 /** Newest first; `after` is the last row of the page before. */
@@ -257,10 +263,10 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 	const groupRuns = (
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
-	): ReadonlyArray<TenantRunIndexGroup> => {
+	): TenantRunIndexGroups => {
 		const where = whereOf(filter)
 		const key = GROUP_KEY[groupBy]
-		return sqlAll(
+		const groups = sqlAll(
 			sql,
 			`SELECT ${key} AS key, COUNT(*) AS runs,
 				SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed,
@@ -271,7 +277,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			FROM runs_index WHERE ${where.clauses.join(" AND ")}
 			GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
 			...where.bindings,
-			MAX_GROUPS,
+			MAX_GROUPS + 1,
 		).map((row) => {
 			const value = rowNullableString(row, "key")
 			return {
@@ -286,6 +292,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 				p90_first_token_ms: rowNullableNumber(row, "p90_first_token_ms"),
 			}
 		})
+		return { groups: groups.slice(0, MAX_GROUPS), truncated: groups.length > MAX_GROUPS }
 	}
 
 	const pruneRuns = (nowMs: number, limit: number): void => {

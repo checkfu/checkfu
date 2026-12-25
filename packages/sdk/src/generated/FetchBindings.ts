@@ -15701,6 +15701,7 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 			readonly groups?: ReadonlyArray<JsonRunIndexGroup>
+			readonly groups_truncated?: true
 		}
 	}
 	"sessions.archive": {
@@ -18051,6 +18052,7 @@ export interface PromiseOperationTypes {
 			readonly agent: JsonUsageAgent
 			readonly storage: JsonUsageStorage | null
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
+			readonly groups_truncated?: true
 			readonly data: ReadonlyArray<{
 				readonly id: string
 				readonly type: "usage_entry"

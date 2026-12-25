@@ -117,14 +117,20 @@ export const makeListRunIndex = Effect.map(
 				}
 				const page = yield* tenant.listRunIndex(filter, after, query.limit ?? 50)
 				const groupBy = query.group_by
-				const groups =
+				const grouped =
 					groupBy === undefined ? undefined : yield* tenant.groupRunIndex(filter, groupBy)
 				return {
 					data: page.data.map(runItem),
 					next_page: page.next === null ? null : pageToken(page.next.finished_at, page.next.id),
-					...(groups === undefined || groupBy === undefined
+					...(grouped === undefined || groupBy === undefined
 						? {}
-						: { groups: groups.map((group) => ({ ...group, key: groupKey(groupBy, group.key) })) }),
+						: {
+								groups: grouped.groups.map((group) => ({
+									...group,
+									key: groupKey(groupBy, group.key),
+								})),
+								...(grouped.truncated ? { groups_truncated: true as const } : {}),
+							}),
 				} satisfies ListRunIndexResponse
 			}),
 )

@@ -557,7 +557,7 @@ describe("run summaries", () => {
 				const samples = values.filter((value) => value !== null).toSorted((a, b) => a - b)
 				return samples[Math.floor(fraction * samples.length)] ?? null
 			}
-			expect(tenant.groupRunIndex(filter, "agent")).toEqual([])
+			expect(tenant.groupRunIndex(filter, "agent").groups).toEqual([])
 			for (let n = 1; n <= 101; n++) {
 				const agent_id = "agnt_" + String(n).padStart(3, "0")
 				for (const [i, duration] of durations.entries()) {
@@ -588,8 +588,9 @@ describe("run summaries", () => {
 				}
 				if ([1, 10, 100, 101].includes(n)) {
 					calls = 0
-					const groups = tenant.groupRunIndex(filter, "agent")
+					const { groups, truncated } = tenant.groupRunIndex(filter, "agent")
 					counts.push(calls)
+					expect(truncated).toBe(n > 100)
 					expect(groups).toEqual(
 						Array.from({ length: Math.min(100, n) }, (_, i) => ({
 							key: "agnt_" + String(i + 1).padStart(3, "0"),
@@ -605,7 +606,7 @@ describe("run summaries", () => {
 					)
 				}
 			}
-			expect(tenant.groupRunIndex(filter, "actor")).toMatchObject([
+			expect(tenant.groupRunIndex(filter, "actor").groups).toMatchObject([
 				{ key: null, runs: 404, p90_first_token_ms: 500 },
 			])
 			sql.exec(
@@ -630,7 +631,7 @@ describe("run summaries", () => {
 				["status", "completed"],
 				["day", "0"],
 			] as const) {
-				expect(tenant.groupRunIndex(scoped, mode)).toEqual([
+				expect(tenant.groupRunIndex(scoped, mode).groups).toEqual([
 					{
 						key,
 						runs: 4,
@@ -644,7 +645,9 @@ describe("run summaries", () => {
 					},
 				])
 			}
-			expect(tenant.groupRunIndex({ ...scoped, finished_before_ms: 1000 }, "agent")).toEqual([])
+			expect(tenant.groupRunIndex({ ...scoped, finished_before_ms: 1000 }, "agent").groups).toEqual(
+				[],
+			)
 			expect(counts).toEqual([1, 1, 1, 1])
 		} finally {
 			close()
@@ -742,7 +745,7 @@ describe("run summaries", () => {
 			])
 
 			expect(
-				tenant.groupRunIndex({ workspace_id: "ws_1", finished_after_ms: start }, "agent"),
+				tenant.groupRunIndex({ workspace_id: "ws_1", finished_after_ms: start }, "agent").groups,
 			).toEqual([
 				{
 					key: "agnt_a",
@@ -770,7 +773,7 @@ describe("run summaries", () => {
 			expect(
 				tenant
 					.groupRunIndex({ workspace_id: "ws_1" }, "day")
-					.map((group) => [group.key, group.runs]),
+					.groups.map((group) => [group.key, group.runs]),
 			).toEqual([
 				[String(start - (start % day)), 3],
 				[String(day), 1],

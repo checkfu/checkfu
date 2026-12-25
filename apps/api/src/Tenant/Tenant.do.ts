@@ -13,7 +13,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type {
 	TenantRunIndexFilter,
-	TenantRunIndexGroup,
+	TenantRunIndexGroups,
 	TenantRunIndexGroupBy,
 	TenantRunIndexPage,
 	TenantRunIndexRecord,
@@ -319,7 +319,7 @@ export type TenantObjectShape = {
 	readonly groupRunIndex: (
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
-	) => Effect.Effect<ReadonlyArray<TenantRunIndexGroup>>
+	) => Effect.Effect<TenantRunIndexGroups>
 	/** One issue per agent version and error type that failed often enough, newest failure first. */
 	readonly listFailureIssues: (
 		filter: TenantFailureIssueFilter,
