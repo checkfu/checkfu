@@ -48,6 +48,14 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		})
 	}
 
+	const listedAs = async (status: string, sessionId: string) => {
+		const page = await helpers().apiJson<{
+			readonly data: ReadonlyArray<{ readonly id: string }>
+		}>(`/v1/sessions?statuses=${status}`)
+		expect(page.status).toBe(200)
+		return page.body.data.some((session) => session.id === sessionId)
+	}
+
 	beforeAll(async () => {
 		collector = await startTurnTelemetryCollector()
 		fakeOpenAI = await startFakeOpenAIResponsesServer(scripted)
@@ -292,14 +300,20 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		})
 		expect(sent.status).toBe(200)
 		const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+		// A new Session is listed as idle until its turn reaches the list.
+		await expect.poll(() => listedAs("running", session.id), { timeout: 15_000 }).toBe(true)
 
 		await worker.crash()
 		await expect.poll(held.aborted, { timeout: 15_000 }).toBe(true)
 		restarted = true
 		await restartWorker()
 
-		// Nothing reads the Session, as when a schedule or webhook started it.
-		await sleep(UNWATCHED_MS)
+		// Nothing reads the Session, as when a schedule or webhook started it. The filter matters: a list
+		// reads each Session that it returns, so an unfiltered one would be the client that this test
+		// does without. This one leaves the Session out until the workspace's list has it as idle.
+		await expect
+			.poll(() => listedAs("idle", session.id), { timeout: UNWATCHED_MS, interval: 500 })
+			.toBe(true)
 
 		// A read returns the state from before it starts any recovery of its own.
 		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
@@ -313,7 +327,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 	}, 240_000)
 
 	it("leaves a healthy turn alone when it outlasts the recovery interval unread", async () => {
-		const { apiJson, createSession, listAllEvents } = helpers()
+		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
 		const prompt = "slow-healthy-turn"
 		const release = Promise.withResolvers<string | null>()
 
@@ -334,7 +348,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 
 		await sleep(UNWATCHED_MS)
 		release.resolve("slow-and-healthy")
-		await sleep(5000)
+		await waitForSession(session.id, (current) => current.status === "idle", 5000)
 
 		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
 		expect(first.status).toBe(200)
