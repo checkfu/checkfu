@@ -1963,11 +1963,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
 		Effect.gen(function* () {
 			const page = yield* stub
-				.listEvents({ types: ["user.message"], order: "desc", limit: 20 })
-				.pipe(Effect.catchDefect(() => Effect.succeed({ data: [], nextCursor: null })))
+				.readTurnEvents(turn, ["user.message"])
+				.pipe(Effect.catchDefect(() => Effect.succeed([])))
 			const messages: Array<QueuedTurnMessage> = []
-			for (const row of page.data.toReversed()) {
-				if (row.turn !== turn) {
+			for (const row of page) {
+				if (row.type !== "user.message") {
 					continue
 				}
 				const decoded = decodeStoredUserMessagePayload(row.payloadJson)
@@ -2700,7 +2700,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...cur,
 							output_contracts: {
 								...Object.fromEntries(
-									Object.entries(cur.output_contracts ?? {}).filter(([key]) => Number(key) >= turn),
+									Object.entries(cur.output_contracts ?? {}).filter(
+										([key]) => Number(key) >= submitted.state.turn,
+									),
 								),
 								[String(turn)]: output,
 							},
@@ -2713,7 +2715,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...cur,
 							replay_calls: {
 								...Object.fromEntries(
-									Object.entries(cur.replay_calls ?? {}).filter(([key]) => Number(key) >= turn),
+									Object.entries(cur.replay_calls ?? {}).filter(
+										([key]) => Number(key) >= submitted.state.turn,
+									),
 								),
 								[String(turn)]: replay,
 							},
@@ -2726,7 +2730,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...cur,
 							verify_steps: {
 								...Object.fromEntries(
-									Object.entries(cur.verify_steps ?? {}).filter(([key]) => Number(key) >= turn),
+									Object.entries(cur.verify_steps ?? {}).filter(
+										([key]) => Number(key) >= submitted.state.turn,
+									),
 								),
 								[String(turn)]: verify,
 							},
@@ -2739,7 +2745,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...cur,
 							run_spend_limits: {
 								...Object.fromEntries(
-									Object.entries(cur.run_spend_limits ?? {}).filter(([key]) => Number(key) >= turn),
+									Object.entries(cur.run_spend_limits ?? {}).filter(
+										([key]) => Number(key) >= submitted.state.turn,
+									),
 								),
 								[String(turn)]: runSpendLimit,
 							},
@@ -2772,6 +2780,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return {
 							result: { status: "ok" as const, event, turn: submitted.turn, started: false, queue },
 							fork: null,
+							startsWaiting: submitted.status === "queued" && submitted.startsWaiting === true,
 						}
 					}
 					const turn = submitted.turn
@@ -2819,6 +2828,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 				}),
 			)
+			if ("startsWaiting" in outcome && outcome.startsWaiting) {
+				yield* drainPendingIntoTurn(input.session_id, input.workspace_id, false)
+			}
 			if (outcome.fork !== null) {
 				yield* forkTurnExecution(
 					input.session_id,

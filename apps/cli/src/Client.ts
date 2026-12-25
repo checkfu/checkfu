@@ -14,7 +14,6 @@ import type {
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
 	StreamSessionEventsParams,
-	StreamSseOptions,
 	UnknownSessionEvent,
 } from "@checkfu/sdk/Sse"
 import {
@@ -52,14 +51,7 @@ import { COMMAND } from "./Invocation.ts"
 import type { SavedConnection } from "./SavedConnection.ts"
 
 export { DEFAULT_API_URL }
-export type {
-	ApiSseStreamConfig,
-	SessionEvent as SessionStreamEvent,
-	UnknownSessionEvent,
-	StreamSessionEventsOptions,
-	StreamSessionEventsParams,
-	StreamSseOptions,
-}
+export type { SessionEvent as SessionStreamEvent, UnknownSessionEvent }
 
 const VERIFY_MAX_BODY_BYTES = 16 * 1024
 const VERIFY_BODY_TIMEOUT_MS = 2000

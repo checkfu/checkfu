@@ -27,7 +27,7 @@ import { sessionsWaitCommand } from "./Commands/SessionsWait.ts"
 import { workspaceDownloadCommand } from "./Commands/SessionsWorkspace.ts"
 import { failure, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
-import { buildGeneratedResourceCommands } from "./generated/Commands.ts"
+import { buildGeneratedResourceCommands, stdinOnlyFields } from "./generated/Commands.ts"
 import { RootCommand } from "./RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStderrLine } from "./TerminalOutput.ts"
 
@@ -82,7 +82,7 @@ const withNestedGroups = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
 	Stream.make(text).pipe(Stream.run(sink), Effect.ignore)
 
-export const StdioPresenterLive = Layer.effect(
+const StdioPresenterLive = Layer.effect(
 	CliOutput.Presenter,
 	Effect.gen(function* () {
 		const stdio = yield* Stdio.Stdio
@@ -156,6 +156,24 @@ const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | und
 	return match === undefined ? undefined : `Did you mean ${root} ${match}?`
 }
 
+/** Where a secret goes when it was given as a flag, which would leave it in the shell's history. */
+const secretFlagHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
+	for (const error of errors) {
+		if (error._tag === "UnrecognizedOption") {
+			const field = error.option.replace(/^-+/u, "").replaceAll("-", "_")
+			const command = error.command?.slice(1).join(" ")
+			if (
+				Object.entries(stdinOnlyFields).some(
+					([name, fields]) => name === command && fields.includes(field),
+				)
+			) {
+				return `${field} can carry a secret: send it on stdin as JSON or YAML, such as checkfu ${command} < body.yaml, so it stays out of your shell history.`
+			}
+		}
+	}
+	return undefined
+}
+
 export const runCli = (
 	args?: ReadonlyArray<string>,
 ): Effect.Effect<
@@ -179,6 +197,7 @@ export const runCli = (
 						}
 						const hint =
 							nestedGroupHint(error.errors) ??
+							secretFlagHint(error.errors) ??
 							idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
