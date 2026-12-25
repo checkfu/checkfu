@@ -8,8 +8,9 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { callPlacedObject } from "../../src/Placement.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
-export class PlacementFixture extends Cloudflare.Worker<PlacementFixture, Record<never, never>>()(
+export class PlacementFixture extends Cloudflare.Worker<PlacementFixture, WorkerFixture>()(
 	"PlacementFixture",
 ) {}
 

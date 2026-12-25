@@ -16,6 +16,7 @@ import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../../src/Sqlite/AlarmJobs
 import { sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding } from "../../src/Sqlite/SqlStorage.ts"
 import { makeAutomationRunStore } from "../../src/Workflow/AutomationStore.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const TREE_ENTRIES = 20_000
 const DISTINCT_BLOBS = 200
@@ -368,10 +369,9 @@ class StorageLimitsObject extends Cloudflare.DurableObject<StorageLimitsObject>(
 	),
 ) {}
 
-export class StorageLimitsWorker extends Cloudflare.Worker<
-	StorageLimitsWorker,
-	Record<never, never>
->()("StorageLimitsWorker") {}
+export class StorageLimitsWorker extends Cloudflare.Worker<StorageLimitsWorker, WorkerFixture>()(
+	"StorageLimitsWorker",
+) {}
 
 export default StorageLimitsWorker.make(
 	{
