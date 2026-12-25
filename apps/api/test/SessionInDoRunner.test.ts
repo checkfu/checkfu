@@ -122,8 +122,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				recordSubagentSession: w2("recordSubagentSession", c.recordSubagentSession),
 				listSubagentSessions: w0("listSubagentSessions", c.listSubagentSessions),
 				openSubagentSpend: w2("openSubagentSpend", c.openSubagentSpend),
-				closeSubagentSpend: (a, b, d) =>
-					w1("closeSubagentSpend", () => c.closeSubagentSpend(a, b, d))(a),
+				closeSubagentSpend: w3("closeSubagentSpend", c.closeSubagentSpend),
 				importHistory: w1("importHistory", c.importHistory),
 				drainPendingInputs: w1("drainPendingInputs", c.drainPendingInputs),
 				heartbeatRun: w1("heartbeatRun", c.heartbeatRun),
