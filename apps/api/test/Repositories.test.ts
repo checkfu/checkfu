@@ -11,7 +11,6 @@ import {
 	cloneCommand,
 	cloneDepthOf,
 	enforceRepositoryAccess,
-	isReadOnlyGraphqlBody,
 	ownTokenRepository,
 	REPOSITORY_GH_TOKEN_PLACEHOLDER,
 	repositoryEnvironment,
@@ -270,10 +269,53 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 	})
 
 	it("rejects oversized GraphQL payloads", async () => {
-		const oversized = new TextEncoder().encode(
-			JSON.stringify({ query: `{ viewer { ${"a".repeat(300 * 1024)} } }` }),
+		const { calls, egress } = makeEgress(
+			[{ id: "sesrsc_api", url: "https://github.com/acme/api", access: "read_only" }],
+			{ sesrsc_api: TOKEN },
 		)
-		expect(await isReadOnlyGraphqlBody(oversized)).toBe(false)
+		const body = JSON.stringify({ query: `{ viewer { ${"a".repeat(300 * 1024)} } }` })
+		const sent = new Request("https://api.github.com/graphql", { method: "POST", body })
+		expect((await egress(sent)).status).toBe(413)
+		expect(calls).toEqual([])
+	})
+
+	it("lets a read-write mount's token change the repository's work and nothing else", async () => {
+		const { calls, egress } = makeEgress(
+			[{ id: "sesrsc_api", url: "https://github.com/acme/api", access: "read_write" }],
+			{ sesrsc_api: TOKEN },
+		)
+		const change = (name: string) => ({
+			query: `mutation($input: ${name}Input!) { done: ${name}(input: $input) { clientMutationId } }`,
+			variables: { input: { files: "a".repeat(300 * 1024) } },
+		})
+		const send = async (body: unknown) => {
+			const response = await egress(
+				new Request("https://api.github.com/graphql", {
+					method: "POST",
+					body: JSON.stringify(body),
+				}),
+			)
+			return [response.status, await response.text()] as const
+		}
+		const allowed = [
+			{ query: "{ viewer { login } }" },
+			change("createPullRequest"),
+			change("createCommitOnBranch"),
+			[change("addComment"), change("updateRef")],
+		]
+		for (const body of allowed) {
+			expect((await send(body))[0]).toBe(200)
+		}
+		for (const name of ["createRepository", "updateEnterpriseProfile", "transferIssue"]) {
+			const [status, text] = await send([change("addComment"), change(name)])
+			expect(status).toBe(403)
+			expect(text).toContain(`cannot run the GraphQL mutation ${name}.`)
+		}
+		const spread =
+			"mutation { ...F } fragment F on Mutation { createPullRequest { clientMutationId } }"
+		expect((await send({ query: spread }))[1]).toContain("outside a fragment")
+		expect(calls).toHaveLength(allowed.length)
+		expect(calls.map(({ body }) => body)).toEqual(allowed.map((body) => JSON.stringify(body)))
 	})
 
 	it("preserves redirect manual and caps streamed GraphQL bodies before buffering past 256 KiB", async () => {

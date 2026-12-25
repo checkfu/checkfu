@@ -38,6 +38,8 @@ type Mounted = Pick<RepositoryMount, "id" | "url" | "access" | "requires_token">
 
 const GIT_SUFFIX = ".git"
 const MAX_GRAPHQL_BODY_BYTES = 256 * 1024
+// A commit made through GraphQL carries its files.
+const MAX_GRAPHQL_CHANGE_BYTES = 10 * 1024 * 1024
 const MAX_GRAPHQL_TOKENS = 10_000
 
 export const repositoryOf = (href: string): string | undefined => {
@@ -97,56 +99,81 @@ const graphqlQueryOf = (value: unknown): string | undefined => {
 	return typeof query === "string" ? query : undefined
 }
 
+/** The GraphQL changes a mounted repository's token makes: to its code, issues, pull requests, discussions and checks. */
+const REPOSITORY_MUTATIONS = new Set(
+	`addAssigneesToAssignable addBlockedBy addComment addDiscussionComment addLabelsToLabelable addPullRequestReview
+	addPullRequestReviewComment addPullRequestReviewThread addPullRequestReviewThreadReply addReaction addSubIssue
+	clearLabelsFromLabelable closeDiscussion closeIssue closePullRequest convertPullRequestToDraft createCheckRun
+	createCheckSuite createCommitOnBranch createDeployment createDeploymentStatus createDiscussion createIssue createLabel
+	createLinkedBranch createPullRequest createRef deleteDeployment deleteDiscussion deleteDiscussionComment deleteIssue
+	deleteIssueComment deleteLabel deleteLinkedBranch deletePullRequestReview deletePullRequestReviewComment deleteRef
+	dequeuePullRequest disablePullRequestAutoMerge dismissPullRequestReview enablePullRequestAutoMerge enqueuePullRequest
+	lockLockable markDiscussionCommentAsAnswer markFileAsViewed markPullRequestReadyForReview mergeBranch mergePullRequest
+	minimizeComment pinIssue removeAssigneesFromAssignable removeBlockedBy removeLabelsFromLabelable removeReaction
+	removeSubIssue reopenDiscussion reopenIssue reopenPullRequest replaceActorsForAssignable reprioritizeSubIssue
+	requestCopilotCodeReview requestReviews requestReviewsByLogin rerequestCheckSuite rerequestReviews resolveReviewThread
+	revertPullRequest submitPullRequestReview unlockLockable unmarkDiscussionCommentAsAnswer unmarkFileAsViewed
+	unmarkIssueAsDuplicate unminimizeComment unpinIssue unresolveReviewThread updateCheckRun updateDiscussion
+	updateDiscussionComment updateIssue updateIssueComment updateIssueIssueType updateLabel updatePullRequest
+	updatePullRequestBranch updatePullRequestReview updatePullRequestReviewComment updateRef updateRefs`.split(
+		/\s+/u,
+	),
+)
+
 /**
- * Verifies a GitHub GraphQL request body (single object or batched JSON array) with a real
- * GraphQL parser. Returns true strictly when every entry parses cleanly and contains only query
- * operations (rejecting mutations, subscriptions, SDL definitions, missing queries, and parse errors).
+ * The changes a GitHub GraphQL request body (one object or a batch) asks for by name, read with a real GraphQL parser.
+ * `null` when they cannot be told: the body does not parse, holds anything but queries and mutations, or names a
+ * change through a fragment.
  */
-export const isReadOnlyGraphqlBody = async (raw: Uint8Array): Promise<boolean> => {
-	if (raw.byteLength === 0 || raw.byteLength > MAX_GRAPHQL_BODY_BYTES) {
-		return false
-	}
+const graphqlMutations = async (raw: Uint8Array): Promise<ReadonlyArray<string> | null> => {
 	let parsed: unknown
 	try {
 		parsed = JSON.parse(new TextDecoder().decode(raw))
 	} catch {
-		return false
+		return null
 	}
 	const entries = Array.isArray(parsed) ? parsed : [parsed]
 	if (entries.length === 0) {
-		return false
+		return null
 	}
 	const { Kind, OperationTypeNode, parse } = await import("graphql/language")
+	const mutations: Array<string> = []
 	for (const entry of entries) {
-		const rawQuery = graphqlQueryOf(entry)
-		if (rawQuery === undefined) {
-			return false
-		}
-		const query = rawQuery.trim()
-		if (query.length === 0) {
-			return false
+		const query = graphqlQueryOf(entry)
+		if (query === undefined) {
+			return null
 		}
 		try {
-			const document = parse(query, { maxTokens: MAX_GRAPHQL_TOKENS })
 			let operations = 0
-			for (const definition of document.definitions) {
-				if (definition.kind === Kind.OPERATION_DEFINITION) {
-					if (definition.operation !== OperationTypeNode.QUERY) {
-						return false
+			for (const definition of parse(query, { maxTokens: MAX_GRAPHQL_TOKENS }).definitions) {
+				if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+					continue
+				}
+				if (definition.kind !== Kind.OPERATION_DEFINITION) {
+					return null
+				}
+				operations += 1
+				if (definition.operation === OperationTypeNode.QUERY) {
+					continue
+				}
+				if (definition.operation !== OperationTypeNode.MUTATION) {
+					return null
+				}
+				for (const selection of definition.selectionSet.selections) {
+					if (selection.kind !== Kind.FIELD) {
+						return null
 					}
-					operations += 1
-				} else if (definition.kind !== Kind.FRAGMENT_DEFINITION) {
-					return false
+					mutations.push(selection.name.value)
 				}
 			}
 			if (operations === 0) {
-				return false
+				return null
 			}
 		} catch {
-			return false
+			return null
 		}
 	}
-	return true
+	return mutations
 }
 
 export interface RepositoryCredentials {
@@ -243,24 +270,41 @@ export const enforceRepositoryAccess =
 		if (isGitHubApiGraphql(request.url) && repositories.length > 0) {
 			const hasToken = options.hasToken ?? (() => false)
 			const resolved = singleTokenRepository(repositories, hasToken)
-			const enforceReadOnly =
+			const readOnly =
 				resolved !== undefined
 					? resolved.access === "read_only"
 					: repositories.every((repository) => repository.access === "read_only")
-			if (enforceReadOnly) {
+			if (readOnly || resolved !== undefined) {
 				if (request.method !== "POST") {
-					return request.method === "GET" || request.method === "HEAD"
+					return !readOnly || request.method === "GET" || request.method === "HEAD"
 						? options.fetch(request)
 						: READ_ONLY_RESPONSE()
 				}
-				const body = await readRequestBodyBounded(request, MAX_GRAPHQL_BODY_BYTES)
+				const body = await readRequestBodyBounded(
+					request,
+					readOnly ? MAX_GRAPHQL_BODY_BYTES : MAX_GRAPHQL_CHANGE_BYTES,
+				)
 				if (!body.ok) {
 					return new Response("GraphQL request body exceeds the maximum allowed size.\n", {
 						status: 413,
 					})
 				}
-				if (!(await isReadOnlyGraphqlBody(body.bytes))) {
+				const mutations = await graphqlMutations(body.bytes)
+				if (readOnly && mutations?.length !== 0) {
 					return READ_ONLY_RESPONSE()
+				}
+				if (mutations === null) {
+					return new Response(
+						"This GraphQL request could not be read. Send queries and mutations as JSON, and name each mutation outside a fragment.\n",
+						{ status: 403 },
+					)
+				}
+				const refused = mutations.find((name) => !REPOSITORY_MUTATIONS.has(name))
+				if (refused !== undefined) {
+					return new Response(
+						`A mounted repository's token cannot run the GraphQL mutation ${refused}. It changes the repository's code, issues, pull requests, discussions and checks. To run ${refused}, mount the repository without a token and give the session a Vault credential for GitHub.\n`,
+						{ status: 403 },
+					)
 				}
 				return options.fetch(
 					new Request(request.url, {
