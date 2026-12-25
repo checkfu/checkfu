@@ -1990,6 +1990,7 @@ export const makeSessionObjectController = (
 							...(input.images.length === 0 ? {} : { images: input.images }),
 							...(input.actor === undefined ? {} : { actor: input.actor }),
 							...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
+							...(input.process_wakes === undefined ? {} : { process_wakes: input.process_wakes }),
 						},
 						scheduledFor: input.scheduled_for_ms,
 						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,

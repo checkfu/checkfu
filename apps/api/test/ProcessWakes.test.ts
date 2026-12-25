@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest"
+import { nextProcessWake } from "../src/Session/ProcessWakeLimit.ts"
 import { processEnd, wakeMessage } from "../src/Workspace/ProcessWakes.ts"
 import { runProcessTool } from "../src/Workspace/ProcessTools.ts"
 import { makeLocalMachine } from "./helpers/LocalMachine.ts"
@@ -61,6 +62,17 @@ describe("waking a session when a process ends", () => {
 		expect(asked).toEqual([watched])
 		await call("process_watch", { process_id: watched, pattern: "never", timeout_seconds: 10 })
 		expect(seen).toEqual([watched])
+	})
+
+	it("counts the turns in a row that processes started, from the last message of anyone else", () => {
+		const message = (payload: { readonly process_wakes?: number }) => ({
+			type: "user.message",
+			payloadJson: JSON.stringify({ type: "user.message", ...payload }),
+		})
+		const started = { type: "session.status_running", payloadJson: "{}" }
+		expect(nextProcessWake([message({}), started])).toBe(1)
+		expect(nextProcessWake([message({ process_wakes: 4 }), started])).toBe(5)
+		expect(nextProcessWake([message({ process_wakes: 4 }), message({})])).toBe(1)
 	})
 
 	it("does not start a command whose end it cannot wait for", async () => {

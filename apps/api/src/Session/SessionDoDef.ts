@@ -266,6 +266,8 @@ interface ScheduleUserMessageInput {
 	readonly scheduled_for_ms: number
 	readonly actor?: string
 	readonly traceparent?: string
+	/** For word that a process ended: which turn in a row started that way this one is. */
+	readonly process_wakes?: number
 }
 
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */

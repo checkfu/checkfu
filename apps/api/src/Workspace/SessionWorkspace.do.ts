@@ -1458,6 +1458,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 				}
+				/** Stops the processes a stopped turn left waiting to wake the session. */
+				const stopWaking = (turn: number): void => {
+					const held = waking()
+					if (
+						storage.kv.get(DISCARDED) !== true &&
+						held.some((process) => process.turn === turn && process.stop !== true)
+					) {
+						storage.kv.put(
+							WAKING,
+							held.map((process) =>
+								process.turn === turn ? { ...process, stop: true as const } : process,
+							),
+						)
+						fork(checkWakesAfter(0))
+					}
+				}
 
 				let wasInMachine = false
 				const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
@@ -2010,6 +2026,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				)
 
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+					if (process.stop === true) {
+						if (machine.awake()) {
+							const { stopProcess } = await import("./ProcessTools.ts")
+							await stopProcess(passiveScript, process.id, new AbortController().signal)
+						}
+						return "done"
+					}
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end =
 						process.end ??
@@ -2147,6 +2170,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					interrupt: (token: TurnToken): Effect.Effect<void> =>
 						Effect.sync(() => {
 							fence.interrupt(token)
+							stopWaking(token.turn)
 						}),
 					verify: (token: TurnToken, step: RunVerifyStep): Effect.Effect<RunVerification> =>
 						Effect.promise(async () => {

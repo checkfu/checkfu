@@ -35,6 +35,8 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		/** What happens while the next command runs. */
 		during: () => {},
 		processes: [] as Array<FakeProcess>,
+		/** How many processes it was told to stop. */
+		stopped: 0,
 		/** How long the next process runs. */
 		runsFor: undefined as number | undefined,
 	}
@@ -61,6 +63,11 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 				...(machine.runsFor === undefined ? {} : { to: from + machine.runsFor }),
 			})
 			return "started"
+		}
+		if (script.includes('.stopped"; kill -TERM')) {
+			machine.stopped += 1
+			machine.processes.pop()
+			return "stopped"
 		}
 		if (script.includes("offset=$2")) {
 			const [last] = machine.processes.slice(-1)
@@ -252,6 +259,17 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 			])
 		},
 	)
+
+	it("stops what an interrupted turn left running, and starts no turn for it", async () => {
+		using session = await awakeSession("sess_stopped_turn")
+		session.machine.runsFor = 10 * MINUTE
+		await session.tool("process_start", { command: "build", wake_on_exit: true })
+		await Effect.runPromise(session.workspace.interrupt(TURN))
+		await session.until(BEGAN + HOUR)
+		expect(session.machine.stopped).toBe(1)
+		expect(session.wakes).toEqual([])
+		expect(session.machine.up).toBe(false)
+	})
 
 	it("tells the session how a process ended before it stops the machine", async () => {
 		using session = await awakeSession("sess_told_first")
