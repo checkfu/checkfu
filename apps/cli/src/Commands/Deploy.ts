@@ -1243,7 +1243,7 @@ const deploy = (input: DeployInput) =>
 				"",
 				...(provider === undefined
 					? [
-							"Add a model provider credential under Vaults in the dashboard, then select it on an agent.",
+							"Add a model provider credential under Models in the dashboard, then select it on an agent.",
 							"",
 						]
 					: [
