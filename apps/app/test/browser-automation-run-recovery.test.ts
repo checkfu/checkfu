@@ -64,6 +64,7 @@ it.skipIf(!required && !chrome).each([
 						try {
 							const automation = await checkfu.automations.create({
 								name: "Check publishing status",
+								run_budget_micro_usd: 250_000,
 								start: inline ? "checks" : "check",
 								nodes: {
 									check: {
@@ -137,6 +138,7 @@ it.skipIf(!required && !chrome).each([
 										})
 										await enterDashboardKey(browser, WORKFLOW_API_KEY)
 										await page.click("Sign in")
+										await page.text("$0.00 of $0.25")
 										await page.click("Resume from check")
 										await page.text("Publication ready")
 										await page.text("Recovered from")

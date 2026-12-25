@@ -390,6 +390,149 @@ const workspaceWith = (
 		return { workspace, headers, post, agent, environment_id, automation: idOf(created.body) }
 	})
 
+interface OpenedHook {
+	run: ((session: ReturnType<SessionClient["Service"]["forSession"]>) => Effect.Effect<void>) | null
+}
+
+/** Runs an effect once, when a session that was just opened is first read. */
+const onceOpened = () => {
+	const hook: OpenedHook = { run: null }
+	const opened = new Set<string>()
+	const wrapSessionClient = (client: SessionClient["Service"]): SessionClient["Service"] => ({
+		forSession: (id) => {
+			const session = client.forSession(id)
+			return {
+				...session,
+				beginPublish: (input) =>
+					Effect.tap(session.beginPublish(input), () => Effect.sync(() => opened.add(id))),
+				getSnapshot: () =>
+					Effect.suspend(() => {
+						const run = opened.has(id) ? hook.run : null
+						if (run === null) {
+							return session.getSnapshot()
+						}
+						hook.run = null
+						return Effect.andThen(run(session), session.getSnapshot())
+					}),
+			}
+		},
+	})
+	return { hook, wrapSessionClient }
+}
+
+it("refuses a create whose workspace is paused before its first turn, and starts one turn when it is sent again", async () => {
+	let replies = 0
+	const { hook, wrapSessionClient } = onceOpened()
+	await inWorld(
+		(call) =>
+			Effect.gen(function* () {
+				const { workspace, headers, agent, environment_id } = yield* workspaceWith(call, {
+					start: "done",
+					nodes: { done: { type: "end", result: "Done" } },
+				})
+				const create = call(
+					"POST",
+					"/v1/sessions",
+					{ agent, environment_id, initial_events: [message("Start")] },
+					{ ...headers, "idempotency-key": "paused-create" },
+				)
+				hook.run = () => Effect.asVoid(pause(call, workspace))
+				expect(yield* create).toMatchObject(PAUSED)
+				expect(hook.run).toBeNull()
+				expect(yield* create).toMatchObject(PAUSED)
+				expect(replies).toBe(0)
+
+				expect((yield* resume(call, workspace)).status).toBe(200)
+				const created = yield* create
+				expect(created).toMatchObject({ status: 201, body: { status: "running", turn: 1 } })
+				const session = SessionId.make(idOf(created.body))
+				const runner = yield* SessionRunner
+				expect(yield* runner.waitForTurnSettlement(session, 1, "10 seconds")).toMatchObject({
+					settled: true,
+				})
+				expect(yield* create).toEqual(created)
+				expect(yield* runner.getSession(session, workspace)).toMatchObject({
+					status: "idle",
+					turn: 1,
+				})
+				expect(replies).toBe(1)
+			}),
+		"readable",
+		async () => {
+			replies += 1
+		},
+		{ wrapSessionClient },
+	)
+})
+
+it.each([
+	["its workspace is paused", "workspace_paused"],
+	[
+		"another message had the first turn and the session was archived",
+		"The session was archived or deleted before it got the message.",
+	],
+] as const)("fails an agent step when %s before the step's first turn", async (reason, error) => {
+	let replies = 0
+	const { hook, wrapSessionClient } = onceOpened()
+	await inWorld(
+		(call) =>
+			Effect.gen(function* () {
+				const automations = yield* AutomationClient
+				const { workspace, post, automation } = yield* workspaceWith(call, {
+					start: "ask",
+					nodes: {
+						ask: {
+							type: "agent",
+							prompt: "Hi",
+							then: { done: "answered", needs_action: "answered", error: "failed" },
+						},
+						answered: { type: "end", result: "Answered" },
+						failed: { type: "end", result: "Failed" },
+					},
+				})
+				hook.run =
+					reason === "its workspace is paused"
+						? () => Effect.asVoid(pause(call, workspace))
+						: (session) =>
+								Effect.gen(function* () {
+									expect(
+										yield* session.submitUserInput({
+											runId: "run_of_another",
+											expectedTenantId: workspace,
+											inputId: "evt_of_another",
+											text: "Another",
+											images: [],
+											maxPending: 1,
+											eventPayload: message("Another"),
+										}),
+									).toMatchObject({ status: "started", turn: 1 })
+									yield* session.archive()
+								})
+				const run = automations.forRun(
+					idOf((yield* post(`/v1/automations/${automation}/run`)).body),
+				)
+				const ended = yield* run.getRun().pipe(
+					Effect.repeat({
+						until: (meta) => meta?.status !== "running" && meta?.status !== "waiting",
+						times: 400,
+						schedule: Schedule.spaced("5 millis"),
+					}),
+				)
+				expect(hook.run).toBeNull()
+				expect(ended?.status).toBe("completed")
+				const { progress_json } = yield* run.getDetails()
+				expect(progress_json).toContain(error)
+				expect(progress_json).not.toContain("Answered")
+				expect(replies).toBe(0)
+			}),
+		"readable",
+		async () => {
+			replies += 1
+		},
+		{ wrapSessionClient },
+	)
+})
+
 const finishDeletion = (workspace: WorkspaceId) =>
 	Effect.gen(function* () {
 		let step: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(workspace)

@@ -2670,6 +2670,9 @@ export const walkGraph = <R>(
 					unrecoverable: false,
 				}
 			}
+			if (node?.type === "batch" && step.exit === "out") {
+				return { kind: "completed", steps }
+			}
 			if (node?.type === "decide" && (step.error === undefined || node.then[ERROR_EXIT] === null)) {
 				return { kind: "ended", steps }
 			}
@@ -2884,8 +2887,17 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				if (result.exit === "out") {
-					yield* append({ node: id, type: "batch", exit: "out", output: result.output })
+					const step: AutomationRunStep = {
+						node: id,
+						type: "batch",
+						exit: "out",
+						output: result.output,
+					}
+					yield* append(step)
 					at = node.then.out
+					if (at === null) {
+						return outcomeAfter(step)
+					}
 					continue
 				}
 				yield* append({ node: id, type: "batch", exit: "error", error: result.error })

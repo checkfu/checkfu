@@ -717,7 +717,7 @@ describe("SessionDO SQLite store", () => {
 			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["late"])
 
 			store.applyAction({ type: "complete_turn", stopReason: "error" })
-			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["late", "steer_a"])
+			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["steer_a", "late"])
 			expect(store.listPendingInputs().map((row) => row.payload.turn)).toEqual([2, 2])
 			// The message the turn never read belongs to the turn that will read it.
 			expect(store.getRunForEvent("first")?.turn).toBe(1)
@@ -728,13 +728,19 @@ describe("SessionDO SQLite store", () => {
 			expect(await submit("steer_b", 2)).toMatchObject({ status: "steered", turn: 2 })
 			expect(await submit("steer_c", 2)).toMatchObject({ status: "steered", turn: 2 })
 			expect(await submit("steer_d", 2)).toMatchObject({ status: "steered", turn: 2 })
+			expect(await submit("waits")).toMatchObject({ status: "queued", turn: 3 })
 			// The turn answered steer_b. steer_c and steer_d came after its last model call.
 			store.applyAction({
 				type: "complete_turn",
 				stopReason: "end_turn",
 				lateInputs: ["steer_d", "steer_c"],
 			})
-			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["steer_c", "steer_d"])
+			// They go ahead of the message that was already waiting, in the order they came.
+			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual([
+				"steer_c",
+				"steer_d",
+				"waits",
+			])
 			expect((await submit("steer_b")).status).toBe("duplicate")
 			expect(store.getRunForEvent("steer_a")?.turn).toBe(2)
 			expect(store.getRunForEvent("steer_b")?.turn).toBe(2)
@@ -751,8 +757,61 @@ describe("SessionDO SQLite store", () => {
 				{ type: "user.message_requeued", requeued_event_id: "steer_d", turn: 3 },
 			])
 
-			expect(store.drainPendingInputs({ runId: "run_3" })).toMatchObject({ claimed: true, turn: 3 })
+			expect(store.drainPendingInputs({ runId: "run_3" })).toMatchObject({
+				claimed: true,
+				turn: 3,
+				inputs: [{ event_id: "steer_c" }, { event_id: "steer_d" }, { event_id: "waits" }],
+			})
 			expect(store.listPendingInputs()).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
+	it("puts a steered message ahead only in a turn of its own sender", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 5000 })
+			store.initSession({
+				sessionId: "sess_senders",
+				tenantId: "t_owner",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const submit = (inputId: string, actor: string, steeredTurn?: number) =>
+				store.submitUserInput({
+					runId: `run_${inputId}`,
+					inputId,
+					text: inputId,
+					images: [],
+					maxPending: 8,
+					eventPayload: { type: "user.message", content: [{ type: "text", text: inputId }], actor },
+					...(steeredTurn === undefined ? {} : { steeredTurn }),
+				})
+			const waiting = () =>
+				store.listPendingInputs().map(({ inputId, payload }) => [inputId, payload.turn])
+			await submit("first", "ann")
+			await submit("bob_waits", "bob")
+			await submit("ann_waits", "ann")
+			await submit("ann_steers", "ann", 1)
+			store.applyAction({ type: "complete_turn", stopReason: "error" })
+			expect(waiting()).toEqual([
+				["bob_waits", 2],
+				["ann_waits", 3],
+				["ann_steers", 3],
+			])
+
+			store.drainPendingInputs({ runId: "run_2" })
+			await submit("bob_steers", "bob", 2)
+			store.applyAction({ type: "complete_turn", stopReason: "error" })
+			expect(waiting()).toEqual([
+				["ann_waits", 3],
+				["ann_steers", 3],
+				["bob_steers", 4],
+			])
 		} finally {
 			close()
 		}

@@ -15,6 +15,7 @@ import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { sessionPanels } from "../session-panel-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
@@ -474,9 +475,7 @@ export const SessionResources = Html.component({
 									: Callout(h, "error", [
 											filesError.message,
 											" ",
-											Button(h, { size: "sm", variant: "outline" })
-												.on("click", Message.RetryFiles())
-												.children("Try again"),
+											retryButton(h, filesError, Message.RetryFiles()),
 										]),
 								files === undefined && filesError === undefined
 									? h.p.attr("role", "status").children("Loading saved files…")
