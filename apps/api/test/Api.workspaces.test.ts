@@ -1,5 +1,6 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -340,6 +341,72 @@ describe("Workspaces API and X-Checkfu-Workspace middleware", () => {
 				expect(crossWorkspaceVersions.status).toBe(404)
 			}),
 		)
+	})
+
+	it("keeps both metadata changes that arrive at the same moment", async () => {
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					const both = yield* Deferred.make<void>()
+					let writes = 0
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							directory: {
+								...tenants.directory,
+								// Neither change is stored until both requests have read the workspace.
+								updateWorkspace: (input) =>
+									Effect.gen(function* () {
+										writes += 1
+										if (writes === 2) {
+											yield* Deferred.succeed(both, undefined)
+										}
+										yield* Deferred.await(both)
+										return yield* tenants.directory.updateWorkspace(input)
+									}),
+							},
+						}),
+					)
+					const call = (method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: response.status,
+								body: decodeWorkspace(yield* Effect.promise(() => response.json())),
+							}
+						})
+					const { id } = (yield* call("POST", "/v1/workspaces", {
+						name: "Team",
+						metadata: { env: "prod", old: "yes" },
+					})).body
+					const path = `/v1/workspaces/${id}`
+					const answers = yield* Effect.all(
+						[
+							call("POST", path, { metadata: { tier: "primary" } }),
+							call("POST", path, { metadata: { region: "eu", old: null } }),
+						],
+						{ concurrency: 2 },
+					)
+					expect(answers.map(({ status }) => status)).toEqual([200, 200])
+					expect((yield* call("GET", path)).body.metadata).toEqual({
+						env: "prod",
+						region: "eu",
+						tier: "primary",
+					})
+				}).pipe(Effect.scoped, Effect.provide(base.layer)),
+			)
+		} finally {
+			await base.closeAll()
+		}
 	})
 
 	it("confines workspace-scoped API keys to their own workspace on all /v1/workspaces routes", async () => {

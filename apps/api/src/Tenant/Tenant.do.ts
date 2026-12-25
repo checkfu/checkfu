@@ -414,6 +414,7 @@ export type TenantObjectShape = {
 		readonly name: string | null
 		readonly description: string | null
 		readonly metadata_json: string | null
+		readonly expected_metadata_json?: string
 		readonly admission?: { readonly paused: boolean; readonly reason: string }
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
