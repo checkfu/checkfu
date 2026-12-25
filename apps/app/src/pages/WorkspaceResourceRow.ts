@@ -15,6 +15,7 @@ import { Html, HtmlSubscription } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import {
 	ListWorkspaceItems,
@@ -212,9 +213,7 @@ const ResourcePicker = Html.component({
 					: Callout(h, "error", [
 							problem.message,
 							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", PickerMessage.Retry())
-								.children("Try again"),
+							retryButton(h, problem, PickerMessage.Retry()),
 						]),
 				list === undefined || list.more._tag === "End" || list.more._tag === "Failed"
 					? null
