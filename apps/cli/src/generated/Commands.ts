@@ -12516,6 +12516,14 @@ const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -12568,11 +12576,16 @@ const runsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13239,7 +13252,9 @@ const sessionsForkCommand = CommandMake(
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagWithDescription(
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -13269,7 +13284,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

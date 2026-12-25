@@ -65,6 +65,8 @@ export const SubagentToolArguments = {
 			}),
 		),
 	}),
+	subagent_diff: OneSubagent,
+	subagent_merge: OneSubagent,
 	subagent_stop: OneSubagent,
 	subagent_list: Schema.Struct({}),
 } satisfies Record<SubagentSessionToolName, Schema.Top>
@@ -77,6 +79,10 @@ const descriptions: Record<SubagentSessionToolName, string> = {
 		"Send a subagent a message. It reads it after its current model call, or starts a turn with it if it is idle.",
 	subagent_wait:
 		"Wait until each named subagent's turn ends, or the timeout passes. Returns each one's status and last reply.",
+	subagent_diff:
+		"Read what a subagent changed under /workspace in its own copy, as it last saved it: since it started, or since you last merged it. Git data is left out.",
+	subagent_merge:
+		"Bring a subagent's file changes under /workspace into your workspace, as one commit that workspace_restore can undo. A text file you both changed is merged by lines. Where you both changed the same lines, your version stays and the subagent's is written beside it. The files come over, not its git commits. The machine is put to sleep, so running processes stop.",
 	subagent_stop: "Stop a subagent's running turn.",
 	subagent_list: "List the subagents this session started, with each one's status.",
 }

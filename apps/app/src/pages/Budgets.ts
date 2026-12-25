@@ -18,7 +18,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { apiRequest, errorMessage, withSignal } from "../api.ts"
+import { apiRequest, errorMessage, newIdempotencyKey, withSignal } from "../api.ts"
 import {
 	BUDGET_METRICS,
 	BUDGET_WINDOWS,
@@ -127,6 +127,8 @@ const Draft = Schema.Struct({
 	window: BudgetWindowKind,
 	limit: Schema.String,
 	action: BudgetAction,
+	// Sent with a create, and renewed by every change: the same draft makes one budget, however often it is sent.
+	key: Schema.String,
 })
 const DraftChange = UiSchema.TaggedEnum({
 	Name: { value: Schema.String },
@@ -138,7 +140,7 @@ const DraftChange = UiSchema.TaggedEnum({
 	Action: { value: BudgetAction },
 })
 
-const newDraft: typeof Draft.Type = {
+const newDraft: Omit<typeof Draft.Type, "key"> = {
 	name: "",
 	scope: "workspace",
 	target: "",
@@ -186,6 +188,7 @@ const Write = UiSchema.TaggedEnum({
 		window: BudgetWindowKind,
 		limit: Schema.Int,
 		action: BudgetAction,
+		key: Schema.String,
 	},
 	Update: {
 		id: Schema.String,
@@ -239,6 +242,7 @@ const writeOf = (
 				window: draft.window,
 				limit,
 				action: draft.action,
+				key: draft.key,
 			})
 }
 
@@ -394,6 +398,7 @@ class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
 								hard_limit: write.limit,
 								action: write.action,
 							},
+							idempotencyKey: write.key,
 							signal,
 						})
 						break
@@ -496,7 +501,11 @@ export const Budgets = Html.component({
 				$.model.saving
 					? $.model
 					: $.evolve({
-							task: Task.Form({ budget: null, draft: newDraft, stops: null }),
+							task: Task.Form({
+								budget: null,
+								draft: { ...newDraft, key: newIdempotencyKey() },
+								stops: null,
+							}),
 							error: null,
 						}).run(HtmlCommand.focus(NameInput, ignoreFocusResult)),
 			ClickedEdit: ($, { budget }) =>
@@ -513,6 +522,7 @@ export const Budgets = Html.component({
 									window: budget.window,
 									limit: editBudgetLimit(budget.limit, budget.metric),
 									action: budget.action,
+									key: newIdempotencyKey(),
 								},
 								stops: null,
 							}),
@@ -539,7 +549,7 @@ export const Budgets = Html.component({
 					: $.evolve({
 							task: Task.Form({
 								budget: task.budget,
-								draft: changeDraft(task.draft, change),
+								draft: { ...changeDraft(task.draft, change), key: newIdempotencyKey() },
 								stops: null,
 							}),
 							error: null,

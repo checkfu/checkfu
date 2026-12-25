@@ -44,7 +44,7 @@ import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
-import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeAlarmJobs, saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
@@ -129,6 +129,7 @@ const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
+const ARCHIVE_JOB_KIND = "session_archive"
 const TOOL_URL_JOB_KIND = "session_tool_url"
 const toolUrlJobId = (id: string) => `session:tool-url:${id}`
 const SCHEDULED_INPUT_JOB_KIND = "session_scheduled_input"
@@ -1090,6 +1091,8 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	// A stream drops a live row that is not above its cursor, so rows must be published in commit order:
+	// call this after the commit with nothing awaited in between except storage.
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -1763,6 +1766,18 @@ export const makeSessionObjectController = (
 				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
+			[ARCHIVE_JOB_KIND]: async () => {
+				const meta = currentStore.getSnapshot()?.meta
+				if (meta === undefined || !canBuildInDoRunner()) {
+					return
+				}
+				localSessionId = meta.sessionId
+				await runEffect(
+					withInDoRunner((runner) =>
+						runner.archiveSession(SessionId.make(meta.sessionId), WorkspaceId.make(meta.tenantId)),
+					),
+				)
+			},
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
 			},
@@ -1901,13 +1916,30 @@ export const makeSessionObjectController = (
 		)
 
 	const shape: SessionObjectShape = {
-		init: ({ pendingFork, opening, ...input }) =>
+		init: ({ pendingFork, opening, ends, ...input }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					localSessionId = input.sessionId
 					const currentStore = store()
 					const fresh = currentStore.getSnapshot() === null
 					const result = currentStore.initSession(input)
+					if (fresh && ends !== undefined) {
+						const payload = { workspace_id: input.tenantId }
+						saveAlarmJob(options.sql, {
+							jobId: "session:archive",
+							kind: ARCHIVE_JOB_KIND,
+							dueAt: ends.archive_at,
+							payload,
+							policy: "retry",
+						})
+						await alarms().schedule({
+							jobId: DELETION_CLEANUP_JOB_ID,
+							kind: DELETION_CLEANUP_JOB_KIND,
+							dueAt: ends.delete_at,
+							payload,
+							policy: "retry",
+						})
+					}
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
 						await scheduleCreation("fork", nowMs)

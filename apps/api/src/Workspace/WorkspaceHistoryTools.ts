@@ -245,6 +245,8 @@ export const workspaceRestore = async (
 	return failed(
 		outcome.status === "busy"
 			? "A command is still running in the session's machine. Wait for it to finish, then restore again."
-			: `${decoded.commit_id} is not a saved commit of this workspace. List them with ${HISTORY_TOOL_NAME}; a workspace whose machine has not started has none.`,
+			: outcome.status === "not_committed"
+				? "The workspace could not be saved as a commit, so nothing was restored. A file over 512 MiB is the usual cause: move it out of the workspace, then restore again."
+				: `${decoded.commit_id} is not a saved commit of this workspace. List them with ${HISTORY_TOOL_NAME}; a workspace whose machine has not started has none.`,
 	)
 }

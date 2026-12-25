@@ -128,7 +128,15 @@ Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-i
 
 ### Model spend limits
 
-Configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
+Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
+
+```sh
+checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-usd 250000
+```
+
+In a project file, write `run_budget_micro_usd: 250000` in the Automation's file; leaving the line out removes the limit on the next `checkfu apply`. Through the API, send `null` in an update to remove it.
+
+You can also configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
 
 ```sh
 checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
@@ -416,7 +424,15 @@ A manual run works while the Automation is paused and leaves its schedule as con
 
 ### Platform events
 
-Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes.
+Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes. Each entry names one event, and an event appears at most once:
+
+| Resource       | Events                                                                                                    |
+| :------------- | :-------------------------------------------------------------------------------------------------------- |
+| Session        | `session.status_idled`, `session.status_terminated`                                                       |
+| Automation run | `automation_run.succeeded`, `automation_run.failed`, `automation_run.skipped`, `automation_run.cancelled` |
+| Artifact       | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                          |
+| Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
+| File           | `file.created`, `file.deleted`                                                                            |
 
 ```yaml
 platform_triggers:

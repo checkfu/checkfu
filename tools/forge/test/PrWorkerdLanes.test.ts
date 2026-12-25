@@ -14,8 +14,8 @@ const every = [
 it("runs no lane for a change that no lane loads", () => {
 	expect(
 		names(
-			"apps/cli/src/main.ts",
-			"apps/docs/docs.json",
+			"apps/cli/src/a-file.ts",
+			"apps/docs/a-page.mdx",
 			"packages/sdk-python/checkfu/client.py",
 			"release-notes/a-note.md",
 		),
@@ -23,8 +23,8 @@ it("runs no lane for a change that no lane loads", () => {
 })
 
 it("runs the lane that starts the dashboard for a change to the dashboard", () => {
-	expect(names("apps/app/src/main.tsx", "release-notes/a-note.md")).toEqual(["pi-and-bundle"])
-	expect(names("packages/ui/src/theme-script.ts")).toEqual(["pi-and-bundle"])
+	expect(names("apps/app/src/a-file.tsx", "release-notes/a-note.md")).toEqual(["pi-and-bundle"])
+	expect(names("packages/ui/src/a-file.ts")).toEqual(["pi-and-bundle"])
 })
 
 it("runs every lane for any other change, also beside one that no lane loads", () => {
@@ -33,10 +33,10 @@ it("runs every lane for any other change, also beside one that no lane loads", (
 		"apps/cli/test/helpers/ProcessEnv.ts",
 		"bun.lock",
 		"tsconfig.base.json",
-		".github/workflows/ci.yml",
+		".github/workflows/a-workflow.yml",
 		"a-new-directory/file.ts",
 	]) {
-		expect(names("apps/docs/docs.json", file), file).toEqual(every)
+		expect(names("apps/docs/a-page.mdx", file), file).toEqual(every)
 	}
 	expect(names()).toEqual(every)
 })

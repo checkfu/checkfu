@@ -251,6 +251,17 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
+	/** Gives a run's Idempotency-Key to its first request; a repeat reads back that request's attempt. */
+	readonly claimRun: (
+		input: Parameters<TenantStore["claimRun"]>[0],
+	) => Effect.Effect<ReturnType<TenantStore["claimRun"]>>
+	readonly keyedRun: (keyHash: string) => Effect.Effect<ReturnType<TenantStore["keyedRun"]>>
+	/** Keeps the first answer of a run's Idempotency-Key and returns the one kept. */
+	readonly keepRunAnswer: (
+		input: Parameters<TenantStore["keepRunAnswer"]>[0],
+	) => Effect.Effect<ReturnType<TenantStore["keepRunAnswer"]>>
+	/** Frees the Idempotency-Key of a run that was refused. */
+	readonly releaseRun: (input: Parameters<TenantStore["releaseRun"]>[0]) => Effect.Effect<void>
 	readonly createExporter: (
 		...args: Parameters<TenantStore["createExporter"]>
 	) => Effect.Effect<ReturnType<TenantStore["createExporter"]>>
@@ -1367,6 +1378,14 @@ export const TenantDOLive = TenantDO.make(
 							await ensureRetentionAlarmArmed(row.finished_at)
 						}),
 					),
+				claimRun: (input) =>
+					withRetentionAlarm(
+						(nowMs) => store().claimRun(input, nowMs),
+						() => true,
+					),
+				keyedRun: (keyHash) => Effect.sync(() => store().keyedRun(keyHash)),
+				keepRunAnswer: (input) => Effect.sync(() => store().keepRunAnswer(input)),
+				releaseRun: (input) => Effect.sync(() => store().releaseRun(input)),
 				listFailureIssues: (filter, after, limit) =>
 					Effect.sync(() => store().listFailureIssues(filter, after, limit)),
 				getFailureIssue: (workspaceId, id) =>
