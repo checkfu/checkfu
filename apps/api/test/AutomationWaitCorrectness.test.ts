@@ -28,6 +28,7 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import {
 	AutomationClient,
 	makeAutomationClientFromStores,
@@ -1650,6 +1651,59 @@ describe("Automation run recovery after its driver goes silent", () => {
 						null,
 					])
 				}),
+		)
+	})
+
+	it("sends the event of an ended run again when it does not get through at first", async () => {
+		let clockMs = 1_700_013_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_followed")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Followed", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		const sent: Array<string> = []
+		let tries = 0
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, tenantMem }) =>
+				Effect.gen(function* () {
+					// a follower not indexed yet is asked about every event
+					tenantMem.storeFor(WORKSPACE_ID).recordListingRows(
+						[
+							makeAutomationListingRow({
+								id: "auto_follower",
+								name: "Follower",
+								workspace_id: WORKSPACE_ID,
+								created_at: clockMs,
+								revision: 1,
+								agent_id: null,
+								status: 0,
+							}),
+						],
+						[],
+					)
+					const run = cluster.getRunEntry((yield* startByHand(executor, automationId)).run_id)
+					yield* waitUntil(() => tries === 1, "the first try")
+					clockMs += 3_600_000
+					yield* Effect.promise(() => run.controller.fireAlarm(clockMs))
+					expect(sent).toEqual(["automation_run.succeeded"])
+					expect(run.listAlarmJobs()).toEqual([])
+				}),
+			{
+				client: {
+					...cluster.client,
+					dispatchPlatform: ({ event }) =>
+						Effect.sync(() => {
+							tries += 1
+							if (tries === 1) {
+								throw new Error("offline")
+							}
+							sent.push(event.eventType)
+						}),
+				},
+			},
 		)
 	})
 
