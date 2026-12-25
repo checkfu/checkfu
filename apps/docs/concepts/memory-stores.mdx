@@ -111,7 +111,7 @@ In `read_write` mounts, file edits sync back to the store on command exit and id
 
 An Automation with one `consolidate` step reads what an Agent's Sessions said and folds it into a notes file. Mount the same store on the Agent, as above, and its next Session reads the notes. Each run reads only messages that no earlier run has read, and a run that finds none makes no model call.
 
-Replace the example IDs. The model runs on the provider credential you name. `max_cost_micro_usd` is optional: the step stops after the part that brings its spend to that amount, and the next run goes on from there.
+Replace the example IDs. The model runs on the provider credential you name, whose provider must serve Chat Completions. OpenAI and OpenRouter do; Anthropic does not, so a credential for it is refused. `max_cost_micro_usd` is optional: the step stops after the part that brings its spend to that amount, and the next run goes on from there.
 
 To update the notes every night:
 
@@ -128,7 +128,7 @@ nodes:
     agent_id: agent_support
     memory_store_id: memstore_support
     path: /notes.md
-    model: anthropic/claude-sonnet-5-5
+    model: openai/gpt-6-luna
     provider_credential_id: pcrd_00000000000000000000000000000000
     max_cost_micro_usd: 500000
     then:
@@ -151,7 +151,7 @@ nodes:
     agent_id: agent_support
     memory_store_id: memstore_support
     path: /notes.md
-    model: anthropic/claude-sonnet-5-5
+    model: openai/gpt-6-luna
     provider_credential_id: pcrd_00000000000000000000000000000000
     max_cost_micro_usd: 500000
     then:

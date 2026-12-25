@@ -1,9 +1,5 @@
 import { webhooksCreate } from "@checkfu/sdk/fetch"
-import {
-	WEBHOOK_EVENT_TYPES,
-	WebhookDescription,
-	WebhookEventSubscription,
-} from "@checkfu/sdk/Schemas"
+import { WebhookDescription, WebhookEventSubscription } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
@@ -16,11 +12,14 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { ApiError, apiRequest, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { webhookEventGroups } from "../webhook-events.ts"
 import { DestinationInput } from "./WebhookDestinationInput.ts"
 
 const styles = stylex.create({
 	setup: { maxWidth: "36rem", display: "flex", flexDirection: "column", rowGap: space.lg },
+	events: { display: "flex", flexDirection: "column", rowGap: space.lg, paddingTop: space.md },
 	eventOption: { display: "flex", alignItems: "center", gap: space.sm },
+	eventText: { paddingInlineStart: "1.5rem" },
 	secret: { overflowWrap: "anywhere" },
 	toolbar: {
 		display: "flex",
@@ -43,6 +42,7 @@ const Message = UiSchema.TaggedEnum({
 	ClickedCloseSetup: {},
 	ChangedDestination: { value: Schema.String },
 	ChangedDescription: { value: Schema.String },
+	SearchedEvents: { value: Schema.String },
 	ToggledEvent: { event: WebhookEventSubscription },
 	SubmittedSetup: {},
 	CreatedEndpoint: { receipt: SetupReceipt },
@@ -90,6 +90,7 @@ export const WebhookRegistration = Html.component({
 	props: Schema.Struct({ signedOut: Schema.Boolean, directorySignedOut: Schema.Boolean }),
 	model: Schema.Struct({
 		setup: SetupDraft,
+		eventSearch: Schema.String,
 		setupKey: Schema.NullOr(Schema.String),
 		setupError: Schema.NullOr(SetupFailure),
 		creating: Schema.Boolean,
@@ -102,6 +103,7 @@ export const WebhookRegistration = Html.component({
 	.make({
 		init: () => ({
 			setup: { url: "", description: "", events: [] },
+			eventSearch: "",
 			setupKey: null,
 			setupError: null,
 			creating: false,
@@ -118,6 +120,7 @@ export const WebhookRegistration = Html.component({
 				$.model.setupKey !== null
 					? $.model
 					: $.evolve({ setup: { ...$.model.setup, description: value }, setupError: null }),
+			SearchedEvents: ($, { value }) => $.evolve({ eventSearch: value }),
 			ToggledEvent: ($, { event }) => {
 				const { setup, setupKey } = $.model
 				if (setupKey !== null) {
@@ -168,7 +171,7 @@ export const WebhookRegistration = Html.component({
 			},
 			OpenedEndpoint: ($, { href }) => $.emit(Events.OpenedEndpoint({ href })),
 		},
-		view: (h, { setup, setupKey, setupError, creating, receipt }) => {
+		view: (h, { setup, eventSearch, setupKey, setupError, creating, receipt }) => {
 			const { signedOut, directorySignedOut } = h.props
 			if (receipt !== null) {
 				if (signedOut) {
@@ -196,6 +199,21 @@ export const WebhookRegistration = Html.component({
 			const setupSignedOut = signedOut || setupError?.signedOut === true || directorySignedOut
 			const destinationIsValid = parsePublicHttpsWebhookUrl(setup.url) !== null
 			const descriptionIsValid = validDescription(setup.description.trim())
+			const eventOption = (event: WebhookEventSubscription, label: string, text: string) =>
+				h.div.key(event).children(
+					h.label.attrs(sx(styles.eventOption)).children(
+						h.input
+							.attrs({ type: "checkbox", "aria-describedby": `webhook-event-${event}` })
+							.checked(setup.events.includes(event))
+							.disabled(setupKey !== null)
+							.on("change", Message.ToggledEvent({ event })),
+						label,
+					),
+					h.p
+						.attrs({ id: `webhook-event-${event}`, ...sx(ui.controlHint, styles.eventText) })
+						.children(text),
+				)
+			const eventGroups = webhookEventGroups(eventSearch, setup.events)
 			return h.form
 				.attrs({ "aria-label": "Add webhook", ...sx(styles.setup) })
 				.on("submit", Message.SubmittedSetup())
@@ -224,15 +242,33 @@ export const WebhookRegistration = Html.component({
 						h.summary.children(
 							`Events (${setup.events.includes("*") ? "all" : setup.events.length || "choose at least one"})`,
 						),
-						...(["*", ...WEBHOOK_EVENT_TYPES] as const).map((event) =>
-							h.label.attrs(sx(styles.eventOption)).children(
-								h.input
-									.attr("type", "checkbox")
-									.checked(setup.events.includes(event))
-									.disabled(setupKey !== null)
-									.on("change", Message.ToggledEvent({ event })),
-								event === "*" ? "All events" : event,
+						h.div.attrs(sx(styles.events)).children(
+							eventOption("*", "All events", "Every event, also those added later."),
+							Input(h)
+								.attrs({
+									type: "search",
+									"aria-label": "Search events",
+									placeholder: "Search events, for example fails",
+								})
+								.value(eventSearch)
+								.on("input", ({ value }) => Message.SearchedEvents({ value }))
+								.on(
+									"keydown",
+									({ key }) =>
+										key === "Enter" ? Message.SearchedEvents({ value: eventSearch }) : undefined,
+									{ preventDefault: true },
+								),
+							...eventGroups.map(({ title, choices }) =>
+								h.fieldset
+									.key(title)
+									.children(
+										h.legend.attrs(sx(ui.label)).children(title),
+										...choices.map(({ event, text }) => eventOption(event, event, text)),
+									),
 							),
+							eventGroups.length === 0
+								? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("No event matches.")
+								: null,
 						),
 					),
 					setupSignedOut
