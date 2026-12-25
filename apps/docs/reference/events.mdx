@@ -218,8 +218,12 @@ Pass `event_deltas[]=agent.message` (and/or `agent.thinking`) to receive ephemer
 import Checkfu, { accumulateSessionEvent, type SessionMessagePreview } from "@checkfu/sdk"
 
 const client = new Checkfu()
+const sessionId = process.argv[2]!
+const newest = (await client.sessions.events.list(sessionId, { limit: 1, order: "desc" })).data[0]
 let preview: SessionMessagePreview | undefined
-for await (const event of await client.sessions.events.stream(process.argv[2]!, {
+// Without `after` the stream replays the earlier turns first and this loop stops at the first one's end.
+for await (const event of await client.sessions.events.stream(sessionId, {
+	after: newest?.seq,
 	event_deltas: ["agent.message"],
 })) {
 	preview = accumulateSessionEvent(preview, event)
