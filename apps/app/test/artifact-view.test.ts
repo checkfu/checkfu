@@ -67,6 +67,8 @@ describe("artifact file content", () => {
 		}
 		const view = await openFile(file("application/zip", "base64", "AAAA"))
 		await view.findByText(/Binary file, 4 B\./u)
+		const empty = await openFile(file("text/plain", "utf8", ""))
+		await empty.findByText("This file is empty.")
 	})
 })
 
