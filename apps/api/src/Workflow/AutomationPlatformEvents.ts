@@ -1,5 +1,6 @@
 import {
 	AutomationId,
+	WORKFLOW_MESSAGE_PREFIX,
 	decodePlatformAutomationConfig,
 	nextPlatformAutomationOrigin,
 	runOfWorkflowMessage,
@@ -15,7 +16,7 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import type { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
-import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
+import { SUBAGENT_PARENT_KEY, parentTurnOfSubagentMessage } from "../Session/SessionSubagents.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type {
@@ -56,7 +57,7 @@ export const makePlatformEventDispatch = ({
 	const runOfSession = (
 		workspaceId: string,
 		sessionId: string,
-		turn: number | "latest" | undefined,
+		turn: number | undefined,
 	): Effect.Effect<string | null | undefined> =>
 		Effect.gen(function* () {
 			const session = sessions.forSession(sessionId)
@@ -65,21 +66,23 @@ export const makePlatformEventDispatch = ({
 			if (!snapshot || snapshot.meta.tenantId !== workspaceId) {
 				return undefined
 			}
-			const { details, meta, state } = snapshot
+			const { details, meta } = snapshot
 			const context = Option.liftThrowable(decodeSessionExtendedContext)(
 				details.system_context_json,
 			)
 			if (Option.isNone(context)) {
 				return undefined
 			}
-			if (turn !== undefined) {
-				const events = yield* session
-					.readTurnEvents(turn === "latest" ? state.turn : turn, [])
-					.pipe(Effect.catchDefect(unavailableSource))
-				const sender = events.findLast(({ eventId }) => runOfWorkflowMessage(eventId) !== undefined)
-				if (sender !== undefined) {
-					return runOfWorkflowMessage(sender.eventId)
-				}
+			const sent =
+				turn === undefined
+					? []
+					: (yield* session
+							.readTurnEvents(turn, [])
+							.pipe(Effect.catchDefect(unavailableSource))).map(({ eventId }) => eventId)
+			const step = sent.findLast((eventId) => eventId.startsWith(WORKFLOW_MESSAGE_PREFIX))
+			// An id this code cannot read starts nothing: counted as nobody's, it could loop.
+			if (step !== undefined) {
+				return runOfWorkflowMessage(step)
 			}
 			const opener = context.value.automation_run
 			if (opener !== undefined) {
@@ -89,7 +92,17 @@ export const makePlatformEventDispatch = ({
 			if (parent === undefined || parent !== meta.parentSessionId) {
 				return null
 			}
-			return yield* runOfSession(workspaceId, parent, "latest")
+			const parentTurn =
+				sent.map(parentTurnOfSubagentMessage).findLast((found) => found !== undefined) ??
+				(yield* sessions
+					.forSession(parent)
+					.listSubagentSessions()
+					.pipe(Effect.catchDefect(unavailableSource))).find(
+					(child) => child.sessionId === sessionId,
+				)?.turn
+			return parentTurn === undefined
+				? undefined
+				: yield* runOfSession(workspaceId, parent, parentTurn)
 		})
 
 	const pageSize = 8

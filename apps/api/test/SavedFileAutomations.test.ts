@@ -9,6 +9,7 @@ import type * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import {
 	AUTH_HEADERS,
@@ -25,7 +26,7 @@ const agentStep = { type: "agent", then: { done: "end", needs_action: null, erro
 type Harness = ReturnType<typeof makePiDurableTestLayer>
 interface World {
 	readonly harness: Harness
-	readonly setBeforeReply: (run: () => Promise<void>) => void
+	readonly setBeforeReply: (run: (text: string) => Promise<void>) => void
 	readonly call: <A = { readonly id: string }>(
 		method: string,
 		path: string,
@@ -52,9 +53,9 @@ const inWorld = async (
 		world: World,
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<Harness["layer"]>>,
 ) => {
-	let beforeReply = () => Promise.resolve()
-	const harness = makePiDurableTestLayer(async (model) => {
-		await beforeReply()
+	let beforeReply = (_text: string) => Promise.resolve()
+	const harness = makePiDurableTestLayer(async (model, context) => {
+		await beforeReply(JSON.stringify(context.messages.findLast(({ role }) => role === "user")))
 		return makeAssistantReply(model, null, "ok", 1, 1)
 	})
 	harness.setBeforeOutputsList((sessionId) => {
@@ -271,6 +272,95 @@ it(
 		),
 )
 
+it(
+	"keeps a subagent on the turn that started it when a person writes to its parent",
+	{
+		timeout: 30_000,
+	},
+	() =>
+		inWorld(({ setBeforeReply, harness, automation, turn, producers, call }) =>
+			Effect.gen(function* () {
+				const lead = yield* call("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 1 },
+				})
+				const environment = yield* call("POST", "/v1/environments", { name: "Lead" })
+				const { id } = yield* call("POST", "/v1/sessions", {
+					agent: lead.id,
+					environment_id: environment.id,
+				})
+				const sender = yield* automation("Sender", "file.created", {
+					type: "message",
+					session_id: id,
+					text: "Start a helper.",
+					then: { out: "end", error: null },
+				})
+				const starting = Promise.withResolvers<void>()
+				const started = Promise.withResolvers<void>()
+				const helped = Promise.withResolvers<void>()
+				let starts = 0
+				setBeforeReply((text) => {
+					if (text.includes("Help slowly.")) {
+						return helped.promise
+					}
+					if (!text.includes("Start a helper.") || ++starts > 1) {
+						return Promise.resolve()
+					}
+					starting.resolve()
+					return started.promise
+				})
+				const saved = (session: string, number: number) =>
+					Effect.gen(function* () {
+						while (!harness.savedTurns.includes(`${session}:${number}`)) {
+							yield* Effect.sleep("5 millis")
+						}
+					})
+				yield* turn(id, 1)
+				yield* Effect.promise(() => starting.promise)
+				const { subagent_session_id: child = "" } = yield* sessionSubagent(
+					id,
+					2,
+					0,
+					JSON.stringify({ op: "start", task: "Help slowly." }),
+				)
+				started.resolve()
+				yield* saved(id, 2)
+				yield* turn(id, 3)
+				yield* saved(id, 4)
+				const before = yield* producers(sender)
+				helped.resolve()
+				yield* saved(child, 1)
+				expect(yield* producers(sender)).toEqual(before)
+			}),
+		),
+)
+
+it(
+	"starts nothing for the file of a turn whose workflow message it cannot read",
+	{
+		timeout: 30_000,
+	},
+	() =>
+		inWorld(({ harness, automation, session, producers }) =>
+			Effect.gen(function* () {
+				const observer = yield* automation("Observer", "file.created", end)
+				const id = yield* session
+				const sent = yield* (yield* SessionRunner).sendUserMessage({
+					session_id: SessionId.make(id),
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					text: "Write the report.",
+					event_id: "workflow-later/arun_auto_0a1b_12",
+				})
+				expect(sent.status).toBe("ok")
+				while (!harness.savedTurns.includes(`${id}:1`)) {
+					yield* Effect.sleep("5 millis")
+				}
+				expect(yield* producers(observer)).toEqual([])
+			}),
+		),
+)
+
 it("starts nothing for a file saved while the workspace is paused", { timeout: 30_000 }, () =>
 	inWorld(({ harness, automation, session, call, producers, turn }) =>
 		Effect.gen(function* () {
@@ -345,5 +435,10 @@ it("reads the run of a workflow's message from the message's id", () => {
 	expect(runOfWorkflowMessage("workflow-message/sess_auto_0a1b_12")).toBe("arun_auto_0a1b_12")
 	expect(runOfWorkflowMessage("workflow-message/sess_wfbranch_0a1b_first")).toBe("wfbranch_0a1b")
 	expect(runOfWorkflowMessage("workflow-message/wfbranch_0a1b/notify")).toBe("wfbranch_0a1b")
+	expect(runOfWorkflowMessage("workflow-revision/arun_auto_0a1b_12/check_2/1")).toBe(
+		"arun_auto_0a1b_12",
+	)
+	expect(runOfWorkflowMessage("workflow-revision/wfbranch_0a1b/check/1")).toBe("wfbranch_0a1b")
+	expect(runOfWorkflowMessage("workflow-later/arun_auto_0a1b_12")).toBeUndefined()
 	expect(runOfWorkflowMessage("evt_auto_0a1b_12")).toBeUndefined()
 })
