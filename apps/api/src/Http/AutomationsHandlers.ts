@@ -960,7 +960,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				trigger?.delivery === undefined &&
 				!details.delivery_erased &&
 				!run.steps.some((step) => step.stored_output !== undefined) &&
-				!hasStoredBranchOutput
+				!hasStoredBranchOutput &&
+				// what an unjoined branch stored is in the branch's own steps
+				(parseRunPosition(details.position_json).branch_ids ?? []).length === 0
 			) {
 				return yield* reject(
 					404,

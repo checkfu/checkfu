@@ -151,60 +151,59 @@ const transformWorkflow = (name: string) => ({
 })
 
 describe("Automation branch access and top-level run node validation", () => {
-	it("erases the stored outputs of a run whose outcome does not mention them", () => {
+	it.each([
+		["its own step", "workflow_output_unavailable"],
+		["an unjoined branch", "recovery_exhausted"],
+	])("erases the output %s stored when the run failed with %s", (where, type) => {
+		const inBranch = where === "an unjoined branch"
 		let kept = true
 		return run(
 			(api) =>
 				Effect.gen(function* () {
+					const hold = {
+						type: "approve",
+						message: "Go on?",
+						then: { approved: null, declined: null, timed_out: null },
+					}
+					const fork = {
+						type: "parallel",
+						branches: {
+							left: { type: "inline", start: "hold" },
+							right: { type: "inline", start: "end" },
+						},
+						then: { out: null, error: null },
+					}
 					const automation = yield* api.post<{ readonly id: string }>("/v1/automations", {
 						name: "Erased outputs",
-						start: "produce",
-						nodes: {
-							produce: {
-								type: "transform",
-								items: "{{trigger.body.items}}",
-								operation: { type: "map", fields: { value: "{{trigger.item}}" } },
-								then: { out: "hold", error: null },
-							},
-							hold: {
-								type: "approve",
-								message: "Go on?",
-								then: { approved: null, declined: null, timed_out: null },
-							},
-						},
+						...(inBranch
+							? { start: "fork", nodes: { fork, hold, end: { type: "end" } } }
+							: { start: "hold", nodes: { hold } }),
 					})
-					const started = yield* api.post<RunBody>(
-						`/v1/automations/${automation.body.id}/run_with_input`,
-						{ input: { items: ["kept"] } },
-					)
+					const started = yield* api.post<RunBody>(`/v1/automations/${automation.body.id}/run`)
 					const path = `/v1/automation_runs/${started.body.id}`
 					const waiting = yield* pollUntil(
 						api.get<RunBody>(path),
-						({ body }) => body.status === "waiting",
+						({ body }) =>
+							body.status === "waiting" && (!inBranch || body.branch_waits?.length === 1),
 					)
-					const stub = (yield* AutomationClient).forRun(started.body.id)
-					const error = {
-						type: "workflow_output_unavailable",
-						message: 'The stored output of step "produce" could not be read.',
-					}
-					yield* stub.endRun({
+					const branch = waiting.body.branch_waits?.[0]?.branch_id
+					expect(branch !== undefined).toBe(inBranch)
+					const client = yield* AutomationClient
+					const error = { type, message: "The run failed." }
+					yield* client.forRun(started.body.id).endRun({
 						status: "failed",
 						outputsJson: JSON.stringify({ public_status: "failed", error }),
 						error: error.message,
-						positionJson: "{}",
+						positionJson: JSON.stringify(branch === undefined ? {} : { branch_ids: [branch] }),
 						settlement: { public_status: "failed" },
 					})
-					yield* stub.patchDetails({
+					const stored_output = { size_bytes: 3000, sha256: "0".repeat(64) }
+					yield* client.forRun(branch ?? started.body.id).patchDetails({
 						progress_json: JSON.stringify({
-							steps: waiting.body.steps?.map(({ output, ...step }) =>
-								output === undefined
-									? step
-									: { ...step, stored_output: { size_bytes: 3000, sha256: "0".repeat(64) } },
-							),
+							steps: [{ node: "hold", type: "approve", exit: "approved", stored_output }],
 						}),
 					})
-					expect((yield* api.get<RunBody>(path)).body.status).toBe("failed")
-					const output = `${path}/steps/1/output`
+					const output = `${path}/steps/1/output${branch === undefined ? "" : `?branch_id=${branch}`}`
 					expect(yield* api.get(output)).toEqual({ status: 200, body: { output: "kept" } })
 					expect(yield* api.delete(`${path}/delivery`)).toEqual({
 						status: 200,

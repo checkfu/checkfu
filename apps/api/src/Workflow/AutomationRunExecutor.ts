@@ -2048,7 +2048,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						const failed: NonNullable<typeof sourceFork>["failed"] = new Map()
 						sourceFork = { key: forkKey, failed }
 						const settledMap: Record<string, ReusedBranch> = {}
-						const [{ output: kept } = failedParallel] = yield* hydrateSteps([failedParallel])
+						const isFork = (step: { readonly node: string; readonly visit?: number }) =>
+							nodeVisitKey(step.node, step.visit ?? 1) === forkKey
+						// false once the run waits at the fork or is past it: nothing of it is started again
+						const startsFork =
+							!recordedSteps.some(isFork) &&
+							(params.resumedParallel === undefined || !isFork(params.resumedParallel))
+						const [{ output: kept } = failedParallel] = startsFork
+							? yield* hydrateSteps([failedParallel])
+							: [failedParallel]
 						const keptOutputs = isBranchOutputs(kept) ? kept : {}
 						for (const [idx, [branchName, spec]] of Object.entries(
 							parallelNode.branches,
@@ -2093,17 +2101,28 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							}
 						}
 						// a branch whose result is gone since the run was resumed is not started again
-						if (
-							Object.keys(parallelNode.branches).some(
-								(name) => !Object.hasOwn(settledMap, name) && !failed.has(name),
+						const missing = Object.entries(parallelNode.branches).flatMap(([name, spec], index) =>
+							Object.hasOwn(settledMap, name) || failed.has(name) ? [] : [{ spec, index }],
+						)
+						if (startsFork && missing.length > 0) {
+							const forkId = workflowForkId(params.runId, recordedSteps.length + 1)
+							const startedBefore = new Set(
+								(yield* runStub.listForkBranches(forkKey)).map(({ branchId }) => branchId),
 							)
-						) {
-							return yield* Effect.fail(
-								StepOutputMissing.make({ node: failedParallel.node, erased: true }),
-							)
+							for (const { spec, index } of missing) {
+								const hash = yield* Effect.promise(() =>
+									sha256Hex(workflowForkBranchId(forkId, index + 1)),
+								)
+								if (!("start" in spec) || !startedBefore.has(inlineWorkflowRunId(hash))) {
+									return yield* Effect.fail(
+										StepOutputMissing.make({ node: failedParallel.node, erased: true }),
+									)
+								}
+							}
 						}
-						if (Object.keys(settledMap).length > 0) {
-							settledBranchesByNode.set(forkKey, settledMap)
+						const reused = { ...settledMap, ...settledBranchesByNode.get(forkKey) }
+						if (Object.keys(reused).length > 0) {
+							settledBranchesByNode.set(forkKey, reused)
 						}
 					}
 				}
