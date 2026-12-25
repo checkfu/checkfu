@@ -1,4 +1,4 @@
-import { isLocalOrPrivateHost } from "../Protocol/ProtocolSchemas.ts"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const EXPLICIT_LOOPBACK_PORT = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):(\d+)(?:\/|$)/i
 
