@@ -2102,13 +2102,14 @@ ORDER BY 1 LIMIT ?`,
 		const pending = [...runningClaims.values()].filter(
 			(entry) => entry.workspace_id === workspaceId && entry.expires_at > nowMs,
 		)
-		const ids = [claim.session_id, ...pending.map((entry) => entry.session_id)]
 		const rows = sqlAll(
 			sql,
 			`SELECT id, session_status, session_status_seq FROM listing INDEXED BY listing_sessions_by_status WHERE kind = 'session' AND status <= 1 AND session_status = 'running' AND workspace_id = ?
+			UNION ALL SELECT id, session_status, session_status_seq FROM listing WHERE kind = 'session' AND status <= 1 AND id = ?
 			UNION ALL SELECT id, session_status, session_status_seq FROM listing WHERE kind = 'session' AND status <= 1 AND id IN (SELECT value FROM json_each(?))`,
 			workspaceId,
-			JSON.stringify(ids),
+			claim.session_id,
+			JSON.stringify(pending.map((entry) => entry.session_id)),
 		)
 		const listed = new Map(
 			rows.map((row) => [
