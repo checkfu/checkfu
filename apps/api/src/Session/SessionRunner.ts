@@ -487,7 +487,6 @@ export interface SessionRunnerService {
 		readonly cached?: CachedTokens
 		readonly record_workspace_budgets?: boolean
 		readonly budget_run_id?: string | undefined
-		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
 }
 
@@ -3369,7 +3368,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
-			const nowMs = input.now_ms ?? (yield* Clock.currentTimeMillis)
 			const settledRequest = yield* stub.settleModelRequest({
 				request_id: input.request_id,
 				status: input.status,
@@ -3389,10 +3387,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					abortRunaway: isStoppedBySpend(yield* stub.getState()),
 				}
 			}
-			const transition = yield* stub.applyAction({
-				type: "model_settled",
-				costMicroUsd: input.priced ? input.cost_micro_usd : null,
-			})
+			const { settledAt, transition } = settledRequest
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
 			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
@@ -3413,7 +3408,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								check_runaway: checkRunaway,
 								priced: input.priced,
 								max_count: MAX_SETTLEMENT_BUDGETS,
-								now_ms: settledRequest.settled_at ?? nowMs,
+								now_ms: settledAt,
 							})
 							.pipe(
 								// The outbox delivers this debit again with the usage row, so a lost call is not lost spend.
