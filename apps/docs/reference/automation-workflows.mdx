@@ -79,7 +79,7 @@ Each item ends `done`, with its reply (up to 2,048 characters), or `failed`, wit
 
 Read the items while later ones still run with `GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items` (`checkfu automation-runs batch-items`). It pages through them in item order, 50 at a time by default. `status` keeps only `running`, `done` or `failed` items, and `visit` picks a visit of the step other than the newest. `summary` counts started, running, done and failed items.
 
-To run only the items that failed or never started, once the run has ended, use `POST /v1/automation_runs/{automation_run_id}/rerun?items=failed`. The new run keeps the outcomes of the finished items, and every item keeps its index.
+To run only the items that failed or never started, once the run has ended, use `POST /v1/automation_runs/{automation_run_id}/rerun?items=failed`. The new run leaves out the finished items, and every item keeps its index. It starts with the full `run_budget_micro_usd` again. It is refused with `409` when the step's `items` changed since.
 
 #### Run a list without writing a workflow
 
@@ -102,7 +102,11 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/runs/batch" \
   }'
 ```
 
-`concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. The run belongs to an Automation made for the prompt, the Agent version and the settings, which later requests with the same ones use again. It counts toward the workspace's limit of 100 live Automations, so put what changes between requests in the items, not in the prompt.
+`concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. Set `run_budget_micro_usd` to hold the whole run to one limit, or `item_spend_limit_micro_usd` to hold each item to one. With neither, only the Agent's own Session limit holds each item, and the workspace's [budgets](/concepts/budgets) hold the rest.
+
+A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since.
+
+The run belongs to an Automation made for the prompt, the Agent version and the settings, which later requests with the same ones use again. It counts toward the workspace's limit of 100 live Automations, so put what changes between requests in the items, not in the prompt.
 
 ### `model`
 

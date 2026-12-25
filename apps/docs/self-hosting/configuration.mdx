@@ -18,7 +18,6 @@ checkfu deploy
 | :----------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHECKFU_API_KEY`                                            | Root API key. Generated on first deploy if unset (interactive or managed CLI). See [Rotate the API key](#rotate-the-api-key).                                                                  |
 | `CHECKFU_VAULT_ENCRYPTION_KEYS`                              | Optional comma-separated vault encryption keys (newest first) layered ahead of the stage's `VaultEncryptionSecret` for explicit rotation. See [Vault encryption keys](#vault-encryption-keys). |
-| `CHECKFU_TOKEN_SIGNING_KEYS`                                 | Optional comma-separated keys that sign Session tokens, download links and connect links. The first signs, all verify. See [Token signing keys](#token-signing-keys).                          |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                                                                              |
 | `DEEPSEEK_API_KEY`                                           | Optional default API key for DeepSeek models.                                                                                                                                                  |
 | `TYPESAFE_API_KEY`                                           | Optional deployment key for typed `decide` and `criteria` steps in Automation workflows.                                                                                                       |
@@ -37,7 +36,7 @@ checkfu deploy
 | `CHECKFU_CONFIG_DIR`                                         | Override the local CLI state directory (defaults to `$XDG_CONFIG_HOME/checkfu` or `~/.config/checkfu`).                                                                                        |
 | `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` across multiple accounts.                                                                                                               |
 
-**Saved vs. per-deploy variables:** The CLI saves `CHECKFU_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_GATEWAY_ID`, `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` (when `CLOUDFLARE_AI_API_KEY` is set), `CHECKFU_PROVIDERS`, and `CHECKFU_PROVIDER_SECRET_*` in the stage's private `.env`. It does **not** save `TYPESAFE_API_KEY`, `DEEPSEEK_API_KEY`, `CHECKFU_BROWSER_ENABLED`, `CHECKFU_WORKSPACE_AGENT_SAVES`, `CHECKFU_JURISDICTION`, `CHECKFU_LOCATION_HINT`, `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`, `CHECKFU_MACHINE_IDLE`, `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN`, `CHECKFU_PRICE_REFRESH`, `CHECKFU_TOKEN_SIGNING_KEYS`, or `CHECKFU_VAULT_ENCRYPTION_KEYS`—export those on every deploy.
+**Saved vs. per-deploy variables:** The CLI saves `CHECKFU_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_GATEWAY_ID`, `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` (when `CLOUDFLARE_AI_API_KEY` is set), `CHECKFU_PROVIDERS`, and `CHECKFU_PROVIDER_SECRET_*` in the stage's private `.env`. It does **not** save `TYPESAFE_API_KEY`, `DEEPSEEK_API_KEY`, `CHECKFU_BROWSER_ENABLED`, `CHECKFU_WORKSPACE_AGENT_SAVES`, `CHECKFU_JURISDICTION`, `CHECKFU_LOCATION_HINT`, `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`, `CHECKFU_MACHINE_IDLE`, `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN`, `CHECKFU_PRICE_REFRESH`, or `CHECKFU_VAULT_ENCRYPTION_KEYS`—export those on every deploy.
 
 If your shell exports a `CHECKFU_API_KEY` that differs from the stage's saved key, `checkfu deploy` stops before applying. Unset it or match the saved key.
 
@@ -47,28 +46,6 @@ The root key lives in `deploy/stages/<stage>/.env` inside your Checkfu config di
 
 - The old root key and Dashboard sign-ins made with it stop working. Member sign-ins keep working. To revoke one browser, open [Sign-ins](/dashboard#browser-sign-ins).
 - [Named API keys](/concepts/api-keys) and Session tokens do not depend on the root key and keep working without interruption—issue named keys to apps so root rotations never cause downtime.
-
-## Token signing keys
-
-Session tokens, download links and connect links are signed with the stage's generated `TokenSigningSecret`. Webhook signing secrets come from a different secret, so replacing a token key never changes them.
-
-`CHECKFU_TOKEN_SIGNING_KEYS` lists the keys to use, separated by commas. The first key signs and every key verifies. Each key needs at least 32 characters (for example `openssl rand -hex 32`). The word `generated` stands for the stage's own secret, which is the only key while the variable is unset.
-
-To replace a key without refusing a token that is in use, deploy three times:
-
-1. Add the new key last, so that every running copy of the Worker accepts it:
-
-   ```sh
-   export CHECKFU_TOKEN_SIGNING_KEYS="generated,<new key>"
-   checkfu deploy --stage live
-   ```
-
-2. Put the new key first, so that it signs: `CHECKFU_TOKEN_SIGNING_KEYS="<new key>,generated"`.
-3. Wait 24 hours, the longest a token or link lives, and remove the old key: `CHECKFU_TOKEN_SIGNING_KEYS="<new key>"`.
-
-If the old key has leaked, deploy only the new key at once. Every token and link signed with the old one stops working, and your app asks for new ones.
-
-Export the variable on every later deploy. A deploy without it goes back to the generated secret.
 
 ## Vault encryption keys
 
