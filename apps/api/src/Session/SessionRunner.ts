@@ -1913,6 +1913,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 				opening: true,
+				...(input.ends === undefined ? {} : { ends: input.ends }),
 			})
 			const fork = input.inherited === undefined ? undefined : input.idempotency
 			if (input.idempotency !== undefined && fork === undefined) {
