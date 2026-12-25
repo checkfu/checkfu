@@ -1612,7 +1612,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 	let run = input.waitMs === undefined ? yield* readRun : null
 	if (input.waitMs !== undefined) {
 		const deadline = (yield* Clock.currentTimeMillis) + input.waitMs
-		let waited: typeof run = null
+		let waited: SessionRunRecord | null = null
 		while (true) {
 			// Read before the run, so a turn that ended and holds the run is seen on the run.
 			const state = (yield* stub.getSnapshot())?.state
