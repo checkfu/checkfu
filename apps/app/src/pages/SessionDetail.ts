@@ -4,12 +4,11 @@ import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Head, Mount, Router, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { KeepReadingPlace } from "../effect-ui/KeepReadingPlace.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { CONNECTION_LOST } from "../dashboard-fetch.ts"
@@ -135,6 +134,60 @@ const desktop = "@media (min-width: 62rem)"
 const wideEvents = "@media (min-width: 86rem)"
 const singleColumn = "minmax(0, 1fr)"
 const conversationColumns = "minmax(0, 1.9fr) minmax(16rem, 1fr)"
+/**
+ * Keeps the row a person reads where it is on the screen when the button in this element adds
+ * earlier rows to the list that follows it.
+ *
+ * The browser holds the focused button in place instead, and holds nothing at the top of a page.
+ */
+const KeepReadingPlace = Mount.make("dashboard/KeepReadingPlace", {}, (element: HTMLElement) =>
+	Effect.acquireUseRelease(
+		Effect.sync(() => {
+			const view = element.ownerDocument.defaultView
+			const listeners = new AbortController()
+			let read: { readonly row: Element; readonly first: Element | null } | null = null
+			let top = 0
+			const measure = () => {
+				top = read?.row.getBoundingClientRect().top ?? 0
+			}
+			const observer = new MutationObserver(() => {
+				if (read === null || element.nextElementSibling?.firstElementChild === read.first) {
+					return
+				}
+				const { row } = read
+				read = null
+				observer.disconnect()
+				if (row.isConnected) {
+					view?.scrollBy({ top: row.getBoundingClientRect().top - top, behavior: "instant" })
+				}
+			})
+			element.addEventListener(
+				"click",
+				() => {
+					const list = element.nextElementSibling
+					const row = [...(list?.children ?? [])].find(
+						(child) => child.getBoundingClientRect().bottom > 0,
+					)
+					observer.disconnect()
+					if (list !== null && row !== undefined) {
+						read = { row, first: list.firstElementChild }
+						measure()
+						observer.observe(list, { childList: true })
+					}
+				},
+				{ signal: listeners.signal },
+			)
+			view?.addEventListener("scroll", measure, { passive: true, signal: listeners.signal })
+			return () => {
+				observer.disconnect()
+				listeners.abort()
+			}
+		}),
+		() => Stream.runDrain(Stream.never),
+		(stop) => Effect.sync(stop),
+	).pipe(Effect.as(Component.noop)),
+)
+
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	sessionHeader: {

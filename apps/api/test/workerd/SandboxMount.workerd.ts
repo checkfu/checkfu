@@ -1363,7 +1363,8 @@ assert before.st_ctime_ns != after.st_ctime_ns
 				)
 				return result.content.map((part) => (part.type === "text" ? part.text : "")).join("")
 			}
-			const note = "Note: the machine's disk has no room left"
+			const note =
+				"Note: the machine cannot write to /tmp, usually because its disk has no room left"
 			await run("echo keep > /workspace/kept.txt; head -c 1048576 /dev/urandom > /workspace/data")
 			expect(await run("cat /dev/zero > /tmp/big; true")).toContain(note)
 

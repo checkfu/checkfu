@@ -158,6 +158,8 @@ const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran
 const UNREACHABLE =
 	/^(?:Cannot connect to the Docker daemon|failed to connect to the docker API|error during connect).*/mu
 
+const MAY_HAVE_RUN = new TextEncoder().encode("\nThe command may or may not have run.\n")
+
 /**
  * Runs the command under a shell that leads the process group Docker starts it in, and keeps the
  * group's id in a file, so the command can be stopped: ending `docker exec` leaves it running.
@@ -583,7 +585,9 @@ export const dockerMachines = (options: {
 						}
 						const state = yield* docker(["inspect", "-f", "{{.State.Running}}", name(session)])
 						if (text.decode(state.stdout).trim() === "true") {
-							return ran
+							return unanswered
+								? { ...ran, stderr: Buffer.concat([ran.stderr, MAY_HAVE_RUN]) }
+								: ran
 						}
 						const reason = UNREACHABLE.exec(text.decode(state.stderr))?.[0]
 						if (reason === undefined && !settled.has(session) && !toldOfUnknown) {

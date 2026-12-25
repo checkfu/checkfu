@@ -96,6 +96,7 @@ export const makeAutomationClientMemory = (
 				driver: {
 					resumeAfterWait: (input) =>
 						activeDriver === undefined ? Effect.void : activeDriver.resumeAfterWait(input),
+					settleRun: (input) => activeDriver?.settleRun?.(input) ?? Effect.void,
 				},
 				deliverUsage: (usage) =>
 					activeUsageDelivery === undefined ? Effect.void : activeUsageDelivery(usage),

@@ -19,6 +19,8 @@ const CHANGES_SNAPSHOT: ReadonlySet<SessionEventType> = new Set([
 	"session.status_idle",
 	"session.status_terminated",
 	"session.archived",
+	// The queue dropped messages, which wait no longer.
+	"session.error",
 ])
 
 interface SessionActivity {
