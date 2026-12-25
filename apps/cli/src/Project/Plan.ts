@@ -125,6 +125,7 @@ export const planProject = (
 	project: Effect.Success<ReturnType<typeof loadProject>>,
 	state: ProjectLockfile,
 	options: { readonly force: boolean; readonly prune: boolean; readonly rotateSecrets: boolean },
+	secondLockFile: string,
 ) =>
 	Effect.gen(function* () {
 		const { api } = client
@@ -187,7 +188,7 @@ export const planProject = (
 							id: entry.id,
 							reason:
 								current === null
-									? "This workspace has no such resource. If the lock file belongs to another workspace, pass --lock-file with a new name. If the resource was deleted, use --force to create it again."
+									? `This workspace has no such resource. If the lock file belongs to another workspace, give this workspace its own with --lock-file ${JSON.stringify(secondLockFile)}. If the resource was deleted, use --force to create it again.`
 									: "Resource was archived. Use --force to replace it.",
 						}
 			} else if (deferredReferences.length === 0 && matchesConfiguration(current, desired)) {
