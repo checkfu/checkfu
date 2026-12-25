@@ -59,6 +59,7 @@ const workerdGroups = {
 		"ConnectSignInSessions",
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
+		"InboundChannelRestart",
 	]),
 	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
