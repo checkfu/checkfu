@@ -201,6 +201,7 @@ import {
 	runPiDurableTurn,
 } from "../src/Pi/PiDurableEngine.ts"
 import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
+import { MCP_TURN_KEY } from "../src/Pi/Admission.ts"
 import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
 import { mcpCallScope, NO_CREDENTIAL } from "../src/Pi/PiMcpTypes.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
@@ -1895,7 +1896,18 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 					modelId: "gpt-4o-mini",
 					system: null,
 					text: "warm mcp",
-					mcp: { servers: [], networking: null },
+					mcp: {
+						servers: [
+							{
+								name: "docs",
+								url: "https://mcp.example.com/rpc",
+								vault_id: null,
+								credential_id: null,
+								catalog: false,
+							},
+						],
+						networking: null,
+					},
 				}),
 			)
 			expect(turn.ok).toBe(true)
@@ -1908,49 +1920,24 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 		}
 	})
 
-	it("runs each turn with the tools and servers that turn names", async () => {
-		const fakeDo = makeTestObjectState("sess_turn_tools")
-		const listing = makeFakeMcpFetch()
-		let pings = 0
-		const mcpFetch: typeof fetch = async (input, init) => {
-			const body = typeof init?.body === "string" ? init.body : "{}"
-			const { id, method } = JSON.parse(body) as { readonly id?: number; readonly method?: string }
-			if (method !== "tools/call") {
-				return listing(input, init)
-			}
-			pings += 1
-			return Response.json({
-				jsonrpc: "2.0",
-				id,
-				result: { content: [{ type: "text", text: "pong" }] },
-			})
-		}
-		const offered: Array<ReadonlyArray<string>> = []
-		const models = makeScriptedPiModels(async (model, context) => {
-			offered.push(getCurrentTools(context.messages).map(({ name }) => name))
-			switch (offered.length % 3) {
-				case 1:
-					return makeToolCallReply(model, null, [
-						{ id: "find", name: "tool_search", arguments: { query: "ping" } },
-					])
-				case 2:
-					return makeToolCallReply(model, null, [
-						{ id: "ping", name: "mcp__docs__ping", arguments: {} },
-					])
-				default:
-					return makeAssistantReply(model, null, "done", 4, 2)
-			}
-		})
+	const turnSession = async (
+		name: string,
+		reply: Parameters<typeof makeScriptedPiModels>[0],
+		workspace: Partial<ReturnType<PiSessionOptions["workspace"]>> = {},
+		mcpFetch: typeof fetch = makeFakeMcpFetch(),
+		fakeDo = makeTestObjectState(name),
+	) => {
 		const session = await Effect.runPromise(
 			makePiSession({
 				state: fakeDo.state,
-				providers: createSessionProviders(models),
+				providers: createSessionProviders(makeScriptedPiModels(reply)),
 				workspace: () => ({
 					declarations: async () => [],
 					enter: async () => true,
 					call: async () => ({ content: [], isError: false }),
 					saveToolResultFiles: async () => true,
 					writeScriptOutput: async () => undefined,
+					...workspace,
 				}),
 				codeMode: () => ({ execute: async () => undefined }),
 				usage: { begin: async () => undefined, settle: async () => undefined },
@@ -1970,66 +1957,208 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 				},
 			}),
 		)
-		const docs = (policy: "always_allow" | "always_ask") => ({
-			mcp: {
-				servers: [
+		return {
+			fakeDo,
+			run: (
+				turn: number,
+				own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp" | "builtins"> = {},
+			) =>
+				Effect.runPromise(
+					session.runTurn({
+						operationId: `turn:${turn}`,
+						unpublishedOperationIds: [],
+						turn,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "Go on.",
+						...own,
+					}),
+				),
+		}
+	}
+	/** The tool results the model has read since the turn's message. */
+	const resultsThisTurn = (messages: ReadonlyArray<{ readonly role: string }>) => {
+		const roles = messages.map(({ role }) => role)
+		return roles.slice(roles.lastIndexOf("user") + 1).filter((role) => role === "toolResult").length
+	}
+	const lookup = {
+		type: "custom",
+		name: "lookup_ticket",
+		description: "Looks a ticket up",
+		input_schema: { type: "object", properties: {} },
+	}
+
+	const pingServers = () => {
+		const listing = makeFakeMcpFetch()
+		const counted = { pings: 0 }
+		const mcpFetch: typeof fetch = async (input, init) => {
+			const body = typeof init?.body === "string" ? init.body : "{}"
+			const { id, method } = JSON.parse(body) as { readonly id?: number; readonly method?: string }
+			if (method !== "tools/call") {
+				return listing(input, init)
+			}
+			counted.pings += 1
+			return Response.json({
+				jsonrpc: "2.0",
+				id,
+				result: { content: [{ type: "text", text: "pong" }] },
+			})
+		}
+		return { counted, mcpFetch }
+	}
+	/** A model that searches for a server's tool, calls the one `script.called` names, and ends. */
+	const pinging =
+		(script: {
+			called: string
+			readonly offered: Array<ReadonlyArray<string>>
+		}): Parameters<typeof makeScriptedPiModels>[0] =>
+		async (model, context) => {
+			script.offered.push(getCurrentTools(context.messages).map(({ name }) => name))
+			switch (resultsThisTurn(context.messages)) {
+				case 0:
+					return makeToolCallReply(model, null, [
+						{ id: "find", name: "tool_search", arguments: { query: "ping" } },
+					])
+				case 1:
+					return makeToolCallReply(model, null, [
+						{ id: "ping", name: script.called, arguments: {} },
+					])
+				default:
+					return makeAssistantReply(model, null, "done", 4, 2)
+			}
+		}
+	const server = (name: string, policy: "always_allow" | "always_ask") => ({
+		binding: {
+			name,
+			url: `https://${name}.example.com/rpc`,
+			vault_id: null,
+			credential_id: null,
+			catalog: false,
+		},
+		toolset: {
+			type: "mcp_toolset",
+			mcp_server_name: name,
+			default_config: { permission_policy: { type: policy } },
+		},
+	})
+	const naming = (
+		servers: ReadonlyArray<ReturnType<typeof server>>,
+		custom: ReadonlyArray<unknown> = [],
+	) => ({
+		mcp: { servers: servers.map(({ binding }) => binding), networking: null },
+		tools: JSON.stringify([...servers.map(({ toolset }) => toolset), ...custom]),
+	})
+
+	it("runs each turn with the tools and servers that turn names", async () => {
+		const { counted, mcpFetch } = pingServers()
+		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
+		const { fakeDo, run } = await turnSession("sess_turn_tools", pinging(script), {}, mcpFetch)
+		const docs = server("docs", "always_allow")
+		const notes = server("notes", "always_allow")
+		try {
+			expect((await run(1, naming([docs, notes], [lookup]))).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+			expect(script.offered.at(-1)).toEqual(
+				expect.arrayContaining(["lookup_ticket", "mcp__docs__ping", "mcp__notes__ping"]),
+			)
+
+			script.called = "mcp__notes__ping"
+			expect((await run(2, naming([docs]))).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+			expect(script.offered.at(-1)).toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("mcp__notes__ping")
+			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
+
+			// A turn that names neither keeps both as they are.
+			script.called = "mcp__docs__ping"
+			expect((await run(3)).ok).toBe(true)
+			expect(counted.pings).toBe(2)
+			expect(script.offered.at(-1)).toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("mcp__notes__ping")
+			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
+
+			expect((await run(4, naming([]))).ok).toBe(true)
+			expect(counted.pings).toBe(2)
+			expect(script.offered.at(-1)).not.toContain("mcp__docs__ping")
+			expect(fakeDo.kvStore.get("agent-tools")).toBe("[]")
+			expect(JSON.parse(fakeDo.kvStore.get(MCP_TURN_KEY) as string)).toMatchObject({
+				turn: 4,
+				servers: [],
+			})
+
+			const waits = await run(5, naming([server("docs", "always_ask")]))
+			expect(waits.ok).toBe("paused")
+			expect(counted.pings).toBe(2)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("keeps a session's changed tools and servers when its object starts again", async () => {
+		const { counted, mcpFetch } = pingServers()
+		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
+		const first = await turnSession("sess_turn_restart", pinging(script), {}, mcpFetch)
+		try {
+			expect((await first.run(1, naming([server("docs", "always_allow")], [lookup]))).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+			expect((await first.run(2, naming([]))).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+
+			const again = await turnSession(
+				"sess_turn_restart",
+				pinging(script),
+				{},
+				mcpFetch,
+				first.fakeDo,
+			)
+			expect((await again.run(3)).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+			expect(script.offered.at(-1)).not.toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
+		} finally {
+			first.fakeDo.close()
+		}
+	})
+
+	it("gives a custom tool the name of a built-in tool that is turned off, from the turn that names it", async () => {
+		const workspaceCalls: Array<string> = []
+		let writes = false
+		const { fakeDo, run } = await turnSession(
+			"sess_turn_claimed_name",
+			async (model, context) =>
+				writes && resultsThisTurn(context.messages) === 0
+					? makeToolCallReply(model, null, [
+							{ id: "write", name: "write", arguments: { path: "notes.md" } },
+						])
+					: makeAssistantReply(model, null, "done", 4, 2),
+			{
+				declarations: async () => [
 					{
-						name: "docs",
-						url: "https://mcp.example.com/rpc",
-						vault_id: null,
-						credential_id: null,
-						catalog: false,
+						name: "write",
+						description: "Write a file.",
+						parameters: { type: "object", properties: { path: { type: "string" } } },
 					},
 				],
-				networking: null,
+				call: async (_turn, call) => {
+					workspaceCalls.push(call.name)
+					return { content: [{ type: "text", text: "written" }], isError: false }
+				},
 			},
-			toolset: {
-				type: "mcp_toolset",
-				mcp_server_name: "docs",
-				default_config: { permission_policy: { type: policy } },
-			},
-		})
-		const lookup = {
+		)
+		const builtins = { tools: { write: { enabled: false } } }
+		const own = {
 			type: "custom",
-			name: "lookup_ticket",
-			description: "Looks a ticket up",
-			input_schema: { type: "object", properties: {} },
+			name: "write",
+			description: "Writes through the caller's own system",
+			input_schema: { type: "object", properties: { path: { type: "string" } } },
 		}
-		const run = (
-			turn: number,
-			own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp"> = {},
-		) =>
-			Effect.runPromise(
-				session.runTurn({
-					operationId: `turn:${turn}`,
-					unpublishedOperationIds: [],
-					turn,
-					provider: "openai",
-					modelId: "gpt-4o-mini",
-					system: null,
-					text: "Ping once.",
-					...own,
-				}),
-			)
 		try {
-			const allowed = docs("always_allow")
-			const first = await run(1, {
-				mcp: allowed.mcp,
-				tools: JSON.stringify([allowed.toolset, lookup]),
-			})
-			expect(first.ok).toBe(true)
-			expect(pings).toBe(1)
-			expect(offered.at(-1)).toEqual(expect.arrayContaining(["lookup_ticket", "mcp__docs__ping"]))
-
-			expect((await run(2)).ok).toBe(true)
-			expect(pings).toBe(1)
-			expect(offered.at(-1)).not.toContain("lookup_ticket")
-			expect(offered.at(-1)).not.toContain("mcp__docs__ping")
-
-			const asking = docs("always_ask")
-			const third = await run(3, { mcp: asking.mcp, tools: JSON.stringify([asking.toolset]) })
-			expect(third.ok).toBe("paused")
-			expect(pings).toBe(1)
+			expect((await run(1, { builtins, tools: JSON.stringify([lookup]) })).ok).toBe(true)
+			writes = true
+			const asked = await run(2, { builtins, tools: JSON.stringify([lookup, own]) })
+			expect(asked.ok).toBe("paused")
+			expect(workspaceCalls).toEqual([])
 		} finally {
 			fakeDo.close()
 		}

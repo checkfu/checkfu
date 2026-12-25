@@ -996,18 +996,27 @@ export const makePiSession = (
 				if (request.replay !== undefined) {
 					replay.start(request.operationId, request.replay)
 				}
-				// A turn that only replies names no tools and no servers, and the session's own stay for the next one.
-				const repliesOnly = request.repliesOnly === true
-				const session = repliesOnly || request.mcp === undefined ? mcp : await loadMcp()
+				// A request names its tools and its servers, an empty list included, or leaves them out, and
+				// then the saved ones stay.
+				const session =
+					request.mcp === undefined
+						? undefined
+						: request.mcp.servers.length === 0
+							? mcp
+							: await loadMcp()
 				const before = JSON.stringify(session?.servers() ?? [])
 				const published =
-					!repliesOnly &&
 					session !== undefined &&
-					session.publish(request.turn, request.mcp ?? { servers: [], networking: null })
+					request.mcp !== undefined &&
+					session.publish(request.turn, request.mcp)
 				const serversChanged = JSON.stringify(session?.servers() ?? []) !== before
-				const toolsChanged = !repliesOnly && keepAgentTools(request.tools ?? "[]")
+				const toolsChanged = request.tools !== undefined && keepAgentTools(request.tools)
 				let browserPolicyChanged = false
-				if (browserToolsetOf(agentTools()) !== undefined) {
+				if (browserToolsetOf(agentTools()) === undefined) {
+					if (toolsChanged) {
+						await closeSessionBrowser().catch(() => undefined)
+					}
+				} else {
 					const incomingNetworking =
 						request.networking !== undefined ? request.networking : request.mcp?.networking
 					const nextPolicy =

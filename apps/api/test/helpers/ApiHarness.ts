@@ -574,11 +574,8 @@ export const makePiDurableTestLayer = (
 					replay.log.start(request.operationId, request.replay)
 				}
 				state.builtins = request.builtins
-				let published = false
-				if (request.repliesOnly !== true) {
-					state.tools = request.tools
-					published = mcp.publish(request.turn, request.mcp ?? { servers: [], networking: null })
-				}
+				state.tools = request.tools ?? state.tools
+				const published = request.mcp !== undefined && mcp.publish(request.turn, request.mcp)
 				install()
 				return published && mcp.undiscovered()
 			},

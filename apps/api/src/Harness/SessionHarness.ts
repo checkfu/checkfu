@@ -554,7 +554,7 @@ export const SessionHarnessLive = boundedHarness(
 		const metrics = yield* Metrics
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
-		const readSessionSnapshot = (sessionId: SessionId) =>
+		const sessionViewOf = (sessionId: SessionId) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(sessionId)
 				const snapshot = yield* stub.getSnapshot()
@@ -572,7 +572,9 @@ export const SessionHarnessLive = boundedHarness(
 						headCommitId: snapshot.state.headCommitId,
 					},
 				}
-			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			})
+		const readSessionSnapshot = (sessionId: SessionId) =>
+			sessionViewOf(sessionId).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 		const storedRuntime = (sessionId: SessionId) =>
 			sessionClient
@@ -1184,15 +1186,19 @@ export const SessionHarnessLive = boundedHarness(
 			runTurn: (args) => {
 				const conversation = conversationName(args.session_id, args.runtime?.generation)
 				const readTurn = Effect.gen(function* () {
-					const sessionView = yield* readSessionSnapshot(args.session_id)
+					const { sessionView, sessionRead } = yield* sessionViewOf(args.session_id).pipe(
+						Effect.map((view) => ({ sessionView: view, sessionRead: true })),
+						Effect.catchDefect(() => Effect.succeed({ sessionView: null, sessionRead: false })),
+					)
 					const workspaceId = sessionView?.workspace_id
 					const pinned = yield* Effect.result(
 						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
 					)
-					return { sessionView, workspaceId, pinned }
+					return { sessionView, sessionRead, workspaceId, pinned }
 				})
 				const settle = Effect.fnUntraced(function* ({
 					sessionView,
+					sessionRead,
 					workspaceId,
 					pinned,
 				}: Effect.Success<typeof readTurn>) {
@@ -1541,7 +1547,7 @@ export const SessionHarnessLive = boundedHarness(
 							? (yield* Effect.promise(() => import("../Connection/Catalog.ts"))).connectService
 							: undefined
 					const mcp =
-						toolServers.length === 0 || sessionView === null
+						repliesOnly || sessionView === null
 							? undefined
 							: {
 									servers: bindMcpServers(
@@ -1565,9 +1571,14 @@ export const SessionHarnessLive = boundedHarness(
 								}
 
 					const declaredTools = harnessTools(configured.tools)
-					const tools =
-						repliesOnly || declaredTools.length === 0 ? undefined : encodeAgentTools(declaredTools)
-					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
+					// A session that could not be read may allow less than its agent version does. Its turn names no tools
+					// or servers, so the engine keeps the ones it has, and it runs without the built-in tools.
+					const tools = repliesOnly || !sessionRead ? undefined : encodeAgentTools(declaredTools)
+					const builtins = repliesOnly
+						? undefined
+						: sessionRead
+							? builtinToolsOf(configured.tools)
+							: { default: { enabled: false } }
 					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
 					const isSubagent =
 						sessionView !== null &&

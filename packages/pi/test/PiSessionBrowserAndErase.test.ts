@@ -681,6 +681,36 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 		}
 	})
 
+	it("closes the browser session when a later turn's tools no longer include the browser", async () => {
+		const fakeDo = makeTestObjectState("sess_browser_leaves")
+		const session = await buildSession(fakeDo, { browser: fakeBrowserBindings() })
+		const run = (turn: number, tools: string) =>
+			Effect.runPromise(
+				session.runTurn({
+					operationId: `turn:${turn}`,
+					unpublishedOperationIds: [],
+					turn,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Go on.",
+					tools,
+					networking: { type: "unrestricted" },
+				}),
+			)
+
+		try {
+			expect((await run(1, browserToolsJson)).ok).toBe(true)
+			expect(mockState.browserRunCalls).toHaveLength(1)
+			expect(mockState.browserCloseCalls).toBe(0)
+
+			expect((await run(2, "[]")).ok).toBe(true)
+			expect(mockState.browserCloseCalls).toBe(1)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
 	it("still wipes alarms, storage, MCP, and KV caches in eraseConversation even if browser.close() or harness.dispose() fails", async () => {
 		const fakeDo = makeTestObjectState("sess_erase_resilient")
 		const bindings = fakeBrowserBindings()
@@ -701,7 +731,18 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 					system: null,
 					text: "warm browser and mcp",
 					tools: browserToolsJson,
-					mcp: { servers: [], networking: { type: "unrestricted" } },
+					mcp: {
+						servers: [
+							{
+								name: "docs",
+								url: "https://mcp.example.com/rpc",
+								vault_id: null,
+								credential_id: null,
+								catalog: false,
+							},
+						],
+						networking: { type: "unrestricted" },
+					},
 					networking: { type: "unrestricted" },
 				}),
 			)
