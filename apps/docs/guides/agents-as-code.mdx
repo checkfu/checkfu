@@ -104,6 +104,7 @@ Automations, Channels and Agents can reference sibling files by relative path in
 
 - **Lockfile versions:** `checkfu-lock.json` stays at version 1 until a project tracks a Channel, at which point `apply` writes version 2 (older CLIs refuse v2 lockfiles).
 - **Multiple deployments or workspaces:** Each lockfile belongs to one `base_url` and to the workspace it was made in. Pass `--lock-file checkfu-lock.staging.json` for a second deployment or workspace. The same files then create resources of their own there.
+- **No lockfile:** Without one, `apply` creates every resource, even if the workspace already has one of the same name. It names those first, with their IDs, or by URL for webhooks. To change them instead, restore the lockfile or run `checkfu export <new folder>`.
 - **Drift protection:** If a resource is edited outside git (such as in the Dashboard), `apply` stops with `Remote configuration changed`. Copy the edit into git or pass `--force`.
 - **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry.
 - **Webhooks:** `filters.agent_ids` and `filters.automation_ids` take file paths or IDs. Apply does not print the signing secret of a webhook it creates. Run the `checkfu webhooks rotate-secret` command it prints to get one.
