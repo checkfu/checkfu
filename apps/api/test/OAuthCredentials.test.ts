@@ -764,6 +764,16 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		})
 	})
 
+	it("still asks to reconnect when the provider refuses the refresh token", async () => {
+		const f = fixture({
+			fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			refused: "This connection needs authorization. Reconnect it from the dashboard.",
+			reconnect: true,
+		})
+	})
+
 	it("discards a late refresh after revocation commits before custody is erased", async ({
 		task,
 	}) => {
