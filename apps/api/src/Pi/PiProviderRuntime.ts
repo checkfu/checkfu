@@ -1,12 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { configuredCustomProviders } from "./PiCatalog.ts"
-import { staticPiProviderRuntime } from "@checkfu/pi/provider-runtime"
 import type { PiProviderRuntimeService } from "@checkfu/pi/provider-runtime"
-import type { RefreshedPriceTable } from "@checkfu/pi/usage"
 import {
 	extractAiBinding,
 	loadProviderApiKeys,
@@ -34,11 +31,3 @@ export const loadEnvProviderConfig = Effect.gen(function* () {
 		customProviders,
 	})
 })
-
-/** Loads a static `PiProviderRuntimeService` from Worker environment configuration. */
-export const loadEnvPiProviderRuntime = (
-	refreshedPrices?: Effect.Effect<RefreshedPriceTable | null>,
-) => Effect.map(loadEnvProviderConfig, (config) => staticPiProviderRuntime(config, refreshedPrices))
-
-/** Live layer providing `PiProviderRuntime` from Worker environment configuration. */
-export const EnvPiProviderRuntimeLive = Layer.effect(PiProviderRuntime, loadEnvPiProviderRuntime())

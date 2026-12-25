@@ -402,7 +402,8 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: "Anthropic request failed: Anthropic stream ended before message_stop",
+					message:
+						"Anthropic's answer broke off before it was complete: Anthropic stream ended before message_stop",
 					terminal: false,
 				},
 			})

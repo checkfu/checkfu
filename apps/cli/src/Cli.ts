@@ -8,8 +8,11 @@ import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import type * as HttpClient from "effect/http/HttpClient"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
+import { ServerInUse, serverHint } from "./Client.ts"
 import { agentCommand } from "./Commands/Agent.ts"
 import { applyCommand } from "./Commands/Apply.ts"
 import { artifactsDownloadCommand } from "./Commands/Artifacts.ts"
@@ -233,6 +236,12 @@ export const runCli = (
 					return yield* usageError(error.message)
 				}
 				yield* writeStderrLine(`Error: ${error.message}`)
+				const hint = Option.map(yield* Ref.get(yield* ServerInUse), (server) =>
+					serverHint(error, server),
+				)
+				if (Option.isSome(hint) && hint.value !== undefined) {
+					yield* writeStderrLine(hint.value)
+				}
 				return yield* error
 			}),
 		),
@@ -249,5 +258,6 @@ export const runCli = (
 				return yield* unexpected
 			}),
 		),
+		Effect.provideServiceEffect(ServerInUse, Ref.make(Option.none())),
 	)
 }

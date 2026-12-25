@@ -28,6 +28,16 @@ describe("formatClientError", () => {
 			`${start} (GET http://127.0.0.1:9/v1/agents). Check the address and your network.`,
 		)
 	})
+
+	it("says that a lost write may have been done", () => {
+		const reason = new HttpClientError.TransportError({
+			request: HttpClientRequest.post("http://127.0.0.1:9/v1/runs"),
+			cause: Object.assign(new TypeError("fetch failed"), { code: "ECONNRESET" }),
+		})
+		expect(formatClientError(new HttpClientError.HttpClientError({ reason })).message).toBe(
+			"The connection failed with ECONNRESET (POST http://127.0.0.1:9/v1/runs). Check the address and your network. It may have been done: look before you repeat it.",
+		)
+	})
 })
 
 describe("formatApiErrorEnvelope", () => {
