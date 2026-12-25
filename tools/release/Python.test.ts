@@ -56,6 +56,7 @@ asyncio.run(replay())
 			expect((await run(asyncExample)).stdout).toContain("Reviewer")
 			await run(`
 import asyncio
+import base64
 from checkfu import AsyncCheckfu, Checkfu
 
 content = bytes(range(256)) * 40_000
@@ -64,6 +65,12 @@ with Checkfu() as api:
     saved = api.files.upload(content, filename="bytes.bin", content_type="application/octet-stream")
     assert saved["size"] == len(content)
     assert api.files.download(saved["id"]) == content
+    made = api.artifacts.create(body={
+        "name": "Bytes",
+        "files": [{"path": "bytes.bin", "content": base64.b64encode(content[:999]).decode(), "encoding": "base64"}],
+    })
+    file = {"file": "bytes.bin"}
+    assert api.artifacts.versions.download(made["id"], made["version"], params=file) == content[:999]
     for number in range(3):
         api.agents.create(body={"name": f"Paged {number}", "model": "gpt-4o-mini"})
     listed = [agent["id"] for agent in api.pages(api.agents.list, params={"limit": 1})]

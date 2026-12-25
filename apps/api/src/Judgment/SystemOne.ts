@@ -29,9 +29,9 @@ import type { CloudflareDecisionInput } from "./CloudflareDecisionGateway.ts"
 
 export const SYSTEM_ONE_KEY_ENV = "TYPESAFE_API_KEY"
 export const SYSTEM_ONE_KEY_MESSAGE = `Set ${SYSTEM_ONE_KEY_ENV} on the deployment or select a saved credential with provider_credential_id.`
-export const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
-export const JUDGMENT_REQUEST_REFUSED = "judgment_request_refused"
-export const JUDGMENT_FAILED = "judgment_failed"
+const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
+const JUDGMENT_REQUEST_REFUSED = "judgment_request_refused"
+const JUDGMENT_FAILED = "judgment_failed"
 
 const ANSWER = "answer"
 const RETRIES = 2

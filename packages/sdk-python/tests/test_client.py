@@ -1,7 +1,9 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
+import pickle
 import unittest
 from functools import partial
 from unittest.mock import patch
@@ -13,6 +15,7 @@ from checkfu import (
     AsyncCheckfu,
     AuthenticationError,
     Checkfu,
+    NotFoundError,
     PermissionDeniedError,
     WebhookVerificationError,
     verify_webhook,
@@ -205,6 +208,10 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({"name": "test", "model": "   "}, 'Model ID must not be blank.\n  at model'),
             ({"name": "", "model": "test"}, 'Expected a value with a length of at least 1\n  at name'),
             ({"sytem": "test"}, 'Unknown field "sytem". Did you mean "system"?'),
+            ({"name": 1, "model": "test"}, "Expected string\n  at name"),
+            ({}, "Expected a value between 1 and 524288000\n  at size"),
+            ({}, 'Expected "active" | "archived"\n  at status'),
+            ({}, "Unknown query parameter limt; did you mean limit?"),
         ):
             envelope = {
                 "type": "error",
@@ -225,10 +232,34 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             b'["fixture-secret"]',
             b'{"type":"error","error":"fixture-secret"}',
             b'{"type":"error","request_id":"req_test","error":{"type":"invalid_request_error","message":"fixture-secret"}}',
+            *(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "request_id": "req_test",
+                        "error": {"type": "invalid_request_error", "message": message},
+                    }
+                ).encode()
+                for message in (
+                    "Expected string, got fixture-secret\n  at name",
+                    "Expected each repository mounted once: https://fixture-secret is mounted at a and at b",
+                    "Unknown query parameter fixture-secret; did you mean limit?",
+                )
+            ),
         ):
             error = APIError(httpx.Response(400, headers={"request-id": "req_test"}, content=content))
             self.assertEqual(str(error), "Checkfu returned HTTP 400 (request req_test)")
 
+    def test_error_survives_a_process_boundary(self):
+        body = {
+            "type": "error",
+            "request_id": "req_test",
+            "error": {"type": "not_found_error", "code": "resource_not_found", "message": "gone"},
+        }
+        error = NotFoundError(httpx.Response(404, headers={"request-id": "req_test"}, json=body))
+        copy = pickle.loads(pickle.dumps(error))
+        self.assertIs(type(copy), NotFoundError)
+        self.assertEqual((str(copy), vars(copy)), (str(error), vars(error)))
 
     def test_names_the_reason_but_not_the_message(self):
         def error(status, **detail):
@@ -357,7 +388,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, httpx.TransportError) as error:
+                except (APIError, TypeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -407,6 +438,48 @@ class Calls(BothClients):
             self.assertEqual([item["id"] for item in result], ["e1", "e2", "e3"])
             self.assertEqual([request.url.params.get("page") for request in sent], [None, "p2", "p3"])
             self.assertEqual({request.url.params["limit"] for request in sent}, {"2"})
+
+    async def test_leaves_out_a_none_parameter(self):
+        page = dict(status_code=200, json={"data": [], "next_page": None})
+        listed = lambda api: api.agents.list(params={"limit": 1, "page": None, "include_archived": False})
+        for _, sent, _ in await self.both([page], listed):
+            self.assertEqual(dict(sent[0].url.params), {"limit": "1", "include_archived": "false"})
+        stream = lambda api: api.sessions.events.stream("ses_1", params={"after": None})
+        for _, sent, _ in await self.both([dict(status_code=204)], stream):
+            self.assertEqual(sent[0].url.query, b"")
+
+    async def test_refuses_what_is_not_bytes_before_it_creates_an_upload(self):
+        for wrong in ("text", io.BytesIO(b"file")):
+            for result, sent, _ in await self.both([], lambda api: api.files.upload(wrong, filename="a.txt")):
+                self.assertIsInstance(result, TypeError)
+                self.assertEqual(sent, [])
+
+    async def test_uploads_any_buffer(self):
+        answers = [
+            dict(status_code=201, json={"id": "file_1", "part_size": 3}),
+            *[dict(status_code=200, json={})] * 2,
+            dict(status_code=201, json={"id": "file_1"}),
+        ]
+        for buffer in (bytearray(b"abcd"), memoryview(b"abcd")):
+            for result, sent, _ in await self.both(answers, lambda api: api.files.upload(buffer, filename="a.txt")):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual([request.content for request in sent[1:-1]], [b"abc", b"d"])
+
+    async def test_downloads_what_an_agent_made(self):
+        found = dict(status_code=200, headers={"Content-Type": "application/json"}, content=b"{}\n")
+        for call, url in (
+            (
+                lambda api: api.artifacts.versions.download("art_1", 2, params={"file": "docs/a b.json"}),
+                "/v1/artifacts/art_1/versions/2/content?file=docs%2Fa%20b.json",
+            ),
+            (
+                lambda api: api.sessions.workspace.download("ses_1", params={"path": "/workspace/a.json"}),
+                "/v1/sessions/ses_1/workspace/files/raw?path=%2Fworkspace%2Fa.json",
+            ),
+        ):
+            for result, sent, _ in await self.both([dict(status_code=503), found], call):
+                self.assertEqual((result, len(sent)), (b"{}\n", 2))
+                self.assertEqual(sent[1].url.raw_path.decode().replace("+", "%20"), url)
 
     async def test_uploads_in_parts_and_downloads(self):
         content = b"abcdefgh"

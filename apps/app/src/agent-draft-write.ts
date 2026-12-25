@@ -29,7 +29,7 @@ const customToolOf = (tool: CustomToolDraft) => {
 	if ("error" in parsed) {
 		throw new Error(parsed.error)
 	}
-	return { ...customToolFieldsOf(tool), input_schema: parsed.schema }
+	return { ...tool.stored, ...customToolFieldsOf(tool), input_schema: parsed.schema }
 }
 
 const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {

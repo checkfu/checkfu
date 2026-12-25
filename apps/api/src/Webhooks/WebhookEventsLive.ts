@@ -34,12 +34,12 @@ import {
 	buildWebhookEventEnvelopeJson,
 } from "./WebhookDeliveryStore.ts"
 
-export const WEBHOOK_FANOUT_CONCURRENCY = 10
+const WEBHOOK_FANOUT_CONCURRENCY = 10
 export const WEBHOOK_FANOUT_PAGE_SIZE = 15
 
 const utf8 = new TextEncoder()
 
-export const deterministicDeliveryId = (
+const deterministicDeliveryId = (
 	digest: Digest.Digest["Service"],
 	webhookId: WebhookId,
 	eventId: string,

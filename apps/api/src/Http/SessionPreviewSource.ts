@@ -19,6 +19,10 @@ export const keepSessionPreviews = (watch: () => Stream.Stream<PreviewPacket>) =
 		Stream.forever,
 	)
 
+/** Whether an event of this type can change the turn or the request whose preview is open; what an agent says or does cannot. */
+export const movesPreview = (type: string): boolean =>
+	type.startsWith("session.") || type.startsWith("span.model_request_") || type === "user.interrupt"
+
 export interface SessionPreviewOrder {
 	readonly preview: (packet: PreviewPacket) => ReadonlyArray<PreviewPacket["event"]>
 	readonly advance: (
