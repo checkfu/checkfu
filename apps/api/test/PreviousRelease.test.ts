@@ -13,7 +13,12 @@ import { AutomationClient, AutomationClientLive } from "../src/Workflow/Automati
 import type { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
-import { readAutomationStats } from "../src/Workflow/AutomationRunRecords.ts"
+import {
+	commitAutomationUserState,
+	readAutomationStats,
+	readAutomationUserState,
+	resetAutomationUserState,
+} from "../src/Workflow/AutomationRunRecords.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -89,6 +94,7 @@ const liveAutomations = (
 						"getRecord",
 						"pauseAfterRun",
 						"publishRevision",
+						"replaceState",
 					]),
 				}
 	}
@@ -223,6 +229,8 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			readonly send: (method: string, path: string, body?: Payload) => Effect.Effect<Answer>
 			/** the stored state, whatever release the API reads it through */
 			readonly stored: AutomationClient["Service"]
+			/** the client the API has */
+			readonly client: AutomationClient["Service"]
 			readonly calls: RunCalls
 			/** starts a run without the API, as a schedule does */
 			readonly startRun: (
@@ -273,6 +281,7 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 						fetch,
 						send,
 						stored,
+						client: automations,
 						calls,
 						startRun: (automationId) =>
 							executor.startRun({
@@ -367,6 +376,31 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				} else {
 					expect(first.status).toBe(201)
 				}
+			}),
+		)
+	})
+
+	it("applies a script's state once", async () => {
+		await withApi(({ send, client, lag }) =>
+			Effect.gen(function* () {
+				const made = yield* send("POST", "/v1/automations", {
+					name: "State",
+					start: "done",
+					nodes: { done: { type: "end", result: "ok" } },
+				})
+				lag(ALL)
+				const object = client.forAutomation(made.body.id)
+				const conflict = { ok: false, reason: "conflict" }
+				const write = (step: string, revision: number, values: Readonly<Record<string, number>>) =>
+					commitAutomationUserState(object, step, revision, values)
+				expect(yield* write("run/a", 0, { count: 1, old: 1 })).toEqual({ ok: true, revision: 1 })
+				expect(yield* write("run/b", 1, { count: 2 })).toEqual({ ok: true, revision: 2 })
+				expect(yield* write("run/b", 1, { count: 3 })).toEqual({ ok: true, revision: 2 })
+				expect(yield* write("run/c", 1, { count: 3 })).toEqual(conflict)
+				const state = { revision: 2, values: { count: 2 } }
+				expect(yield* readAutomationUserState(object)).toEqual(state)
+				expect(yield* resetAutomationUserState(object)).toBe(3)
+				expect(yield* readAutomationUserState(object)).toEqual({ revision: 3, values: {} })
 			}),
 		)
 	})

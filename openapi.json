@@ -10267,7 +10267,7 @@
 											},
 											"required": ["session_id", "agent_version", "message", "refused_at"],
 											"additionalProperties": false,
-											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -10875,7 +10875,7 @@
 														},
 														"required": ["session_id", "agent_version", "message", "refused_at"],
 														"additionalProperties": false,
-														"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+														"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version."
 													},
 													"bot_user_id": {
 														"type": "string",
@@ -11230,7 +11230,7 @@
 											},
 											"required": ["session_id", "agent_version", "message", "refused_at"],
 											"additionalProperties": false,
-											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -11557,7 +11557,7 @@
 											},
 											"required": ["session_id", "agent_version", "message", "refused_at"],
 											"additionalProperties": false,
-											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -71424,6 +71424,10 @@
 						},
 						"maxItems": 256,
 						"description": "IDs of the items this runner is still working on"
+					},
+					"stopping": {
+						"type": "boolean",
+						"description": "Whether this runner is stopping: a lease request it left waiting then takes no more work (default false)"
 					}
 				},
 				"required": ["runner_id", "leased"],

@@ -81,6 +81,22 @@ export const formatIssue = (issue: SchemaIssue.Issue): string =>
 		)
 		.join("\n")
 
+const hasUnknownField = (issue: SchemaIssue.Issue): boolean => {
+	switch (issue._tag) {
+		case "Encoding":
+			return hasUnknownField(issue.issue)
+		case "Composite":
+			return issue.issues.some(
+				(field) =>
+					field._tag === "Pointer" &&
+					field.path.length === 1 &&
+					field.issue._tag === "UnexpectedKey",
+			)
+		default:
+			return false
+	}
+}
+
 const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
 	const key = path.at(-1)
 	if (typeof key !== "string") {
@@ -114,6 +130,13 @@ const fieldMessage = (
 				)
 			}
 			const [first, ...others] = issue.issues
+			if (issue._tag === "AnyOf" && others.length > 0) {
+				// Of a union's forms, the one that has every field that was sent is the one meant.
+				const [meant, ...rest] = issue.issues.filter((form) => !hasUnknownField(form))
+				if (meant !== undefined && rest.length === 0) {
+					return messageAt(meant, path)
+				}
+			}
 			if (first === undefined) {
 				return undefined
 			}

@@ -69,6 +69,7 @@ import {
 	latestTranscriptMessage,
 	transcriptMatches,
 } from "./SessionTranscript.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const ArchiveConfirmation = Component.lazy("SessionArchiveConfirmation", () =>
 	import("../effect-ui/ConfirmAction.ts").then((module) => module.SessionArchiveConfirmation),
@@ -972,7 +973,7 @@ export const SessionDetail = Html.component({
 									: "Your tool response is still here. Review it and submit it after signing in.",
 						},
 						onEmit: { Authenticated: () => Message.Authenticated() },
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 					discard,
 				)
@@ -1062,7 +1063,7 @@ export const SessionDetail = Html.component({
 						canChange: open && session.status === "idle" && waiting.size === 0 && !model.sending,
 						eventView: showingEvents,
 					},
-					fallback: () => h.p.attr("role", "status").children("Loading session details…"),
+					fallback: (result) => loadingPart(h, result, "session details"),
 				})
 			const environmentName = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
@@ -1167,7 +1168,7 @@ export const SessionDetail = Html.component({
 					SessionInspectorSummary(h, {
 						props: { session, environmentName: environmentName ?? null },
 						onEmit: { Link: ({ href }) => to(href) },
-						fallback: () => h.p.attr("role", "status").children("Loading session summary…"),
+						fallback: (result) => loadingPart(h, result, "session summary"),
 					}),
 					h.div
 						.attrs({ role: "group", "aria-label": "Session actions", ...sx(styles.sessionActions) })
@@ -1211,7 +1212,7 @@ export const SessionDetail = Html.component({
 								Saved: () => Message.SaveTitle(),
 								Cancelled: () => Message.CancelRename(),
 							},
-							fallback: () => h.p.attr("role", "status").children("Loading title field…"),
+							fallback: (result) => loadingPart(h, result, "title field"),
 						}),
 				!archived && reviewingArchive
 					? ArchiveConfirmation(h, {
@@ -1223,7 +1224,7 @@ export const SessionDetail = Html.component({
 								Confirm: () => Message.ConfirmArchive(),
 								Cancel: () => Message.CancelArchive(),
 							},
-							fallback: () => h.p.attr("role", "status").children("Loading archive confirmation…"),
+							fallback: (result) => loadingPart(h, result, "archive confirmation"),
 						})
 					: null,
 				review !== undefined && history !== undefined && (!open || !waiting.has(review))
@@ -1421,8 +1422,7 @@ export const SessionDetail = Html.component({
 														Changed: ({ images, reading }) =>
 															Message.ImagesChanged({ images, reading }),
 													},
-													fallback: () =>
-														h.p.attr("role", "status").children("Loading image picker…"),
+													fallback: (result) => loadingPart(h, result, "image picker"),
 												})
 											: null,
 										h.div.attrs(sx(styles.composerActions)).children(
@@ -1486,7 +1486,7 @@ export const SessionDetail = Html.component({
 										? {}
 										: { limit: session.model_spend_limit_micro_usd }),
 								},
-								fallback: () => h.p.attr("role", "status").children("Loading model usage…"),
+								fallback: (result) => loadingPart(h, result, "model usage"),
 							}),
 							open ||
 								session.resources.length +
@@ -1503,7 +1503,7 @@ export const SessionDetail = Html.component({
 													Toggled: ({ open }) => Message.ToggleResources({ open }),
 													Changed: () => Message.RetrySession(),
 												},
-												fallback: () => h.p.attr("role", "status").children("Loading resources…"),
+												fallback: (result) => loadingPart(h, result, "resources"),
 											}),
 										)
 								: null,
@@ -1520,7 +1520,7 @@ export const SessionDetail = Html.component({
 											problem: outputProblem,
 											waiting: outputs.waiting,
 										},
-										fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
+										fallback: (result) => loadingPart(h, result, "saved files"),
 									}),
 								),
 						),

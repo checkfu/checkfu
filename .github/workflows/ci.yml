@@ -304,7 +304,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - shell: bash
+      - name: Verify the group
+        shell: bash
         run: |
           if [[ "${{ matrix.leg.name }}" == harness-automations ]]; then
             export CHECKFU_JOURNEY_REPORT_DIR="$RUNNER_TEMP/verification"

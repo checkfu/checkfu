@@ -26,6 +26,7 @@ import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const FinishChannel = Component.lazy("FinishChannel", () =>
 	import("./FinishChannel.ts").then(({ FinishChannel }) => FinishChannel),
@@ -303,7 +304,7 @@ export const ChannelDetail = Html.component({
 					? ChannelPairing(h, {
 							key: `pairing-${channel.id}`,
 							props: { id: channel.id, vendor },
-							fallback: () => h.p.attr("role", "status").children("Loading…"),
+							fallback: (result) => loadingPart(h, result, "pairing panel"),
 						})
 					: null,
 			)
@@ -391,7 +392,7 @@ function pendingSetup(
 									vendor,
 									credential,
 								},
-								fallback: () => h.p.attr("role", "status").children("Loading…"),
+								fallback: (result) => loadingPart(h, result, "channel setup"),
 							}),
 				),
 		),

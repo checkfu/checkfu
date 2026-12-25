@@ -64,6 +64,7 @@ import {
 	sendRequest,
 	TEST_API_KEY,
 	TestRuntimeContext,
+	runSessionTurn,
 } from "./helpers/ApiHarness.ts"
 import {
 	createInMemoryPiDurableBackend,
@@ -1219,7 +1220,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					})
 					const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
 					const turn = (number: number, text: string, last_reply_turn: number, agent_version = 1) =>
-						provider.runTurn({
+						runSessionTurn(provider, {
 							segment: 1,
 							session_id: SessionId.make("sess_abandoned_context"),
 							agent_id: agent.id,
@@ -1394,7 +1395,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						[4, { id: "gpt-4o-mini" }],
 					])
 					for (const agent_version of [1, 3, 4]) {
-						yield* provider.runTurn({
+						yield* runSessionTurn(provider, {
 							segment: 1,
 							session_id: SessionId.make(`sess_effort_${agent_version}`),
 							agent_id: id,
@@ -1532,7 +1533,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						system: "V1 prompt",
 					})
 
-					const reply = yield* provider.runTurn({
+					const reply = yield* runSessionTurn(provider, {
 						last_reply_turn: 0,
 						segment: 1,
 						session_id: SessionId.make("sess_pinned_version"),

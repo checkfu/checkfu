@@ -63,7 +63,6 @@ import type {
 import {
 	MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	AgentEffort,
-	DEFAULT_WORKSPACE_ID,
 	MAX_MEMORIES_PER_STORE,
 	MAX_MEMORY_CONTENT_BYTES,
 	isWorkspaceModelAlias,
@@ -1196,7 +1195,10 @@ export const SessionHarnessLive = boundedHarness(
 							),
 						),
 					)
-					const workspaceId = sessionView?.workspace_id
+					if (sessionView === null) {
+						return yield* Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" })
+					}
+					const workspaceId = sessionView.workspace_id
 					const pinned = yield* Effect.result(
 						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
 					)
@@ -1227,7 +1229,7 @@ export const SessionHarnessLive = boundedHarness(
 						Result.isSuccess(pinned) && pinned.success.version.replies_only === true
 					const repositories = repositoriesOf(args.resources)
 					const toolUrls = new Map(
-						Result.isSuccess(pinned) && sessionView !== null
+						Result.isSuccess(pinned)
 							? sessionToolConfiguration(
 									pinned.success.version,
 									decodeSessionOverrides(sessionView.overrides),
@@ -1252,7 +1254,7 @@ export const SessionHarnessLive = boundedHarness(
 						pinned.success.version.requires_action_timeout_seconds !== undefined
 							? { actionTimeoutSeconds: pinned.success.version.requires_action_timeout_seconds }
 							: {}),
-						...(toolUrls.size === 0 || sessionView === null
+						...(toolUrls.size === 0
 							? {}
 							: {
 									toolUrls: {
@@ -1295,23 +1297,13 @@ export const SessionHarnessLive = boundedHarness(
 					const { harness } = pinned.success
 					const version = agentInSession(
 						pinned.success.version,
-						sessionView === null
-							? undefined
-							: yield* workspaceModelOfSession(
-									tenants,
-									sessionView,
-									pinned.success.version.model.id,
-								),
+						yield* workspaceModelOfSession(tenants, sessionView, pinned.success.version.model.id),
 					)
 					const gitIdentity = version.git_identity
-					const overrides = decodeSessionOverrides(sessionView?.overrides)
+					const overrides = decodeSessionOverrides(sessionView.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
-					const providers = yield* providersForModel(
-						modelId,
-						customProviders,
-						sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
-					)
+					const providers = yield* providersForModel(modelId, customProviders, workspaceId)
 					if (isWorkspaceModelAlias(modelId)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
@@ -1353,7 +1345,7 @@ export const SessionHarnessLive = boundedHarness(
 							? undefined
 							: version.model.provider_credential_id
 					const credentialContext: CredentialFailureContext = {
-						workspaceId: sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
+						workspaceId,
 						agentId: args.agent_id,
 						agentVersion: args.agent_version,
 						provider: resolved.provider,
@@ -1407,12 +1399,10 @@ export const SessionHarnessLive = boundedHarness(
 										environmentConfig,
 										args.environment_id,
 										gitIdentity,
-										sessionView === null
-											? undefined
-											: {
-													storage: sessionView.storage,
-													machine_credentials: sessionView.machine_credentials.length > 0,
-												},
+										{
+											storage: sessionView.storage,
+											machine_credentials: sessionView.machine_credentials.length > 0,
+										},
 									)
 									.pipe(Effect.filterOrFail(machineStarted, machineUnavailable)),
 							).pipe(
@@ -1516,13 +1506,13 @@ export const SessionHarnessLive = boundedHarness(
 					}
 					const apis = repliesOnly ? [] : openApiServers(configured.tools)
 					const toolServers = repliesOnly ? [] : [...configured.mcp_servers, ...apis]
-					const opened = sessionView?.mcp_server_credentials ?? []
+					const opened = sessionView.mcp_server_credentials
 					const unbound = toolServers.filter(
 						({ name }) => !opened.some((pair) => pair.mcp_server_name === name),
 					)
 					// A credential saved to one of the session's vaults since it opened binds from this turn.
 					const late =
-						sessionView === null || unbound.length === 0
+						unbound.length === 0
 							? []
 							: lateMcpServerCredentials({
 									servers: unbound.filter((server) => !apis.includes(server)),
@@ -1545,42 +1535,39 @@ export const SessionHarnessLive = boundedHarness(
 					const allowWebSearch =
 						!repliesOnly &&
 						(environmentNetworking === null || environmentNetworking.type === "unrestricted")
-					const connectionRequests = !repliesOnly && sessionView?.connect_vault !== undefined
+					const connectionRequests = !repliesOnly && sessionView.connect_vault !== undefined
 					// An API named for a catalog service is one the person in the conversation can connect.
 					const connectable =
 						connectionRequests && apis.length > 0
 							? (yield* Effect.promise(() => import("../Connection/Catalog.ts"))).connectService
 							: undefined
-					const mcp =
-						repliesOnly || sessionView === null
-							? undefined
-							: {
-									servers: bindMcpServers(
-										toolServers,
-										[...opened, ...late],
-										(server) =>
-											configured.mcp_servers.includes(server) && isCatalogMcpServer(server),
-									).map((binding) =>
-										apis.some(({ name }) => name === binding.name) &&
-										connectable !== undefined &&
-										connectable(binding.name) !== null
-											? { ...binding, connect: binding.name }
-											: binding,
-									),
-									networking: environmentNetworking,
-									caller: {
-										workspace_id: sessionView.workspace_id,
-										agent_id: args.agent_id,
-										...(args.actor === undefined ? {} : { actor: args.actor }),
-									},
-								}
+					const mcp = repliesOnly
+						? undefined
+						: {
+								servers: bindMcpServers(
+									toolServers,
+									[...opened, ...late],
+									(server) => configured.mcp_servers.includes(server) && isCatalogMcpServer(server),
+								).map((binding) =>
+									apis.some(({ name }) => name === binding.name) &&
+									connectable !== undefined &&
+									connectable(binding.name) !== null
+										? { ...binding, connect: binding.name }
+										: binding,
+								),
+								networking: environmentNetworking,
+								caller: {
+									workspace_id: sessionView.workspace_id,
+									agent_id: args.agent_id,
+									...(args.actor === undefined ? {} : { actor: args.actor }),
+								},
+							}
 
 					const declaredTools = harnessTools(configured.tools)
 					const tools = repliesOnly ? undefined : encodeAgentTools(declaredTools)
 					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
 					const isSubagent =
-						sessionView !== null &&
 						resourceMetadataFields(sessionView.metadata).metadata[SUBAGENT_PARENT_KEY] !== undefined
 					const subagents =
 						harness !== "pi" || repliesOnly || version.subagents === null || isSubagent

@@ -5,11 +5,18 @@ import { apiModule as path, checkoutPreviousRelease, git } from "./PreviousRelea
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 import { AUTH_HEADERS, REPO_ROOT, userMessage, parseResponseJson } from "./WorkerdStack.ts"
 
+/**
+ * v0.0.9 is the last release on Pi 1.8.0, which refuses a turn that Pi 1.11.0 stored: `pi.live` has version 4 there
+ * and it knows 3. The turn stays stored, and goes on once a release that can read it is back. Every later release has
+ * to answer the turn itself.
+ */
+const REFUSES_NEWER_TURNS = "v0.0.9"
+
 it(
 	"recovers the same pending turn and settlement across both Worker version pairings",
 	{ tags: ["acceptance"], timeout: 840_000 },
 	async ({ signal }) => {
-		const { previous, candidate, folder, released, remove } = await checkoutPreviousRelease()
+		const { tag, previous, candidate, folder, released, remove } = await checkoutPreviousRelease()
 		try {
 			const pairing = async (oldHost: boolean) => {
 				const api = oldHost ? REPO_ROOT : released
@@ -121,11 +128,25 @@ it(
 						custom_tool_use_id: tool.tool_use_id,
 						content: [{ type: "text", text: toolPauseExample.result }],
 					})
+					const seen = async () =>
+						(await events()).map((event) => `${event.type} ${event.stop_reason?.type ?? ""}`)
+					const refused = tag === REFUSES_NEWER_TURNS && second === oldHost
+					if (refused) {
+						await new Promise((resolve) => {
+							setTimeout(resolve, 20_000)
+						})
+						process.stdout.write(`After the rollback ${JSON.stringify(await seen())}\n`)
+						expect((await events()).filter(({ type }) => type === "agent.message")).toEqual([])
+						expect(fixture.calls).toHaveLength(1)
+						await fixture.restart(first.config)
+						process.stdout.write(`Rolled forward ${JSON.stringify(first.roles)}\n`)
+					}
 					await expect
 						.poll(async () => (await events()).filter((event) => event.type === "agent.message"), {
-							timeout: 45_000,
+							timeout: refused ? 90_000 : 45_000,
 						})
 						.toMatchObject([{ content: [{ text: toolPauseExample.reply }] }])
+					expect(fixture.calls).toHaveLength(2)
 					const history = await events()
 					expect(history.filter((event) => event.type === "user.custom_tool_result")).toMatchObject(
 						[{ custom_tool_use_id: tool.tool_use_id }],

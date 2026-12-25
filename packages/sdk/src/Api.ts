@@ -6937,7 +6937,7 @@ export const InboundChannel = Schema.Struct({
 		}),
 	).annotate({
 		description:
-			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again.",
+			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version.",
 	}),
 	bot_user_id: Schema.optionalKey(channelResource).annotate({
 		description: "The bot the credential answers for. Absent while the channel is pending.",
@@ -8860,6 +8860,12 @@ export const WorkHeartbeatBody = Schema.Struct({
 	leased: Schema.Array(Schema.String).check(Schema.isMaxLength(256)).annotate({
 		description: "IDs of the items this runner is still working on",
 	}),
+	stopping: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Whether this runner is stopping: a lease request it left waiting then takes no more work (default false)",
+		}),
+	),
 })
 
 /** Response schema listing leased work items that a runner must cancel or treat as expired. */

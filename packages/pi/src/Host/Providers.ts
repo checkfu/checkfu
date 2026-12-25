@@ -45,6 +45,7 @@ export { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "../Pi/PiContextBudget.
 export {
 	MODEL_RETIREMENTS,
 	modelRetirement,
+	modelRetirementForNewAgents,
 	retiredModelMessage,
 } from "../Providers/Retirements.ts"
 export type { ModelRetirement } from "../Providers/Retirements.ts"

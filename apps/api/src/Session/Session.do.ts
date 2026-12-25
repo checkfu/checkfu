@@ -162,6 +162,8 @@ const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
 /** Well inside the outbox claim, so a send that hangs is over before another one starts. */
 const IDLE_WEBHOOK_TIMEOUT = "10 seconds"
+/** How long a deletion waits for the session's records to be delivered before it erases the session. */
+const DELETION_DELIVERY_WAIT = "2 seconds"
 
 const outboxJob = (dueAt: number) => ({
 	jobId: OUTBOX_FLUSH_JOB_ID,
@@ -445,6 +447,13 @@ export const makeSessionObjectController = (
 		input: { readonly workspaceId?: string; readonly retireId?: boolean } | undefined,
 		nowMs: number,
 	): Promise<BeginDeletionResult> => {
+		// Goals are measured on the run's events and output, which the deletion erases.
+		await runEffect(
+			Effect.promise(() => drainTenantOutbox(nowMs)).pipe(
+				Effect.timeoutOption(DELETION_DELIVERY_WAIT),
+				Effect.ignoreCause,
+			),
+		)
 		const pending = pendingArchiveTeardown()
 		const result = store().beginDeletion(
 			{
@@ -1489,13 +1498,9 @@ export const makeSessionObjectController = (
 			)
 			const measured = goals.filter((goal) => goal.created_at <= run.finishedAt)
 			const results =
-				measured.length === 0
+				measured.length === 0 || item.run === undefined
 					? {}
-					: scoreRunGoals(
-							measured,
-							store().runEventTypes(run.turn),
-							store().getRun(run.turn)?.output,
-						)
+					: scoreRunGoals(measured, item.run.events, item.run.output)
 			await runEffect(
 				tenantClient
 					.forTenant(run.workspaceId)

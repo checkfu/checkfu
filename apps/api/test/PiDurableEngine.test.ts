@@ -54,6 +54,7 @@ import {
 	makePiDurableTestLayer,
 	providerError,
 	sendRequest,
+	runSessionTurn,
 } from "./helpers/ApiHarness.ts"
 
 it("decodes turn results with or without reply metadata", () => {
@@ -158,7 +159,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					const env = (yield* Effect.promise(() => envRes.json())) as { id: string }
 
 					const missingKeyErr = yield* Effect.flip(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sess_test"),
@@ -174,7 +175,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					expect(providerError(missingKeyErr).terminal).toBe(false)
 
 					const unsupportedModelErr = yield* Effect.flip(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sess_test"),
@@ -200,7 +201,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 						id: string
 					}
 					const missingOpenRouter = yield* Effect.flip(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sess_openrouter_missing"),
@@ -224,7 +225,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					expect(gatewayRes.status).toBe(201)
 					const gatewayAgent = (yield* Effect.promise(() => gatewayRes.json())) as { id: string }
 					const missingGateway = yield* Effect.flip(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sess_gateway_missing"),
@@ -287,7 +288,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					})
 					expect(orAgentRes.status).toBe(201)
 					const orAgent = (yield* Effect.promise(() => orAgentRes.json())) as { id: string }
-					const orReply = yield* provider.runTurn({
+					const orReply = yield* runSessionTurn(provider, {
 						last_reply_turn: 0,
 						segment: 1,
 						session_id: SessionId.make("sess_or"),
@@ -308,7 +309,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					})
 					expect(gwAgentRes.status).toBe(201)
 					const gwAgent = (yield* Effect.promise(() => gwAgentRes.json())) as { id: string }
-					const gwReply = yield* provider.runTurn({
+					const gwReply = yield* runSessionTurn(provider, {
 						last_reply_turn: 0,
 						segment: 1,
 						session_id: SessionId.make("sess_gw"),
@@ -334,7 +335,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					const gwFineTuneAgent = (yield* Effect.promise(() => gwFineTuneRes.json())) as {
 						id: string
 					}
-					const gwFineTuneReply = yield* provider.runTurn({
+					const gwFineTuneReply = yield* runSessionTurn(provider, {
 						last_reply_turn: 0,
 						segment: 1,
 						session_id: SessionId.make("sess_gw_ft"),
@@ -417,7 +418,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					})
 					expect(agentRes.status).toBe(201)
 					const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
-					const reply = yield* provider.runTurn({
+					const reply = yield* runSessionTurn(provider, {
 						last_reply_turn: 0,
 						segment: 1,
 						session_id: SessionId.make("sess_xai"),

@@ -341,6 +341,12 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 						expect(seen.map((response) => response.status)).toEqual(statuses)
 					}
 					expect(() => parseTokenSigningKeys("generate")).toThrow("at least 32 characters")
+					expect(() => parseTokenSigningKeys(" , ")).toThrow("it holds no key")
+					for (const separator of [";", " ", "\n"]) {
+						expect(() => parseTokenSigningKeys(`${next}${separator}${next}`)).toThrow(
+							"Separate keys with commas",
+						)
+					}
 
 					type SessionsServices = Effect.Services<typeof makeSessionsHandler>
 					const unconfigured = yield* Effect.updateContext(

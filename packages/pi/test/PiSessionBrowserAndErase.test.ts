@@ -300,7 +300,7 @@ const fakeBrowserBindings = (): PiBrowserBindings => ({
 const browserToolsJson = JSON.stringify([{ type: "browser_toolset" }])
 
 const buildSession = (
-	fakeDo: ReturnType<typeof createFakeDoState>,
+	fakeDo: ReturnType<typeof makeTestObjectState>,
 	options?: {
 		readonly browser?: PiBrowserBindings
 		readonly onMcpDispose?: () => Promise<void>

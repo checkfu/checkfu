@@ -7,6 +7,67 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+
+const STATE_REVISION_KEY = "$checkfu:rev"
+const STATE_APPLIED_KEY = "$checkfu:applied"
+const MAX_STATE_APPLIED = 64
+const decodeApplied = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+export interface ReplaceStateInput {
+	/** Every key the state holds afterwards, each value as JSON. */
+	readonly values: Readonly<Record<string, string>>
+	/** Left out, the state is replaced whatever its revision. */
+	readonly expected_revision?: number
+	/** Names the change, so that a second try of an applied one changes nothing. */
+	readonly call_id?: string
+}
+
+export interface ReplacedState {
+	/** False when the state was at another revision than the one expected. */
+	readonly replaced: boolean
+	readonly revision: number
+}
+
+export const stateRevision = (stored: Readonly<Record<string, string>>): number => {
+	const revision = Number(stored[STATE_REVISION_KEY] ?? 0)
+	return Number.isSafeInteger(revision) && revision >= 0 ? revision : 0
+}
+
+interface StateReplacementPlan {
+	readonly answer: ReplacedState
+	/** The rows the state holds afterwards, or null when there is nothing to write. */
+	readonly rows: Readonly<Record<string, string>> | null
+}
+
+export const planStateReplacement = (
+	stored: Readonly<Record<string, string>>,
+	{ values, expected_revision, call_id }: ReplaceStateInput,
+): StateReplacementPlan => {
+	const revision = stateRevision(stored)
+	const applied = Option.getOrElse(
+		decodeApplied(stored[STATE_APPLIED_KEY]),
+		(): ReadonlyArray<string> => [],
+	)
+	if (call_id !== undefined && applied.includes(call_id)) {
+		return { answer: { replaced: true, revision }, rows: null }
+	}
+	if (expected_revision !== undefined && expected_revision !== revision) {
+		return { answer: { replaced: false, revision }, rows: null }
+	}
+	const calls = call_id === undefined ? applied : [...applied, call_id]
+	return {
+		answer: { replaced: true, revision: revision + 1 },
+		rows: {
+			...values,
+			...(calls.length === 0
+				? {}
+				: { [STATE_APPLIED_KEY]: JSON.stringify(calls.slice(-MAX_STATE_APPLIED)) }),
+			[STATE_REVISION_KEY]: String(revision + 1),
+		},
+	}
+}
 
 export interface AutomationDetailsRecord {
 	readonly description: string | null
@@ -320,6 +381,18 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		sql.exec("DELETE FROM automation_state_kv")
 	}
 
+	const replaceState = (input: ReplaceStateInput): ReplacedState =>
+		sql.transaction(() => {
+			const { answer, rows } = planStateReplacement(getStateValues(), input)
+			if (rows !== null) {
+				resetStateValues()
+				for (const [key, valueJson] of Object.entries(rows)) {
+					setStateValue(key, valueJson)
+				}
+			}
+			return answer
+		})
+
 	const getSamplePin = (): string | null => {
 		const row = sqlOne(sql, "SELECT sample_json FROM automation_sample_pin WHERE id = 1")
 		return row === undefined ? null : rowString(row, "sample_json")
@@ -459,6 +532,7 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		getStateValues,
 		setStateValue,
 		resetStateValues,
+		replaceState,
 		getSamplePin,
 		setSamplePin,
 		getDecisionFeedback,

@@ -166,27 +166,29 @@ const makeJobs = (
 
 class StorageLimitsObject extends Cloudflare.DurableObject<StorageLimitsObject>()(
 	"StorageLimitsObject",
-	Effect.map(Cloudflare.DurableObjectState, ({ raw }) => {
-		const sql = wrapDurableObjectSql(raw.storage)
-		const jobs = makeJobs(sql, raw.storage)
-		return Effect.succeed({
-			alarm: () =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.asVoid(Effect.promise(() => jobs.run(nowMs))),
-				),
-			schedule: (jobId: string, delayMs: number) =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(() => jobs.schedule(jobId, nowMs + delayMs)),
-				),
-			jobs: () => Effect.promise(() => jobs.state()),
-			nestTransactions: () => Effect.sync(() => nestTransactions(sql)),
-			storedItems: () => Effect.sync(() => storedItems(sql)),
-			keepProgress: () => Effect.sync(() => keepProgress(sql)),
-			readProgress: () => Effect.sync(() => readProgress(sql)),
-			storeTree: () => Effect.promise(() => storeTree(sql)),
-			readTree: () => Effect.promise(() => readTree(sql)),
-		})
-	}),
+	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
+		Effect.sync(() => {
+			const sql = wrapDurableObjectSql(raw.storage)
+			const jobs = makeJobs(sql, raw.storage)
+			return {
+				alarm: () =>
+					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+						Effect.asVoid(Effect.promise(() => jobs.run(nowMs))),
+					),
+				schedule: (jobId: string, delayMs: number) =>
+					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+						Effect.promise(() => jobs.schedule(jobId, nowMs + delayMs)),
+					),
+				jobs: () => Effect.promise(() => jobs.state()),
+				nestTransactions: () => Effect.sync(() => nestTransactions(sql)),
+				storedItems: () => Effect.sync(() => storedItems(sql)),
+				keepProgress: () => Effect.sync(() => keepProgress(sql)),
+				readProgress: () => Effect.sync(() => readProgress(sql)),
+				storeTree: () => Effect.promise(() => storeTree(sql)),
+				readTree: () => Effect.promise(() => readTree(sql)),
+			}
+		}),
+	),
 ) {}
 
 export class StorageLimitsWorker extends Cloudflare.Worker<

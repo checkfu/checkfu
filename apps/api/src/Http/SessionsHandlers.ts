@@ -746,7 +746,7 @@ const serializeSession = (
 		metadata,
 		overrides,
 		workspace_model,
-		refused_agent_version: _refusedAgentVersion,
+		refused_agent_update: _refusedAgentUpdate,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,

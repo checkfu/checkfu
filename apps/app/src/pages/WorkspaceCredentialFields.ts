@@ -1,4 +1,3 @@
-import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { font, space } from "@checkfu/ui/tokens.stylex"
 import { Component } from "effect/ui"
@@ -7,6 +6,7 @@ import * as stylex from "@stylexjs/stylex"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 import type { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import type { Workspace } from "../effect-ui/WorkspaceData.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const Options = Component.lazy("WorkspaceCredentialOptions", () =>
 	import("./WorkspaceCredentialOptions.ts").then(
@@ -58,8 +58,7 @@ export function WorkspaceCredentialFields<M>(
 						RetryVaults: () => controls.retryVaults,
 						MoreVaults: () => controls.moreVaults,
 					},
-					fallback: () =>
-						h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children("Loading credentials…"),
+					fallback: (result) => loadingPart(h, result, "credentials"),
 				}),
 	)
 }

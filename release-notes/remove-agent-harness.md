@@ -4,4 +4,6 @@ Every agent runs on the same runtime, so the API no longer takes or returns `har
 
 Breaking: a request that still sends `harness` in its body is refused with 400. Remove it from agent files too.
 
+Breaking: the `checkfu` command and the TypeScript Effect client of release 0.0.9 or older cannot read an agent or a session from a server of this release, because they require `harness` in the answer. Upgrade them together with the server. The Promise client and the Python client do not check answers and read them as before.
+
 Config changes: none.

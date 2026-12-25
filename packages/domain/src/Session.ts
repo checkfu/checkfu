@@ -87,6 +87,7 @@ export {
 	ModelUsage,
 	PositiveInt,
 	ResourceId,
+	RefusedAgentUpdate,
 	SessionPreviewState,
 	SessionViewSnapshot,
 	TextBlock,

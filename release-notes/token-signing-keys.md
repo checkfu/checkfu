@@ -10,4 +10,4 @@ Three things to know when you set the variable:
 - Set it through a deploy, which checks it. A malformed value set directly on the Worker stops the whole API when it starts.
 - If your webhook signing secret leaked, set the list to a new key alone. While the word `generated` is in the list, or the variable is unset, that secret can still sign these tokens. Tokens and links in use are refused then, so mint new ones.
 
-Config changes: `CHECKFU_TOKEN_SIGNING_KEYS` is new and optional. Each key needs at least 32 characters, and the word `generated` stands for the deployment's own secrets.
+Config changes: `CHECKFU_TOKEN_SIGNING_KEYS` is new and optional. Commas separate the keys. Each key needs at least 32 characters and holds no space or semicolon, and the word `generated` stands for the deployment's own secrets.

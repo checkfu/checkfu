@@ -35,6 +35,7 @@ import {
 	providerError,
 	sendAndSettle,
 	sendRequest,
+	runSessionTurn,
 } from "./helpers/ApiHarness.ts"
 import {
 	createInMemoryPiDurableBackend,
@@ -663,7 +664,7 @@ describe("interrupted turns and turn recovery", () => {
 				const outcome = yield* Effect.gen(function* () {
 					const turn = yield* Effect.forkChild(
 						Effect.flip(
-							provider.runTurn({
+							runSessionTurn(provider, {
 								last_reply_turn: 0,
 								segment: 1,
 								session_id: SessionId.make("sesn_deadline"),
@@ -901,7 +902,7 @@ describe("interrupted turns and turn recovery", () => {
 
 				const reply = yield* Effect.gen(function* () {
 					const turn = yield* Effect.forkChild(
-						provider.runTurn({
+						runSessionTurn(provider, {
 							last_reply_turn: 0,
 							segment: 1,
 							session_id: SessionId.make("sesn_graceful_race"),
