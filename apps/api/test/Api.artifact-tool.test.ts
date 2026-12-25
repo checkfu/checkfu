@@ -1568,7 +1568,7 @@ describe("saving the next version of a mounted artifact", () => {
 					])
 					workspaceFiles(reader.id).set("/workspace/out/todo.md", "- second")
 					expect(yield* saveTo(reader.id, "/workspace/out")).toBe(
-						`${FOLDER} is mounted read-only. Save the files as an artifact of this session with name instead.`,
+						`${FOLDER} is mounted read-only. Save the files as an artifact of this session with name instead. To save to it, it has to be mounted with access read_write in a new session.`,
 					)
 					expect((yield* readFolder(apiFetch, id)).version).toBe(1)
 

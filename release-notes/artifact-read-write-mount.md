@@ -8,6 +8,8 @@ When another session saved a version in between, files that only one side change
 
 Every session that mounts the artifact with `read_write` can replace its files, because only changes made at the same time are refused. If your product serves named users, mount one artifact per user.
 
+A fork from an earlier point, or from a session whose turn has not ended, gets such an artifact `read_only`, because its files can be older than the artifact.
+
 Opening an artifact this way needs the `artifacts:write` scope, on creating or forking a session and on creating or changing an automation. It cannot be combined with a pinned `version`, and an inbound channel cannot use it. Anyone who may send messages to such a session can have its agent save. Subagents may save to the same artifact.
 
 A download link keeps serving the version it was made for, so a save changes nothing that was already shared.

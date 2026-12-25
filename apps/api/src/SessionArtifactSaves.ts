@@ -280,7 +280,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			if (mount.access !== "read_write") {
 				return yield* reject(
 					403,
-					`${saveTo} is mounted read-only. Save the files as an artifact of this session with name instead.`,
+					`${saveTo} is mounted read-only. Save the files as an artifact of this session with name instead. To save to it, it has to be mounted with access read_write in a new session.`,
 				)
 			}
 			const id = ArtifactId.make(mount.artifact_id)
