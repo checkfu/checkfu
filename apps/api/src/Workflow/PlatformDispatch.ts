@@ -136,7 +136,8 @@ const armRepair = Effect.fnUntraced(function* (
 
 /**
  * Reconcile either outcome of a crash at the revision transaction using committed state only.
- * Answers false, with nothing recorded, when the workspace is being erased.
+ * An Automation the workspace refuses to list, as it is being erased, would be missed by that
+ * erasure: it is erased here and the answer is false.
  */
 export const reconcileRevision = (
 	store: AutomationStore,
@@ -174,6 +175,8 @@ export const reconcileRevision = (
 			[],
 		)
 		if (listed === false) {
+			yield* tenants.directory.deleteAutomationDirectory(id)
+			store.eraseAll()
 			return false
 		}
 		const epoch = yield* tenant.editingPlatform(id, workspace)
@@ -217,8 +220,6 @@ export const createAutomation = (
 			yield* armRepair(alarms)
 			const created = store.create(input)
 			if (!(yield* reconcileRevision(store, tenants))) {
-				store.eraseAll()
-				yield* tenants.directory.deleteAutomationDirectory(input.automationId)
 				return { kind: "erasing" } as const
 			}
 			yield* Effect.promise(async () => alarms?.cancel(REVISION_JOB))

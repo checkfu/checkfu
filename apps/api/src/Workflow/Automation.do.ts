@@ -22,6 +22,7 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
+import { previousReleaseCalls } from "./PreviousRelease.ts"
 import {
 	ARCHIVE_JOB,
 	POLL_JOB,
@@ -474,6 +475,10 @@ export const AutomationDOLive = AutomationDO.make(
 					store().eraseAll()
 					await storage.deleteAlarm()
 				}),
+			...previousReleaseCalls(() => {
+				store()
+				return alarms()
+			}),
 		}).pipe(withObjectLogs(() => ({ automation_id: state.raw.id.name })))
 	}),
 )
