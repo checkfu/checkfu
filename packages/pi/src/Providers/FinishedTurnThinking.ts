@@ -89,6 +89,18 @@ const runningTurnStart = (messages: ReadonlyArray<TurnOpening>): number => {
 }
 
 /**
+ * Where the prompt and tools of this request began to apply. A model that cannot take a later change in its place
+ * gets it in the request's own prompt and tools, so all thinking before the change was made under other ones.
+ */
+const lastPromptChange = (
+	{ compat }: Model<"anthropic-messages">,
+	messages: ReadonlyArray<PiMessage>,
+): number =>
+	compat?.supportsMidConvoSystemMessages === true && compat.supportsMidConvoToolChanges === true
+		? -1
+		: messages.findLastIndex(({ role }) => role === "system")
+
+/**
  * The first request of the last finished turn wrote the cache at the message that opened that turn, and nothing
  * before it has changed since. A breakpoint there lets this request read it, however long the turn became.
  * `repliesInTurn` is how many replies the running turn already has.
@@ -120,8 +132,9 @@ const withFinishedTurnCached = (request: ClaudeRequest, repliesInTurn: number): 
 }
 
 /**
- * A request on those routes carries the thinking of the running turn only. All thinking before that turn goes,
- * because the API accepts thinking without its oldest blocks but not with one missing in between.
+ * A request on those routes carries the thinking of the running turn only, and of that only what followed the last
+ * change of the prompt or the tools. All thinking before that point goes, because the API accepts thinking without
+ * its oldest blocks but not with one missing in between.
  */
 export const withoutFinishedThinking = (
 	model: Model<"anthropic-messages">,
@@ -133,12 +146,13 @@ export const withoutFinishedThinking = (
 	}
 	const { messages } = context
 	const start = runningTurnStart(messages)
+	const keptFrom = Math.max(start, lastPromptChange(model, messages))
 	const repliesInTurn = messages.slice(start).filter(({ role }) => role === "assistant").length
 	return {
 		context: {
 			...context,
 			messages: messages.map((message, index) =>
-				index < start && message.role === "assistant"
+				index < keptFrom && message.role === "assistant"
 					? { ...message, content: message.content.filter(({ type }) => type !== "thinking") }
 					: message,
 			),
