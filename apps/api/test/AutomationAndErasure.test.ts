@@ -753,7 +753,8 @@ it("rolls back a partial publication and repairs Agent references from the commi
 		}
 		expect(
 			await jobs().runDue(pending.dueAt, {
-				[REVISION_JOB]: () => Effect.runPromise(reconcileRevision(committed, tenants.service)),
+				[REVISION_JOB]: () =>
+					Effect.runPromise(Effect.asVoid(reconcileRevision(committed, tenants.service))),
 			}),
 		).toMatchObject({ succeeded: 1 })
 		expect(archive("agnt_new")).toBe("in_use")
