@@ -1,10 +1,25 @@
 import { Router } from "effect/ui"
-import { BrowserHost, BrowserRouter } from "effect/ui/html"
-import { Effect, Layer, Option } from "effect"
+import { BrowserHost, BrowserRouter, HtmlScheduler } from "effect/ui/html"
+import { Effect, Layer, Option, Scheduler } from "effect"
 import { dashboardFetch } from "../dashboard-fetch.ts"
 import { Dashboard } from "./Dashboard.ts"
 import { Navigate, showInvalidInitialRoute } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
+
+const UNSPLIT_OPERATIONS = 512
+
+// The browser's scheduler pauses work once a task has run for 5 ms, on a busy page also while the
+// services of a form that is already drawn are built. An edit made then could not hold a navigation
+// yet and was lost, so no fiber is paused before it has done this much.
+const browserScheduler = () => {
+	const scheduler = HtmlScheduler.make()
+	return Scheduler.Scheduler.of({
+		executionMode: scheduler.executionMode,
+		shouldYield: (fiber) =>
+			fiber.currentOpCount >= UNSPLIT_OPERATIONS && scheduler.shouldYield(fiber),
+		makeDispatcher: () => scheduler.makeDispatcher(),
+	})
+}
 
 const CHUNK_RELOAD_KEY = "checkfu:chunk-reload"
 const CHUNK_RELOAD_WINDOW_MS = 30_000
@@ -86,5 +101,10 @@ export const start = (element: HTMLElement, onLoadError: () => void) => {
 		Layer.provide(Navigate.browser),
 		Layer.provide(BrowserRouter.layer({ routes: DashboardRoute })),
 	)
-	Effect.runFork(Layer.launch(main).pipe(Effect.catchCause(() => Effect.sync(onLoadError))))
+	Effect.runFork(
+		Layer.launch(main).pipe(
+			Effect.catchCause(() => Effect.sync(onLoadError)),
+			Effect.provideService(Scheduler.Scheduler, browserScheduler()),
+		),
+	)
 }

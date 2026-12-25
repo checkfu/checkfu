@@ -51,10 +51,17 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 				const env = yield* call<{ id: string }>("POST", "/v1/environments", { name: "Test" })
 				const input = { agent: ref, environment_id: env.body.id }
 				const session = () => call<Session>("POST", "/v1/sessions", input)
+				const refusal = (reply: Reply<unknown>) => ({
+					status: reply.status,
+					message: (reply.body as { error: { message: string } }).error.message,
+				})
 				const first = yield* call<Profile>("POST", path, { name: "stable", version: 1 })
 				expect(first.status).toBe(201)
 				expect(first.body).toMatchObject({ name: "stable", version: 1, generation: 1 })
-				expect((yield* call("POST", path, { name: "stable", version: 1 })).status).toBe(409)
+				expect(refusal(yield* call("POST", path, { name: "stable", version: 1 }))).toEqual({
+					status: 409,
+					message: "The agent already has a profile stable, at generation 1. Move it to change it.",
+				})
 				expect((yield* call("POST", path, { name: "preview", follow: "latest" })).status).toBe(201)
 				const original = yield* call<Session>("POST", "/v1/sessions", input, "session-profile-1")
 				expect(original.body.agent.version).toBe(1)
@@ -76,8 +83,18 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 					generation: 2,
 					version: 2,
 				})
-				expect((yield* call("POST", profile, { generation: 1, version: 1 })).status).toBe(409)
-				expect((yield* call("POST", profile, { generation: 2, version: 9 })).status).toBe(404)
+				expect(refusal(yield* call("POST", profile, { generation: 1, version: 1 }))).toEqual({
+					status: 409,
+					message:
+						"Profile stable is at generation 2, not 1. Read it, then send its current generation.",
+				})
+				expect(
+					refusal(yield* call("POST", path + "/absent", { generation: 1, version: 1 })),
+				).toEqual({ status: 409, message: "The agent has no profile absent. Create it first." })
+				expect(refusal(yield* call("POST", profile, { generation: 2, version: 9 }))).toEqual({
+					status: 404,
+					message: "The agent has no version 9.",
+				})
 				expect(
 					(yield* call("POST", profile, { generation: 2, version: 1, follow: "latest" })).status,
 				).toBe(400)

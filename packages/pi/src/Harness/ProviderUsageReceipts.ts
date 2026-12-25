@@ -122,7 +122,7 @@ export const makeKeyedProviderUsageReceipts = (
 					close_unadmitted: true,
 				})
 				signal?.throwIfAborted()
-				await record.begin(input, signal)
+				return await record.begin(input, signal)
 			} catch (error) {
 				active.delete(input.request_id)
 				throw error

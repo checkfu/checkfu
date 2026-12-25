@@ -3702,6 +3702,11 @@ export const MemoryStoreSnapshot = Schema.Struct({
 	type: Schema.Literal("memory_store"),
 	name: MemoryStoreName,
 	description: MemoryStoreDescription,
+	memory_count: Schema.optionalKey(
+		NonNegativeInt.annotate({
+			description: `How many memories the store holds now, at most ${MAX_MEMORIES_PER_STORE}. Missing when reading an older server.`,
+		}),
+	),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

@@ -6,15 +6,20 @@ description: "Verify Standard Webhooks signatures, skip duplicate deliveries, an
 Checkfu signs every [Webhook](/concepts/webhooks) delivery with HMAC-SHA256 using [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Call `client.webhooks.unwrap()` on the **raw request bytes** to verify both the signature and the five-minute replay window in one step:
 
 ```ts
-import Checkfu from "@checkfu/sdk"
+import Checkfu, { WebhookVerificationError } from "@checkfu/sdk"
 
 const client = new Checkfu() // reads CHECKFU_WEBHOOK_SECRET, or pass { webhookSecret }
 
 export async function handleWebhook(request: Request): Promise<Response> {
 	const rawBody = new Uint8Array(await request.arrayBuffer())
-	const event = await client.webhooks.unwrap(rawBody, request.headers)
-	console.log(event.id, event.data.type)
-	return new Response(null, { status: 204 })
+	try {
+		const event = await client.webhooks.unwrap(rawBody, request.headers)
+		console.log(event.id, event.data.type)
+		return new Response(null, { status: 204 })
+	} catch (error) {
+		if (error instanceof WebhookVerificationError) return new Response(null, { status: 400 })
+		throw error
+	}
 }
 ```
 
