@@ -62,9 +62,6 @@ const withRace = async (
 							}),
 					}),
 				)
-				const services = yield* Effect.context<
-					Effect.Services<ReturnType<typeof sendRequest>> | Effect.Services<typeof fetch>
-				>()
 				const call = <A>(
 					method: string,
 					path: string,
@@ -83,7 +80,7 @@ const withRace = async (
 								status: response.status,
 								body: (await response.json()) as A,
 							})),
-					).pipe(Effect.provideContext(services))
+					)
 				const { id } = yield* createIdleSession(fetch)
 				yield* body({
 					call,
@@ -101,11 +98,7 @@ const withRace = async (
 							return [reply, second] as const
 						}),
 					settled: (session) =>
-						waitForSession(
-							fetch,
-							session,
-							({ status, turn }) => status === "idle" && turn === 1,
-						).pipe(Effect.provideContext(services)),
+						waitForSession(fetch, session, ({ status, turn }) => status === "idle" && turn === 1),
 					source: (yield* call<Session>("GET", `/v1/sessions/${id}`)).body,
 				})
 			}).pipe(Effect.scoped, Effect.provide(layer)),
