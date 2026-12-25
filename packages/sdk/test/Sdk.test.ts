@@ -6755,6 +6755,29 @@ describe("requests the SDK sends", () => {
 		}
 	})
 
+	it("refuse a query parameter the operation does not take, before sending", async () => {
+		const { client, requests } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
+		try {
+			const failure: unknown = await client.sessions
+				.list({ limit: 5, agnet_id: "agent_1", status: "idle" } as never)
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				)
+			expect(failure).toBeInstanceOf(BadRequestError)
+			expect(failure).toMatchObject({
+				status: 400,
+				message: expect.stringMatching(
+					/^sessions\.list takes no query parameter agnet_id, status\. It takes page, limit, .*agent_id.*statuses.*\. For a parameter this SDK version does not know, call client\.request\.$/u,
+				),
+			})
+			await client.sessions.list({ limit: 5, agnet_id: undefined } as never)
+			expect(requests.map((request) => new URL(request.url).search)).toEqual(["?limit=5"])
+		} finally {
+			await client.close()
+		}
+	})
+
 	it("raise the SDK base error for a page that has no next page", async () => {
 		const { client } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
 		try {

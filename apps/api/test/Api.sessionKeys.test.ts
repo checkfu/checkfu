@@ -149,7 +149,22 @@ it(
 						key: "customer-42",
 						initial_events: [{ type: "user.message", content: [{ type: "text", text: "Again" }] }],
 					})
-					expect((yield* json<Session>(later)).turn).toBe(1)
+					const now = yield* json<Session>(later)
+					expect(now).toMatchObject({ turn: 1, usage: { input_tokens: 1, output_tokens: 1 } })
+					expect(providerCalls).toBe(1)
+					for (const title of ["First", "Second"]) {
+						const repeated = yield* create(
+							{
+								key: "customer-42",
+								title,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Again" }] },
+								],
+							},
+							{ "idempotency-key": "auto-3" },
+						)
+						expect([repeated.status, yield* json<Session>(repeated)]).toEqual([201, now])
+					}
 					expect(providerCalls).toBe(1)
 
 					expect(

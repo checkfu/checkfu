@@ -182,7 +182,11 @@ describe("subagent_start", () => {
 			manifest: "a".repeat(64),
 			access: "read_write",
 		}
-		const resourcesAfter = async (saved: object) => {
+		const resourcesAfter = async (saved: {
+			readonly version?: number
+			readonly older_copies?: ReadonlyArray<never>
+			readonly saved_in_turn?: number
+		}) => {
 			const { opened } = await startSubagent([], undefined, undefined, undefined, undefined, {
 				resources_json: JSON.stringify([{ ...mount, ...saved }]),
 			})

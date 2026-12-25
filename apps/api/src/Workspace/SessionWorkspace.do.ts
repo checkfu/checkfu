@@ -925,7 +925,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const localIsAhead = () =>
 					localAhead(storage.kv.get<LocalSave>(LOCAL_SAVE), storage.kv.get<string>(AGENT_COMMIT))
+				// While a restore or merge replaces the files, a file tool waits its turn in the machine, so
+				// that what it writes lands on the new files.
+				let replacingFiles = false
 				const filesInMachine = () =>
+					replacingFiles ||
 					machine.engaged() ||
 					!localIsWorkspace(
 						storage.kv.get<LocalSave>(LOCAL_SAVE),
@@ -1474,11 +1478,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						opened = undefined
 					}
 					wasInMachine = inMachine
-					const files = await workspace()
-					if (!inMachine) {
-						return onStored(() => work(files.local))
-					}
-					return work(files.shared())
+					return inMachine
+						? work((await workspace()).shared())
+						: onStored(async () => work((await workspace()).local))
 				}
 
 				const writeFiles = async (
@@ -1565,9 +1567,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						turnWorkEnded,
 						busy: machine.busy,
 						sleep: async (then) => {
-							// Files written without a machine since the last save are saved by nothing else.
-							await saveLocalFiles(turn)
-							await sleepNow(false, then)
+							await sleepNow(false, async () => {
+								replacingFiles = true
+								try {
+									await Promise.allSettled(stored)
+									// Files written without a machine since the last save are saved by nothing else.
+									await saveLocalFiles(turn)
+									await then()
+								} finally {
+									replacingFiles = false
+								}
+							})
 						},
 						uncommitted: () =>
 							storage.kv.get<string>(AGENT_COMMIT) !== undefined || disk().headCommitId() === null

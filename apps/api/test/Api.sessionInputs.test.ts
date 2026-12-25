@@ -207,6 +207,16 @@ it(
 					expect(listed.data.filter((event) => event.type === "user.message_cancelled")).toEqual([
 						mark,
 					])
+
+					expect((yield* send("another")).status).toBe(200)
+					const waiting = yield* json<{ readonly data: ReadonlyArray<{ readonly turn: number }> }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(waiting.data.map(({ turn }) => turn)).toEqual([3])
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {

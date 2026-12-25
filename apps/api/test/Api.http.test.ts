@@ -870,6 +870,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/connect/callback/{issuer}",
 						"/connect/{token}",
 						"/health",
+						"/v1/activity",
 						"/v1/agents",
 						"/v1/agents/by-key/{key}",
 						"/v1/agents/{agent_id}",
@@ -996,6 +997,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/inbound_channels/{channel_id}/events",
 						"/v1/inbound_channels/{channel_id}/identities",
 						"/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+						"/v1/inbound_channels/{channel_id}/pairing_codes",
 						"/v1/inbound_channels/{channel_id}/test",
 						"/v1/incoming/{binding_id}",
 						"/v1/incoming/{binding_id}/{kind}/{nonce}",
@@ -1021,6 +1023,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/provider_credentials",
 						"/v1/provider_credentials/{credential_id}",
 						"/v1/runs",
+						"/v1/runs/batch",
 						"/v1/sessions",
 						"/v1/sessions/{session_id}",
 						"/v1/sessions/{session_id}/archive",
@@ -1344,6 +1347,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 			"session.model_fallback": ["error_type", "from", "to"],
+			"session.agent_updated": ["from_version", "removed_resources", "to_version"],
 			"session.status_queued": ["position", "reason", "turn"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(

@@ -938,6 +938,14 @@ const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -975,11 +983,16 @@ const agentsMessageCommand = CommandMake(
 			FlagWithDescription("Maximum wait time in milliseconds (default 60000)."),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(agentsMessageCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. (accepts flags and/or JSON/YAML on stdin)",
+		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13007,7 +13020,7 @@ const sessionsCreateCommand = CommandMake(
 		),
 		key: FlagString("key").pipe(
 			FlagWithDescription(
-				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
+				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that, before the session's first turn, a repository's authorization_token is stored if it has none yet and initial_events start that turn. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
 			),
 			FlagOptional,
 		),
@@ -13863,6 +13876,14 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "title",
 			flagName: "title",
 			wireName: "title",
@@ -13928,6 +13949,13 @@ const sessionsUpdateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Session ID"),
 		),
+		agentVersion: FlagInt("agent-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Version of the session's Agent to run from the next turn on, newer or older. The Agent version's own Skills and memory stores change with it; what the session was given itself stays.",
+			),
+			FlagOptional,
+		),
 		title: FlagString("title").pipe(
 			FlagWithDescription("New session title, or null to clear it"),
 			FlagOptional,
@@ -13977,7 +14005,7 @@ const sessionsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

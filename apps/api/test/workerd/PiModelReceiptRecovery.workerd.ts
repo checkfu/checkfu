@@ -5,6 +5,7 @@ import {
 	piSessionHelpers,
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
+import { testModelCost } from "./TestModel.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 it(
@@ -172,7 +173,7 @@ it(
 					turn: 3,
 					status: "settled",
 					usage: { input_tokens: 21, output_tokens: 7 },
-					cost: { type: "catalog_estimate", micro_usd: 8 },
+					cost: { type: "catalog_estimate", micro_usd: testModelCost(21, 7) },
 				},
 			])
 		} finally {

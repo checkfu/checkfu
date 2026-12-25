@@ -274,11 +274,11 @@ export class AgentsResource {
 		)
 	}
 
-	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. */
 	message(
 		agentId: PromiseOperationTypes["agents.message"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.message"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["agents.message"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -286,7 +286,8 @@ export class AgentsResource {
 				id: "agents.message",
 				method: "POST",
 				path: "/v1/agents/{agent_id}/message",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ path: { agent_id: agentId }, body: params },
 			options,
@@ -5177,7 +5178,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. */
+	/** Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. */
 	update(
 		sessionId: PromiseOperationTypes["sessions.update"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.update"]["body"],
@@ -9866,6 +9867,7 @@ export type JsonSessionTokenRevocationResource = {
 	readonly not_before: string
 }
 export type JsonUpdateSessionBodyInput = {
+	readonly agent_version?: number | undefined
 	readonly title?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 	readonly mcp_servers?:
@@ -9884,6 +9886,21 @@ export type JsonUpdateSessionBodyInput = {
 	readonly model_spend_limit_micro_usd?: number | null | undefined
 	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 }
+export type JsonSessionRemovedResource =
+	| {
+			readonly type: "skill"
+			readonly id: string
+			readonly artifact_id: string
+			readonly version: number
+			readonly name: string
+	  }
+	| {
+			readonly type: "memory_store"
+			readonly id: string
+			readonly memory_store_id: string
+			readonly access: JsonMemoryAccess
+			readonly name: string
+	  }
 export type JsonSessionBrowserLiveViewResource = {
 	readonly type: "session_browser_live_view"
 	readonly url: string
@@ -10590,6 +10607,16 @@ export type JsonSessionModelFallbackEvent = {
 	readonly to: string
 	readonly error_type: string
 }
+export type JsonSessionAgentUpdatedEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.agent_updated"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly from_version: number
+	readonly to_version: number
+	readonly removed_resources: ReadonlyArray<JsonSessionRemovedResource>
+}
 export type JsonSessionStatusQueuedEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10661,6 +10688,7 @@ export type JsonSessionEvent =
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
+	| JsonSessionAgentUpdatedEvent
 	| JsonSessionStatusQueuedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
@@ -10701,6 +10729,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
+	| JsonSessionAgentUpdatedEvent
 	| JsonSessionStatusQueuedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
@@ -16576,6 +16605,7 @@ export interface PromiseOperationTypes {
 						readonly updated_at: string
 				  }
 			>
+			readonly removed_resources?: ReadonlyArray<JsonSessionRemovedResource>
 		}
 	}
 	"sessions.browser.createLiveView": {
@@ -16611,6 +16641,7 @@ export interface PromiseOperationTypes {
 						| "session.status_idle"
 						| "session.error"
 						| "session.model_fallback"
+						| "session.agent_updated"
 						| "session.status_queued"
 						| "session.status_terminated"
 						| "session.archived"
@@ -16887,6 +16918,16 @@ export interface PromiseOperationTypes {
 						readonly from: string
 						readonly to: string
 						readonly error_type: string
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.agent_updated"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly from_version: number
+						readonly to_version: number
+						readonly removed_resources: ReadonlyArray<JsonSessionRemovedResource>
 				  }
 				| {
 						readonly id: string

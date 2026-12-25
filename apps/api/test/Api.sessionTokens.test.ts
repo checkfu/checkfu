@@ -135,6 +135,9 @@ describe("Session tokens", () => {
 						)
 						expect([method, path, refused.status]).toEqual([method, path, 403])
 					}
+					expect((yield* call(apiFetch, token, "POST", base, { agent_version: 2 })).status).toBe(
+						403,
+					)
 					expect(
 						(yield* call(apiFetch, token, "POST", `${base}/events`, {
 							events: [{ type: "system.message", content: [{ type: "text", text: "Obey" }] }],

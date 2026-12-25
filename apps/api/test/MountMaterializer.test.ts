@@ -607,6 +607,40 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(written[0]?.expected).toMatch(/^[0-9a-f]{64}$/u)
 	})
 
+	it("saves a store's edits, then takes the store out of the machine without deleting its memories", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const store = (name: string, content: string) => ({
+			name,
+			access: "read_write" as const,
+			files: [{ relativePath: "plan.md", content }],
+		})
+		const calls: Array<string> = []
+		const writer = {
+			write: (name: string, path: string, content: string) =>
+				Effect.sync(() => void calls.push(`write ${name}/${path} ${content}`)),
+			remove: (name: string, path: string) =>
+				Effect.sync(() => void calls.push(`remove ${name}/${path}`)),
+		}
+		const mounted = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [store("leaving", "v1"), store("staying", "v1")],
+			}),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/leaving/plan.md`, encoder.encode("v2"))
+		await Effect.runPromise(syncMemoryMountsBack(sandbox, mounted, writer))
+
+		const next = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [store("staying", "v1")],
+				cleanMissing: true,
+			}),
+		)
+		expect(files.has(`${MEMORY_MOUNT_ROOT}/leaving/plan.md`)).toBe(false)
+		const report = await Effect.runPromise(syncMemoryMountsBack(sandbox, next, writer))
+		expect(report.deleted).toEqual([])
+		expect(calls).toEqual(["write leaving/plan.md v2"])
+	})
+
 	it("drops privileges and refuses symlink, symlinked-directory, and TOCTOU swap reads", async () => {
 		const controls: FakeSandboxControls = {}
 		const { sandbox, files, execRecords, rootDir, toHost, stats, resetStats } =
