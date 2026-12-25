@@ -2643,8 +2643,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							yield* markInFlight
 							// Each chunk is its own metered model call; how far each Session was read is kept
 							// with the notes, so a step taken up again goes on from there.
+							let asked = 0
+							// A request claimed before was sent by a cut drive. Its usage may never have been
+							// stored, so it counts at an unknown price; one that was stored is left as it is.
+							const nextRequest = Effect.gen(function* () {
+								for (;;) {
+									const request = `${step}/request/${asked}`
+									const marker = `${params.runId}/${request}`
+									asked += 1
+									// an erased run takes no claim
+									if (
+										(yield* runStub.claimDispatch(marker)) ||
+										!(yield* runStub.isDispatchClaimed(marker))
+									) {
+										return request
+									}
+									yield* recordModelRequest(marker, node.model, undefined, false, "guarded")
+								}
+							})
 							const complete = (prompt: string) =>
 								Effect.gen(function* () {
+									const request = yield* nextRequest
 									const admission = yield* Effect.mapError(admitModelCall, (refused) =>
 										WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
 									)
@@ -2660,12 +2679,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											}),
 										),
 									)
-									yield* recordModelCall(
-										`${step}/${yield* nextUuid()}`,
-										node.model,
-										admission,
-										outcome,
-									)
+									yield* recordModelCall(request, node.model, admission, outcome)
 									const done = yield* Effect.mapError(outcome, ({ usage: _billed, ...refused }) =>
 										WorkflowModelRefused.make(refused),
 									)
