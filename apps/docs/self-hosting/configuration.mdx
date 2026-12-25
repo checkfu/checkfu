@@ -129,7 +129,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
 
 ### Delete a workspace
 
-`DELETE /v1/workspaces/{workspace_id}` permanently purges any non-default workspace: its Sessions, files, Artifacts, Memory Stores with their version history, Automations with their runs and stored outputs, Vaults and secrets, Agents, Environments, usage, and audit logs. Only the ids of deleted files and sessions stay, so a late write is refused. Environment layers built for its machines expire after 30 days. Requests in the workspace fail immediately; reading the workspace returns `"status": "erasing"` until the asynchronous purge finishes (`404`) and logs `workspace.deleted` in the default workspace's audit log.
+`DELETE /v1/workspaces/{workspace_id}` permanently purges any non-default workspace: its Sessions, files, Artifacts, Memory Stores with their version history, Automations with their runs and stored outputs, Channels with their conversations, linked accounts and secrets, Vaults and secrets, Agents, Environments, usage, and audit logs. Only the ids of deleted files, sessions and channels stay, so a late write is refused. For each Channel, Checkfu asks the chat service once to remove the webhook or subscription it registered there; an app or bot you set up at the service stays until you remove it. Environment layers built for its machines expire after 30 days. Requests in the workspace fail immediately; reading the workspace returns `"status": "erasing"` until the asynchronous purge finishes (`404`) and logs `workspace.deleted` in the default workspace's audit log.
 
 ### Workspace rate and concurrency limits
 

@@ -596,17 +596,23 @@ it.skipIf(!required && !chrome)(
 									downloadThroughput: -1,
 									uploadThroughput: -1,
 								})
-							await connection(true)
-							await evaluate(
-								`document.querySelector('nav[aria-label="Main"] a[href="/files"]').click()`,
-							)
-							await until(
-								() =>
-									evaluate<boolean>(
-										`document.querySelector("main")?.textContent.includes("The connection was lost before Checkfu answered.")`,
-									),
-								"the lost connection in the Dashboard's own page",
-							)
+							const goOfflineTo = async (href: string) => {
+								await connection(true)
+								// The pointer reaches the link first, and that asks for the page's code.
+								await evaluate(`(() => {
+									const link = document.querySelector('nav[aria-label="Main"] a[href="${href}"]')
+									link.dispatchEvent(new Event("pointerover", { bubbles: true }))
+									link.click()
+								})()`)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === "${href}" && document.querySelector("main")?.textContent.includes("The connection was lost before Checkfu answered.")`,
+										),
+									`the lost connection on ${href}`,
+								)
+							}
+							await goOfflineTo("/files")
 							expect(await documentOf()).toBe(online)
 							await connection(false)
 							await until(
@@ -616,6 +622,60 @@ it.skipIf(!required && !chrome)(
 											document.querySelector("main h1")?.textContent === "Files"`,
 									),
 								"the Files page in a fresh document once the browser is online",
+							)
+
+							// The page asks the server once the connection has settled, then decides.
+							const reconnect = async () => {
+								const since = await evaluate<number>(`performance.now()`)
+								await connection(false)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`performance.getEntriesByType("resource").some(({ name, startTime, responseStatus }) => name.endsWith("/auth/session") && startTime > ${since + 900} && responseStatus > 0)`,
+										),
+									"an answer after the connection returned",
+								)
+								await new Promise((resolve) => {
+									setTimeout(resolve, 250)
+								})
+							}
+							// A connection that comes and goes does not reload again within the window.
+							const reloaded = await documentOf()
+							await goOfflineTo("/issues")
+							await reconnect()
+							expect(await documentOf()).toBe(reloaded)
+
+							// Text in a form that holds no navigation is kept, and the reload waits until it is gone.
+							await evaluate(
+								`document.querySelector('nav[aria-label="Main"] a[href="/budgets"]').click()`,
+							)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`(() => {
+											const create = [...document.querySelectorAll("main button")].find((button) => button.textContent.trim() === "Create budget")
+											create?.click()
+											return document.querySelector("#budget-name") !== null
+										})()`,
+									),
+								"the budget form",
+							)
+							await evaluate(`document.querySelector("#budget-name").focus()`)
+							await send("Input.insertText", { text: "Unsent" })
+							await evaluate(`sessionStorage.removeItem("checkfu:chunk-reload")`)
+							await connection(true)
+							await reconnect()
+							expect(await documentOf()).toBe(reloaded)
+							expect(await evaluate<string>(`document.querySelector("#budget-name").value`)).toBe(
+								"Unsent",
+							)
+							await evaluate(`document.querySelector("#budget-name").select()`)
+							await send("Input.insertText", { text: "" })
+							await connection(true)
+							await connection(false)
+							await until(
+								async () => (await documentOf()) !== reloaded,
+								"a fresh document once nothing is typed",
 							)
 						}),
 					),

@@ -259,7 +259,7 @@ The endpoints are under `/v1/history_stores/{history_store_id}`.
 
 A run still going at `timeout_ms` is stopped: it answers `status: "stopped"` with an `error` of type `timeout` and its usage so far.
 
-Send an `Idempotency-Key` to retry a lost answer without paying for a second run. A repeat with the same key and body gets the first request's answer, and waits for its run if that is still going. For this, Checkfu keeps the answer, with its reply and parsed output, for about 24 hours. An answer above 128 KiB is not kept, and its repeat gets `409`. Without a key nothing is kept. The TypeScript SDK sends a key by itself; create the client with `autoIdempotencyKey: false` to keep nothing.
+Send an `Idempotency-Key` to retry a lost answer without paying for a second run. A repeat with the same key and body gets the first request's answer, and waits for its run if that is still going. That answer can be a run that did not finish: one that a restart stopped in the middle of a model request answers `status: "stopped"` with `stop_reason.type` `interrupted`, also to a repeat. Send it with a new key to run the prompt again. To answer repeats, Checkfu keeps the answer, with its reply and parsed output, for about 24 hours. An answer above 128 KiB is not kept, and its repeat gets `409`. Without a key nothing is kept. The TypeScript SDK sends a key by itself; create the client with `autoIdempotencyKey: false` to keep nothing.
 
 Runs that keep failing the same way are grouped into [failure issues](#failure-issues).
 

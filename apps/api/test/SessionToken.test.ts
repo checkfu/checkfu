@@ -15,10 +15,10 @@ it("mints and verifies browser-safe ses_tok_ session-scoped tokens and rejects t
 			iat: 1000,
 			exp: 2000,
 		},
-		secret,
+		[secret],
 	)
 	expect(token.startsWith(SESSION_TOKEN_PREFIX)).toBe(true)
-	expect(await verifySessionToken(token, secret, 1500)).toEqual({
+	expect(await verifySessionToken(token, [secret], 1500)).toEqual({
 		tenantId: "t_acme",
 		sessionId: "sess_browser",
 		scopes: ["events:read", "actions:respond"],
@@ -26,9 +26,12 @@ it("mints and verifies browser-safe ses_tok_ session-scoped tokens and rejects t
 		exp: 2000,
 	})
 	// Expired
-	expect(await verifySessionToken(token, secret, 2001)).toBeNull()
+	expect(await verifySessionToken(token, [secret], 2001)).toBeNull()
 	// Wrong secret
-	expect(await verifySessionToken(token, "wrong-secret", 1500)).toBeNull()
+	expect(await verifySessionToken(token, ["wrong-secret"], 1500)).toBeNull()
+	expect(await verifySessionToken(token, [], 1500)).toBeNull()
+	// A rotation signs with the first key and verifies with every one
+	expect(await verifySessionToken(token, ["next-secret", secret], 1500)).not.toBeNull()
 	// Tampered signature
-	expect(await verifySessionToken(`${token.slice(0, -2)}AA`, secret, 1500)).toBeNull()
+	expect(await verifySessionToken(`${token.slice(0, -2)}AA`, [secret], 1500)).toBeNull()
 })
