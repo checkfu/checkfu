@@ -1450,6 +1450,7 @@ export const makeSessionObjectController = (
 						workspaceId: run.workspaceId,
 						evalRunId: run.evalRunId,
 						sessionId: run.sessionId,
+						settledAt: run.finishedAt,
 						getRunForEvent: store().getRunForEvent,
 					}),
 				)

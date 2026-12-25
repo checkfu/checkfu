@@ -860,6 +860,142 @@ describe("Evals", () => {
 	})
 })
 
+describe("Eval runs whose decision model does not answer", () => {
+	const judgedBy = (
+		network: typeof fetch,
+		body: (world: {
+			readonly apiFetch: ApiFetch
+			readonly run: EvalRun
+			readonly answer: () => void
+			readonly flush: Effect.Effect<void>
+			readonly deliveries: Effect.Effect<ReadonlyArray<string>>
+		}) => Effect.Effect<void, never, TenantClient>,
+	) =>
+		Effect.promise(async () => {
+			const gate = Promise.withResolvers<void>()
+			const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
+				async (model) => {
+					await gate.promise
+					return makeAssistantReply(model, null, "Salt, please.", 5, 2)
+				},
+				{
+					systemOneNetwork: network,
+					env: {
+						CHECKFU_API_KEY: TEST_API_KEY,
+						OPENAI_API_KEY: "sk-openai-test",
+						TYPESAFE_API_KEY: "eval-fixture",
+					},
+				},
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+							name: "Diner",
+							model: "gpt-4o-mini",
+							replies_only: true,
+						})
+						const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+							name: "Manners",
+							cases: [{ id: "polite", input: "Ask for the salt." }],
+							graders: [{ type: "rubric", rubric: "Does the reply ask politely?" }],
+						})
+						const hook = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/webhooks", {
+							url: "https://hooks.example.com/evals",
+							event_types: ["eval_run.completed"],
+						})
+						const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+							eval_set_id: set.body.id,
+							agent_id: agent.body.id,
+						})
+						expect(run.body.status).toBe("running")
+						yield* body({
+							apiFetch,
+							run: run.body,
+							answer: gate.resolve,
+							flush: Effect.forEach(
+								run.body.results.flatMap(({ session_id }) => session_id ?? []),
+								(id) => sessionClient.controllerFor(id).flushTenantOutbox(),
+								{ discard: true },
+							),
+							deliveries: Effect.map(
+								call<{ readonly data: ReadonlyArray<{ readonly event_id: string }> }>(
+									apiFetch,
+									"GET",
+									`/v1/webhooks/${hook.body.id}/deliveries`,
+								),
+								(sent) => sent.body.data.map(({ event_id }) => event_id),
+							),
+						})
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				gate.resolve()
+				await closeAll()
+			}
+		})
+
+	it("completes and is announced with nobody reading it, once a busy model answers", async () => {
+		// Each ask tries three times, so the first ask gets no answer.
+		let busy = 3
+		await Effect.runPromise(
+			judgedBy(
+				async () => {
+					if (busy > 0) {
+						busy -= 1
+						return new Response(null, { status: 503 })
+					}
+					return Response.json({
+						answers: { answer: { type: "noul", noul: 0.9 } },
+						usage: { input_tokens: 9 },
+					})
+				},
+				({ apiFetch, run, answer, flush, deliveries }) =>
+					Effect.gen(function* () {
+						answer()
+						const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+						const completedAt = Effect.map(
+							tenant.getEvalRun(DEFAULT_WORKSPACE_ID, run.id),
+							(row) => row?.completed_at ?? null,
+						)
+						for (let i = 0; i < 200 && (yield* completedAt) === null; i++) {
+							yield* Effect.sleep("20 millis")
+							yield* flush
+						}
+						expect(busy).toBe(0)
+						expect(yield* deliveries).toEqual([`evt_eval_run_completed_${run.id}`])
+						expect((yield* settledRun(apiFetch, run.id)).results).toMatchObject([{ passed: true }])
+					}),
+			),
+		)
+	}, 15_000)
+
+	it("fails a grader whose question the decision model refuses, so the run still completes", async () => {
+		await Effect.runPromise(
+			judgedBy(
+				async () => new Response(null, { status: 400 }),
+				({ apiFetch, run, answer }) =>
+					Effect.gen(function* () {
+						answer()
+						expect((yield* settledRun(apiFetch, run.id)).results).toMatchObject([
+							{
+								passed: false,
+								grades: [
+									{
+										type: "rubric",
+										passed: false,
+										reason: "The decision model refused the question (HTTP 400).",
+									},
+								],
+							},
+						])
+					}),
+			),
+		)
+	}, 15_000)
+})
+
 describe("Eval mistakes", () => {
 	const ran: Array<string> = []
 	const inWorld = (body: (call: Send) => Effect.Effect<void>) => async () => {

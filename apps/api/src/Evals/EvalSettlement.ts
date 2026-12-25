@@ -6,6 +6,7 @@ export interface SettledCase {
 	readonly workspaceId: string
 	readonly evalRunId: string
 	readonly sessionId: string
+	readonly settledAt: number
 	readonly getRunForEvent: SessionStore["getRunForEvent"]
 }
 

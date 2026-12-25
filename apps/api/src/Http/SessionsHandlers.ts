@@ -334,6 +334,8 @@ export const SseMaxConnectionDuration = Context.Reference<Duration.Input>(
 
 /** The most tool results a replay carries into its turn, as JSON. */
 const MAX_REPLAY_CALLS_BYTES = 1024 * 1024
+/** How long after its last case an eval run asks a busy grader again by itself. Later only a read asks. */
+const EVAL_GRADE_AGAIN_MS = 60 * 60 * 1000
 const historyDataBytes =
 	LIST_PAGE_BYTES - (JSON.stringify(listPage([], Number.MAX_SAFE_INTEGER)).length - 2)
 
@@ -3514,6 +3516,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			const context = yield* Effect.context<Effect.Services<ReturnType<typeof readEvalRun>>>()
 			settlement.value.bind((local) =>
 				readEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+					Effect.zipWith(
+						Clock.currentTimeMillis,
+						(run, now) => run.status === "running" && now - local.settledAt < EVAL_GRADE_AGAIN_MS,
+					),
+					// The outbox delivers a case that dies again, waiting longer each time.
+					Effect.flatMap((unanswered) =>
+						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
+					),
 					Effect.provideContext(context),
 					Effect.ignore,
 				),
