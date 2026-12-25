@@ -1,5 +1,6 @@
 import { extractLastUserText } from "@checkfu/pi/testing/pi"
 import { describe, expect, it } from "@effect/vitest"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -11,9 +12,14 @@ import {
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
-const post = <A>(apiFetch: ApiFetch, path: string, body: unknown) =>
+const post = <A>(apiFetch: ApiFetch, path: string, body: unknown, key?: string) =>
 	Effect.gen(function* () {
-		const res = yield* sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+		const res = yield* sendRequest(apiFetch, {
+			method: "POST",
+			path,
+			headers: { ...AUTH_HEADERS, ...(key === undefined ? {} : { "idempotency-key": key }) },
+			body,
+		})
 		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as A }
 	})
 
@@ -88,6 +94,126 @@ describe("Stateless runs", () => {
 						readonly data: ReadonlyArray<{ readonly session_id: string }>
 					}>(`/v1/runs?session_id=${run.body.session_id}`)
 					expect(runs.data.map((row) => row.session_id)).toEqual([run.body.session_id])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	interface Answer {
+		readonly session_id: string
+		readonly status: string
+		readonly text: string | null
+		readonly error?: { readonly code?: string }
+	}
+
+	const startAgent = (apiFetch: ApiFetch) =>
+		Effect.map(
+			post<{ readonly id: string }>(apiFetch, "/v1/agents", {
+				name: "Classifier",
+				model: "gpt-4o-mini",
+				replies_only: true,
+			}),
+			({ body }) => body.id,
+		)
+
+	it("answers a repeated Idempotency-Key with the first run, during it and after it", async () => {
+		const prompts: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			prompts.push(extractLastUserText(context))
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50)
+			})
+			return makeAssistantReply(model, null, `answer ${prompts.length}`, 12, 5)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const body = { agent: yield* startAgent(apiFetch), prompt: "Once", timeout_ms: 10_000 }
+					const run = (key: string, prompt = "Once") =>
+						post<Answer>(apiFetch, "/v1/runs", { ...body, prompt }, key)
+
+					const [first, during] = yield* Effect.all([run("k1"), run("k1")], { concurrency: 2 })
+					expect(first).toMatchObject({
+						status: 200,
+						body: { status: "completed", text: "answer 1" },
+					})
+					expect(during).toEqual(first)
+					expect(yield* run("k1")).toEqual(first)
+					expect(yield* get(apiFetch, `/v1/sessions/${first.body.session_id}`)).toBe(404)
+					expect(yield* run("k1", "Something else")).toMatchObject({
+						status: 409,
+						body: { error: { code: "idempotency_key_reused" } },
+					})
+					expect(prompts).toHaveLength(1)
+
+					const other = yield* run("k2")
+					expect(other.body.text).toBe("answer 2")
+					expect(other.body.session_id).not.toBe(first.body.session_id)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("gives a retry the run of a request that died, and runs one that was refused", async () => {
+		let deaths = 1
+		const prompts: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				prompts.push(extractLastUserText(context))
+				return makeAssistantReply(model, null, "done", 12, 5)
+			},
+			{
+				wrapSessionClient: (client) => ({
+					...client,
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							getRunForEvent: (eventId) =>
+								Effect.suspend(() => {
+									if (deaths > 0) {
+										deaths -= 1
+										return Effect.die(new Error("the connection dropped"))
+									}
+									return stub.getRunForEvent(eventId)
+								}),
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* startAgent(apiFetch)
+					const run = (key: string, prompt: string) =>
+						post<Answer>(apiFetch, "/v1/runs", { agent, prompt, timeout_ms: 10_000 }, key)
+
+					expect((yield* run("died", "Charge once")).status).toBeGreaterThanOrEqual(500)
+					const retried = yield* run("died", "Charge once")
+					expect(retried).toMatchObject({
+						status: 200,
+						body: { status: "completed", text: "done" },
+					})
+					expect(prompts).toHaveLength(1)
+					expect(yield* get(apiFetch, `/v1/sessions/${retried.body.session_id}`)).toBe(404)
+
+					const newWork = (new_work: "paused" | "allowed") =>
+						post(apiFetch, `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, { admission: { new_work } })
+					yield* newWork("paused")
+					expect((yield* run("refused", "Later")).status).toBeGreaterThanOrEqual(400)
+					yield* newWork("allowed")
+					expect(yield* run("refused", "Later")).toMatchObject({
+						status: 200,
+						body: { status: "completed", text: "done" },
+					})
+					expect(prompts).toHaveLength(2)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

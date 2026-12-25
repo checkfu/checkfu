@@ -34,6 +34,17 @@ export interface TenantRunIndexRow {
 	readonly handed_off: boolean
 }
 
+/** The Idempotency-Key of a run without a session: its hash, and the hash of the request it was first sent with. */
+export interface RunAnswerKey {
+	readonly key_hash: string
+	readonly fingerprint: string
+}
+
+/** The answer a key's first request got, null before it got one, or that the key belongs to another request. */
+export type KeptRunAnswer =
+	| { readonly ok: true; readonly answer_json: string | null }
+	| { readonly ok: false; readonly error: "idempotency_reused" }
+
 /** A settled run as a session reports it: the tool that may have handed it off, not yet weighed. */
 export type TenantRunIndexRecord = Omit<TenantRunIndexRow, "handed_off" | "unpriced_requests"> & {
 	readonly goal_results?: Readonly<Record<string, boolean>>
@@ -283,8 +294,38 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		)
 	}
 
+	const keptRunAnswer = (key: RunAnswerKey): KeptRunAnswer => {
+		const row = sqlOne(
+			sql,
+			"SELECT fingerprint, result_json FROM idempotency_keys WHERE scope = 'run.create' AND key_hash = ?",
+			key.key_hash,
+		)
+		if (row === undefined) {
+			return { ok: true, answer_json: null }
+		}
+		return rowString(row, "fingerprint") === key.fingerprint
+			? { ok: true, answer_json: rowString(row, "result_json") }
+			: { ok: false, error: "idempotency_reused" }
+	}
+
 	return {
 		recordRunIndex: recordRun,
+		keptRunAnswer,
+		/** Keeps the first answer of a key and returns the one kept. */
+		keepRunAnswer: (
+			input: RunAnswerKey & { readonly session_id: string; readonly answer_json: string },
+			nowMs: number,
+		): KeptRunAnswer => {
+			sql.exec(
+				"INSERT OR IGNORE INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('run.create', ?, ?, ?, ?, ?)",
+				input.key_hash,
+				input.fingerprint,
+				input.session_id,
+				input.answer_json,
+				nowMs,
+			)
+			return keptRunAnswer(input)
+		},
 		listPeople: (workspace: string, after: string | null, limit: number) => {
 			const rows = sqlAll(
 				sql,

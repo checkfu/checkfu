@@ -108435,7 +108435,20 @@
 			"post": {
 				"tags": ["sessions"],
 				"operationId": "sessions.createStatelessRun",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
 				"security": [
 					{
 						"bearer": []
@@ -108944,7 +108957,7 @@
 						}
 					}
 				},
-				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. Retry with the same Idempotency-Key within 24 hours to get the answer of the first request, not a second paid run; the answer is kept that long for it, and a retry sent while the run is still going waits for it. An agent with replies_only set runs without a machine or file tools.",
 				"summary": "Run a prompt without keeping a session",
 				"requestBody": {
 					"content": {

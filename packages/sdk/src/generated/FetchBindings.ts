@@ -3972,14 +3972,20 @@ export class RunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. Retry with the same Idempotency-Key within 24 hours to get the answer of the first request, not a second paid run; the answer is kept that long for it, and a retry sent while the run is still going waits for it. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["runs.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "runs.create", method: "POST", path: "/v1/runs", safety: "pre-commit-only" },
+			{
+				id: "runs.create",
+				method: "POST",
+				path: "/v1/runs",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)

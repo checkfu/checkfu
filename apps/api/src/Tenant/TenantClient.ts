@@ -269,6 +269,8 @@ const makeTenantClientLayer = <E, R>(
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
+					keptRunAnswer: (key) => call("keptRunAnswer", (s) => s.keptRunAnswer(key)),
+					keepRunAnswer: (input) => call("keepRunAnswer", (s) => s.keepRunAnswer(input)),
 					listFailureIssues: (filter, after, limit) =>
 						call("listFailureIssues", (s) => s.listFailureIssues(filter, after, limit)),
 					getFailureIssue: (workspaceId, id) =>
@@ -693,6 +695,9 @@ export const makeTenantClientFromStores = (
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.sync(() => s().recordRunIndex(row, nowMs)),
 				),
+			keptRunAnswer: (key) => Effect.sync(() => s().keptRunAnswer(key)),
+			keepRunAnswer: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().keepRunAnswer(input, nowMs)),
 			listFailureIssues: (filter, after, limit) =>
 				Effect.sync(() => s().listFailureIssues(filter, after, limit)),
 			getFailureIssue: (workspaceId, id) => Effect.sync(() => s().getFailureIssue(workspaceId, id)),

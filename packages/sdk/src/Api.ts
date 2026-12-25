@@ -9067,6 +9067,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createStatelessRun", "/v1/runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateStatelessRunBody,
 			success: SessionRunResource,
 			error: BodyErrors,
@@ -9074,7 +9075,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. Retry with the same Idempotency-Key within 24 hours to get the answer of the first request, not a second paid run; the answer is kept that long for it, and a retry sent while the run is still going waits for it. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",

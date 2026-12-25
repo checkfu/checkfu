@@ -114,6 +114,7 @@ import {
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import type { ImageInputSource } from "../Session/ImageInputs.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -123,6 +124,7 @@ import * as Result from "effect/Result"
 import * as Cache from "effect/Cache"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -223,6 +225,7 @@ import {
 	SessionEvent,
 	SessionEventTypes,
 	SessionResource as SessionResourceSchema,
+	SessionRunResource,
 	apiError,
 	statusOf,
 } from "./Api.ts"
@@ -232,7 +235,6 @@ import type {
 	CreateSessionResource,
 	SendSessionEventsBody,
 	SessionResourceItem,
-	SessionRunResource,
 	WhileRunning,
 } from "./Api.ts"
 import {
@@ -250,6 +252,7 @@ import {
 	rejectQueueFull,
 	rejectWorkspacePaused,
 	settled,
+	canonicalJsonDigest,
 	sha256Json,
 	toApiError,
 	recordCommandRejection,
@@ -257,7 +260,11 @@ import {
 } from "./HttpHelpers.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
-import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
+import {
+	createIdentity,
+	keyedWorkspaceCreationId,
+	workspaceCreationScope,
+} from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import { SessionBrowserSource } from "./SessionBrowserSource.ts"
 import {
@@ -297,6 +304,7 @@ import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEvalStore } from "../Tenant/TenantEvalStore.ts"
+import type { KeptRunAnswer } from "../Tenant/TenantRunIndex.ts"
 import type {
 	EvalRunRow,
 	EvalSetRow,
@@ -648,6 +656,18 @@ const decodeSessionCreateReceipt = (raw: string) => {
 	}
 	return Option.getOrNull(decodeSessionCreateReceiptOption(raw))
 }
+
+const runAnswerJson = Schema.fromJsonString(Schema.toCodecJson(SessionRunResource))
+const encodeRunAnswer = Schema.encodeSync(runAnswerJson)
+const decodeRunAnswer = Schema.decodeUnknownEffect(runAnswerJson)
+
+/** The answer kept for a run's Idempotency-Key, or null before there is one. */
+const runAnswerOf = (kept: KeptRunAnswer) =>
+	kept.ok
+		? kept.answer_json === null
+			? Effect.succeed(null)
+			: Effect.orDie(decodeRunAnswer(kept.answer_json))
+		: reusedKey
 
 const normalizeIdleStopType = (
 	value: unknown,
@@ -4922,7 +4942,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 				}).pipe(handled, (run) => Effect.andThen(authorizeSessionTokenRun(body), run)),
 			)
-			.handle("createStatelessRun", ({ payload }) =>
+			.handle("createStatelessRun", ({ headers, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const blocks = yield* messageContent(
@@ -4936,40 +4956,120 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (payload.output_schema !== undefined) {
 						yield* checkOutputSchema(payload.output_schema)
 					}
-					const created = yield* createSession(
-						{
-							agent: payload.agent,
-							...(payload.environment_id === undefined
-								? {}
-								: { environment_id: payload.environment_id }),
-						},
-						undefined,
-					)
-					if (HttpServerResponse.isHttpServerResponse(created)) {
-						return created
-					}
-					const sessionId = created.id
-					const eventId = submittedSessionEventId(sessionId, yield* randomId(random, "run"))
-					// The session lives only as long as the request; its usage stays with the workspace.
-					return yield* runSessionPrompt(runner, sessions, tenants, {
-						sessionId,
-						workspaceId,
-						prompt: payload.prompt,
-						blocks,
-						eventId,
-						...(payload.output_schema === undefined
-							? {}
+					const tenant = tenants.forTenant(workspaceId)
+					const idempotencyKey = headers["idempotency-key"]
+					const key =
+						idempotencyKey === undefined
+							? undefined
 							: {
-									output: {
-										schema: payload.output_schema,
-										retries: payload.output_schema_retries ?? 0,
-									},
-								}),
-						...(payload.model_spend_limit_micro_usd === undefined
-							? {}
-							: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
-						waitMs: payload.timeout_ms ?? 30_000,
-					}).pipe(Effect.ensuring(Effect.ignore(runner.deleteSession(sessionId, workspaceId))))
+									key_hash: yield* sha256Json(digest, [
+										"run-create-key",
+										workspaceId,
+										idempotencyKey,
+									]),
+									fingerprint: yield* canonicalJsonDigest(digest, payload),
+								}
+					const firstAnswer =
+						key === undefined
+							? Effect.succeed(null)
+							: Effect.flatMap(tenant.keptRunAnswer(key), runAnswerOf)
+
+					// An attempt that was refused leaves a deleted session and no answer: the next one takes the next ID.
+					let sessionKey: string | undefined
+					for (let attempt = 0; key !== undefined; attempt++) {
+						sessionKey = `run\n${idempotencyKey}\n${attempt}`
+						const slot = yield* slotOf(
+							SessionId.make(
+								yield* keyedWorkspaceCreationId(digest, "session", sessionKey, workspaceId),
+							),
+						)
+						// Read after the slot: an answer is kept before its session is deleted.
+						const answer = yield* firstAnswer
+						if (answer !== null) {
+							return answer
+						}
+						if (slot === "free" || slot === "live") {
+							break
+						}
+					}
+
+					const run = Effect.gen(function* () {
+						const created = yield* createSession(
+							{
+								agent: payload.agent,
+								...(payload.environment_id === undefined
+									? {}
+									: { environment_id: payload.environment_id }),
+							},
+							sessionKey,
+						)
+						if (HttpServerResponse.isHttpServerResponse(created)) {
+							return created
+						}
+						const sessionId = created.id
+						if (key !== undefined) {
+							const claim = yield* sessions
+								.forSession(sessionId)
+								.claimIdempotency({ ...key, result_json: "{}" })
+							if (claim.status === "conflict") {
+								return yield* reusedKey
+							}
+						}
+						const settled = runSessionPrompt(runner, sessions, tenants, {
+							sessionId,
+							workspaceId,
+							prompt: payload.prompt,
+							blocks,
+							eventId: submittedSessionEventId(
+								sessionId,
+								key === undefined ? yield* randomId(random, "run") : `run:${key.key_hash}`,
+							),
+							...(payload.output_schema === undefined
+								? {}
+								: {
+										output: {
+											schema: payload.output_schema,
+											retries: payload.output_schema_retries ?? 0,
+										},
+									}),
+							...(payload.model_spend_limit_micro_usd === undefined
+								? {}
+								: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
+							waitMs: payload.timeout_ms ?? 30_000,
+						})
+						const answered =
+							key === undefined
+								? settled
+								: Effect.flatMap(settled, (answer) =>
+										tenant
+											.keepRunAnswer({
+												...key,
+												session_id: sessionId,
+												answer_json: encodeRunAnswer(answer),
+											})
+											.pipe(
+												Effect.flatMap(runAnswerOf),
+												Effect.map((kept) => kept ?? answer),
+											),
+									)
+						// The session lives only as long as the request; its usage stays with the workspace. A request
+						// that died without an answer leaves its session to the retry of its key.
+						return yield* Effect.onExit(answered, (exit) =>
+							key !== undefined && Exit.isFailure(exit) && !Cause.hasFails(exit.cause)
+								? Effect.void
+								: Effect.ignore(runner.deleteSession(sessionId, workspaceId)),
+						)
+					})
+					// The first request may answer and delete the session while a retry waits on it.
+					return yield* run.pipe(
+						Effect.catch((error) =>
+							Effect.filterOrFail(
+								firstAnswer,
+								(answer) => answer !== null,
+								() => error,
+							),
+						),
+					)
 				}).pipe(handled),
 			)
 			.handle("listPeople", ({ query }) =>

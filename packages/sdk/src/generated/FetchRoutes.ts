@@ -374,7 +374,7 @@ export const providerCredentialsRetrieve =
 	"providerCredentials.retrieve GET /v1/provider_credentials/{credential_id} 0" as SdkFetchRoute<"providerCredentials.retrieve">
 export const providerCredentialsUpdate =
 	"providerCredentials.update POST /v1/provider_credentials/{credential_id} 24" as SdkFetchRoute<"providerCredentials.update">
-export const runsCreate = "runs.create POST /v1/runs 24" as SdkFetchRoute<"runs.create">
+export const runsCreate = "runs.create POST /v1/runs 26" as SdkFetchRoute<"runs.create">
 export const runsList =
 	"runs.list GET /v1/runs 0 from to session_id agent_id agent_version status stop_reason error_type actor handed_off group_by limit page" as SdkFetchRoute<"runs.list">
 export const sessionsArchive =

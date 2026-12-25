@@ -332,7 +332,7 @@
 	],
 	"sessions.runs.create": ["POST", "/v1/sessions/{session_id}/runs", "body", true, false],
 	"sessions.runs.list": ["GET", "/v1/sessions/{session_id}/runs", "query", false, true],
-	"runs.create": ["POST", "/v1/runs", "body", false, false],
+	"runs.create": ["POST", "/v1/runs", "body", true, false],
 	"runs.list": ["GET", "/v1/runs", "query", false, true],
 	"sessions.import_history": [
 		"POST",
