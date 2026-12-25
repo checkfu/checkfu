@@ -84,8 +84,31 @@ Checkfu can also give these answers:
 
 When a sender cannot use Standard Webhooks:
 
-- **Custom HMAC header:** Choose **Custom HMAC header** (API: `verification: { "kind": "hmac_header", "options": { ... } }`), set the header name, algorithm, encoding, JSON path to the stable delivery ID, and optional event path/value filter. Save or rotate the key with `PUT /v1/inbound_bindings/{binding_id}/signing_secret`.
-- **Shared token:** Choose **Shared token** (API: `verification: { "kind": "shared_token", "options": { "token_header": "...", "id_path": "..." } }`) with a unique token per endpoint, saved at the same `/signing_secret` route.
+- **Custom HMAC header:** Choose **Custom HMAC header**. In the API, send `verification` with `kind: "hmac_header"`.
+- **Shared token:** Choose **Shared token** with a unique token per endpoint. In the API, send `verification` with `kind: "shared_token"` and the options `token_header` and `id_path`.
+
+Save or rotate the key or token with `PUT /v1/inbound_bindings/{binding_id}/signing_secret`. This creates an endpoint for a sender that puts `sha256=` and a hexadecimal HMAC-SHA256 of the body in `X-Signature`:
+
+```sh
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"webhook","automation_id":"YOUR_AUTOMATION_ID","verification":{"kind":"hmac_header","options":{"signature_header":"X-Signature","signature_prefix":"sha256=","algorithm":"hmac_sha256","encoding":"hex","id_path":"data.id"}}}'
+```
+
+| Option                                                           | Applies to     | Meaning                                                                                                        |
+| :--------------------------------------------------------------- | :------------- | :------------------------------------------------------------------------------------------------------------- |
+| `id_path` (required)                                             | both           | Path of the delivery ID in the JSON body. A repeated ID starts no second run.                                  |
+| `event_path`                                                     | both           | Path of the event name in the JSON body. Needed when `event` limits the endpoint to one event.                 |
+| `signature_header` (required)                                    | `hmac_header`  | Header with the signature.                                                                                     |
+| `algorithm` (required)                                           | `hmac_header`  | `hmac_sha256`, `hmac_sha1` or `hmac_sha512`.                                                                   |
+| `encoding` (required)                                            | `hmac_header`  | Encoding of the signature: `hex` or `base64`.                                                                  |
+| `key_encoding`                                                   | `hmac_header`  | Encoding of the key: `text` (default) or `hex`.                                                                |
+| `signature_prefix`                                               | `hmac_header`  | Text before the signature in the header.                                                                       |
+| `timestamp_header`                                               | `hmac_header`  | Header with a signed Unix time in seconds.                                                                     |
+| `timestamp_prefix`, `timestamp_separator`, `timestamp_tolerance` | `hmac_header`  | Signed text before the time, `.` (default) or `:` between time and body, and the allowed age in seconds (300). |
+| `token_header` (required)                                        | `shared_token` | Header with the token.                                                                                         |
+| `token_max_length`                                               | `shared_token` | Longest token accepted, 16 or more characters (512).                                                           |
 
 In the Dashboard, **Test a captured request** verifies sample headers, Base64 body, and signing secret locally in your browser without firing the Automation.
 

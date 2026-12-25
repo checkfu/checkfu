@@ -984,6 +984,35 @@ it(
 					{ "idempotency-key": "invalid-custom-webhook" },
 				),
 			).toMatchObject({ status: 400 })
+			const { id_path: _, ...unidentified } = options
+			for (const [kind, wrong, reason] of [
+				[
+					"hmac_header",
+					{ ...options, header: "X-Fixture-HMAC" },
+					'Unknown option "header". The options of hmac_header are event_path, id_path, signature_header, algorithm, encoding, key_encoding, signature_prefix, timestamp_header, timestamp_prefix, timestamp_separator, timestamp_tolerance.',
+				],
+				[
+					"hmac_header",
+					{ ...options, algorithm: "sha256" },
+					"algorithm: enter a supported value, one of hmac_sha256, hmac_sha1, hmac_sha512",
+				],
+				[
+					"hmac_header",
+					unidentified,
+					"id_path: enter the path of the delivery ID in the JSON body, such as data.id",
+				],
+				["shared_token", { id_path: "id" }, "token_header: enter a value"],
+			] as const) {
+				expect(
+					yield* request("POST", "/v1/inbound_bindings", {
+						...customInput,
+						verification: { kind, options: wrong },
+					}),
+				).toMatchObject({
+					status: 400,
+					body: { error: { message: `verification.options: ${reason}` } },
+				})
+			}
 			const custom = yield* create<{ readonly id: string; readonly path: string }>(
 				"/v1/inbound_bindings",
 				customInput,
