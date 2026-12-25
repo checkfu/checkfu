@@ -35,7 +35,7 @@ const activityListCommandSpec: GeneratedOperationDescriptor = {
 			wireName: "from",
 			location: "query",
 			kind: "string",
-			required: true,
+			required: false,
 		},
 		{
 			propName: "to",
@@ -43,7 +43,7 @@ const activityListCommandSpec: GeneratedOperationDescriptor = {
 			wireName: "to",
 			location: "query",
 			kind: "string",
-			required: true,
+			required: false,
 		},
 		{
 			propName: "agentId",
@@ -93,13 +93,15 @@ const activityListCommand = CommandMake(
 	{
 		from: FlagString("from").pipe(
 			FlagWithDescription(
-				"Required. Calls of runs that finished at or after this RFC 3339 UTC time.",
+				"Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out.",
 			),
+			FlagOptional,
 		),
 		to: FlagString("to").pipe(
 			FlagWithDescription(
-				"Required. Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from.",
+				"Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out.",
 			),
+			FlagOptional,
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),

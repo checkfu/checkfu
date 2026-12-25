@@ -143,6 +143,7 @@ it.live(
 			const all = yield* list(window)
 			expect(all.status).toBe(200)
 			expect(all.body.next_page).toBeNull()
+			expect((yield* list("")).body.data).toEqual(all.body.data)
 			expect(all.body.data).toMatchObject([
 				{
 					type: "tool_call",

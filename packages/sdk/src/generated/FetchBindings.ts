@@ -39,7 +39,7 @@ export class ActivityResource {
 
 	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
 	list(
-		params: PromiseOperationTypes["activity.list"]["query"],
+		params?: PromiseOperationTypes["activity.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
 		CursorPage<ItemOf<PromiseOperationTypes["activity.list"]["result"]>>,
@@ -10703,8 +10703,8 @@ export interface PromiseOperationTypes {
 	"activity.list": {
 		readonly path: never
 		readonly query: {
-			readonly from: string
-			readonly to: string
+			readonly from?: string | undefined
+			readonly to?: string | undefined
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
 			readonly actor?: string | undefined

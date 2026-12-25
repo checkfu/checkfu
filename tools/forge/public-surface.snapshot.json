@@ -1734,7 +1734,7 @@
 					{
 						"in": "query",
 						"name": "from",
-						"required": true,
+						"required": false,
 						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
 					},
 					{
@@ -1758,7 +1758,7 @@
 					{
 						"in": "query",
 						"name": "to",
-						"required": true,
+						"required": false,
 						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
 					}
 				],
@@ -29244,7 +29244,7 @@
 				{
 					"name": "from",
 					"aliases": [],
-					"required": true,
+					"required": false,
 					"type": "string"
 				},
 				{
@@ -29268,7 +29268,7 @@
 				{
 					"name": "to",
 					"aliases": [],
-					"required": true,
+					"required": false,
 					"type": "string"
 				}
 			]

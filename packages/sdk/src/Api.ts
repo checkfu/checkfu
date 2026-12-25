@@ -14337,15 +14337,19 @@ const Activity = HttpApiGroup.make("activity")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/activity", {
 			query: {
-				from: Schema.DateTimeUtcFromString.pipe(
-					Schema.annotateEncoded({
-						description: "Calls of runs that finished at or after this RFC 3339 UTC time.",
-					}),
+				from: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: `Calls of runs that finished at or after this RFC 3339 UTC time; ${MAX_ACTIVITY_DAYS} days before to when left out.`,
+						}),
+					),
 				),
-				to: Schema.DateTimeUtcFromString.pipe(
-					Schema.annotateEncoded({
-						description: `Calls of runs that finished before this RFC 3339 UTC time, at most ${MAX_ACTIVITY_DAYS} days after from.`,
-					}),
+				to: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: `Calls of runs that finished before this RFC 3339 UTC time, at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
+						}),
+					),
 				),
 				agent_id: Schema.optionalKey(
 					AgentId.annotate({ description: "Only the calls of this agent." }),

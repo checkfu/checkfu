@@ -2330,15 +2330,15 @@ export class EffectActivityResource {
 
 	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		params: RelaxOptionalProps<EndpointQuery<"activity", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"activity", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"activity", "list">, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"activity", "list"> | WithResponse<EndpointSuccess<"activity", "list">>,
@@ -2350,8 +2350,8 @@ export class EffectActivityResource {
 				executeWithRetries(this.#runtime, "checkfu.activity.list", "idempotent", options, () =>
 					this.#runtime.raw.activity.list({
 						query: {
-							from: params["from"],
-							to: params["to"],
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
 							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
 							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
@@ -2368,7 +2368,7 @@ export class EffectActivityResource {
 
 	/** Auto-paginate pages for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
 	listPages(
-		params: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"activity", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
@@ -2383,7 +2383,7 @@ export class EffectActivityResource {
 
 	/** Auto-paginate items for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log. */
 	listStream(
-		params: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"activity", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {

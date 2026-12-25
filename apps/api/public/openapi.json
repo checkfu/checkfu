@@ -22416,18 +22416,18 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Calls of runs that finished at or after this RFC 3339 UTC time."
+							"description": "Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out."
 						},
-						"required": true
+						"required": false
 					},
 					{
 						"name": "to",
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from."
+							"description": "Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out."
 						},
-						"required": true
+						"required": false
 					},
 					{
 						"name": "agent_id",

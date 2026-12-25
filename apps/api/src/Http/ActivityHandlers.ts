@@ -126,8 +126,10 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 					if (after === undefined) {
 						return yield* reject(400, "Use the next_page of an earlier answer as page.")
 					}
-					const from = DateTime.toEpochMillis(query.from)
-					const to = DateTime.toEpochMillis(query.to)
+					const until = query.to ?? (yield* DateTime.now)
+					const since = query.from ?? DateTime.subtract(until, { days: MAX_ACTIVITY_DAYS })
+					const from = DateTime.toEpochMillis(since)
+					const to = DateTime.toEpochMillis(until)
 					if (from > to) {
 						return yield* reject(400, "from must not be after to.")
 					}
@@ -154,8 +156,8 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 						action: "activity.listed",
 						resource_id: workspaceId,
 						detail: {
-							from: DateTime.formatIso(query.from),
-							to: DateTime.formatIso(query.to),
+							from: DateTime.formatIso(since),
+							to: DateTime.formatIso(until),
 							...scope,
 							inputs: query.include === "inputs",
 							...(query.page === undefined ? {} : { page: query.page }),
