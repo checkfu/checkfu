@@ -97,7 +97,8 @@ import {
 } from "../Webhooks/WebhookEventsLive.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
+import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
@@ -108,7 +109,7 @@ import {
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
-import type { OpenSessionInput } from "./SessionState.ts"
+import type { OpenSessionInput, SessionCoreState } from "./SessionState.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -451,6 +452,7 @@ export interface SessionRunnerService {
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
 		readonly record_workspace_budgets?: boolean
+		readonly budget_run_id?: string | undefined
 		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
 }
@@ -582,6 +584,26 @@ const resolveAutomationUnattended = (
  * seal turns, or fork duplicate executions.
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
+
+/** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
+const reportToRun = (
+	runId: string | undefined,
+	sessionId: string,
+	{ spend, turn }: SessionCoreState,
+): Effect.Effect<RunBudgetStanding> =>
+	runId === undefined
+		? Effect.succeed("open")
+		: Effect.gen(function* () {
+				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
+				return automations === undefined
+					? "budget_unavailable"
+					: yield* runBudgetStanding(automations, runId, {
+							payer_id: sessionId,
+							turn,
+							spent_micro_usd: spend.settledMicroUsd,
+							unpriced_requests: spend.unpricedRequests,
+						})
+			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
 
 const toPreloadedWebhookPage = (
 	workspaceId: string,
@@ -2315,6 +2337,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
+				...(input.budget_run_id === undefined ? {} : { budget_run_id: input.budget_run_id }),
 				...(input.key === undefined ? {} : { key: input.key }),
 				...(input.channel_conversation === undefined
 					? {}
@@ -3607,9 +3630,22 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId: input.session_id,
 				nowMs,
 			})
-			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
+			const refusedByWorkspace =
+				budget === "blocked"
+					? "budget_reached"
+					: budget === "unavailable" || budget === "unpriced"
+						? "budget_unavailable"
+						: undefined
+			const run =
+				refusedByWorkspace ??
+				(yield* reportToRun(
+					decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
+					input.session_id,
+					snapshot.state,
+				))
+			if (run === "budget_reached" || run === "budget_unavailable") {
 				// Refusing the call ends the turn through its failure; calls already sent finish.
-				const reason = budget === "blocked" ? "budget_reached" : "budget_unavailable"
+				const reason = run
 				yield* stub.applyAction({
 					type: "spend_refused",
 					reason,
@@ -3629,7 +3665,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.max_cost_micro_usd === undefined
 					? {}
 					: { max_cost_micro_usd: input.max_cost_micro_usd }),
-				workspace_budget: budget,
+				workspace_budget: run === "within" ? "guarded" : budget,
 				unpriced_acks: snapshot.unpricedAcks ?? 0,
 			})
 		})
@@ -3662,6 +3698,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
 			})
 			const stateAfter = transition.state
+			// A report that is lost is made good by the Session's next request.
+			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
 			const budgetSettlement =

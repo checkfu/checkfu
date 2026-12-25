@@ -84,6 +84,7 @@ const StoredRunTriggerSchema = Schema.Struct({
 	is_inline_branch: Schema.optionalKey(Schema.Boolean),
 	root_run_id: Schema.optionalKey(Schema.String),
 	ancestors: Schema.optionalKey(Schema.Array(Schema.String)),
+	parent_budget_run_id: Schema.optionalKey(Schema.String),
 	start_node: Schema.optionalKey(Schema.String),
 	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
@@ -391,6 +392,8 @@ export interface StoredRunTrigger {
 	readonly is_inline_branch?: boolean
 	readonly root_run_id?: string
 	readonly ancestors?: ReadonlyArray<string>
+	/** The nearest run above this one that has a budget, which this run's spend also counts toward. */
+	readonly parent_budget_run_id?: string
 	readonly start_node?: string
 	readonly recovery?: StoredRunRecoverySource
 	readonly platform_origin?: PlatformAutomationOrigin
@@ -543,6 +546,9 @@ export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 		...(parsed.is_inline_branch === undefined ? {} : { is_inline_branch: parsed.is_inline_branch }),
 		...(parsed.root_run_id === undefined ? {} : { root_run_id: parsed.root_run_id }),
 		...(parsed.ancestors === undefined ? {} : { ancestors: parsed.ancestors }),
+		...(parsed.parent_budget_run_id === undefined
+			? {}
+			: { parent_budget_run_id: parsed.parent_budget_run_id }),
 		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
 		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
 		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),

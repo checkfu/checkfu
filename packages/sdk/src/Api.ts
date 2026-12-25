@@ -135,6 +135,7 @@ import {
 	MAX_FILE_BYTES,
 	AutomationId,
 	AutomationConnections,
+	AutomationRunBudget,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -3153,6 +3154,7 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 
 const automationGraphFields = {
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 	start: AutomationNodeId.annotate({
 		description: "Name of the first workflow node. Supply start and nodes together.",
 	}),
@@ -3213,6 +3215,7 @@ export const CreateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -3359,6 +3362,11 @@ export const UpdateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: Schema.optionalKey(
+		Schema.NullOr(AutomationRunBudget).annotate({
+			description: "The most each later run may spend on models, or null to remove the budget.",
+		}),
+	),
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -4146,6 +4154,7 @@ export const AutomationResource = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 	polling: Schema.optionalKey(AutomationPolling),
 	triggers: Schema.optionalKey(
@@ -4186,6 +4195,7 @@ export const AutomationVersionResource = Schema.Struct({
 		"start",
 		"nodes",
 		"connections",
+		"run_budget_micro_usd",
 		"platform_triggers",
 		"polling",
 		"created_at",
