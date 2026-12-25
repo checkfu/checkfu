@@ -9,7 +9,7 @@ import * as Path from "effect/Path"
 import type * as Schema from "effect/Schema"
 import { parse, stringify } from "yaml"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
-import { makeTestServer } from "./helpers/CliHarness.ts"
+import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
 const makeProjectTestServer = makeTestServer().pipe(
@@ -126,6 +126,7 @@ describe("checkfu export (KIR-876)", () => {
 						},
 					})
 					expect(result.stderr).toContain("Skipped channels")
+					expect(result.stderr).toContain("Not exported: Artifacts, Files, Eval Sets, Goals")
 					const exported = rows(result)
 					expect(exported.map(({ file }) => file).sort()).toEqual([
 						"./agents/made-in-the-dashboard.yaml",
@@ -166,6 +167,22 @@ describe("checkfu export (KIR-876)", () => {
 					expect(drift.find((row) => row.id === reviewer)).toMatchObject({
 						action: "blocked",
 						reason: expect.stringContaining("Remote configuration changed"),
+					})
+					const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+					expect(second.exitCode, second.stderr).toBe(0)
+					const inSecond = {
+						...options,
+						env: {
+							CHECKFU_API_KEY: TEST_API_KEY,
+							CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+						},
+					}
+					const elsewhere = rows(
+						yield* cli.run(["apply", "--lock-file", lockFile, "--dry-run", target], inSecond),
+					)
+					expect(elsewhere.find((row) => row.id === reviewer)).toMatchObject({
+						action: "blocked",
+						reason: expect.stringContaining("belongs to another workspace, pass --lock-file"),
 					})
 					expect(requests.sort()).toEqual([
 						"/v1/agents",

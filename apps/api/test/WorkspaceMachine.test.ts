@@ -42,6 +42,7 @@ const makePlatform = () => {
 		onWrite: (): void => {},
 		answer: (): Promise<ExecResult> => Promise.resolve({ exitCode: 0, stdout: "", stderr: "0" }),
 		failOpen: false,
+		gone: (): Promise<boolean> => Promise.resolve(false),
 		openAttempts: 0,
 		openDelayMs: 0,
 		failRemove: false,
@@ -127,6 +128,7 @@ const makePlatform = () => {
 			state.disk = undefined
 		},
 		sandboxes: {
+			gone: () => Effect.promise(() => state.gone()),
 			open: (key: string) =>
 				Effect.andThen(
 					Effect.andThen(
@@ -1011,6 +1013,19 @@ describe("workspace machine", () => {
 		expect([...state.disk!.staged.keys()]).toEqual([])
 	})
 
+	it("opens its machine once to be saved and read before it stops", async () => {
+		const read: Array<string> = []
+		const { machine, state, content } = makeMachine(undefined, {
+			stopping: async (inMachine) => {
+				read.push(await inMachine((sandbox) => sandbox.readTextFile("/probe")))
+			},
+		})
+		await content(machine)
+		const { openAttempts } = state
+		await machine.sleep()
+		expect([state.openAttempts - openAttempts, read]).toEqual([1, [""]])
+	})
+
 	it("lets no call near the machine while it is saved, and waits for the ones under way", async () => {
 		const { machine, state, content, saved } = makeMachine()
 		await content(machine)
@@ -1235,6 +1250,56 @@ describe("workspace machine", () => {
 		)
 		expect(await content(machine)).toBe("saved")
 	})
+
+	it("starts no machine to put one to sleep that is gone, and keeps one that cannot be asked", async () => {
+		const { machine, state, content, kill, savedContent } = makeMachine()
+		state.gone = async () => true
+		await content(machine)
+		kill()
+		expect(await machine.shouldStayAwake()).toBe(false)
+		expect(await machine.sleep()).toBe(true)
+		expect([state.openAttempts, savedContent()]).toEqual([1, undefined])
+		await expect(content(machine)).rejects.toThrow("The session's machine was replaced")
+
+		state.gone = () => Promise.reject(new Error("no answer"))
+		state.disk!.content = "later work"
+		await machine.sleep()
+		expect(savedContent()).toBe("later work")
+	})
+
+	it.each([false, true])(
+		"leaves nothing of a machine wrongly taken for gone beside the restored save (its removal fails: %s)",
+		async (failRemove) => {
+			const events: Array<WorkspaceMachineEvent> = []
+			const { machine, state, content, lifecycle } = makeMachine(undefined, {
+				onEvent: (event) => {
+					events.push(event)
+				},
+			})
+			await content(machine)
+			state.disk!.content = "saved"
+			await machine.sleep()
+			await content(machine)
+			const old = state.disk!
+			old.content = "changed later"
+			old.staged.set("/workspace/old.txt", new Uint8Array([1]))
+			state.gone = () => Promise.resolve(true)
+			state.failRemove = failRemove
+			expect(await machine.sleep()).toBe(true)
+			expect(lifecycle()).toEqual({ phase: "asleep", incarnation: "", notice: true })
+			expect(state.opened).toHaveLength(2)
+			if (!failRemove) {
+				await expect(content(machine)).rejects.toThrow("The session's machine was replaced")
+				expect(await content(machine)).toBe("saved")
+				expect(lifecycle()).toMatchObject({ phase: "awake", incarnation: "3" })
+				expect(state.disk).not.toBe(old)
+				expect([...state.disk!.staged.keys()]).not.toContain("/workspace/old.txt")
+			}
+			expect(events.find(({ event }) => event === "workspace.machine.gone")).toMatchObject({
+				fields: { incarnation: "2", removed: !failRemove },
+			})
+		},
+	)
 
 	it("records a lost machine as asleep after a replacement cannot restore its disk", async () => {
 		const { machine, state, content, kill, lifecycle, savedContent } = makeMachine()
