@@ -350,10 +350,16 @@ export const RunnerWorkLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
-			lease: (environmentId, runner, capacity, waitMs) =>
+			lease: (environmentId, runner, capacity, waitMs, mounts) =>
 				harnessCall(
-					Effect.suspend(() => harness.leaseWork(environmentId, runner, capacity, waitMs)),
+					Effect.suspend(() =>
+						mounts === undefined
+							? harness.leaseWork(environmentId, runner, capacity, waitMs)
+							: harness.leaseWork(environmentId, runner, capacity, waitMs, mounts),
+					),
 				),
+			runner: (environmentId) =>
+				harnessCall(Effect.suspend(() => harness.environmentRunner(environmentId))),
 			heartbeat: (environmentId, runner, leased) =>
 				harnessCall(Effect.suspend(() => harness.heartbeatWork(environmentId, runner, leased))),
 			leased: (environmentId, item) =>

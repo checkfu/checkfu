@@ -394,11 +394,13 @@ const missingScope = (scope: string) =>
 		`This call needs the ${scope} scope. The API key was made without it, or the role of its workspace member does not allow it.`,
 	)
 
+/** Whether the caller's key has a scope that only part of an answer needs. */
+export const callerMay = (scope: string) =>
+	Effect.map(CallerScopes, (scopes) => scopes === null || scopes.includes(scope))
+
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. */
 export const requireScope = (scope: string) =>
-	Effect.flatMap(CallerScopes, (scopes) =>
-		scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope),
-	)
+	Effect.flatMap(callerMay(scope), (may) => (may ? Effect.void : missingScope(scope)))
 
 /** Refuses a caller who could not save an artifact themselves when a mount would let the agent save it. */
 export const requireMountScopes = (

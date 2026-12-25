@@ -1508,6 +1508,28 @@ export const EnvironmentRunnerKey = Schema.Struct({
 })
 export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
+/** A folder of a runner's machine that its sessions see. */
+export const RunnerMount = Schema.Struct({
+	name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u)).annotate({
+		description: "The folder is at /mnt/host/<name> in the machine",
+	}),
+	access: MemoryAccess,
+})
+export type RunnerMount = typeof RunnerMount.Type
+/** The folders a runner gives its sessions. */
+export const RunnerMounts = Schema.Array(RunnerMount).check(Schema.isMaxLength(8))
+export type RunnerMounts = typeof RunnerMounts.Type
+
+/** The runner that serves a self_hosted environment now. */
+export const EnvironmentRunner = Schema.Struct({
+	mounts: RunnerMounts.annotate({
+		description:
+			"Folders of its machine the runner was started with. Every session of the environment sees them.",
+	}),
+	seen_at: Schema.DateTimeUtc.annotate({ description: "When the runner last called" }),
+})
+export type EnvironmentRunner = typeof EnvironmentRunner.Type
+
 export const RunnerWorkItem = Schema.Struct({
 	id: Schema.String.annotate({ description: "Work item ID" }),
 	session_id: Schema.String.annotate({
@@ -1592,6 +1614,12 @@ export const EnvironmentSnapshot = Schema.Struct({
 	build: Schema.optionalKey(EnvironmentBuild).pipe(
 		Schema.annotateKey({
 			description: "Latest setup build, included when retrieving a cloud environment with setup.",
+		}),
+	),
+	runner: Schema.optionalKey(Schema.NullOr(EnvironmentRunner)).pipe(
+		Schema.annotateKey({
+			description:
+				"The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last.",
 		}),
 	),
 	id: EnvironmentId,
@@ -1923,7 +1951,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": {},
+	"user.interrupt": { actor: Schema.optionalKey(Actor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",
@@ -4494,25 +4522,41 @@ export type BudgetStatus = typeof BudgetStatus.Type
 
 /** What a change to a budget would do, as a dry run answers it. */
 export const BudgetEffect = Schema.Struct({
-	daily_average_units: Schema.NullOr(NonNegativeInt).annotate({
-		description:
-			"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes.",
-	}),
-	reaches_limit_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
-		description:
-			"When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active.",
-	}),
+	daily_average_units: Schema.optionalKey(
+		Schema.NullOr(NonNegativeInt).annotate({
+			description:
+				"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
+		}),
+	),
+	reaches_limit_at: Schema.optionalKey(
+		Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description:
+				"When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away.",
+		}),
+	),
 	blocks_now: Schema.Boolean.annotate({
 		description: "Whether the budget would refuse model requests as soon as the change is saved.",
 	}),
-	running_sessions: Schema.Array(SessionId).annotate({
+	running_session_count: NonNegativeInt.annotate({
 		description:
-			"Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true.",
+			"Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true.",
 	}),
-	running_automation_runs: Schema.Array(Schema.String).annotate({
+	running_automation_run_count: NonNegativeInt.annotate({
 		description:
-			"Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions.",
+			"Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions.",
 	}),
+	running_sessions: Schema.optionalKey(
+		Schema.Array(SessionId).annotate({
+			description:
+				"The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list.",
+		}),
+	),
+	running_automation_runs: Schema.optionalKey(
+		Schema.Array(Schema.String).annotate({
+			description:
+				"The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list.",
+		}),
+	),
 })
 export type BudgetEffect = typeof BudgetEffect.Type
 

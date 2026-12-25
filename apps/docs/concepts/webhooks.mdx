@@ -113,9 +113,13 @@ checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"
 checkfu webhooks:deliveries redeliver --webhook-id "$WEBHOOK_ID" --delivery-id "$DELIVERY_ID"
 ```
 
+### Catch up after a pause
+
+A Webhook that is paused or disabled receives nothing, and events that happen meanwhile are not queued for it. Deliveries that were still waiting for a retry are marked `skipped`. After `checkfu webhooks resume`, redeliver the `failed` and `skipped` ones. For events from the time it was off, read the Sessions, runs or other resources from the API.
+
 ### Recover from a redirect
 
-`3xx` responses are never followed and disable the endpoint (`disabled_redirect`). Update the destination to its final non-redirecting HTTPS URL, resume deliveries, and confirm with a test delivery (`checkfu webhooks test`). Use `checkfu webhooks:deliveries redeliver` to send a failed delivery again. Events that happened while the endpoint was disabled were not queued for it, so read those resources from the API.
+`3xx` responses are never followed and disable the endpoint (`disabled_redirect`). Update the destination to its final non-redirecting HTTPS URL, resume deliveries, and confirm with a test delivery (`checkfu webhooks test`). Then [catch up](#catch-up-after-a-pause).
 
 ## Rotate the signing secret
 
@@ -125,4 +129,4 @@ Rotate a Webhook's secret without downtime — Checkfu signs deliveries with bot
 checkfu webhooks rotate-secret --webhook-id "$WEBHOOK_ID"
 ```
 
-Via HTTP, send `POST /v1/webhooks/{webhook_id}/rotate_secret` with an `Idempotency-Key`. Save the returned secret and deploy it to your receiver before the 24-hour overlap expires.
+Via HTTP, send `POST /v1/webhooks/{webhook_id}/rotate_secret` with an `Idempotency-Key`. Save the returned secret and deploy it to your receiver before the overlap ends at `previous_secret_expires_at`. Until then, another rotation answers `409`.

@@ -118,6 +118,9 @@ const PendingCreate = Schema.Union([
 		dependencies: Schema.optionalKey(
 			Schema.Struct({
 				subagents: Schema.Record(Schema.String, PinnedAgentDependency).check(validDependencyPaths),
+				attachments: Schema.optionalKey(
+					Schema.Record(Schema.String, ResourceId).check(validDependencyPaths),
+				),
 			}),
 		),
 	}),

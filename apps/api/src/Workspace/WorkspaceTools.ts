@@ -46,6 +46,8 @@ const MEBIBYTE = 1024 * 1024
 
 export const BASH_SECONDS = 120
 export const MAX_BASH_SECONDS = 600
+/** How long a command may run in all when the call waits only so long for it and sets no timeout. */
+export const BASH_BACKGROUND_SECONDS = 3600
 
 const BashToolArguments = Schema.Struct({
 	command: Schema.String.check(Schema.isMinLength(1)),
@@ -53,6 +55,12 @@ const BashToolArguments = Schema.Struct({
 	timeout: Schema.optionalKey(
 		Schema.Int.check(
 			Schema.isGreaterThanOrEqualTo(1),
+			Schema.isLessThanOrEqualTo(MAX_BASH_SECONDS),
+		),
+	),
+	wait_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(0),
 			Schema.isLessThanOrEqualTo(MAX_BASH_SECONDS),
 		),
 	),
@@ -72,7 +80,7 @@ export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArgume
 
 export const BASH_TOOL: WorkspaceTool = {
 	name: "bash",
-	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long or background output to a file. Combined stdout and stderr may be truncated. Timeout kills commands after ${BASH_SECONDS}s by default (max ${MAX_BASH_SECONDS}s). Use shell find above 100,000 entries.`,
+	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long or background output to a file. Combined stdout and stderr may be truncated. Timeout kills commands after ${BASH_SECONDS}s by default (max ${MAX_BASH_SECONDS}s). For a command that may take longer, set \`wait_seconds\` (max ${MAX_BASH_SECONDS}): if it still runs then, it goes on as a background process for up to ${BASH_BACKGROUND_SECONDS / 60} minutes, or \`timeout\` seconds, and the call returns its ID. Use shell find above 100,000 entries.`,
 	parameters: toolParameters(BashToolArguments),
 }
 
@@ -456,24 +464,43 @@ const canonicalPath = (path: string): string | undefined => {
 const within = (path: string, root: string) =>
 	root === "/" || path === root || path.startsWith(`${root}/`)
 
+const filePathOf = (call: WorkspaceToolCall): string | undefined => {
+	const given =
+		FILE_TOOLS.has(call.name) && Predicate.isObject(call.arguments)
+			? call.arguments["path"]
+			: undefined
+	return typeof given === "string"
+		? canonicalPath(given.startsWith("/") ? given : `${WORKING_DIRECTORY}/${given}`)
+		: undefined
+}
+
 /**
  * Why a file tool's path is refused, or undefined when it may run: the file tools work only where
  * the machine sees the same files. A listing may also start above those directories, such as /mnt.
  */
-export const filePathRefusal = (call: WorkspaceToolCall): string | undefined => {
-	if (!FILE_TOOLS.has(call.name) || !Predicate.isObject(call.arguments)) {
-		return undefined
-	}
-	const given = call.arguments["path"]
-	const path = typeof given === "string" ? canonicalPath(given) : undefined
+export const filePathRefusal = (
+	call: WorkspaceToolCall,
+	hostFolders: ReadonlyArray<string> = [],
+): string | undefined => {
+	const path = filePathOf(call)
+	const roots = [...SHARED_FILE_ROOTS, ...hostFolders]
 	if (
 		path === undefined ||
-		SHARED_FILE_ROOTS.some((root) => within(path, root)) ||
+		roots.some((root) => within(path, root)) ||
 		(LISTING_TOOLS.has(call.name) && SHARED_FILE_ROOTS.some((root) => within(root, path)))
 	) {
 		return undefined
 	}
-	return `${String(given)} is outside the directories the file tools share with the machine (${SHARED_FILE_ROOTS.join(", ")}). Use bash for other paths on the machine.`
+	return `${String(Predicate.isObject(call.arguments) ? call.arguments["path"] : path)} is outside the directories the file tools share with the machine (${roots.join(", ")}). Use bash for other paths on the machine.`
+}
+
+/** Whether a file tool's path is in a folder only the machine has. */
+export const inHostFolder = (
+	call: WorkspaceToolCall,
+	hostFolders: ReadonlyArray<string>,
+): boolean => {
+	const path = filePathOf(call)
+	return path !== undefined && hostFolders.some((root) => within(path, root))
 }
 
 /** A grep matches its query as written unless the call asks for a regular expression. */

@@ -13,7 +13,12 @@ import {
 // apart by the answer's code, never by its English message.
 
 interface ErrorBody {
-	readonly error: { readonly type: string; readonly code?: string; readonly resource_id?: string }
+	readonly error: {
+		readonly type: string
+		readonly message: string
+		readonly code?: string
+		readonly resource_id?: string
+	}
 }
 
 describe("error codes a client branches on", () => {
@@ -41,6 +46,12 @@ describe("error codes a client branches on", () => {
 
 					const route = yield* call("GET", "/v1/nope")
 					expect([route.status, route.body.error.code]).toEqual([404, ERROR_CODES.routeNotFound])
+					expect(route.body.error.message).toBe("Route GET /v1/nope not found.")
+					const method = yield* call("PATCH", "/v1/agents/agent_1", {})
+					expect([method.status, method.body.error.code]).toEqual([404, ERROR_CODES.routeNotFound])
+					expect(method.body.error.message).toBe(
+						"Route PATCH /v1/agents/agent_1 not found. This path takes GET, POST.",
+					)
 
 					const missing = yield* call("GET", "/v1/agents/agent_doesnotexist")
 					expect(missing.status).toBe(404)

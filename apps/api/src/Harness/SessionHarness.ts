@@ -8,7 +8,7 @@ import {
 	mcpAddressAllowed,
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
-import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentSubagents, RunnerMounts, WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
 	MAX_IMAGE_INPUT_BYTES,
 	UNANSWERED_RESULT,
@@ -158,7 +158,7 @@ const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
 	Option.getOrElse(decodeCustomToolResultJson(raw), () => ({}))
 import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Session/ImageInputs.ts"
-import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
+import { hostFolderPath, WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
@@ -396,6 +396,17 @@ const describeUnavailableRepositories = (
 				"Repositories that could not be cloned this turn, so their mounts are missing; the next turn tries again:",
 				...unavailable.map(
 					({ repository, message }) => `- ${repository.mount_path}: ${repository.url} (${message})`,
+				),
+			].join("\n")
+
+const describeHostFolders = (folders: RunnerMounts = []): string | null =>
+	folders.length === 0
+		? null
+		: [
+				"Folders of the user's own machine. Changes there are changes to the user's files at once. They are not part of /workspace: they are not saved, shown in diffs or restored.",
+				...folders.map(
+					({ name, access }) =>
+						`- ${hostFolderPath(name)} (${access === "read_only" ? "read-only" : "read and write"})`,
 				),
 			].join("\n")
 
@@ -1437,6 +1448,7 @@ export const SessionHarnessLive = boundedHarness(
 					const systemContext = [
 						repliesOnly ? null : WORKSPACE_PROMPT,
 						mounts,
+						describeHostFolders(prepared.host_folders),
 						describeUnavailableRepositories(unavailableRepositories),
 						machine,
 						args.system_context,

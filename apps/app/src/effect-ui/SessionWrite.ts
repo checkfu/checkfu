@@ -1,22 +1,23 @@
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
-import { sessionDetails } from "../session-details-api.ts"
+import { sessionPanels } from "../session-panel-api.ts"
 import { answerFailure, sendFailure } from "../session-errors.ts"
-import { answerEvent, WriteOutcome } from "./SessionActions.ts"
+import { answerEvent } from "../tool-answers.ts"
+import { WriteOutcome } from "./SessionActions.ts"
 import type { SessionWrite } from "./SessionActions.ts"
 import { sessionMessageBody } from "./SessionImages.ts"
 
 const applyWrite = async (sessionId: string, action: SessionWrite) => {
 	switch (action._tag) {
 		case "Send":
-			return sessionDetails.send(
+			return sessionPanels.send(
 				sessionId,
 				sessionMessageBody(action.text, action.images),
 				action.key,
 			)
 		case "Interrupt":
-			return sessionDetails.send(sessionId, { events: [{ type: "user.interrupt" }] }, action.key)
+			return sessionPanels.send(sessionId, { events: [{ type: "user.interrupt" }] }, action.key)
 		case "Answer":
-			return sessionDetails.send(
+			return sessionPanels.send(
 				sessionId,
 				{
 					events: [
@@ -26,9 +27,9 @@ const applyWrite = async (sessionId: string, action: SessionWrite) => {
 				action.key,
 			)
 		case "Rename":
-			return sessionDetails.rename(sessionId, action.title)
+			return sessionPanels.rename(sessionId, action.title)
 		case "Archive":
-			return sessionDetails.archive(sessionId)
+			return sessionPanels.archive(sessionId)
 	}
 }
 

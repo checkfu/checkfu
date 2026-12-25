@@ -91,6 +91,7 @@ const probes: Record<
 	newWorkPaused: (api, session) => probe(api.newWorkPaused(session)),
 	wakeSession: (api, session) =>
 		probe(api.wakeSession(session, { process_id: "p1", turn: 1, text: "It ended." })),
+	resultTakenBy: (api, session) => probe(api.resultTakenBy(session, 1)),
 	reportMachineTime: (api, session) =>
 		probe(
 			api.reportMachineTime(session, {

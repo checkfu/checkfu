@@ -188,6 +188,7 @@ import {
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
+	RunnerMounts,
 	RunnerWorkItem,
 	RunnerWorkResult,
 	MAX_ARTIFACT_BODY_BYTES,
@@ -575,23 +576,30 @@ export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | nul
 
 /** A download's answers: the whole file, one requested byte range, or 304 for a matching validator. */
 const RANGED_DOWNLOAD = [
-	HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
+	HttpApiSchema.StreamUint8Array(),
 	Schema.Uint8Array.pipe(
 		HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
 		HttpApiSchema.status(206),
-	).annotate({ description: "Requested byte range" }),
+	),
 	HttpApiSchema.Empty(304).annotate({
 		description: "The file matches the supplied validator",
 	}),
 ] as const
 
-/** Documents a download's 416, which the handler answers with no body. */
-const withRangeNotSatisfiable = <O extends { readonly responses?: unknown }>(operation: O) => {
+const FILE_BYTES = { "*/*": { schema: { type: "string", format: "binary" } } }
+
+/** Documents a download's bytes, which are sent as the file's own media type, and its 416, which has no body. */
+const withDownloadAnswers = <O extends { readonly responses?: unknown }>(operation: O) => {
 	const responses: unknown = operation.responses
 	return {
 		...operation,
 		responses: {
 			...(typeof responses === "object" ? responses : {}),
+			200: {
+				description: "The complete file; Content-Type names its media type",
+				content: FILE_BYTES,
+			},
+			206: { description: "The requested byte range", content: FILE_BYTES },
 			416: {
 				description: "The requested range does not overlap the file.",
 				headers: {
@@ -3424,6 +3432,12 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.interrupt"),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person stopping the turn, in your own words. Anyone may stop any person's turn; the event records who did.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -4902,6 +4916,7 @@ export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Typ
 
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
+	actor: Schema.optionalKey(Actor),
 	type: Schema.Literal("user.interrupt"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -6709,6 +6724,18 @@ export const UpdateInboundChannel = Schema.Struct({
 		}),
 	),
 	senders: inboundChannelTarget.senders,
+	sender_vaults: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("create") })).annotate({
+			description:
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it.",
+		}),
+	),
+	connection_requests: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("reply") })).annotate({
+			description:
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending.",
@@ -6956,7 +6983,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Update a bound incoming channel")
 			.annotate(
 				OpenApi.Description,
-				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -8271,7 +8298,7 @@ const Environments = HttpApiGroup.make("environments")
 					examples: [
 						{
 							command:
-								'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+								'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 							description: "Create a cloud environment",
 						},
 					],
@@ -8475,6 +8502,7 @@ const workItemParams = {
 }
 
 const RunnerErrors = [...HandlerErrors, ERRORS[401], ERRORS[413]]
+const RunnerBodyErrors = [...RunnerErrors, ERRORS[415]]
 
 /** Request body schema for leasing queued work items from an environment runner endpoint. */
 export const LeaseWorkBody = Schema.Struct({
@@ -8487,6 +8515,12 @@ export const LeaseWorkBody = Schema.Struct({
 	wait_seconds: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 25 })).annotate({
 			description: "Seconds to wait for work before answering with no items (default 25)",
+		}),
+	),
+	mounts: Schema.optionalKey(
+		RunnerMounts.annotate({
+			description:
+				"Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)",
 		}),
 	),
 })
@@ -8588,7 +8622,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: LeaseWorkBody,
 			success: WorkLease,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Lease work")
 			.annotate(
@@ -8602,7 +8636,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: WorkHeartbeatBody,
 			success: WorkHeartbeat,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Heartbeat leased work")
 			.annotate(
@@ -8616,7 +8650,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: workItemParams,
 			payload: WorkResultBody,
 			success: WorkResultReceipt,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Report a work result")
 			.annotate(
@@ -9015,7 +9049,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9922,7 +9956,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "downloadWorkspaceFile" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {
@@ -10241,8 +10275,8 @@ const Sessions = HttpApiGroup.make("sessions")
 						},
 						{
 							command:
-								"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							description: "Resume after sequence 5 and extract message text",
+								"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							description: "Resume after sequence 5 and print each event's number and type",
 						},
 					],
 				},
@@ -11508,7 +11542,8 @@ const Files = HttpApiGroup.make("files")
 				),
 				content_type: Schema.optionalKey(
 					ArtifactContentType.annotate({
-						description: "Media type; inferred from the filename extension when omitted",
+						description:
+							"Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension",
 					}),
 				),
 				expires_in_seconds: Schema.optionalKey(FileLifetimeFromString),
@@ -11629,7 +11664,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "content" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.post("createUpload", "/v1/files/uploads", {
@@ -11745,7 +11780,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const ARTIFACT_UPLOAD_LIMIT = `A version holds at most ${MAX_ARTIFACT_FILES} files, ${MAX_ARTIFACT_FILE_BYTES / 1024 / 1024} MiB each and ${MAX_ARTIFACT_TOTAL_BYTES / 1024 / 1024} MiB in total. Content sent inline in JSON is at most ${MAX_INLINE_FILE_BYTES / 1024 / 1024} MiB per file and ${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB per request, in a body of at most ${MAX_ARTIFACT_BODY_BYTES} bytes; upload a larger file with POST /v1/files and name it by its id.`
@@ -12001,7 +12036,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "getFileContent" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.annotate(OpenApi.Description, "Manage artifacts")
 	.middleware(WorkspaceScope)
@@ -12020,7 +12055,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const Vaults = HttpApiGroup.make("vaults")
@@ -13840,7 +13875,8 @@ export const CustodyRewrap = Schema.Struct({
 		description: "Secrets that already were as the direction asks.",
 	}),
 	locked: NonNegativeInt.annotate({
-		description: "Secrets no configured key opens. Rotation leaves them as they are.",
+		description:
+			"Secrets no configured key opens, which stay as they are, and those of a part of the deployment that still runs the previous deploy, which can take up to 24 hours. A later sweep reaches the second kind.",
 	}),
 	next_cursor: Schema.NullOr(Schema.String).annotate({
 		description: "Pass it to continue the sweep; null once every vault and session is done.",
@@ -13859,7 +13895,7 @@ const Custody = HttpApiGroup.make("custody")
 			.annotate(OpenApi.Summary, "Rewrap stored secrets")
 			.annotate(
 				OpenApi.Description,
-				"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+				"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "custody",
@@ -14205,7 +14241,7 @@ const Decisions = HttpApiGroup.make("decisions")
 		HttpApiEndpoint.post("create", "/v1/decisions", {
 			payload: CreateDecisionsBody,
 			success: DecisionsResponse,
-			error: [...HandlerErrors, ERRORS[403]],
+			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Ask the decision model")
 			.annotate(

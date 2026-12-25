@@ -34,7 +34,7 @@ checkfu channels add telegram --agent support --environment production \
 | `--vault ID`                | Store the bot token in a specific Vault instead of **Channel credentials**. |
 | `--no-wait`, `--timeout`    | Skip waiting for the first message, or wait `N` seconds.                    |
 
-Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting.
+Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting. When the channel's `registration.status` is `failed`, the command does not wait: it exits 1 with the reason and the `checkfu inbound-channels revoke` command to run before adding the channel again.
 
 ### Slack
 
@@ -105,7 +105,7 @@ Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels 
 
 | Channel  | Done by Checkfu                                                                                     | Left at the vendor                                                                                              |
 | :------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Add the bot to a group if needed; turn privacy mode off (`/setprivacy`) to receive all group messages.          |
+| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Nothing. People message the bot directly; a message in a group is ignored.                                      |
 | Discord  | Reads application ID and public key from bot token and sets Interactions Endpoint URL.              | Register a slash command (e.g. `/ask`) with contexts `[0, 1]`, install to servers, enable User Install for DMs. |
 | LINE     | Reads bot ID and sets webhook URL.                                                                  | Enable **Use webhook** in the Messaging API tab (LINE's API cannot toggle it).                                  |
 | Slack    | Generates app manifest pointing at `receiver_url` and reads `team_id` from bot token on completion. | Create the app from the manifest, install it, and submit the bot token and signing secret.                      |
