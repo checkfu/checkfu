@@ -645,6 +645,22 @@ describe("Automation branch access and top-level run node validation", () => {
 						({ status, body }) => status === 200 && body.status === "succeeded",
 					)
 					expect(yield* readOnce(alias)).toEqual(settledRunA)
+					const answerAgain = (resolution: string, branch_id: string) =>
+						api.post<ErrorBody>(`${runAPath}/approval`, {
+							node: "leaf_hold",
+							resolution,
+							branch_id,
+						})
+					expect((yield* answerAgain("approved", nestedBranchId)).status).toBe(200)
+					expect(yield* answerAgain("declined", nestedBranchId)).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								message: expect.stringContaining("was already approved. The branch has finished."),
+							},
+						},
+					})
+					expect((yield* answerAgain("approved", runB2.body.id)).status).toBe(409)
 					const outerLeftId = settledRunA.body.steps?.[0]?.branch_runs?.["left"]
 					expect(outerLeftId).toBeDefined()
 					if (outerLeftId !== undefined) {

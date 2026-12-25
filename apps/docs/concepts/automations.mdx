@@ -386,6 +386,10 @@ Open **Approvals** from the Automations page to see and answer pending requests 
 
 To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with its exits under `then: { out: ..., timed_out: ... }`. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
 
+Each wait takes one answer. An answer that comes too late gets a 409 whose message says how the wait ended and what the run does now. Repeating the approval answer you already sent succeeds until the run waits again, so you can retry after a lost reply. Repeating a signal gets a 409 that says it was already received.
+
+While the workspace is paused, an answer gets `409 workspace_paused` and is not recorded. Send it again after the workspace resumes. The timeout keeps counting during the pause, so an approval can take its `timed_out` exit before anyone can answer. You can still cancel the run.
+
 ## Check and preview a workflow
 
 ### Check MCP tools before saving

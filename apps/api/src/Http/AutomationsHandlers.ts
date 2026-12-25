@@ -94,6 +94,7 @@ import {
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
 	workflowResourceId,
@@ -226,9 +227,6 @@ const StoredSamplePinJson = Schema.fromJsonString(
 	}),
 )
 const decodeSamplePin = Schema.decodeUnknownOption(StoredSamplePinJson)
-const decodeSavedWaitAnswer = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ resolution: Schema.String })),
-)
 
 const parseSamplePin = (raw: string | null): StoredSamplePin => {
 	if (raw === null || raw === "") {
@@ -2394,17 +2392,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (branch === undefined) {
 				return { targetRunId: raw, meta, details }
 			}
-			const branchWaits = yield* loadBranchWaits(parseRunPosition(details.position_json).branch_ids)
-			if (!branchWaits.some((w) => w.branch_id === branch)) {
-				return yield* reject(409, "This run no longer owns an active wait for the branch.")
+			yield* readBranchSteps(raw, details, branch, yield* CurrentWorkspace).pipe(
+				Effect.catch(() => reject(409, "This run has no branch with that ID.")),
+			)
+			const record = yield* automations.forRun(branch).getRecord()
+			if (record.meta === null) {
+				return yield* reject(409, "This run has no branch with that ID.")
 			}
-			const branchStub = automations.forRun(branch)
-			const branchMeta = yield* branchStub.getRun()
-			if (branchMeta === null) {
-				return yield* reject(409, "This run no longer owns an active wait for the branch.")
-			}
-			const branchDetails = yield* branchStub.getDetails()
-			return { targetRunId: branch, meta: branchMeta, details: branchDetails }
+			return { targetRunId: branch, meta: record.meta, details: record.details }
 		})
 
 		const signalToken = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
@@ -2419,7 +2414,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				details.cancel_requested ||
 				now >= automationWaitDeadline(wait.deadline_at, pos.execution_deadline)
 			) {
-				return yield* reject(409, "This run has no active signal token.")
+				return yield* reject(
+					409,
+					`This run has no active signal token. ${runStanding(branch === undefined ? "run" : "branch", meta, details)}`,
+				)
 			}
 			return {
 				node: wait.node,
@@ -2428,26 +2426,30 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
-		const answeredAlready = Effect.fnUntraced(function* (
-			runId: string,
+		// Until the run waits again, repeating the saved answer succeeds, so a client can retry a lost reply.
+		const settledAnswer = Effect.fnUntraced(function* <
+			Resolution extends "approved" | "declined" | "cancelled" | "received",
+		>(
+			raw: string,
 			node: string,
-			resolution: "approved" | "declined" | "cancelled" | "received",
+			resolution: Resolution,
 			visit: number | undefined,
+			branch: string | undefined,
 		) {
-			if (resolution === "received") {
-				return false
+			const { targetRunId, meta, details } = yield* waitingTarget(raw, branch)
+			const saved = yield* automations.forRun(targetRunId).getWait(nodeVisitKey(node, visit ?? 1))
+			if (
+				meta.status !== "waiting" &&
+				resolution !== "received" &&
+				(resolution === "cancelled" || saved?.kind === "approval") &&
+				savedAnswer(saved) === resolution
+			) {
+				return { run_id: raw, resolution }
 			}
-			const saved = yield* automations.forRun(runId).getWait(nodeVisitKey(node, visit ?? 1))
-			if (saved === null || saved.status !== "resolved" || saved.signalPayloadJson === null) {
-				return false
-			}
-			if (resolution !== "cancelled" && saved.kind !== "approval") {
-				return false
-			}
-			return Option.match(decodeSavedWaitAnswer(saved.signalPayloadJson), {
-				onNone: () => false,
-				onSome: (answer) => answer.resolution === resolution,
-			})
+			return yield* reject(
+				409,
+				waitRefusal(branch === undefined ? "run" : "branch", node, saved, meta, details),
+			)
 		})
 
 		const resolveWaitEndpoint = Effect.fnUntraced(function* <
@@ -2462,7 +2464,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		) {
 			const { targetRunId, meta, details } = yield* waitingTarget(raw, branch)
 			const pos = parseRunPosition(details.position_json)
-			const wait = openWaitOf(meta, pos)
+			const wait = details.cancel_requested ? null : openWaitOf(meta, pos)
 			const expectedKind = resolution === "received" ? "signal" : "approval"
 			if (
 				wait === null ||
@@ -2470,14 +2472,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				(wait.visit ?? 1) !== (visit ?? 1) ||
 				(resolution !== "cancelled" && wait.kind !== expectedKind)
 			) {
-				// Until the run waits again, repeating the saved answer succeeds, so a client can retry a lost reply.
-				if (
-					meta.status !== "waiting" &&
-					(yield* answeredAlready(targetRunId, node, resolution, visit))
-				) {
-					return { run_id: raw, resolution }
-				}
-				return yield* reject(409, "This run is no longer waiting at the named step.")
+				return yield* settledAnswer(raw, node, resolution, visit, branch)
 			}
 			if (resolution === "received" && wait.token !== undefined && token !== wait.token) {
 				return yield* reject(400, "The signal token does not match this wait.", {
@@ -2485,7 +2480,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				})
 			}
 			if (resolution !== "cancelled" && (yield* tenants.workspacePaused(meta.tenantId))) {
-				return yield* rejectWorkspacePaused(meta.tenantId)
+				const until = automationWaitDeadline(wait.deadline_at, pos.execution_deadline)
+				return yield* reject(
+					409,
+					`Workspace ${meta.tenantId} is paused, so the answer was not recorded. Answer again after the workspace resumes. The wait still ends at ${DateTime.formatIso(DateTime.makeUnsafe(until))}.`,
+					{ code: ERROR_CODES.workspacePaused },
+				)
 			}
 			const res = yield* executor.resolveWait({
 				run_id: targetRunId,
@@ -2493,7 +2493,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				payload: { resolution, ...(token === undefined ? {} : { token }) },
 			})
 			if (!res.resolved) {
-				return yield* reject(409, "The wait already ended with another outcome.")
+				return yield* settledAnswer(raw, node, resolution, visit, branch)
 			}
 			return { run_id: raw, resolution }
 		})
@@ -2510,9 +2510,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (visit !== undefined || branch !== undefined) {
 				return yield* reject(400, "A branch or step visit requires a node.")
 			}
-			const { meta } = yield* loadRunRecord(raw)
+			const { meta, details } = yield* loadRunRecord(raw)
 			if (meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled") {
-				return yield* reject(409, "This workflow is no longer running.")
+				return yield* reject(409, runStanding("run", meta, details))
 			}
 			const res = yield* executor.requestCancel(raw)
 			if (!res.cancelled) {
