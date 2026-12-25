@@ -1,4 +1,5 @@
-import { WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
@@ -195,17 +196,6 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 				const mac = yield* Mac.Mac
 				const masterKeyService = yield* WebhookSigningMasterKey
 				return yield* drainEndpoint(webhookId, tenants, mac, masterKeyService)
-			}),
-		drainAll: () =>
-			Effect.gen(function* () {
-				const tenants = yield* TenantClient
-				const mac = yield* Mac.Mac
-				const masterKeyService = yield* WebhookSigningMasterKey
-				let total = 0
-				for (const id of Array.from(engines.keys())) {
-					total += yield* drainEndpoint(WebhookId.make(id), tenants, mac, masterKeyService)
-				}
-				return total
 			}),
 		setSender: (sender: WebhookHttpSender) => {
 			activeSender = sender
