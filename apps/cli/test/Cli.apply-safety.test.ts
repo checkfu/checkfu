@@ -698,6 +698,7 @@ it.each([
 						})
 						expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 						expect(result.stderr).toContain("invalid lockfile")
+						expect(result.stderr).toContain("restore it from version control")
 						expect(result.stderr).toContain(path)
 						expect(requests).toEqual([])
 						expect(yield* fs.readFileString(file(lockfile))).toBe(contents)

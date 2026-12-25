@@ -494,7 +494,11 @@ export const invokeGeneratedOperation = (
 						}),
 					)
 				: response
-		).pipe(Effect.mapError((error) => formatClientError(error, client.baseUrl)))
+		).pipe(
+			Effect.mapError((error) =>
+				formatClientError(error, client.baseUrl, parts.headers["idempotency-key"] !== undefined),
+			),
+		)
 		if (result !== undefined) {
 			yield* renderOutput(
 				spec.apiGroup === "sessions" && spec.apiEndpoint === "listEvents" && isPage(result)

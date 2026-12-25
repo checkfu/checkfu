@@ -12,6 +12,7 @@ import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { checkfu } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { integrationExamples, normalizeIntegrationUrl } from "../integration-examples.ts"
 import { selection } from "../selection.ts"
@@ -363,13 +364,7 @@ export const AgentExamples = Html.component({
 					),
 					error === undefined
 						? null
-						: Callout(h, "error", [
-								error.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Retry())
-									.children("Try again"),
-							]),
+						: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 					error === undefined && (page === undefined || baseUrl === undefined)
 						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading examples…")
 						: null,

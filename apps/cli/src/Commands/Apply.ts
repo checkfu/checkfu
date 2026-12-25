@@ -137,7 +137,7 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 		const state: ProjectLockfile = locked ?? { version: 1, base_url: client.baseUrl, resources: {} }
 		if (state.base_url !== client.baseUrl) {
 			return yield* usageError(
-				`${lockFile} belongs to ${state.base_url}. Use that API URL or a different --lock-file.`,
+				`${lockFile} belongs to ${state.base_url}, and this command uses ${client.baseUrl}. To apply there, add --base-url ${state.base_url}. If that deployment now answers at ${client.baseUrl}, change base_url in the file. To apply to another deployment, pass --lock-file with a new name.`,
 			)
 		}
 		const plan = yield* planProject(client, project, state, options)
