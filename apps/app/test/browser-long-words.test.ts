@@ -84,3 +84,71 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"keeps every column in view when an API key or a member has a long name",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const create = async (path: string, body: Readonly<Record<string, string>>) => {
+						const response = await apiFetch(`https://api.test${path}`, {
+							method: "POST",
+							headers: {
+								authorization: `Bearer ${TEST_API_KEY}`,
+								"content-type": "application/json",
+							},
+							body: JSON.stringify(body),
+						})
+						expect(response.ok).toBe(true)
+					}
+					const name = "northern_region_reading_room_".repeat(4).slice(0, 100)
+					await create("/v1/api_keys", { name })
+					await create("/v1/workspaces/ws_default/members", {
+						identifier: "reader@example.com",
+						display_name: name,
+						role: "member",
+					})
+					await withDashboard(apiFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 1280,
+								height: 900,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
+							await send("Page.navigate", { url: origin + "/api-keys" })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await evaluate<void>("document.querySelector('button[type=\"submit\"]').click()")
+							const button = (label: string) =>
+								`[...document.querySelectorAll('main tbody button')].find(b => b.textContent === '${label}')`
+							const inView = async (label: string) => {
+								await until(() => evaluate<boolean>(`Boolean(${button(label)})`), label)
+								return evaluate<boolean>(
+									`${button(label)}.getBoundingClientRect().right <= document.querySelector('main').getBoundingClientRect().right`,
+								)
+							}
+							expect(await inView("Archive")).toBe(true)
+							await send("Page.navigate", { url: origin + "/members" })
+							expect(await inView("Remove")).toBe(true)
+							// As wide as its widest choice, so that the chosen role is not cut.
+							expect(
+								await evaluate<boolean>(`(() => {
+									const role = document.querySelector('main tbody select')
+									const width = role.getBoundingClientRect().width
+									role.style.width = 'max-content'
+									role.style.minWidth = '0'
+									return width >= role.getBoundingClientRect().width
+								})()`),
+							).toBe(true)
+						}),
+					)
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
