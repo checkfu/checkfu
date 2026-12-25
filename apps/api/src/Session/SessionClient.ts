@@ -67,6 +67,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
 			moveAgentVersion: (move) => call("moveAgentVersion", (s) => s.moveAgentVersion(move)),
 			agentVersionAt: (seq) => call("agentVersionAt", (s) => s.agentVersionAt(seq)),
+			steerPendingInput: (inputId, turn) =>
+				call("steerPendingInput", (s) => s.steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
 			scheduleUserMessage: (input) =>
 				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
@@ -161,6 +163,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("runnerSendInitialMessages", (s) => s.runnerSendInitialMessages(input)),
 			runnerSendUserMessage: (input) =>
 				call("runnerSendUserMessage", (s) => s.runnerSendUserMessage(input)),
+			runnerSteerQueuedMessage: (input) =>
+				call("runnerSteerQueuedMessage", (s) => s.runnerSteerQueuedMessage(input)),
 			runnerSendSystemMessage: (input) =>
 				call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
 			runnerSendUserInterrupt: (input) =>
@@ -218,6 +222,7 @@ export const makeSessionClientFromStores = (
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
 			moveAgentVersion: (move) => Effect.sync(() => s().moveAgentVersion(move)),
 			agentVersionAt: (seq) => Effect.sync(() => s().agentVersionAt(seq)),
+			steerPendingInput: (inputId, turn) => Effect.sync(() => s().steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => Effect.sync(() => s().listScheduledInputs()),
 			// Without the object's alarm a scheduled message here is held and listed, never sent.
 			scheduleUserMessage: (input) =>
@@ -297,7 +302,7 @@ export const makeSessionClientFromStores = (
 			resolveToolConfirmation: (input) => Effect.sync(() => s().resolveToolConfirmation(input)),
 			listPendingToolConfirmations: (turn) =>
 				Effect.sync(() => s().listPendingToolConfirmations(turn)),
-			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input)),
+			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input).record),
 			getSessionOutputs: (turn) => Effect.sync(() => s().getSessionOutputs(turn)),
 			listSessionOutputs: (options) => Effect.sync(() => s().listSessionOutputs(options)),
 			admitModelRequest: (input) => Effect.sync(() => s().admitModelRequest(input)),
@@ -356,6 +361,12 @@ export const makeSessionClientFromStores = (
 					),
 				),
 			runnerSendUserMessage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSteerQueuedMessage: () =>
 				Effect.die(
 					new Error(
 						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",

@@ -50,10 +50,11 @@ export const ChannelDefinition = Schema.Struct({
 })
 export type ChannelDefinition = typeof ChannelDefinition.Type
 
+/** Settings an update turns on, or off with null when the file leaves them out. */
+export const channelSenderSettings = ["sender_vaults", "connection_requests"] as const
+
 /** The fields only a create sets: changing one replaces the channel. */
 export const channelCreateInputs = [
-	"sender_vaults",
-	"connection_requests",
 	"application_id",
 	"team_id",
 	"identity_id",

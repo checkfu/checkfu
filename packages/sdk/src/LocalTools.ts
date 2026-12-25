@@ -96,6 +96,7 @@ export interface LocalToolEvent {
 	readonly seq?: number
 	readonly turn?: number
 	readonly cancelled_event_id?: string
+	readonly steered_event_id?: string
 	readonly type: string
 	readonly name?: string
 	readonly input?: LocalToolJsonValue
@@ -123,6 +124,7 @@ export interface StreamedSessionEvent {
 	readonly seq?: unknown
 	readonly turn?: unknown
 	readonly cancelled_event_id?: unknown
+	readonly steered_event_id?: unknown
 	readonly name?: unknown
 	readonly input?: unknown
 	readonly tool_use_id?: unknown
@@ -297,6 +299,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(typeof event.cancelled_event_id === "string"
 			? { cancelled_event_id: event.cancelled_event_id }
 			: {}),
+		...(typeof event.steered_event_id === "string"
+			? { steered_event_id: event.steered_event_id }
+			: {}),
 		...(name === undefined ? {} : { name }),
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
 		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
@@ -364,6 +369,7 @@ export const runWithLocalTools = async (
 			request,
 		),
 	)
+	let answeringTurn = receipt?.turn
 	let activeTurn: number | undefined
 
 	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
@@ -458,7 +464,7 @@ export const runWithLocalTools = async (
 				}
 				lastSeq = event.seq
 			}
-			if (receipt !== undefined) {
+			if (receipt !== undefined && answeringTurn !== undefined) {
 				if (
 					event.type === "user.message_cancelled" &&
 					receipt.id !== undefined &&
@@ -466,17 +472,27 @@ export const runWithLocalTools = async (
 				) {
 					throw new Error("The submitted message was cancelled before its turn started.")
 				}
+				if (
+					event.type === "user.message_steered" &&
+					receipt.id !== undefined &&
+					event.steered_event_id === receipt.id &&
+					event.turn !== undefined
+				) {
+					answeringTurn = event.turn
+					// The turn was already running, so no running status follows.
+					activeTurn = event.turn
+				}
 				// Text and tool events inherit the turn from the running status on the wire.
 				if (event.type === "session.status_running" || event.type === "session.status_idle") {
 					activeTurn = event.turn
-					if (activeTurn !== undefined && activeTurn > receipt.turn) {
+					if (activeTurn !== undefined && activeTurn > answeringTurn) {
 						throw new Error("The session advanced past the submitted turn.")
 					}
 				}
 				if (
 					event.type !== "session.status_terminated" &&
 					event.type !== "session.archived" &&
-					(event.turn ?? activeTurn) !== receipt.turn
+					(event.turn ?? activeTurn) !== answeringTurn
 				) {
 					continue
 				}

@@ -4058,14 +4058,20 @@ export class RunsResource {
 		)
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["runs.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "runs.create", method: "POST", path: "/v1/runs", safety: "pre-commit-only" },
+			{
+				id: "runs.create",
+				method: "POST",
+				path: "/v1/runs",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)
@@ -4254,6 +4260,25 @@ export class SessionsInputsResource {
 				safety: "idempotent",
 			},
 			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+
+	/** Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later. */
+	steer(
+		sessionId: PromiseOperationTypes["sessions.inputs.steer"]["path"]["session_id"],
+		inputId: PromiseOperationTypes["sessions.inputs.steer"]["path"]["input_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.inputs.steer"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.inputs.steer",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId, input_id: inputId } },
 			options,
 		)
 	}
@@ -4582,7 +4607,7 @@ export class SessionsRunsResource {
 		)
 	}
 
-	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. */
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message. */
 	retrieve(
 		sessionId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["session_id"],
 		runId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["run_id"],
@@ -5152,7 +5177,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. */
+	/** Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. */
 	update(
 		sessionId: PromiseOperationTypes["sessions.update"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.update"]["body"],
@@ -9962,6 +9987,11 @@ export type JsonSessionQueuedInputCancelled = {
 	readonly type: "session_input_cancelled"
 	readonly id: string
 }
+export type JsonSessionQueuedInputSteered = {
+	readonly type: "session_input_steered"
+	readonly id: string
+	readonly turn: number
+}
 export type JsonSessionProcess = {
 	readonly type: "session_process"
 	readonly id: string
@@ -10348,6 +10378,15 @@ export type JsonUserMessageCancelledSessionEvent = {
 	readonly processed_at: string | null
 	readonly cancelled_event_id: string
 }
+export type JsonUserMessageSteeredSessionEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "user.message_steered"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly steered_event_id: string
+	readonly turn: number
+}
 export type JsonUserToolConfirmationSessionEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10564,6 +10603,16 @@ export type JsonSessionAgentUpdatedEvent = {
 	readonly to_version: number
 	readonly removed_resources: ReadonlyArray<JsonSessionRemovedResource>
 }
+export type JsonSessionStatusQueuedEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.status_queued"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly turn: number
+	readonly reason: "running_session_limit"
+	readonly position: number
+}
 export type JsonSessionStatusTerminatedEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10609,6 +10658,7 @@ export type JsonSessionEvent =
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
+	| JsonUserMessageSteeredSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -10625,6 +10675,7 @@ export type JsonSessionEvent =
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
 	| JsonSessionAgentUpdatedEvent
+	| JsonSessionStatusQueuedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -10648,6 +10699,7 @@ export type JsonSessionStreamEvent =
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
+	| JsonUserMessageSteeredSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -10664,6 +10716,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
 	| JsonSessionAgentUpdatedEvent
+	| JsonSessionStatusQueuedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -16556,6 +16609,7 @@ export interface PromiseOperationTypes {
 						| "user.message"
 						| "user.interrupt"
 						| "user.message_cancelled"
+						| "user.message_steered"
 						| "user.tool_confirmation"
 						| "user.custom_tool_result"
 						| "session.status_running"
@@ -16572,6 +16626,7 @@ export interface PromiseOperationTypes {
 						| "session.error"
 						| "session.model_fallback"
 						| "session.agent_updated"
+						| "session.status_queued"
 						| "session.status_terminated"
 						| "session.archived"
 						| "session.subagent_idle"
@@ -16622,6 +16677,15 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly cancelled_event_id: string
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "user.message_steered"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly steered_event_id: string
+						readonly turn: number
 				  }
 				| {
 						readonly id: string
@@ -16852,6 +16916,16 @@ export interface PromiseOperationTypes {
 				| {
 						readonly id: string
 						readonly seq: number
+						readonly type: "session.status_queued"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly turn: number
+						readonly reason: "running_session_limit"
+						readonly position: number
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
 						readonly type: "session.status_terminated"
 						readonly created_at: string
 						readonly processed_at: string | null
@@ -16915,6 +16989,8 @@ export interface PromiseOperationTypes {
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly scheduled_for: string | null
+						readonly queue_reason?: "running_turn" | "running_session_limit" | null
+						readonly queue_position?: number | null
 				  }
 				| {
 						readonly actor?: string
@@ -16970,9 +17046,17 @@ export interface PromiseOperationTypes {
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
 				readonly scheduled_for: string | null
+				readonly queue_reason?: "running_turn" | "running_session_limit" | "held" | null
+				readonly queue_position?: number | null
 			}>
 			readonly next_page: string | null
 		}
+	}
+	"sessions.inputs.steer": {
+		readonly path: { readonly session_id: string; readonly input_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionQueuedInputSteered
 	}
 	"sessions.outputs.history": {
 		readonly path: { readonly session_id: string }

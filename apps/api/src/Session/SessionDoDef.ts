@@ -33,6 +33,7 @@ import type {
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
+	SessionEnds,
 	SessionAction,
 	SessionCoreState,
 	SessionTransitionResult,
@@ -135,6 +136,22 @@ type RunnerSendUserMessageResult =
 			readonly awaiting_action?: true
 			readonly queue_length?: number
 	  }
+
+/** Wire-safe input payload for `SessionDO.runnerSteerQueuedMessage`. */
+export interface RunnerSteerQueuedMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly input_id: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSteerQueuedMessage`. Only `ok` moves the message. */
+export type RunnerSteerQueuedMessageResult =
+	| { readonly status: "ok"; readonly turn: number }
+	| { readonly status: "not_waiting" }
+	| { readonly status: "workspace_paused" }
+	| { readonly status: "needs_own_turn" }
+	| { readonly status: "other_sender" }
+	| { readonly status: "no_turn" }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
 interface RunnerSendSystemMessageInput {
@@ -288,6 +305,8 @@ export type SessionObjectShape = {
 			readonly pendingFork?: boolean
 			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
 			readonly opening?: boolean
+			/** Writes, with a new session, the jobs that archive it and delete it. */
+			readonly ends?: SessionEnds
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
@@ -309,6 +328,11 @@ export type SessionObjectShape = {
 	readonly moveAgentVersion: (move: AgentVersionMove) => Effect.Effect<AgentVersionMoveResult>
 	/** The agent version in force at an event of the session's log. */
 	readonly agentVersionAt: (seq: number) => Effect.Effect<number>
+	/** Moves a waiting message to the running turn that was handed it; null when either is over. */
+	readonly steerPendingInput: (
+		inputId: string,
+		turn: number,
+	) => Effect.Effect<SessionEventRow | null>
 	/** Messages held for later, soonest first. */
 	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
 	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */
@@ -547,6 +571,9 @@ export type SessionObjectShape = {
 	readonly runnerSendUserMessage: (
 		input: RunnerSendUserMessageInput,
 	) => Effect.Effect<RunnerSendUserMessageResult>
+	readonly runnerSteerQueuedMessage: (
+		input: RunnerSteerQueuedMessageInput,
+	) => Effect.Effect<RunnerSteerQueuedMessageResult>
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>

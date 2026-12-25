@@ -243,6 +243,72 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 		}
 	})
 
+	it("compares the sender of the handed-over message itself when a waiting turn holds two senders", async () => {
+		const db = new DatabaseSync(":memory:")
+		const store: SessionStore = makeSessionStore(makeNodeDoSql(db), {
+			now: () => 1_700_000_000_000,
+		})
+		const tenantMem = makeTenantClientMemory(() => 1_700_000_000_000)
+		const entered = Latch.makeUnsafe(false)
+		const release = Latch.makeUnsafe(false)
+		const harness = makeStubHarness(() =>
+			Effect.gen(function* () {
+				yield* entered.open
+				yield* release.await
+				return makeReply("Done")
+			}),
+		)
+		const sessionId = SessionId.make("sesn_two_senders_01")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { runner, scope } = yield* makeIsolatedRunner(
+						Layer.succeed(
+							SessionClient,
+							makeSessionClientFromStores(() => store),
+						),
+						tenantMem.layer,
+						harness,
+					)
+					try {
+						yield* openTestSession(runner, sessionId)
+						const send = (text: string, actor: string) =>
+							runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text,
+								actor,
+							})
+						yield* send("Hold", "alice")
+						yield* entered.await
+						yield* send("From Bob", "bob")
+						yield* send("From Alice", "alice")
+						// v0.0.9 gave every waiting message the next turn.
+						db.exec("UPDATE events SET turn = 2 WHERE turn = 3")
+						db.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 2)")
+						const [bob, alice] = store.listPendingInputs()
+						const steer = (inputId: string | undefined) =>
+							runner.steerQueuedMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								input_id: inputId ?? "",
+							})
+						expect(yield* steer(bob?.inputId)).toEqual({ status: "other_sender" })
+						// Alice's passes the sender check; this runner has no engine that can take it.
+						expect(yield* steer(alice?.inputId)).toEqual({ status: "no_turn" })
+						expect(store.listPendingInputs()).toHaveLength(2)
+					} finally {
+						yield* release.open
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+		}
+	})
+
 	it("persists cross-isolate queued messages in SQLite, drains on completion, and records zero false strikes on ensureTurnActive", async () => {
 		const db = new DatabaseSync(":memory:")
 		const sql = makeNodeDoSql(db)
@@ -562,6 +628,58 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 			tenantMem.close()
 		}
 	})
+})
+
+it("sends a turn's outputs webhook from the outbox when its first send fails", async () => {
+	using db = new DatabaseSync(":memory:")
+	const tenant = makeTenantClientMemory(() => 1000)
+	let reachable = false
+	const published: Array<string> = []
+	const controller = makeSessionObjectController({
+		sql: makeNodeDoSql(db),
+		now: () => 1000,
+		alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+		tenants: tenant.service,
+		webhookEvents: {
+			publish: (event) =>
+				Effect.suspend(() => {
+					if (!reachable) {
+						return Effect.die(new Error("The webhook store is unavailable"))
+					}
+					published.push(`${event.event_type} ${event.event_id}`)
+					return Effect.void
+				}),
+		},
+	})
+	const queued = () =>
+		db.prepare("SELECT count(*) AS n FROM tenant_outbox WHERE kind = 'outputs_webhook'").get()
+	try {
+		controller.store.initSession({
+			sessionId: "sess_1",
+			tenantId: "ws_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "model",
+		})
+		const outputs = { turn: 1, saved_json: "[]", skipped_json: "[]" }
+		expect(await Effect.runPromise(controller.putSessionOutputs(outputs))).toMatchObject(outputs)
+		expect(published).toEqual([])
+		expect(queued()).toMatchObject({ n: 1 })
+		reachable = true
+		await controller.fireAlarm(5000)
+		expect(published).toEqual(["session.outputs_recorded evt_session_outputs_sess_1_1"])
+		expect(queued()).toMatchObject({ n: 0 })
+		await controller.fireAlarm(60_000)
+		expect(published).toHaveLength(1)
+		// A send that succeeds at once leaves nothing for the alarm.
+		await Effect.runPromise(controller.putSessionOutputs({ ...outputs, turn: 2 }))
+		expect(published.at(-1)).toBe("session.outputs_recorded evt_session_outputs_sess_1_2")
+		expect(queued()).toMatchObject({ n: 0 })
+	} finally {
+		tenant.close()
+	}
 })
 
 for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {

@@ -160,6 +160,8 @@ const CHECKFU_TOOLS = new Set([
 	"subagent_read",
 	"subagent_message",
 	"subagent_wait",
+	"subagent_diff",
+	"subagent_merge",
 	"subagent_stop",
 	"subagent_list",
 	"checkfu_followups",

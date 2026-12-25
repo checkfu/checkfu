@@ -1,6 +1,8 @@
+import { SessionId } from "@checkfu/domain/Session"
 import { extractSystemText } from "@checkfu/pi/testing/pi"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -45,12 +47,17 @@ const withApi = async (
 			never,
 			Effect.Services<ReturnType<typeof sendRequest>>
 		>
+		/** Writes what only Checkfu writes to a session. */
+		readonly details: (
+			id: string,
+			patch: { readonly metadata_json?: string; readonly system_context_json?: string },
+		) => Effect.Effect<void>
 		/** The newest instructions each model call read. */
 		readonly systems: ReadonlyArray<string>
 	}) => Effect.Effect<void, never, Effect.Services<ReturnType<typeof sendRequest>>>,
 ) => {
 	const systems: Array<string> = []
-	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(async (model, context) => {
 		systems.push(
 			extractSystemText({
 				...context,
@@ -66,6 +73,8 @@ const withApi = async (
 				yield* run({
 					fetch,
 					systems,
+					details: (id, patch) =>
+						sessionClient.service.forSession(SessionId.make(id)).patchDetails(patch),
 					call: <A>(method: "GET" | "POST", path: string, body?: unknown) =>
 						Effect.flatMap(
 							sendRequest(fetch, {
@@ -282,6 +291,87 @@ describe("Moving a session to another agent version", () => {
 						removed_resources: [],
 					},
 				})
+			}),
+		)
+	}, 30_000)
+	it("keeps the version of a session that an eval run, an Automation run or a parent session started, and moves its fork", async () => {
+		await withApi(({ call, details }) =>
+			Effect.gen(function* () {
+				const agent = yield* call<Named>("POST", "/v1/agents", {
+					name: "Helper",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* call<Named>("POST", "/v1/environments", { name: "Env" })
+				yield* call("POST", `/v1/agents/${agent.body.id}`, { system: "Answer in German." })
+				const open = (metadata: Readonly<Record<string, string>> = {}) =>
+					Effect.map(
+						call<Session>("POST", "/v1/sessions", {
+							agent: { type: "agent", id: agent.body.id, version: 1 },
+							environment_id: environment.body.id,
+							metadata,
+						}),
+						({ body }) => body.id,
+					)
+				const move = (id: string) =>
+					call<Session & { readonly error?: { readonly message: string } }>(
+						"POST",
+						`/v1/sessions/${id}`,
+						{ agent_version: 2 },
+					)
+
+				const set = yield* call<Named>("POST", "/v1/eval_sets", {
+					name: "One",
+					cases: [{ id: "one", input: "Hello", expected: "ok" }],
+					graders: [{ type: "exact_match" }],
+				})
+				const run = yield* call<
+					Named & { readonly results: ReadonlyArray<{ readonly session_id: string | null }> }
+				>("POST", "/v1/eval_runs", {
+					eval_set_id: set.body.id,
+					agent_id: agent.body.id,
+					agent_version: 1,
+				})
+				const ofEval = run.body.results[0]?.session_id ?? ""
+				const settled = yield* call<{ readonly status: string }>(
+					"GET",
+					`/v1/eval_runs/${run.body.id}`,
+				).pipe(
+					Effect.repeat({
+						until: ({ body }) => body.status === "completed",
+						schedule: Schedule.spaced("25 millis"),
+						times: 200,
+					}),
+				)
+				expect(settled.body.status).toBe("completed")
+
+				const parent = yield* open()
+				const ofParent = yield* open()
+				yield* details(ofParent, {
+					metadata_json: JSON.stringify({ parent_session_id: parent }),
+				})
+				const ofAutomation = yield* open()
+				yield* details(ofAutomation, {
+					system_context_json: JSON.stringify({
+						automation_run: { automation_id: "auto_owner", run_id: "arun_owner", node: "review" },
+					}),
+				})
+
+				for (const [id, owner] of [
+					[ofEval, `eval run ${run.body.id}`],
+					[ofParent, `parent session ${parent}`],
+					[ofAutomation, "Automation run arun_owner"],
+				] as const) {
+					const refused = yield* move(id)
+					expect(refused.status).toBe(409)
+					expect(refused.body.error?.message).toContain(`belongs to ${owner}`)
+					expect((yield* call<Session>("GET", `/v1/sessions/${id}`)).body.agent.version).toBe(1)
+					const fork = yield* call<Session>("POST", `/v1/sessions/${id}/fork`, {})
+					expect(yield* move(fork.body.id)).toMatchObject({
+						status: 200,
+						body: { agent: { version: 2 } },
+					})
+				}
+				expect((yield* move(yield* open({ eval_run_id: run.body.id }))).status).toBe(200)
 			}),
 		)
 	}, 30_000)

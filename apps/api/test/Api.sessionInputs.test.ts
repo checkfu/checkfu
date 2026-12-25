@@ -1,4 +1,6 @@
+import { sessionRunId } from "@checkfu/domain/Session"
 import { MAX_PENDING_USER_MESSAGES, MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
+import { extractLastUserText } from "@checkfu/pi/testing/pi"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
@@ -13,6 +15,7 @@ import {
 	makePiDurableTestLayer,
 	readSseUntil,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
 
 it(
@@ -204,6 +207,266 @@ it(
 					expect(listed.data.filter((event) => event.type === "user.message_cancelled")).toEqual([
 						mark,
 					])
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"hands a queued message to its sender's running turn, whose next model call reads it, and leaves the others queued",
+	{ timeout: 60_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		const resume = Promise.withResolvers<void>()
+		const asked: Array<ReadonlyArray<string>> = []
+		const world = makePiDurableTestLayer(
+			async (model, context) => {
+				asked.push(
+					context.messages.flatMap((message) =>
+						message.role !== "user"
+							? []
+							: typeof message.content === "string"
+								? [message.content]
+								: message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+					),
+				)
+				const reply = makeAssistantReply(model, null, `Answer ${asked.length}`, 1, 1)
+				if (asked.length > 1) {
+					return reply
+				}
+				entered.resolve()
+				await resume.promise
+				return {
+					...reply,
+					stopReason: "toolUse" as const,
+					content: [{ type: "toolCall" as const, id: "call_1", name: "look", arguments: {} }],
+				}
+			},
+			{ steer: "pi" },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					const send = (text: string, actor: string) =>
+						Effect.gen(function* () {
+							const sent = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}/events`,
+								headers: AUTH_HEADERS,
+								body: {
+									events: [{ type: "user.message", content: [{ type: "text", text }], actor }],
+								},
+							})
+							expect(sent.status).toBe(200)
+							const receipt = yield* json<{
+								readonly data: ReadonlyArray<{ readonly id: string }>
+							}>(sent)
+							return receipt.data[0]?.id ?? ""
+						})
+					const steer = (id: string) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/inputs/${id}/steer`,
+							headers: AUTH_HEADERS,
+						})
+					const waiting = () =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method: "GET",
+								path: `/v1/sessions/${session.id}/inputs`,
+								headers: AUTH_HEADERS,
+							}),
+							(response) =>
+								json<{
+									readonly data: ReadonlyArray<{
+										readonly id: string
+										readonly turn: number | null
+									}>
+								}>(response),
+						)
+
+					yield* send("Plan the trip", "alice")
+					yield* Effect.promise(() => entered.promise)
+					const [first, second] = yield* Effect.all([
+						sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events/stream`,
+							headers: AUTH_HEADERS,
+						}),
+						sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events/stream`,
+							headers: AUTH_HEADERS,
+						}),
+					])
+					const train = yield* send("By train", "alice")
+					expect((yield* waiting()).data).toMatchObject([{ id: train, turn: 2 }])
+					const steered = yield* steer(train)
+					expect(steered.status).toBe(200)
+					expect(yield* json(steered)).toEqual({
+						type: "session_input_steered",
+						id: train,
+						turn: 1,
+					})
+					expect((yield* steer(train)).status).toBe(404)
+					expect((yield* waiting()).data).toEqual([])
+
+					const bob = yield* send("What about me?", "bob")
+					const later = yield* send("Pack light", "alice")
+					const others = yield* steer(bob)
+					expect(others.status).toBe(409)
+					expect(JSON.stringify(yield* json(others))).toContain("another actor's")
+					expect((yield* waiting()).data).toMatchObject([
+						{ id: bob, turn: 3 },
+						{ id: later, turn: 4 },
+					])
+					for (const stream of [first, second]) {
+						const frames = yield* Effect.promise(() =>
+							readSseUntil(stream, (event) => event.type === "user.message_steered"),
+						)
+						expect(frames.at(-1)?.data).toMatchObject({
+							type: "user.message_steered",
+							steered_event_id: train,
+							turn: 1,
+						})
+					}
+
+					resume.resolve()
+					yield* waitForSession(
+						fetch,
+						session.id,
+						({ status, turn }) => status === "idle" && turn === 4,
+					)
+					expect(asked[1]).toEqual(["Plan the trip", "By train"])
+					expect(asked.map((texts) => texts.at(-1))).toEqual([
+						"Plan the trip",
+						"By train",
+						"What about me?",
+						"Pack light",
+					])
+					const events = yield* json<{
+						readonly data: ReadonlyArray<{ readonly id: string; readonly actor?: string }>
+					}>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events?limit=100`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(events.data.find((event) => event.id === train)?.actor).toBe("alice")
+					const runs = yield* json<{ readonly data: ReadonlyArray<{ readonly turn: number }> }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(runs.data.map((run) => run.turn)).toEqual([1, 3, 4])
+					const left = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/runs/${sessionRunId(session.id, 2)}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(left.status).toBe(200)
+					expect(yield* json(left)).toMatchObject({
+						id: sessionRunId(session.id, 1),
+						turn: 1,
+						text: "Answer 2",
+					})
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"keeps a queued message in its own turn when no turn can read it, or when its run needs a turn of its own",
+	{ timeout: 30_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		const resume = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(async (model, context) => {
+			if (extractLastUserText(context) === "Hold") {
+				entered.resolve()
+				await resume.promise
+			}
+			return makeAssistantReply(model, null, '{"ok":true}', 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const run = (body: {
+						readonly prompt: string
+						readonly actor?: string
+						readonly output_schema?: { readonly type: string }
+					}) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+							body,
+						})
+					expect((yield* run({ prompt: "Hold" })).status).toBe(201)
+					yield* Effect.promise(() => entered.promise)
+					expect((yield* run({ prompt: "Plain" })).status).toBe(201)
+					expect((yield* run({ prompt: "Alice's", actor: "alice" })).status).toBe(201)
+					const checked = { prompt: "Checked", output_schema: { type: "object" } }
+					expect((yield* run(checked)).status).toBe(201)
+					const listed = yield* Effect.flatMap(
+						sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						}),
+						(response) =>
+							Effect.promise(
+								() =>
+									response.json() as Promise<{
+										readonly data: ReadonlyArray<{ readonly id: string }>
+									}>,
+							),
+					)
+					const steer = (id: string | undefined) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}/inputs/${id ?? ""}/steer`,
+								headers: AUTH_HEADERS,
+							})
+							return [response.status, yield* Effect.promise(() => response.text())] as const
+						})
+					expect(yield* steer(listed.data[0]?.id)).toEqual([
+						409,
+						expect.stringContaining("no running turn can still read it"),
+					])
+					expect(yield* steer(listed.data[1]?.id)).toEqual([
+						409,
+						expect.stringContaining("another actor's"),
+					])
+					expect(yield* steer(listed.data[2]?.id)).toEqual([
+						409,
+						expect.stringContaining("a turn of its own"),
+					])
+					expect((yield* steer("sevt_missing"))[0]).toBe(404)
+					resume.resolve()
+					yield* waitForSession(
+						fetch,
+						session.id,
+						({ status, turn }) => status === "idle" && turn === 4,
+					)
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {

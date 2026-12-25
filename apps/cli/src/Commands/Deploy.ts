@@ -1243,11 +1243,10 @@ const deploy = (input: DeployInput) =>
 							"",
 						]
 					: [
-							"Next, create an agent, an environment, and a session, then connect to it:",
+							"Next, create an agent and a session, then connect to it:",
 							"",
 							`  ${COMMAND} agents create --name Assistant --model ${starterModel}`,
-							`  ${COMMAND} environments create --name default`,
-							`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
+							`  ${COMMAND} sessions create --agent <agent-id>`,
 							`  ${COMMAND} sessions connect <session-id>`,
 							"",
 						]),

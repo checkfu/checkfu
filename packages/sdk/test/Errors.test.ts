@@ -29,6 +29,7 @@ import {
 	isApiErrorEnvelope,
 	isCheckfuError,
 } from "../src/Errors.ts"
+import { WebhookVerificationError } from "../src/WebhookSignature.ts"
 
 describe("error hierarchy", () => {
 	it("makes connection, timeout and abort errors API errors without a status", () => {
@@ -57,6 +58,7 @@ describe("error hierarchy", () => {
 		const failures = [
 			new CheckfuConfigError({ message: "bad config" }),
 			new PaginationCursorCycleError({ message: "cycle" }),
+			new WebhookVerificationError({ message: "bad signature" }),
 			new CheckfuError("no page"),
 		]
 		for (const failure of failures) {

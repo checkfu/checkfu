@@ -174,6 +174,12 @@ export const isNotBlank = (label: string) =>
 		toJsonSchema: () => [{}, true],
 	})
 
+const NAME_CHARACTERS = new RegExp(String.raw`^[^\u0000-\u001f\u007f-\u009f]*$`, "u")
+/** The check of a new or changed name. Responses do without it, so a stored name always reads. */
+export const hasNoControlCharacters = Schema.isPattern(NAME_CHARACTERS, {
+	expected: "a name without line breaks or other control characters",
+})
+
 export const AgentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_AGENT_NAME_LENGTH),
@@ -683,6 +689,8 @@ export const SUBAGENT_TOOL_NAMES = [
 	"subagent_read",
 	"subagent_message",
 	"subagent_wait",
+	"subagent_diff",
+	"subagent_merge",
 	"subagent_stop",
 	"subagent_list",
 ] as const
@@ -1990,6 +1998,12 @@ export const SessionEventFields = {
 			description: "The id of the queued user.message that was taken back.",
 		}),
 	},
+	"user.message_steered": {
+		steered_event_id: ResourceId.annotate({
+			description: "The id of the queued user.message that was handed to the running turn.",
+		}),
+		turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
+	},
 	"user.tool_confirmation": {
 		actor: Schema.optionalKey(Actor),
 		tool_use_id: ResourceId,
@@ -2143,6 +2157,16 @@ export const SessionEventFields = {
 			description: "The Agent version the session's later turns run on.",
 		}),
 		removed_resources: SessionRemovedResources,
+	},
+	"session.status_queued": {
+		turn: PositiveInt.annotate({ description: "The turn the message starts once a slot frees." }),
+		reason: Schema.Literal("running_session_limit").annotate({
+			description: "The workspace already runs max_running_sessions sessions.",
+		}),
+		position: PositiveInt.annotate({
+			description:
+				"The session's place in the workspace's line when the message was sent; 1 is next.",
+		}),
 	},
 	"session.status_terminated": {},
 	"session.archived": {},

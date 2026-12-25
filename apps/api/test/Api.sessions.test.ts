@@ -4207,6 +4207,40 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			},
 			{
 				event: {
+					_tag: "session.status_queued",
+					turn: 2,
+					reason: "running_session_limit",
+					position: 3,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_27`,
+					seq: 27,
+					type: "session.status_queued",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					turn: 2,
+					reason: "running_session_limit",
+					position: 3,
+				},
+			},
+			{
+				event: {
+					_tag: "user.message_steered",
+					steered_event_id: `sevt_${sessionId}_input_y`,
+					turn: 3,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_28`,
+					seq: 28,
+					type: "user.message_steered",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					steered_event_id: `sevt_${sessionId}_input_y`,
+					turn: 3,
+				},
+			},
+			{
+				event: {
 					_tag: "session.agent_updated",
 					from_version: 1,
 					to_version: 2,
@@ -4215,8 +4249,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					],
 				},
 				expectedJson: {
-					id: `sevt_${sessionId}_27`,
-					seq: 27,
+					id: `sevt_${sessionId}_29`,
+					seq: 29,
 					type: "session.agent_updated",
 					created_at: "2026-01-01T00:00:00.000Z",
 					processed_at: "2026-01-01T00:00:00.000Z",

@@ -149,6 +149,50 @@ it("creates a budget that stops one agent, with the limit typed in hours", async
 	])
 })
 
+it("makes one budget when a create is sent again after its answer was lost", async () => {
+	const made = new Map<string | null, unknown>()
+	let answers = 0
+	stubApi(({ method, headers, body }) => {
+		if (method === "GET") {
+			return { body: { data: [], next_page: null } }
+		}
+		made.set(headers.get("idempotency-key"), body)
+		answers += 1
+		if (answers % 2 === 1) {
+			throw new TypeError("The answer was lost")
+		}
+		return { status: 201, body: budget("bdg_new", "Team") }
+	})
+	const page = await open()
+	const fill = async () => {
+		await click(await page.findByRole("button", { name: "Create budget" }))
+		await type(page.getByLabelText<HTMLInputElement>("Name"), "Team")
+		await type(page.getByLabelText<HTMLInputElement>("Limit in US dollars"), "10")
+	}
+	const send = () => submit(page.getByLabelText("Name").closest("form"))
+
+	await fill()
+	await send()
+	await page.findByText(/The answer was lost/u)
+	expect(made.size).toBe(1)
+	await send()
+	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
+	expect([...made.keys()]).toEqual([expect.any(String)])
+
+	// Another budget, and a changed one, are requests of their own.
+	await fill()
+	await send()
+	await page.findByText(/The answer was lost/u)
+	await type(page.getByLabelText<HTMLInputElement>("Limit in US dollars"), "20")
+	await send()
+	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
+	expect([...made.values()]).toMatchObject([
+		{ hard_limit: 10_000_000 },
+		{ hard_limit: 10_000_000 },
+		{ hard_limit: 20_000_000 },
+	])
+})
+
 it("lets a budget on stored data only alert, for the whole workspace", async () => {
 	serve([], () => ({ body: null }))
 	const page = await open()

@@ -51,7 +51,12 @@ import type {
 	Unattended,
 } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
-import type { CustomToolResultSource, RunnerReturnCustomToolResultResult } from "./SessionDoDef.ts"
+import type {
+	CustomToolResultSource,
+	RunnerReturnCustomToolResultResult,
+	RunnerSteerQueuedMessageInput,
+	RunnerSteerQueuedMessageResult,
+} from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import {
 	BudgetId,
@@ -262,6 +267,11 @@ export type ForkSessionResult =
 	| { readonly status: "conflict" }
 	| { readonly status: "past_last_event"; readonly latest_seq: number }
 
+/** What an accepted message waits for before its turn starts. */
+type MessageQueue =
+	| { readonly reason: "running_turn" }
+	| { readonly reason: "running_session_limit"; readonly position: number }
+
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
 	readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
@@ -327,6 +337,8 @@ export interface SessionRunnerService {
 				readonly event: SessionEventRow
 				readonly turn: number
 				readonly started: boolean
+				/** What the message waits for, null when for nothing; absent for a repeat of an earlier one. */
+				readonly queue?: MessageQueue | null
 		  }
 		| { readonly status: "not_found" }
 		| { readonly status: "terminated" }
@@ -338,6 +350,10 @@ export interface SessionRunnerService {
 				readonly queue_length?: number
 		  }
 	>
+	/** Hands a message waiting for a later turn to the running turn, when that turn is its sender's. */
+	readonly steerQueuedMessage: (
+		input: RunnerSteerQueuedMessageInput,
+	) => Effect.Effect<RunnerSteerQueuedMessageResult>
 	readonly sendSystemMessage: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
@@ -1579,6 +1595,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 		}),
 	)
 	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
+	const decodeStoredActor = Schema.decodeUnknownOption(
+		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
+	)
 
 	const readTurnMessages = (
 		stub: ReturnType<typeof sessions.forSession>,
@@ -1920,6 +1939,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 				opening: true,
+				...(input.ends === undefined ? {} : { ends: input.ends }),
 			})
 			const fork = input.inherited === undefined ? undefined : input.idempotency
 			if (input.idempotency !== undefined && fork === undefined) {
@@ -2132,6 +2152,97 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return { started: true, turn: started.turn }
 		})
 
+	/** The running turn, once its harness has the message; undefined when no turn can still read it. */
+	const steerRunningTurn = (
+		sessionId: SessionId,
+		{ state, details }: Pick<SessionSnapshot, "state" | "details">,
+		eventId: string,
+		text: string,
+	): Effect.Effect<number | undefined> => {
+		if (
+			turnExecutor === undefined ||
+			state.status !== "running" ||
+			isStoppedBySpend(state) ||
+			state.turn === 0 ||
+			details.archived ||
+			details.interrupted
+		) {
+			return Effect.undefined
+		}
+		const { turn } = state
+		const runtime = decodeSessionRuntimeJson(details.runtime_json)
+		return turnExecutor
+			.steerTurn(
+				conversationName(sessionId, runtime?.generation),
+				turnOperationId(turn),
+				`${turnOperationId(turn)}:steer:${eventId}`,
+				text,
+			)
+			.pipe(
+				Effect.retry({ times: 1 }),
+				Effect.catch((error) =>
+					Effect.as(Effect.logWarning("Message not steered; queued", error), "idle" as const),
+				),
+				Effect.map((steered) => (steered === "steered" ? turn : undefined)),
+			)
+	}
+
+	const steerQueuedMessage: SessionRunnerService["steerQueuedMessage"] = (input) =>
+		withSessionLock(
+			input.session_id,
+			Effect.gen(function* () {
+				const stub = sessions.forSession(input.session_id)
+				const snapshot = yield* stub.getSnapshot()
+				if (
+					snapshot === null ||
+					snapshot.meta.tenantId !== input.workspace_id ||
+					snapshot.details.deleted
+				) {
+					return { status: "not_waiting" as const }
+				}
+				const waiting = (yield* stub.listPendingInputs()).find(
+					({ inputId }) => inputId === input.input_id,
+				)
+				if (waiting === undefined) {
+					return { status: "not_waiting" as const }
+				}
+				if (yield* tenants.workspacePaused(input.workspace_id)) {
+					return { status: "workspace_paused" as const }
+				}
+				const { turn: ownTurn, images, text } = waiting.payload
+				const asked = decodeSessionExtendedContext(snapshot.details.system_context_json)
+				if (
+					images.length > 0 ||
+					[
+						asked.output_contracts,
+						asked.verify_steps,
+						asked.run_spend_limits,
+						asked.replay_calls,
+					].some((byTurn) => byTurn?.[String(ownTurn)] !== undefined)
+				) {
+					return { status: "needs_own_turn" as const }
+				}
+				if (snapshot.state.status !== "running") {
+					return { status: "no_turn" as const }
+				}
+				// Its own sender: v0.0.9 gave one waiting turn the messages of several.
+				const sent = (yield* stub.readTurnEvents(ownTurn, ["user.message"])).find(
+					({ eventId }) => eventId === input.input_id,
+				)
+				const actor = Option.getOrUndefined(decodeStoredActor(sent?.payloadJson))?.actor ?? null
+				if ((yield* stub.getTurnActor(snapshot.state.turn)) !== actor) {
+					return { status: "other_sender" as const }
+				}
+				const turn = yield* steerRunningTurn(input.session_id, snapshot, input.input_id, text)
+				const mark = turn === undefined ? null : yield* stub.steerPendingInput(input.input_id, turn)
+				if (turn === undefined || mark === null) {
+					return { status: "no_turn" as const }
+				}
+				yield* bus.publish(input.session_id, mark)
+				return { status: "ok" as const, turn }
+			}),
+		)
+
 	const submitUserMessage: SessionRunnerService["sendUserMessage"] = (input) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
@@ -2228,38 +2339,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.verify === undefined &&
 						input.run_spend_limit_micro_usd === undefined &&
 						input.replay === undefined &&
-						turnExecutor !== undefined &&
-						!willStartTurn &&
-						snapshot.state.status === "running" &&
-						!isStoppedBySpend(snapshot.state) &&
-						snapshot.state.turn > 0 &&
-						!snapshot.details.archived &&
-						!snapshot.details.interrupted &&
 						(input.images ?? []).length === 0 &&
 						(input.steers_own_turn_only !== true ||
 							(yield* stub.getTurnActor(snapshot.state.turn)) === (input.actor ?? null))
 					) {
-						const turn = snapshot.state.turn
-						const runtime = decodeSessionRuntimeJson(snapshot.details.runtime_json)
-						const steered = yield* turnExecutor
-							.steerTurn(
-								conversationName(input.session_id, runtime?.generation),
-								turnOperationId(turn),
-								`${turnOperationId(turn)}:steer:${eventId}`,
-								input.text,
-							)
-							.pipe(
-								Effect.retry({ times: 1 }),
-								Effect.catch((error) =>
-									Effect.as(
-										Effect.logWarning("Message not steered; queued", error),
-										"idle" as const,
-									),
-								),
-							)
-						if (steered === "steered") {
-							steeredTurn = turn
-						}
+						steeredTurn = yield* steerRunningTurn(input.session_id, snapshot, eventId, input.text)
 					}
 					const submitted = yield* stub.submitUserInput({
 						runId: yield* nextUuid(),
@@ -2394,8 +2478,23 @@ export const makeSessionRunner = Effect.gen(function* () {
 								result_json: JSON.stringify({ event, turn: submitted.turn, started: false }),
 							})
 						}
+						const queue: MessageQueue | null =
+							submitted.status === "steered"
+								? null
+								: admission === null
+									? { reason: "running_turn" }
+									: { reason: "running_session_limit", position: admission.position }
+						if (queue?.reason === "running_session_limit") {
+							yield* appendAndPublish(input.session_id, {
+								eventId: submittedSessionEventId(input.session_id, `status-queued:${eventId}`),
+								// The turn it waits for has no events yet; a dropped message must not leave it one.
+								turn: snapshot.state.turn,
+								type: "session.status_queued",
+								payload: { type: "session.status_queued", turn: submitted.turn, ...queue },
+							})
+						}
 						return {
-							result: { status: "ok" as const, event, turn: submitted.turn, started: false },
+							result: { status: "ok" as const, event, turn: submitted.turn, started: false, queue },
 							fork: null,
 							startsWaiting: submitted.status === "queued" && submitted.startsWaiting === true,
 						}
@@ -2434,7 +2533,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						})
 					}
 					return {
-						result: { status: "ok" as const, event, turn, started: true },
+						result: { status: "ok" as const, event, turn, started: true, queue: null },
 						fork: {
 							turn,
 							batch,
@@ -3266,7 +3365,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
 			})
 			const stateAfter = transition.state
-			// A report that is lost is made good by the Session's next request.
+			// A report that is lost is sent again with the request's debit.
 			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
@@ -3323,6 +3422,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		appendAndPublish,
 		sendInitialMessages,
 		sendUserMessage,
+		steerQueuedMessage,
 		sendSystemMessage,
 		sendUserInterrupt,
 		changeContext,
@@ -3634,6 +3734,8 @@ export const makeSessionRunnerRemote = (
 		sendInitialMessages: (input) =>
 			sessions.forSession(input.session_id).runnerSendInitialMessages(input),
 		sendUserMessage: (input) => sessions.forSession(input.session_id).runnerSendUserMessage(input),
+		steerQueuedMessage: (input) =>
+			sessions.forSession(input.session_id).runnerSteerQueuedMessage(input),
 		sendSystemMessage: (input) =>
 			sessions.forSession(input.session_id).runnerSendSystemMessage(input),
 		sendUserInterrupt: (input) =>
