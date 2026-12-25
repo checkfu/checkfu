@@ -631,6 +631,66 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("names the new session when its first run is refused, and only then", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const created: Array<string> = []
+				const refuse = async (
+					next: (request: Request) => Promise<Response>,
+					request: Request,
+				): Promise<Response> => {
+					const path = new URL(request.url).pathname
+					if (request.method === "POST" && path.endsWith("/runs")) {
+						created.push(path.split("/")[3] ?? "")
+						return Response.json(
+							{
+								type: "error",
+								error: {
+									type: "conflict_error",
+									message: "Workspace ws_1 is paused and is not starting new work.",
+									code: "workspace_paused",
+								},
+								request_id: "req_1",
+							},
+							{ status: 409 },
+						)
+					}
+					return next(request)
+				}
+				const fresh = yield* cli.run(["run", "hello"], { env, interceptFetch: refuse })
+				expect(fresh.exitCode).not.toBe(0)
+				expect(fresh.stderr).toContain("is paused and is not starting new work")
+				expect(fresh.stderr).toContain(`checkfu run --session ${created[0]}`)
+
+				const again = yield* cli.run(["run", "--session", created[0] ?? "", "hello"], {
+					env,
+					interceptFetch: refuse,
+				})
+				expect(again.stderr).toContain("is paused and is not starting new work")
+				expect(again.stderr).not.toContain("was created")
+
+				const unsure = yield* cli.run(["run", "hello"], {
+					env,
+					interceptFetch: async (next, request) =>
+						request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")
+							? Response.json(
+									{
+										type: "error",
+										error: { type: "internal_error", message: "Internal server error." },
+										request_id: "req_2",
+									},
+									{ status: 500 },
+								)
+							: next(request),
+				})
+				expect(unsure.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+				expect(unsure.stderr).not.toContain("was created for this run")
+			}),
+		),
+	)
+
 	it.live("aborts a stalled run request without submitting another prompt", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
