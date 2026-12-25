@@ -1,5 +1,5 @@
 # The audit log records each provider credential change once
 
-A repeated request that changes nothing adds no record to the audit log: a create sent again with the same `Idempotency-Key`, an update that names what is already stored, and a delete of a deleted credential. An update that sends a key is always recorded.
+A change of a provider credential has one record in the audit log, however often its request is sent. A request that was cut before its record was written writes it when you send the request again. An update that repeats what is stored, including the same key, adds no record and leaves `updated_at` as it is.
 
 Config changes: none.
