@@ -176,6 +176,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							workspace_id: workspaceId,
 							action: "provider_credential.created",
 							resource_id: id,
+							change: "created",
 							detail: { provider: payload.provider },
 						})
 						return credential
@@ -218,12 +219,17 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							workspaceId,
 						)
 						if (result.status === "updated") {
-							yield* appendWorkspaceAudit({
-								workspace_id: workspaceId,
-								action: "provider_credential.updated",
-								resource_id: params.credential_id,
-								detail: { key_replaced: payload.key !== undefined },
-							})
+							const { created_at, updated_at } = result.credential
+							if (updated_at !== created_at && Object.keys(payload).length > 0) {
+								const key_replaced = payload.key !== undefined
+								yield* appendWorkspaceAudit({
+									workspace_id: workspaceId,
+									action: "provider_credential.updated",
+									resource_id: params.credential_id,
+									change: `${updated_at}/${key_replaced ? "key" : "details"}`,
+									detail: { key_replaced },
+								})
+							}
 							return result.credential
 						}
 						if (result.status === "key_refused") {
@@ -245,6 +251,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							workspace_id: workspaceId,
 							action: "provider_credential.deleted",
 							resource_id: params.credential_id,
+							change: "deleted",
 						})
 						return { id: params.credential_id, type: "provider_credential_deleted" as const }
 					}),

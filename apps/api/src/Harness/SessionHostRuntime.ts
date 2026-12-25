@@ -56,8 +56,6 @@ export const makeSessionHostEnvProps = (providers: ProviderPolicy, idle?: Durati
 		}
 	})
 
-export const sessionHostWorkerEnvProps = makeSessionHostEnvProps("environment")
-
 export const sessionHostRoutes = (
 	credentials?: ProviderCredentialAdminCalls,
 	providers: ProviderPolicy = "environment",

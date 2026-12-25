@@ -37,7 +37,6 @@ export const makeArtifactStoreMemory = (options?: { readonly scope?: string }) =
 	let beforeDelete: Effect.Effect<void> = Effect.void
 	let afterStage: Effect.Effect<void> = Effect.void
 	let blobReads = 0
-	let blobChecks = 0
 
 	const online = Effect.suspend(() =>
 		failing ? Effect.fail(offline("store offline")) : Effect.void,
@@ -172,15 +171,9 @@ export const makeArtifactStoreMemory = (options?: { readonly scope?: string }) =
 							: bytes.slice(range.offset, range.offset + range.length)
 				}),
 			hasBlob: (artifactId, sha256) =>
-				read(() => {
-					blobChecks += 1
-					return objects.has(artifactBlobKey(scope, artifactId, sha256))
-				}),
+				read(() => objects.has(artifactBlobKey(scope, artifactId, sha256))),
 			blobSize: (artifactId, sha256) =>
-				read(() => {
-					blobChecks += 1
-					return objects.get(artifactBlobKey(scope, artifactId, sha256))?.byteLength ?? null
-				}),
+				read(() => objects.get(artifactBlobKey(scope, artifactId, sha256))?.byteLength ?? null),
 			blobStream: (artifactId, sha256, range) =>
 				read(() => {
 					blobReads += 1
@@ -218,7 +211,6 @@ export const makeArtifactStoreMemory = (options?: { readonly scope?: string }) =
 		},
 		putCount: (key: string) => puts.get(key) ?? 0,
 		blobReads: () => blobReads,
-		blobChecks: () => blobChecks,
 		setFailing: (value: boolean) => {
 			failing = value
 		},

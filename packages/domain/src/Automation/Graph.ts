@@ -1,4 +1,5 @@
 import {
+	ArtifactContentType,
 	ArtifactPath,
 	AutomationGraph,
 	AutomationResourceNode,
@@ -6,6 +7,7 @@ import {
 	ContentSha256,
 	DEFAULT_AUTOMATION_GRAPH,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
+	FileName,
 	MAX_AUTOMATION_CHOICES,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
@@ -1177,6 +1179,18 @@ export const expectedArtifactVersion = (value: number | string): number | undefi
 		: undefined
 }
 
+const TEXT_APPLICATION_TYPES: ReadonlySet<string> = new Set([
+	"application/json",
+	"application/xml",
+	"application/yaml",
+	"application/javascript",
+])
+
+export const isWorkflowTextType = (contentType: string): boolean => {
+	const mediaType = contentType.split(";", 1)[0]?.toLowerCase() ?? ""
+	return mediaType.startsWith("text/") || TEXT_APPLICATION_TYPES.has(mediaType)
+}
+
 const resourceProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	const problems: Array<string> = []
 	const validate = (value: string, valid: (value: string) => boolean, message: string) => {
@@ -1195,6 +1209,14 @@ const resourceProblems = (id: string, node: AutomationNode | ActionNode): Readon
 		if (hash !== undefined) {
 			validate(hash, Schema.is(ContentSha256), "use a SHA-256 content checksum.")
 		}
+	}
+	if (node.type === "file" && node.action === "write") {
+		validate(node.name, Schema.is(FileName), "use a file name without a folder.")
+		validate(
+			node.mime_type,
+			(type) => Schema.is(ArtifactContentType)(type) && isWorkflowTextType(type),
+			"use a text content type, such as text/markdown or application/json.",
+		)
 	}
 	if (node.type === "artifact") {
 		for (const path of node.action === "read" ? [node.path] : node.files.map(({ path }) => path)) {

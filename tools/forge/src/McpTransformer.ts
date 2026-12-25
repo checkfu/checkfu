@@ -118,6 +118,16 @@ const validateNoSecrets = (
 	}
 }
 
+/** The fields a caller may send: all but a secret or a field no value fits. */
+const openFields = (
+	properties: JsonRecord,
+	components: JsonRecord,
+): ReadonlyArray<readonly [string, Json]> =>
+	Object.entries(properties).filter(
+		([, field]) =>
+			!(isJsonRecord(field) && "not" in field) && !isSecret(field, components, new Set()),
+	)
+
 /** The JSON a schema accepts, written as a TypeScript type. A secret or a field no value fits is left out. */
 const typeText = (
 	schema: Json | undefined,
@@ -150,15 +160,10 @@ const typeText = (
 	const properties = schema["properties"]
 	if (isJsonRecord(properties)) {
 		const required = schema["required"]
-		const fields = Object.entries(properties)
-			.filter(
-				([, field]) =>
-					!(isJsonRecord(field) && "not" in field) && !isSecret(field, components, new Set()),
-			)
-			.map(
-				([name, field]) =>
-					`${name}${isJsonArray(required) && required.includes(name) ? "" : "?"}: ${text(field)}`,
-			)
+		const fields = openFields(properties, components).map(
+			([name, field]) =>
+				`${name}${isJsonArray(required) && required.includes(name) ? "" : "?"}: ${text(field)}`,
+		)
 		return `{ ${fields.join(", ")} }`
 	}
 	if (schema["type"] === "object") {
@@ -167,6 +172,25 @@ const typeText = (
 	}
 	const type = schema["type"]
 	return typeof type === "string" ? type : "unknown"
+}
+
+/** What each field at the top of a body means, one line for each field the API describes. */
+const fieldTexts = (body: Json | undefined, components: JsonRecord): string => {
+	const resolve = (schema: Json | undefined): JsonRecord => {
+		const ref = isJsonRecord(schema) ? schema["$ref"] : undefined
+		return typeof ref === "string"
+			? resolve(components[ref.slice(SCHEMA_REF_PREFIX.length)])
+			: isJsonRecord(schema)
+				? schema
+				: {}
+	}
+	return openFields(recordAt(resolve(body), "properties") ?? {}, components)
+		.flatMap(([name, field]) => {
+			const own = isJsonRecord(field) ? field["description"] : undefined
+			const description = own ?? resolve(field)["description"]
+			return typeof description === "string" ? [`${name}: ${description}`] : []
+		})
+		.join("\n")
 }
 
 interface Parameter {
@@ -369,6 +393,7 @@ const projectOperation = (
 	)
 
 	const { query, body } = properties
+	const bodyFields = fieldTexts(body, components)
 	return {
 		name: exposure.name,
 		title: method.summary,
@@ -378,6 +403,7 @@ const projectOperation = (
 		readOnly,
 		...(query === undefined ? {} : { query: typeText(query, components) }),
 		...(body === undefined ? {} : { body: typeText(body, components) }),
+		...(bodyFields === "" ? {} : { bodyFields }),
 		...(idempotencyHeader === undefined
 			? {}
 			: {

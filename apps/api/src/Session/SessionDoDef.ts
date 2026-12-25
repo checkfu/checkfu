@@ -105,6 +105,8 @@ interface RunnerSendInitialMessagesResult {
 	readonly turn: number
 	/** Set when the first turn did not start because the workspace runs its limit of sessions. */
 	readonly concurrency_limited?: { readonly limit: number }
+	/** Set when the session did not take the messages. */
+	readonly refused?: MessageRefusal
 }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserMessage`. */
@@ -142,6 +144,12 @@ type RunnerSendUserMessageResult =
 			readonly awaiting_action?: true
 			readonly queue_length?: number
 	  }
+
+/** Why a session does not take a message, other than the workspace's limit of running sessions. */
+export type MessageRefusal = Exclude<
+	RunnerSendUserMessageResult,
+	{ readonly status: "ok" | "concurrency_limited" }
+>
 
 /** Wire-safe input payload for `SessionDO.runnerSteerQueuedMessage`. */
 export interface RunnerSteerQueuedMessageInput {

@@ -133,6 +133,34 @@ describe("errors for a non-2xx response", () => {
 	})
 
 	it.each([
+		["ECONNRESET", " It may have been done: look before you repeat it."],
+		["ConnectionRefused", ""],
+		["ENOTFOUND", ""],
+	])("says after %s whether a write may have been done", async (code, warning) => {
+		const lost = async () => {
+			throw Object.assign(new Error("no"), { code })
+		}
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: lost,
+		})
+		const start = `The connection failed with ${code}`
+		const check = "Check the address and your network."
+		try {
+			await expect(client.agents.create({ name: "A", model: "gpt-4o-mini" })).rejects.toMatchObject(
+				{ message: `${start} (POST http://localhost:1337/v1/agents). ${check}${warning}` },
+			)
+			await expect(client.agents.list({ limit: 1 })).rejects.toMatchObject({
+				message: `${start} (GET http://localhost:1337/v1/agents). ${check}`,
+			})
+		} finally {
+			await client.close()
+		}
+	})
+
+	it.each([
 		["on the error, as Bun does", Object.assign(new Error("no"), { code: "ConnectionRefused" })],
 		[
 			"on its cause, as Node does",

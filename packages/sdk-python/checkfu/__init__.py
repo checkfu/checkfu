@@ -143,9 +143,12 @@ def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict
     expected = b"v1," + base64.b64encode(hmac.digest(key, signed, hashlib.sha256))
     if not any(hmac.compare_digest(expected, token.encode()) for token in signatures):
         raise WebhookVerificationError("Invalid signature")
-    event = json.loads(body)
+    try:
+        event = json.loads(body)
+    except ValueError as error:
+        raise WebhookVerificationError("Malformed webhook event") from error
     if not isinstance(event, dict) or event.get("type") != "event":
-        raise ValueError("Expected a webhook event")
+        raise WebhookVerificationError("Expected a webhook event")
     return event
 
 

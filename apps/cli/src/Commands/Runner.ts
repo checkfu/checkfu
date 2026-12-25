@@ -30,7 +30,7 @@ import {
 	operatorAllowlist,
 	sessionAllowlists,
 } from "../SelfHosted/SessionAllowlists.ts"
-import { EGRESS_ALIAS, scopedEgressNetwork } from "../SelfHosted/EgressNetwork.ts"
+import { EGRESS_ALIAS, EGRESS_PORT, scopedEgressNetwork } from "../SelfHosted/EgressNetwork.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { MAX_HOST_MOUNTS, resolveHostMounts } from "../SelfHosted/HostMounts.ts"
 import { serve } from "../SelfHosted/Serve.ts"
@@ -214,7 +214,9 @@ export const runnerCommand = Command.make(
 					allowedHosts: allowlists.of,
 					host: flags.proxyHost,
 					port: flags.proxyPort,
-					containerHost: ownNetwork === undefined ? EGRESS_ALIAS : flags.containerProxyHost,
+					...(ownNetwork === undefined
+						? { containerHost: EGRESS_ALIAS, containerPort: EGRESS_PORT }
+						: { containerHost: flags.containerProxyHost }),
 					requireSessionTokens: true,
 				}).pipe(Effect.mapError((error) => configError(error.message)))
 				const network: ContainerNetwork =
@@ -233,6 +235,11 @@ export const runnerCommand = Command.make(
 										join: (session) =>
 											Effect.mapError(
 												egress.join(session),
+												(error) => new MachineFailed({ message: error.message }),
+											),
+										rejoin: (session) =>
+											Effect.mapError(
+												egress.rejoin(session),
 												(error) => new MachineFailed({ message: error.message }),
 											),
 										leave: egress.leave,
@@ -266,6 +273,7 @@ export const runnerCommand = Command.make(
 					proxy: {
 						url: proxy.containerUrl,
 						urlForSession: proxy.sessionContainerUrl,
+						onSessionFound: proxy.restoreSessionToken,
 						onSessionRemoved: proxy.revokeSession,
 						onRemoveAll: proxy.clearSessionTokens,
 						noProxy: "localhost,127.0.0.1",
