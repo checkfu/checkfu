@@ -29,12 +29,56 @@ export const questionOf = (call: WaitingCall): AskUserInput | undefined =>
 		? Option.getOrUndefined(decodeQuestion(call.input))
 		: undefined
 
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const decodeInputRequests = Schema.decodeUnknownOption(
+	Schema.Struct({ input_requests: Schema.JsonObject }),
+)
+
+const requestKeysOf = (call: WaitingCall): ReadonlyArray<string> =>
+	Option.match(decodeInputRequests(call.input), {
+		onNone: () => [],
+		onSome: ({ input_requests }) => Object.keys(input_requests),
+	})
+
+const isInputResult = Schema.is(Schema.Struct({ action: Schema.String }))
+
+/** Whether the session reads a result for every request in this text; it declines a request without one. */
+const answersEveryRequest = (call: WaitingCall, text: string): boolean =>
+	Option.match(decodeJsonObject(text), {
+		onNone: () => false,
+		onSome: (answer) => {
+			const keys = requestKeysOf(call)
+			return (
+				(keys.length === 1 && isInputResult(answer)) ||
+				keys.every((key) => Object.hasOwn(answer, key) && isInputResult(answer[key]))
+			)
+		},
+	})
+
+/** The JSON results that answer an MCP server's request for input: to accept it, and to decline it. */
+export const inputResultsOf = (
+	call: WaitingCall,
+): { readonly accept: string; readonly decline: string } | undefined => {
+	if (call.awaits !== "result" || call.server === undefined) {
+		return undefined
+	}
+	const keys = requestKeysOf(call)
+	const resultOf = (result: Schema.JsonObject) =>
+		JSON.stringify(keys.length > 1 ? Object.fromEntries(keys.map((key) => [key, result])) : result)
+	return {
+		accept: resultOf({ action: "accept", content: {} }),
+		decline: resultOf({ action: "decline" }),
+	}
+}
+
 export const callLabel = (call: WaitingCall): string =>
 	call.awaits === "confirmation"
 		? `${call.server ?? "MCP server"}: ${call.name}`
-		: questionOf(call) === undefined
-			? `custom tool ${call.name}`
-			: "question"
+		: questionOf(call) !== undefined
+			? "question"
+			: call.server === undefined
+				? `custom tool ${call.name}`
+				: `${call.server} asks for input for ${call.name}`
 
 const refuse = (reason: string): TypedAnswer => ({ _tag: "refuse", reason })
 
@@ -125,6 +169,12 @@ export const readTypedAnswer = (
 	}
 	const question = questionOf(call)
 	if (question === undefined) {
+		const results = inputResultsOf(call)
+		if (results !== undefined && !answersEveryRequest(call, text)) {
+			return refuse(
+				`${call.server} asked for input, and this answer is not a JSON result for each request, so a request would be declined. Type /answer ${toolUseId} ${results.accept} with your values in content, or /answer ${toolUseId} ${results.decline}`,
+			)
+		}
 		return text === ""
 			? refuse("The answer needs text.")
 			: send({

@@ -337,6 +337,64 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
+	it("lists events around one of a later type and connects past it", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const sessionId = yield* createReadySession(cli)
+					const message = (seq: number) => ({
+						id: `evt_${seq}`,
+						seq,
+						type: "user.message",
+						created_at: "2026-11-22T00:00:00.000Z",
+						processed_at: "2026-11-22T00:00:00.000Z",
+						content: [{ type: "text", text: `message ${seq}` }],
+					})
+					const later = { id: "evt_2", seq: 2, type: "agent.future_update", detail: "kept" }
+					const { content: _, ...broken } = message(2)
+					const serve =
+						(second: { readonly id: string; readonly seq: number; readonly type: string }) =>
+						(next: (request: Request) => Promise<Response>, request: Request) => {
+							const { pathname } = new URL(request.url)
+							if (pathname.endsWith("/events/stream")) {
+								return Promise.resolve(
+									new Response(new ReadableStream<Uint8Array>(), {
+										headers: { "content-type": "text/event-stream; charset=utf-8" },
+									}),
+								)
+							}
+							return request.method === "GET" && pathname.endsWith("/events")
+								? Promise.resolve(
+										Response.json({ data: [message(3), second, message(1)], next_page: null }),
+									)
+								: next(request)
+						}
+					const list = ["sessions:events", "list", "--session-id", sessionId]
+
+					const listed = yield* cli.run(list, { interceptFetch: serve(later) })
+					expect(listed.exitCode).toBe(0)
+					expect(JSON.parse(listed.stdout)).toMatchObject({
+						data: [{ seq: 3 }, later, { seq: 1 }],
+						next_page: null,
+					})
+					expect(listed.stdout).not.toContain("unknown_event")
+
+					const connected = yield* cli.run(
+						["sessions", "connect", "--session-id", sessionId, "--after", "3"],
+						{ stdin: "", interceptFetch: serve(later) },
+					)
+					expect(connected.stderr).toContain(`Connected to ${sessionId}`)
+					expect(connected.exitCode).toBe(0)
+
+					const refused = yield* cli.run(list, { interceptFetch: serve(broken) })
+					expect(refused.exitCode).not.toBe(0)
+					expect(refused.stdout).toBe("")
+				}),
+			),
+		)
+	})
+
 	it("sends one event object or a whole body from stdin", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
