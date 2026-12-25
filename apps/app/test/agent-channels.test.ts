@@ -323,6 +323,8 @@ describe("adding a channel", () => {
 		expect(button(view.container, "Connect").disabled).toBe(false)
 	})
 
+	const catalogCredentials = "/v1/vaults/vlt_channel/catalog_credentials"
+
 	const mountTelegram = async (create: () => Promise<{ status?: number; body: unknown }>) => {
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
@@ -372,6 +374,46 @@ describe("adding a channel", () => {
 		const { sent, view } = await mountTelegram(create)
 		await view.findByText(/The channel may have been added/u, undefined, wait)
 		expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
+
+		// The same values repeat both writes. An edited secret, or a try after a refusal, is a new request.
+		const keys = async (count: number) => {
+			await submit(view.container.querySelector("form"))
+			await waitFor(() => expect(posts(sent, "/v1/inbound_channels")).toHaveLength(count), wait)
+			await waitFor(() => expect(button(view.container, "Connect").disabled).toBe(false), wait)
+			return [catalogCredentials, "/v1/inbound_channels"].map((path) =>
+				posts(sent, path).at(-1)?.headers.get("idempotency-key"),
+			)
+		}
+		const first = [catalogCredentials, "/v1/inbound_channels"].map((path) =>
+			posts(sent, path)[0]?.headers.get("idempotency-key"),
+		)
+		expect(first[1]).toMatch(/^\S{1,128}$/u)
+		expect(await keys(2)).toEqual(first)
+		await type(
+			view.getByLabelText<HTMLInputElement>("Telegram bot token"),
+			"123456:telegram-another-token",
+		)
+		const edited = await keys(3)
+		expect(edited[0]).not.toBe(first[0])
+		expect(edited[1]).not.toBe(first[1])
+	})
+
+	it("makes a new request after a refusal, whose stored token is gone", async () => {
+		const { sent, view } = await mountTelegram(() =>
+			Promise.resolve({
+				status: 400,
+				body: { error: { type: "invalid_request_error", message: "Not a bot." } },
+			}),
+		)
+		await view.findByText("Not a bot.", undefined, wait)
+		await submit(view.container.querySelector("form"))
+		await waitFor(() => expect(posts(sent, "/v1/inbound_channels")).toHaveLength(2), wait)
+		for (const path of [catalogCredentials, "/v1/inbound_channels"]) {
+			const [first, second] = posts(sent, path).map(({ headers }) => headers.get("idempotency-key"))
+			expect(first).toBeTruthy()
+			expect(second).toBeTruthy()
+			expect(second).not.toBe(first)
+		}
 	})
 
 	it("keeps the token of a channel that may exist when the page is left during the save", async () => {
@@ -389,6 +431,7 @@ describe("adding a channel", () => {
 	})
 
 	it("creates a Slack channel before its app and opens the channel's page", async () => {
+		let lost = true
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
 			if (path.startsWith("/v1/catalog_entries/")) {
@@ -398,6 +441,10 @@ describe("adding a channel", () => {
 				return { body: { data: [environment("env_newest", "Newest")], next_page: null } }
 			}
 			if (path === "/v1/inbound_channels") {
+				if (lost) {
+					lost = false
+					throw new TypeError("Failed to fetch")
+				}
 				return { status: 201, body: { ...created("slack"), registration: { status: "pending" } } }
 			}
 			return { body: { data: [], next_page: null } }
@@ -418,13 +465,18 @@ describe("adding a channel", () => {
 			wait,
 		)
 		await click(button(view.container, "Create Slack app"))
+		await view.findByText(/The channel may have been added/u, undefined, wait)
+		await click(button(view.container, "Create Slack app"))
 		await waitFor(
 			() => expect(view.location().url).toBe(`/agents/${agent}?view=channels&channel=${channelId}`),
 			wait,
 		)
-		expect(posts(sent, "/v1/inbound_channels").map(({ body }) => body)).toEqual([
-			{ type: "slack", agent_id: agent, environment_id: "env_newest" },
-		])
+		const creates = posts(sent, "/v1/inbound_channels")
+		const body = { type: "slack", agent_id: agent, environment_id: "env_newest" }
+		expect(creates.map((request) => request.body)).toEqual([body, body])
+		const [first, second] = creates.map(({ headers }) => headers.get("idempotency-key"))
+		expect(first).toBeTruthy()
+		expect(second).toBe(first)
 		expect(sent.filter(({ path }) => path.includes("/vaults"))).toEqual([])
 	})
 
