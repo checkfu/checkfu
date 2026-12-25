@@ -418,9 +418,21 @@ export const invokeGeneratedOperation = (
 				: response
 		).pipe(Effect.mapError((error) => formatClientError(error, client.baseUrl)))
 		if (result !== undefined) {
-			yield* renderOutput(result)
+			yield* renderOutput(
+				spec.apiGroup === "sessions" && spec.apiEndpoint === "listEvents" && isPage(result)
+					? { ...result, data: result.data.map(eventAsSent) }
+					: result,
+			)
 		}
 	})
+
+const isPage = Schema.is(Schema.Struct({ data: Schema.Array(Schema.Unknown) }))
+const isUnknownEvent = Schema.is(
+	Schema.Struct({ type: Schema.Literal("unknown_event"), raw: Schema.JsonObject }),
+)
+
+/** An event of a type this CLI does not know prints as the server sent it. */
+const eventAsSent = (event: unknown) => (isUnknownEvent(event) ? event.raw : event)
 
 type UntypedStreamMethod = (request: {
 	readonly params?: unknown
@@ -486,11 +498,7 @@ export const invokeGeneratedStream = (
 					},
 					Object.keys(parts.headers).length > 0 ? { headers: parts.headers } : undefined,
 				)
-				.pipe(
-					Stream.runForEach((event) =>
-						renderOutput(event.type === "unknown_event" ? event.raw : event, { streaming: true }),
-					),
-				)
+				.pipe(Stream.runForEach((event) => renderOutput(eventAsSent(event), { streaming: true })))
 			return
 		}
 

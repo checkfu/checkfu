@@ -5,7 +5,7 @@ import {
 	startsQueuedTurn,
 } from "@checkfu/sdk/SessionFold"
 import type { SessionFold, SessionFoldEvent } from "@checkfu/sdk/SessionFold"
-import type { WaitingCall } from "./SessionsConnectAnswer.ts"
+import type { ShownCall } from "./SessionsConnectAnswer.ts"
 
 interface TurnFailure {
 	readonly turn: number
@@ -52,6 +52,10 @@ export interface ConnectState {
 	readonly liveStateVersion: number
 	readonly lastProcessedSeq: number
 	readonly targetTurn: number
+	/** The turn each message sent here is answered in, by event ID. */
+	readonly messageTurns: ReadonlyMap<string, number>
+	/** Where waiting messages went while a send was in flight, for a receipt that comes after the event. Null when taken back. */
+	readonly movedMessages: ReadonlyMap<string, number | null>
 	readonly unsettledSubmittedTurns: ReadonlySet<number>
 	readonly unsettledQueuedTurns: ReadonlySet<number>
 	readonly firstSubmittedTurnFailure: TurnFailure | undefined
@@ -60,7 +64,7 @@ export interface ConnectState {
 	readonly latestTurnError: TurnErrorSnapshot | undefined
 	readonly calls: SessionFold
 	/** The waiting calls printed since the last typed line. */
-	readonly shownCalls: ReadonlyMap<string, WaitingCall>
+	readonly shownCalls: ReadonlyMap<string, ShownCall>
 	readonly ended: boolean
 }
 
@@ -71,6 +75,7 @@ export interface SendSnapshot {
 }
 
 export interface SubmittedMessageReceipt {
+	readonly id?: string
 	readonly turn: number
 	readonly queued: boolean | undefined
 }
@@ -115,6 +120,8 @@ export const createInitialConnectState = (init: {
 	liveStateVersion: 0,
 	lastProcessedSeq: init.lastProcessedSeq,
 	targetTurn: 0,
+	messageTurns: new Map<string, number>(),
+	movedMessages: new Map<string, number | null>(),
 	unsettledSubmittedTurns: new Set<number>(),
 	unsettledQueuedTurns: new Set<number>(),
 	firstSubmittedTurnFailure: undefined,
@@ -128,15 +135,11 @@ export const createInitialConnectState = (init: {
 
 export const markCallsShown = (
 	state: ConnectState,
-	calls: SessionFold,
-	toolUseIds: Iterable<string>,
+	printed: ReadonlyMap<string, ShownCall>,
 ): ConnectState => {
 	const shownCalls = new Map(state.shownCalls)
-	for (const id of toolUseIds) {
-		const call = calls.calls.get(id)
-		if (call !== undefined) {
-			shownCalls.set(id, call)
-		}
+	for (const [id, { call, whole }] of printed) {
+		shownCalls.set(id, { call, whole: whole || shownCalls.get(id)?.whole === true })
 	}
 	return { ...state, shownCalls }
 }
@@ -195,10 +198,11 @@ export const extractSubmittedMessageReceipt = (
 	if (typeof turn !== "number" || !Number.isInteger(turn) || turn < 1) {
 		return undefined
 	}
+	const id = "id" in first && typeof first.id === "string" ? { id: first.id } : {}
 	if (!("queued" in first)) {
-		return { turn, queued: undefined }
+		return { ...id, turn, queued: undefined }
 	}
-	return typeof first.queued === "boolean" ? { turn, queued: first.queued } : undefined
+	return typeof first.queued === "boolean" ? { ...id, turn, queued: first.queued } : undefined
 }
 
 export const hasInterruptReceipt = (data: ReadonlyArray<unknown>): boolean => {
@@ -225,9 +229,49 @@ export const cancelMessageSend = (state: ConnectState): ConnectState =>
 		? {
 				...state,
 				sendInFlight: false,
+				movedMessages: new Map(),
 				pendingTurnErrors: pruneSettledErrors(state.pendingTurnErrors, settledTurnOf(state)),
 			}
 		: state
+
+/** Waits for a message sent here where it went: in the turn it was handed to, or nowhere when it was taken back. */
+const moveMessage = (state: ConnectState, id: string, to: number | null): ConnectState => {
+	const from = state.messageTurns.get(id)
+	if (from === undefined) {
+		return state.sendInFlight
+			? { ...state, movedMessages: new Map(state.movedMessages).set(id, to) }
+			: state
+	}
+	const messageTurns = new Map(state.messageTurns)
+	const unsettledSubmittedTurns = new Set(state.unsettledSubmittedTurns)
+	const unsettledQueuedTurns = new Set(state.unsettledQueuedTurns)
+	messageTurns.delete(id)
+	if (!Array.from(messageTurns.values()).includes(from)) {
+		unsettledSubmittedTurns.delete(from)
+		unsettledQueuedTurns.delete(from)
+	}
+	if (to !== null) {
+		messageTurns.set(id, to)
+		if (to > settledTurnOf(state)) {
+			unsettledSubmittedTurns.add(to)
+		}
+	}
+	return {
+		...state,
+		messageTurns,
+		unsettledSubmittedTurns,
+		unsettledQueuedTurns,
+		targetTurn: Math.max(0, ...messageTurns.values()),
+		firstSubmittedTurnFailure:
+			to === null
+				? recordFirstFailure(
+						state.firstSubmittedTurnFailure,
+						from,
+						"its message was taken back before it ran.",
+					)
+				: state.firstSubmittedTurnFailure,
+	}
+}
 
 export const applyMessageReceipt = (
 	state: ConnectState,
@@ -291,9 +335,14 @@ export const applyMessageReceipt = (
 		nextQueued.delete(turn)
 		unsettledQueuedTurns = nextQueued
 	}
-	return {
+	const received: ConnectState = {
 		...state,
 		targetTurn: Math.max(state.targetTurn, turn),
+		messageTurns:
+			receipt.id === undefined
+				? state.messageTurns
+				: new Map(state.messageTurns).set(receipt.id, turn),
+		movedMessages: new Map(),
 		unsettledSubmittedTurns,
 		unsettledQueuedTurns,
 		firstSubmittedTurnFailure,
@@ -303,6 +352,10 @@ export const applyMessageReceipt = (
 		liveTurn: nextLiveTurn,
 		liveStateVersion: nextLiveStateVersion,
 	}
+	const moved = receipt.id === undefined ? undefined : state.movedMessages.get(receipt.id)
+	return receipt.id === undefined || moved === undefined
+		? received
+		: moveMessage(received, receipt.id, moved)
 }
 
 export const applySessionEvent = (
@@ -440,6 +493,22 @@ export const applySessionEvent = (
 					!startsQueuedTurn(stopReason))
 			return { state: next, duplicate: false, shouldWakeWaiter }
 		}
+		case "user.message_steered":
+		case "user.message_cancelled": {
+			if (!seen.trackPipedTurns) {
+				return { state: seen, duplicate: false, shouldWakeWaiter: false }
+			}
+			const next =
+				event.type === "user.message_steered"
+					? moveMessage(seen, event.steered_event_id, event.turn)
+					: moveMessage(seen, event.cancelled_event_id, null)
+			return {
+				state: next,
+				duplicate: false,
+				shouldWakeWaiter:
+					next.targetTurn !== seen.targetTurn && settledTurnOf(next) >= next.targetTurn,
+			}
+		}
 		case "session.status_terminated":
 		case "session.archived": {
 			const baseState = seen
@@ -502,6 +571,12 @@ export const shouldInterruptOnCtrlC = (
 ): boolean =>
 	(state.liveStatus === "running" || pausedTurnOf(state) === state.liveTurn) &&
 	interruptedLiveTurn !== state.liveTurn
+
+/** Whether an interrupt sent now has a turn to stop, as far as this connection has seen. */
+export const hasTurnToInterrupt = (state: ConnectState): boolean =>
+	shouldInterruptOnCtrlC(state, undefined) ||
+	state.sendInFlight ||
+	state.unsettledSubmittedTurns.size > 0
 
 export const evaluatePipedSettlement = (state: ConnectState): PipedSettlementAction => {
 	if (state.ended) {

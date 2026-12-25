@@ -78,6 +78,24 @@ export interface RunModelSpend {
 	readonly unpriced_requests: number
 }
 
+/**
+ * Everything a Session or a child run has spent so far for a run. The totals only grow, so a report
+ * sent twice or late does no harm.
+ */
+export interface RunBudgetReport extends RunModelSpend {
+	readonly payer_id: string
+	readonly turn?: number
+}
+
+/** Whether a run may send another model request: `open` when it has no budget. */
+export type RunBudgetStanding = "open" | "within" | "budget_unavailable" | "budget_reached"
+
+export interface RunBudgetAnswer {
+	readonly standing: RunBudgetStanding
+	/** The nearest run above this one that has a budget, and what this run now reports to it. */
+	readonly above?: { readonly run_id: string; readonly report: RunBudgetReport }
+}
+
 const MAX_USAGE_FLUSH_BATCH = 50
 
 export const deterministicScheduleSlotId = (automationId: string, scheduledForMs: number): string =>
@@ -607,6 +625,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			}
 		})
 
+	/** The run that took a slot, unless that run never started. */
+	const runOfSlot = (slotId: string): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT run_id FROM admission_runs WHERE slot_id = ? AND status != 'unstarted' ORDER BY admitted_at ASC LIMIT 1",
+			slotId,
+		)
+		return row === undefined ? null : rowString(row, "run_id")
+	}
+
 	/**
 	 * Gives a run's slot back. False when an earlier call already did. An `unstarted` run is started
 	 * by the next start of its slot.
@@ -686,6 +714,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		getPollingCursor,
 		setPollingCursor,
 		admitRun,
+		runOfSlot,
 		releaseRun,
 		pauseAfterRun,
 		activeRunCount,
@@ -1184,6 +1213,64 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			: { spent_micro_usd: rowNumber(row, "spent"), unpriced_requests: rowNumber(row, "unpriced") }
 	}
 
+	// A last agent step ends its run when its Session starts, so the budget still holds that first turn.
+	// A turn someone starts after the run has ended is not the run's.
+	const reportBudgetSpend = (report?: RunBudgetReport): RunBudgetAnswer =>
+		sql.transaction(() => {
+			const run = sqlOne(
+				sql,
+				"SELECT run_id, json_extract(NULLIF(graph_json, ''), '$.run_budget_micro_usd') AS budget, json_extract(NULLIF(trigger_json, ''), '$.parent_budget_run_id') AS above FROM run_meta WHERE id = 1 AND (finished_at IS NULL OR ?)",
+				report?.turn === 1 ? 1 : 0,
+			)
+			if (run === undefined) {
+				return { standing: "open" }
+			}
+			const budget = rowNullableNumber(run, "budget")
+			const above = rowNullableString(run, "above")
+			if (budget === null && above === null) {
+				return { standing: "open" }
+			}
+			if (report !== undefined) {
+				sql.exec(
+					"INSERT INTO run_budget_spend (payer_id, spent_micro_usd, unpriced_requests) VALUES (?, ?, ?) ON CONFLICT (payer_id) DO UPDATE SET spent_micro_usd = MAX(spent_micro_usd, excluded.spent_micro_usd), unpriced_requests = MAX(unpriced_requests, excluded.unpriced_requests)",
+					report.payer_id,
+					report.spent_micro_usd,
+					report.unpriced_requests,
+				)
+			}
+			const steps = getModelSpend()
+			const reported = sqlOne(
+				sql,
+				"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM run_budget_spend",
+			)
+			const spent = steps.spent_micro_usd + (reported ? rowNumber(reported, "spent") : 0)
+			const unpriced = steps.unpriced_requests + (reported ? rowNumber(reported, "unpriced") : 0)
+			const standing =
+				budget === null
+					? "open"
+					: spent >= budget
+						? "budget_reached"
+						: unpriced > 0
+							? "budget_unavailable"
+							: "within"
+			return {
+				standing,
+				...(above === null
+					? {}
+					: {
+							above: {
+								run_id: above,
+								report: {
+									payer_id: rowString(run, "run_id"),
+									spent_micro_usd: spent,
+									unpriced_requests: unpriced,
+									...(report?.turn === undefined ? {} : { turn: report.turn }),
+								},
+							},
+						}),
+			}
+		})
+
 	// A request is kept once, so one taken up again after a crash is neither counted nor sent twice.
 	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RunModelSpend =>
 		sql.transaction(() => {
@@ -1355,6 +1442,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			sql.exec("DELETE FROM run_batch_items")
 			sql.exec("DELETE FROM run_dispatch_claims")
 			sql.exec("DELETE FROM run_model_requests")
+			sql.exec("DELETE FROM run_budget_spend")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM run_meta")
 			return sqlAll(sql, "SELECT branch_id FROM run_branches").map((row) =>
@@ -1385,6 +1473,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		claimDispatch,
 		isDispatchClaimed,
 		getModelSpend,
+		reportBudgetSpend,
 		recordModelRequest,
 		nextUsageAttemptAt,
 		flushUsageOutbox,

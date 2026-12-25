@@ -6,6 +6,7 @@ import {
 	formatSafeJsonParseError,
 	toObjectMap,
 } from "./CustomProviderJson.ts"
+import { isWorkspaceModelName } from "./ModelFamilies.ts"
 import { isValidModelId } from "./ModelResolution.ts"
 import { isBuiltinProviderId, markCatalogOnlyProviderSpec } from "./Providers.ts"
 import {
@@ -182,6 +183,11 @@ export const parseModelOverrides = (
 	}
 	const entries: Array<readonly [string, ProviderModelDefaults]> = []
 	for (const [modelId, rawModelConfig] of modelsMap.entries()) {
+		if (isWorkspaceModelName(modelId)) {
+			throw new CustomProviderConfigError(
+				`Custom provider "${providerId}" models["${modelId}"] has the name of a workspace's model. Give it another ID.`,
+			)
+		}
 		if (!isValidModelId(modelId) || providerId.length + 1 + modelId.length > MAX_MODEL_ID_LENGTH) {
 			throw new CustomProviderConfigError(
 				`Invalid model ID in custom provider "${providerId}" models: must be 1..${MAX_MODEL_ID_LENGTH} characters (including "${providerId}/" prefix) without whitespace or control characters.`,
@@ -324,7 +330,7 @@ export const parseCustomProviderCatalog = (
 				`Invalid provider id in ${CUSTOM_PROVIDER_CATALOG_ENV}[${i}].`,
 			)
 		}
-		if (isBuiltinProviderId(rawId) || seenIds.has(rawId)) {
+		if (isBuiltinProviderId(rawId) || isWorkspaceModelName(rawId) || seenIds.has(rawId)) {
 			throw new CustomProviderConfigError(
 				`Invalid or duplicate provider id "${rawId}" in ${CUSTOM_PROVIDER_CATALOG_ENV}.`,
 			)

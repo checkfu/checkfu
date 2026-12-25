@@ -1,7 +1,7 @@
 import { Checkfu, runWithLocalTools, defineTool } from "@checkfu/sdk"
+import type { ListSessionEventsResponse } from "@checkfu/sdk"
 import { TEST_API_KEY } from "./WorkerdStack.ts"
 import type {
-	ListSessionEventsResponse,
 	ListSessionsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
@@ -13,7 +13,7 @@ import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 interface ToolResultDriver {
 	readonly create: () => Promise<{ readonly id: string }>
 	readonly send: (session: string, prompt: string) => Promise<void>
-	readonly sessionEvents: (session: string) => Promise<typeof ListSessionEventsResponse.Encoded>
+	readonly sessionEvents: (session: string) => Promise<ListSessionEventsResponse>
 	readonly waitingSessions: () => Promise<typeof ListSessionsResponse.Encoded>
 	readonly sendEvents: (
 		session: string,

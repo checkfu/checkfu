@@ -209,6 +209,47 @@ describe("Session resources", () => {
 		}
 	})
 
+	it("stores the token a keyed create could not store when the create is repeated, for its repository only", async () => {
+		const { layer, closeAll, repositoryTokens, unreachable } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const base = yield* createAgentAndEnvironment(apiFetch)
+					const create = (repository: string, token: string) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: AUTH_HEADERS,
+							body: {
+								...base,
+								key: "repo-thread",
+								resources: [
+									{
+										type: "github_repository",
+										url: `https://github.com/acme/${repository}`,
+										authorization_token: token,
+									},
+								],
+							},
+						})
+					unreachable.add("*")
+					expect((yield* create("api", TOKEN)).status).toBe(503)
+					unreachable.delete("*")
+					expect((yield* create("web", "ghp_of_another_repository")).status).toBe(201)
+					expect(repositoryTokens.size).toBe(0)
+					expect((yield* create("api", TOKEN)).status).toBe(201)
+					expect((yield* create("api", "ghp_sent_later")).status).toBe(201)
+					expect([...repositoryTokens.values()]).toEqual([TOKEN])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("gives a retried create the same resources, and stores its token only where none is stored", async () => {
 		const { layer, closeAll, repositoryTokens, unreachable, tokenDeliveries } =
 			makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
@@ -410,6 +451,46 @@ describe("Session resources", () => {
 					).toBe(
 						"Expected mount paths that are neither equal nor inside one another: resources[0], the repository https://github.com/acme/api at /workspace/code, and resources[1], the repository https://github.com/acme/web at /workspace/code/web. Set a different mount_path on one of them.",
 					)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("tells the model which folders of the runner's machine it has", async () => {
+		const systems: Array<string> = []
+		const { layer, closeAll, preparations } = makePiDurableTestLayer(async (model, context) => {
+			systems.push(extractSystemText(context))
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* json<SessionBody>(
+						yield* request(
+							apiFetch,
+							"POST",
+							"/v1/sessions",
+							yield* createAgentAndEnvironment(apiFetch),
+						),
+					)
+					preparations.push({
+						ok: true,
+						environment_config: null,
+						machine_credentials: [],
+						host_folders: [
+							{ name: "docs", access: "read_only" },
+							{ name: "out", access: "read_write" },
+						],
+					})
+					yield* sendAndSettle(apiFetch, session.id, ["first"], 1)
+					expect(systems[0]).toContain(
+						"- /mnt/host/docs (read-only)\n- /mnt/host/out (read and write)",
+					)
+					yield* sendAndSettle(apiFetch, session.id, ["second"], 2)
+					expect(systems[1]).not.toContain("/mnt/host")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

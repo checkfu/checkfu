@@ -26,6 +26,7 @@ import {
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
 import { promptCacheExtension } from "./PromptCache.ts"
+import { runningTurnExtension } from "./RunningTurn.ts"
 import { outputSchemaExtension } from "./PiOutputSchema.ts"
 import { runValidationExtension } from "./RunValidation.ts"
 import { logWarning } from "../Log.ts"
@@ -71,6 +72,7 @@ export const createCheckfuRegistry = () => {
 	)
 	registry.install(rejectionProvenanceExtension)
 	registry.install(promptCacheExtension())
+	registry.install(runningTurnExtension)
 	registry.install(boundedCompactionExtension(shortCircuit))
 
 	registry.install(

@@ -249,6 +249,22 @@ describe("Lean Worker bundle import guard", () => {
 		])
 	})
 
+	it.each([
+		"ApiWorkerRuntime.ts",
+		"Tenant/TenantClient.ts",
+		"Repo/RepoClient.ts",
+		"Workspace/SessionWorkspace.do.ts",
+	])("lets %s call the tenant and repo objects without their code", (entry) => {
+		const { visitedFiles } = collectStaticValueGraph(entry)
+		expect(visitedFiles).not.toContain("Tenant/Tenant.do.ts")
+		expect(visitedFiles).not.toContain("Repo/RepoLineage.do.ts")
+	})
+
+	it("keeps TenantStore off the public API's schemas", () => {
+		const { packages } = collectStaticValueGraph("Tenant/TenantStore.ts")
+		expect(packages).not.toContain("@checkfu/sdk/Schemas")
+	})
+
 	it("keeps RepoWorker and RepoLineageDO statically isolated from ArtifactStore, ArtifactFiles, and heavy SDK/effect modules", () => {
 		const forbiddenFiles = ["Artifacts/ArtifactStore.ts", "Artifacts/ArtifactFiles.ts"]
 		const forbiddenPackages = [

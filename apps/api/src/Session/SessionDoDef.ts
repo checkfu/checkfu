@@ -1,4 +1,5 @@
 import type { CachedTokens } from "./SessionRuntimeStore.ts"
+import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import type { PassageRequest, HistoryPassage } from "./SessionHistory.ts"
 import type { HistoryScope } from "./SharedHistory.ts"
 import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
@@ -7,6 +8,7 @@ import type {
 	HarnessTurnTiming,
 	MessageImage,
 	SessionId,
+	SessionRuntime,
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
@@ -26,11 +28,13 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
+import type { SessionMountChange } from "./SessionMountChange.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
+	SessionEnds,
 	SessionAction,
 	SessionCoreState,
 	SessionTransitionResult,
@@ -48,7 +52,12 @@ import type {
 	SubagentSessionRow,
 	SessionPendingInputPayload,
 	ScheduleUserMessageResult,
+	AgentVersionMove,
+	AgentVersionMoveResult,
+	SessionContextChange,
+	SessionSettingsPatch,
 	PendingInputCancellation,
+	RuntimeSelection,
 	ScheduledInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
@@ -59,6 +68,7 @@ import type {
 	SessionForkExportOptions,
 	SessionForkSnapshot,
 	SessionMeta,
+	SettledModelRequest,
 	SessionSlot,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
@@ -82,8 +92,10 @@ interface RunnerSendInitialMessagesInput {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly actor?: string
+		readonly event_id?: string
 		readonly traceparent?: string
 	}>
+	readonly output?: TurnOutputContract
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendInitialMessages`. */
@@ -106,7 +118,7 @@ interface RunnerSendUserMessageInput {
 	readonly traceparent?: string
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
-	readonly admission?: "reject" | "queue"
+	readonly admission?: "reject" | "queue" | "workspace_default"
 	readonly output?: TurnOutputContract
 	readonly verify?: RunVerifyStep
 	readonly replay?: ReadonlyArray<TurnReplayCall>
@@ -129,6 +141,22 @@ type RunnerSendUserMessageResult =
 			readonly awaiting_action?: true
 			readonly queue_length?: number
 	  }
+
+/** Wire-safe input payload for `SessionDO.runnerSteerQueuedMessage`. */
+export interface RunnerSteerQueuedMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly input_id: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSteerQueuedMessage`. Only `ok` moves the message. */
+export type RunnerSteerQueuedMessageResult =
+	| { readonly status: "ok"; readonly turn: number }
+	| { readonly status: "not_waiting" }
+	| { readonly status: "workspace_paused" }
+	| { readonly status: "needs_own_turn" }
+	| { readonly status: "other_sender" }
+	| { readonly status: "no_turn" }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
 interface RunnerSendSystemMessageInput {
@@ -158,7 +186,6 @@ interface RunnerSendUserInterruptInput {
 type RunnerSendUserInterruptResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow }
 	| { readonly status: "not_found" }
-	| { readonly status: "not_running" }
 	| { readonly status: "terminated" }
 
 /** Wire-safe input payload for `SessionDO.runnerAnswerToolConfirmation`. */
@@ -268,6 +295,13 @@ interface ScheduleUserMessageInput {
 	readonly traceparent?: string
 }
 
+/** Word that a process the agent left running ended, and the turn that started the process. */
+interface ProcessWakeInput {
+	readonly input_id: string
+	readonly turn: number
+	readonly text: string
+}
+
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
 	readonly init: (
@@ -276,11 +310,14 @@ export type SessionObjectShape = {
 			readonly pendingFork?: boolean
 			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
 			readonly opening?: boolean
+			/** Writes, with a new session, the jobs that archive it and delete it. */
+			readonly ends?: SessionEnds
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
+	readonly getSettledSpend: () => Effect.Effect<number>
 	readonly slot: () => Effect.Effect<SessionSlot>
 	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	/** Writes how a segment of the running turn is over, in one transaction, and publishes its events. Repeating the call answers the same. */
@@ -292,12 +329,25 @@ export type SessionObjectShape = {
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	/** Removes a message still waiting behind the running turn or scheduled for later. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
+	/** Moves the session to another version of its agent, once no turn runs or waits for an answer, and publishes the event. */
+	readonly moveAgentVersion: (move: AgentVersionMove) => Effect.Effect<AgentVersionMoveResult>
+	/** The agent version in force at an event of the session's log. */
+	readonly agentVersionAt: (seq: number) => Effect.Effect<number>
+	/** Moves a waiting message to the running turn that was handed it; null when either is over. */
+	readonly steerPendingInput: (
+		inputId: string,
+		turn: number,
+	) => Effect.Effect<SessionEventRow | null>
 	/** Messages held for later, soonest first. */
 	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
 	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */
 	readonly scheduleUserMessage: (
 		input: ScheduleUserMessageInput,
 	) => Effect.Effect<ScheduleUserMessageResult>
+	/** Starts a turn with word that a process ended, unless none may start; false while it cannot be taken. */
+	readonly wakeForProcess: (input: ProcessWakeInput) => Effect.Effect<boolean>
+	/** Who takes the turn's result when it ends: the run of an automation, or the agent that started a subagent. */
+	readonly resultTakenBy: (turn: number) => Effect.Effect<ResultTaker | null>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	/** Records a session a subagent tool of this session started. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>
@@ -389,6 +439,16 @@ export type SessionObjectShape = {
 	readonly patchDetails: (
 		patch: Partial<SessionDetailsRecord>,
 	) => Effect.Effect<SessionDetailsRecord>
+	/** Stores settings a request changed, with those of the extended context merged into it as it is now. */
+	readonly patchSettings: (
+		patch: SessionSettingsPatch,
+		context: SessionContextChange,
+	) => Effect.Effect<void>
+	readonly selectRuntime: (
+		next: Pick<SessionRuntime, "harness" | "model">,
+	) => Effect.Effect<RuntimeSelection>
+	/** Changes one mount and leaves the others as they are. Null once stored, or why it is refused. */
+	readonly changeMount: (change: SessionMountChange) => Effect.Effect<string | null>
 	readonly putToolConfirmation: (input: {
 		readonly id: string
 		readonly turn: number
@@ -462,7 +522,7 @@ export type SessionObjectShape = {
 		readonly priced: boolean
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
-	}) => Effect.Effect<SessionModelRequestRecord | null>
+	}) => Effect.Effect<SettledModelRequest | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {
 		readonly order?: "asc" | "desc"
@@ -516,13 +576,19 @@ export type SessionObjectShape = {
 	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
-	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>
+	/** The opened session, or why none opens. */
+	readonly runnerOpenSession: (
+		input: OpenSessionInput,
+	) => Effect.Effect<SessionSnapshot | { readonly refused: string }>
 	readonly runnerSendInitialMessages: (
 		input: RunnerSendInitialMessagesInput,
 	) => Effect.Effect<RunnerSendInitialMessagesResult>
 	readonly runnerSendUserMessage: (
 		input: RunnerSendUserMessageInput,
 	) => Effect.Effect<RunnerSendUserMessageResult>
+	readonly runnerSteerQueuedMessage: (
+		input: RunnerSteerQueuedMessageInput,
+	) => Effect.Effect<RunnerSteerQueuedMessageResult>
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>

@@ -1,5 +1,6 @@
 import { sha256Hex } from "../Sha256Hex.ts"
 import { MetricWriter } from "../MetricWriter.ts"
+import { LAST_WAKE, MAX_PROCESS_WAKES, isProcessWake } from "./ProcessWakeLimit.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
@@ -25,7 +26,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
-import { EvalSettlement } from "../Evals/EvalSettlement.ts"
+import { EvalSettlement, isLastEvalTry } from "../Evals/EvalSettlement.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
@@ -43,7 +44,7 @@ import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
-import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeAlarmJobs, saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
@@ -58,7 +59,9 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { PreloadedWebhookFirstPage, WebhookFirstPageUsed } from "../Webhooks/WebhookEventsLive.ts"
+import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
+import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -75,7 +78,7 @@ import type {
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
-import { decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
+import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
@@ -86,6 +89,8 @@ import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
 	decodeIdleWebhook,
+	decodeOutputsWebhook,
+	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -103,7 +108,6 @@ import type {
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
-	StoredIdleWebhook,
 } from "./SessionStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
 
@@ -126,6 +130,7 @@ const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
+const ARCHIVE_JOB_KIND = "session_archive"
 const TOOL_URL_JOB_KIND = "session_tool_url"
 const toolUrlJobId = (id: string) => `session:tool-url:${id}`
 const SCHEDULED_INPUT_JOB_KIND = "session_scheduled_input"
@@ -1017,6 +1022,39 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
+	const holdUserMessage = async (
+		input: Parameters<SessionObjectShape["scheduleUserMessage"]>[0],
+		nowMs: number,
+		processWakes?: number,
+	) => {
+		const result = store().scheduleUserMessage({
+			inputId: input.input_id,
+			text: input.text,
+			images: input.images,
+			eventPayload: {
+				type: "user.message",
+				content: input.blocks,
+				...(input.images.length === 0 ? {} : { images: input.images }),
+				...(input.actor === undefined ? {} : { actor: input.actor }),
+				...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
+				...(processWakes === undefined ? {} : { process_wakes: processWakes }),
+			},
+			scheduledFor: input.scheduled_for_ms,
+			maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
+			atMs: nowMs,
+		})
+		if (result.status === "scheduled") {
+			await alarms().schedule({
+				jobId: scheduledInputJobId(input.input_id),
+				kind: SCHEDULED_INPUT_JOB_KIND,
+				dueAt: input.scheduled_for_ms,
+				payload: { input_id: input.input_id },
+				policy: "retry",
+			})
+		}
+		return result
+	}
+
 	const syncRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
 		if (state.status === "running") {
 			return
@@ -1054,6 +1092,8 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	// A stream drops a live row that is not above its cursor, so rows must be published in commit order:
+	// call this after the commit with nothing awaited in between except storage.
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -1173,9 +1213,6 @@ export const makeSessionObjectController = (
 				Layer.succeed(TenantClient, tenants),
 				Layer.succeed(FileStore, options.fileStore),
 				digestLayer,
-				...(options.webhookEvents === undefined
-					? []
-					: [Layer.succeed(WebhookEvents, options.webhookEvents)]),
 			]),
 		)
 		return Layer.buildWithScope(saverLayer, instanceScope).pipe(
@@ -1330,29 +1367,66 @@ export const makeSessionObjectController = (
 			})
 		})
 
-	const publishIdleWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
+	// A turn's idle and outputs webhooks are sent moments apart. The second uses the first's read of the
+	// workspace's webhooks, so a turn reads them once. A send from the outbox alarm reads them itself.
+	let turnWebhooks: {
+		readonly turn: number
+		readonly page: Promise<PreloadedWebhookFirstPageValue | undefined>
+	} | null = null
+
+	const publishIdleWebhook = async (
+		event: ReturnType<typeof decodeIdleWebhook>,
+		used?: (page: PreloadedWebhookFirstPageValue) => void,
+	) => {
 		if (options.webhookEvents !== undefined) {
 			await runEffect(
 				options.webhookEvents
 					.publish(
 						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
 					)
-					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
+					.pipe(
+						Effect.provideService(WebhookFirstPageUsed, used),
+						Effect.timeout(IDLE_WEBHOOK_TIMEOUT),
+						Effect.orDie,
+					),
 			)
 		}
 	}
 
-	/** Sends a stored webhook without holding the turn. If this fails, the outbox alarm sends the same event id. */
-	const sendIdleWebhook = (webhook: StoredIdleWebhook) => {
-		const sending = publishIdleWebhook(webhook)
-			.then(() => store().deleteOutboxRow(webhook.outboxSeq))
-			.catch(() => undefined)
+	const publishOutputsWebhook = async (
+		event: ReturnType<typeof decodeOutputsWebhook>,
+		page?: PreloadedWebhookFirstPageValue,
+	) => {
+		if (options.webhookEvents !== undefined) {
+			await runEffect(
+				options.webhookEvents
+					.publish({
+						event_id: `evt_session_outputs_${event.sessionId}_${event.turn}`,
+						event_type: "session.outputs_recorded",
+						resource_type: "session",
+						resource_id: event.sessionId,
+						occurred_at: event.occurred_at,
+						workspace_id: WorkspaceId.make(event.workspaceId),
+					})
+					.pipe(
+						Effect.provideService(PreloadedWebhookFirstPage, page),
+						Effect.timeout(IDLE_WEBHOOK_TIMEOUT),
+						Effect.orDie,
+					),
+			)
+		}
+	}
+
+	/** Sends a stored webhook without holding its caller. If this fails, the outbox alarm sends the same event id. */
+	const sendStoredWebhook = (publishing: Promise<void>, outboxSeq: number) => {
+		const sending = publishing.then(() => store().deleteOutboxRow(outboxSeq)).catch(() => undefined)
 		options.waitUntil?.(sending)
 	}
 
 	const deliverOutboxItem = async (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
+		nowMs: number,
 	): Promise<void> => {
 		if (item.kind === "newer_release") {
 			throw new Error(
@@ -1361,6 +1435,10 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "idle_webhook") {
 			await publishIdleWebhook(decodeIdleWebhook(item.payloadJson))
+			return
+		}
+		if (item.kind === "outputs_webhook") {
+			await publishOutputsWebhook(decodeOutputsWebhook(item.payloadJson))
 			return
 		}
 		if (item.kind === "trace_export") {
@@ -1444,16 +1522,6 @@ export const makeSessionObjectController = (
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
-			if (run.evalRunId !== undefined && options.evalSettlement !== undefined) {
-				await runEffect(
-					options.evalSettlement.deliver({
-						workspaceId: run.workspaceId,
-						evalRunId: run.evalRunId,
-						sessionId: run.sessionId,
-						getRunForEvent: store().getRunForEvent,
-					}),
-				)
-			}
 			if (run.parentSessionId !== undefined) {
 				await runEffect(tellParent(run.parentSessionId, run))
 			}
@@ -1464,6 +1532,27 @@ export const makeSessionObjectController = (
 					),
 				)
 			}
+			// Its own item, so a grader that is asked again holds up nothing above. Last, so a retry above
+			// does not queue it twice; after the run index, which says whether the eval run's cases have settled.
+			if (run.evalRunId !== undefined) {
+				store().enqueueEvalSettlement(
+					{ workspaceId: run.workspaceId, sessionId: run.sessionId, evalRunId: run.evalRunId },
+					nowMs,
+				)
+				// Started now: this flush may still wait for a slow webhook. The alarm delivers it if this fails.
+				const settling = flushAndSchedule(nowMs).catch(() => undefined)
+				options.waitUntil?.(settling)
+			}
+			return
+		}
+		if (item.kind === "eval_settlement") {
+			await runEffect(
+				options.evalSettlement?.deliver({
+					...decodeEvalSettlementOutboxPayload(item.payloadJson),
+					lastTry: isLastEvalTry(item, nowMs),
+					getRunForEvent: store().getRunForEvent,
+				}) ?? Effect.void,
+			)
 			return
 		}
 		if (item.kind === "usage_settlement") {
@@ -1490,6 +1579,15 @@ export const makeSessionObjectController = (
 			await runEffect(
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
+			// The run was told when the request settled, unless this object stopped or the run was out of reach.
+			const held = store().getRunBudgetReport(payload.requestId)
+			if (held !== null && options.automations !== undefined) {
+				await runEffect(
+					runBudgetStanding(options.automations, held.runId, held.report).pipe(
+						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+					),
+				)
+			}
 			return
 		}
 		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
@@ -1549,7 +1647,7 @@ export const makeSessionObjectController = (
 		}
 		try {
 			return await currentStore.flushTenantOutbox(
-				(item) => deliverOutboxItem(tenantClient, item),
+				(item) => deliverOutboxItem(tenantClient, item, nowMs),
 				nowMs,
 				{
 					observe: (item, sample) =>
@@ -1697,6 +1795,18 @@ export const makeSessionObjectController = (
 				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
+			[ARCHIVE_JOB_KIND]: async () => {
+				const meta = currentStore.getSnapshot()?.meta
+				if (meta === undefined || !canBuildInDoRunner()) {
+					return
+				}
+				localSessionId = meta.sessionId
+				await runEffect(
+					withInDoRunner((runner) =>
+						runner.archiveSession(SessionId.make(meta.sessionId), WorkspaceId.make(meta.tenantId)),
+					),
+				)
+			},
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
 			},
@@ -1715,8 +1825,13 @@ export const makeSessionObjectController = (
 					return
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
-				// A message that comes due while the turn waits for answers ends that turn, as a sent one does.
-				if (snapshot.state.status === "paused" && canBuildInDoRunner()) {
+				// A message that comes due while the turn waits for answers ends that turn, as a sent one does. Word
+				// that a process ended waits for the turn: nobody chose to give up what it asks for.
+				if (
+					snapshot.state.status === "paused" &&
+					!isProcessWake(released.payloadJson) &&
+					canBuildInDoRunner()
+				) {
 					localSessionId = snapshot.meta.sessionId
 					await runEffect(
 						withInDoRunner((runner) =>
@@ -1803,8 +1918,7 @@ export const makeSessionObjectController = (
 					input.agent_id ?? (meta === undefined || meta.agentId === "" ? "unknown" : meta.agentId)
 				const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
 				const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
-				const nowMs = yield* readNow(Clock.currentTimeMillis)
-				const settled = yield* runner.settleModelUsage({
+				return yield* runner.settleModelUsage({
 					session_id: input.session_id,
 					workspace_id: workspaceId,
 					agent_id: agentId,
@@ -1819,20 +1933,39 @@ export const makeSessionObjectController = (
 					...(input.cost_reported === true ? { cost_reported: true } : {}),
 					...(input.cached === undefined ? {} : { cached: input.cached }),
 					record_workspace_budgets: input.record_workspace_budgets === true,
-					now_ms: nowMs,
+					budget_run_id:
+						snapshot === null
+							? undefined
+							: decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 				})
-				return settled
 			}),
 		)
 
 	const shape: SessionObjectShape = {
-		init: ({ pendingFork, opening, ...input }) =>
+		init: ({ pendingFork, opening, ends, ...input }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					localSessionId = input.sessionId
 					const currentStore = store()
 					const fresh = currentStore.getSnapshot() === null
 					const result = currentStore.initSession(input)
+					if (fresh && ends !== undefined) {
+						const payload = { workspace_id: input.tenantId }
+						saveAlarmJob(options.sql, {
+							jobId: "session:archive",
+							kind: ARCHIVE_JOB_KIND,
+							dueAt: ends.archive_at,
+							payload,
+							policy: "retry",
+						})
+						await alarms().schedule({
+							jobId: DELETION_CLEANUP_JOB_ID,
+							kind: DELETION_CLEANUP_JOB_KIND,
+							dueAt: ends.delete_at,
+							payload,
+							policy: "retry",
+						})
+					}
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
 						await scheduleCreation("fork", nowMs)
@@ -1845,6 +1978,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
+		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -1880,7 +2014,18 @@ export const makeSessionObjectController = (
 						syncRecoveryAlarm(nowMs, result.state),
 					])
 					if (result.webhook !== null) {
-						sendIdleWebhook(result.webhook)
+						let used: PreloadedWebhookFirstPageValue | undefined
+						const publishing = publishIdleWebhook(result.webhook, (page) => {
+							used = page
+						})
+						turnWebhooks = {
+							turn: input.turn,
+							page: publishing.then(
+								() => used,
+								() => undefined,
+							),
+						}
+						sendStoredWebhook(publishing, result.webhook.outboxSeq)
 					}
 					const sessionId = localSessionId ?? currentStore.getMeta().sessionId
 					for (const row of result.events) {
@@ -1978,37 +2123,53 @@ export const makeSessionObjectController = (
 				}
 				return cancelled
 			}),
+		moveAgentVersion: (move) =>
+			Effect.promise(async () => {
+				const moved = store().moveAgentVersion(move)
+				if (moved.type === "moved") {
+					await publishEventIfBus(store().getMeta().sessionId, moved.event)
+				}
+				return moved
+			}),
+		agentVersionAt: (seq) => Effect.sync(() => store().agentVersionAt(seq)),
+		steerPendingInput: (inputId, turn) =>
+			Effect.promise(async () => {
+				const mark = store().steerPendingInput(inputId, turn)
+				if (mark !== null) {
+					await publishEventIfBus(store().getMeta().sessionId, mark)
+				}
+				return mark
+			}),
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => holdUserMessage(input, nowMs)),
+			),
+		wakeForProcess: ({ input_id, turn, text }) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					const result = store().scheduleUserMessage({
-						inputId: input.input_id,
-						text: input.text,
-						images: input.images,
-						eventPayload: {
-							type: "user.message",
-							content: input.blocks,
-							...(input.images.length === 0 ? {} : { images: input.images }),
-							...(input.actor === undefined ? {} : { actor: input.actor }),
-							...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
-						},
-						scheduledFor: input.scheduled_for_ms,
-						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
-						atMs: nowMs,
-					})
-					if (result.status === "scheduled") {
-						await alarms().schedule({
-							jobId: scheduledInputJobId(input.input_id),
-							kind: SCHEDULED_INPUT_JOB_KIND,
-							dueAt: input.scheduled_for_ms,
-							payload: { input_id: input.input_id },
-							policy: "retry",
-						})
+					const wakes = store().nextProcessWake(turn)
+					if (wakes === null) {
+						return true
 					}
-					return result
+					const said = wakes === MAX_PROCESS_WAKES ? `${text}\n${LAST_WAKE}` : text
+					const actor = store().getTurnActor(turn)
+					const { status } = await holdUserMessage(
+						{
+							input_id,
+							text: said,
+							blocks: [{ type: "text", text: said }],
+							images: [],
+							scheduled_for_ms: nowMs,
+							...(actor === null ? {} : { actor }),
+						},
+						nowMs,
+						wakes,
+					)
+					return status !== "full"
 				}),
 			),
+		resultTakenBy: (turn) => Effect.sync(() => store().resultTakenBy(turn)),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		recordSubagentSession: (sessionId, turn) =>
 			Effect.sync(() => store().recordSubagentSession(sessionId, turn)),
@@ -2133,6 +2294,9 @@ export const makeSessionObjectController = (
 			),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		patchSettings: (patch, context) => Effect.sync(() => store().patchSettings(patch, context)),
+		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
+		changeMount: (change) => Effect.sync(() => store().changeMount(change)),
 		putToolConfirmation: (input) =>
 			Effect.promise(async () => {
 				const stored = store().putToolConfirmation(input)
@@ -2170,7 +2334,22 @@ export const makeSessionObjectController = (
 		answerToolCallback,
 		listPendingToolConfirmations: (turn) =>
 			Effect.sync(() => store().listPendingToolConfirmations(turn)),
-		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
+		putSessionOutputs: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const { record, webhook } = currentStore.putSessionOutputs(input)
+					// Nothing may be awaited between the commit and this alarm: together they are one write.
+					await scheduleOutboxFlush(nowMs)
+					// The runner waits for the save before it starts the next queued message, so the save does not wait here.
+					const read = turnWebhooks?.turn === record.turn ? turnWebhooks.page : undefined
+					sendStoredWebhook(
+						Promise.resolve(read).then((page) => publishOutputsWebhook(webhook, page)),
+						webhook.outboxSeq,
+					)
+					return record
+				}),
+			),
 		getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
 		listSessionOutputs: (opts) => Effect.sync(() => store().listSessionOutputs(opts)),
 		admitModelRequest: (input) =>
@@ -2289,7 +2468,11 @@ export const makeSessionObjectController = (
 						return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 					}
 					return snap
-				}),
+				}).pipe(
+					Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+						Effect.succeed({ refused: message }),
+					),
+				),
 			),
 		runnerSendInitialMessages: (input) =>
 			withInDoRunner((runner) => {
@@ -2300,6 +2483,11 @@ export const makeSessionObjectController = (
 			withInDoRunner((runner) => {
 				localSessionId = input.session_id
 				return runner.sendUserMessage(input)
+			}),
+		runnerSteerQueuedMessage: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.steerQueuedMessage(input)
 			}),
 		runnerSendSystemMessage: (input) =>
 			withInDoRunner((runner) => {
@@ -2368,7 +2556,10 @@ export const makeSessionObjectController = (
 				if (outcome.allowed) {
 					return { ok: true as const }
 				}
-				return outcome.reason === "not_found" || outcome.reason === "turn_ended"
+				if (outcome.reason === "turn_ended") {
+					return { ok: false as const, turn_ended: true as const }
+				}
+				return outcome.reason === "not_found"
 					? { ok: false as const }
 					: { ok: false as const, stop_reason: outcome.reason }
 			}).pipe(Effect.orElseSucceed(() => ({ ok: false as const }))),
@@ -2610,6 +2801,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
+					getSettledSpend: controller.getSettledSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
@@ -2617,8 +2809,13 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
+					moveAgentVersion: controller.moveAgentVersion,
+					agentVersionAt: controller.agentVersionAt,
+					steerPendingInput: controller.steerPendingInput,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
+					wakeForProcess: controller.wakeForProcess,
+					resultTakenBy: controller.resultTakenBy,
 					countPendingInputs: controller.countPendingInputs,
 					recordSubagentSession: controller.recordSubagentSession,
 					listSubagentSessions: controller.listSubagentSessions,
@@ -2648,6 +2845,9 @@ export const SessionDOLive = SessionDO.make(
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
+					patchSettings: controller.patchSettings,
+					selectRuntime: controller.selectRuntime,
+					changeMount: controller.changeMount,
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
 					callToolUrl: controller.callToolUrl,
@@ -2681,6 +2881,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerOpenSession: controller.runnerOpenSession,
 					runnerSendInitialMessages: controller.runnerSendInitialMessages,
 					runnerSendUserMessage: controller.runnerSendUserMessage,
+					runnerSteerQueuedMessage: controller.runnerSteerQueuedMessage,
 					runnerSendSystemMessage: controller.runnerSendSystemMessage,
 					runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
 					runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,

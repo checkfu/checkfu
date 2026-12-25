@@ -1,4 +1,7 @@
-import { DEFAULT_EXTENDED_CONTEXT } from "../src/Session/SessionSnapshotCodec.ts"
+import {
+	DEFAULT_EXTENDED_CONTEXT,
+	decodeSessionExtendedContext,
+} from "../src/Session/SessionSnapshotCodec.ts"
 
 import { DatabaseSync } from "node:sqlite"
 import { Harness, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
@@ -9,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
+import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import {
@@ -234,6 +238,72 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 						yield* releaseTurn1.open
 						yield* Scope.close(isoA.scope, Exit.void)
 						yield* Scope.close(isoB.scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+		}
+	})
+
+	it("compares the sender of the handed-over message itself when a waiting turn holds two senders", async () => {
+		const db = new DatabaseSync(":memory:")
+		const store: SessionStore = makeSessionStore(makeNodeDoSql(db), {
+			now: () => 1_700_000_000_000,
+		})
+		const tenantMem = makeTenantClientMemory(() => 1_700_000_000_000)
+		const entered = Latch.makeUnsafe(false)
+		const release = Latch.makeUnsafe(false)
+		const harness = makeStubHarness(() =>
+			Effect.gen(function* () {
+				yield* entered.open
+				yield* release.await
+				return makeReply("Done")
+			}),
+		)
+		const sessionId = SessionId.make("sesn_two_senders_01")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { runner, scope } = yield* makeIsolatedRunner(
+						Layer.succeed(
+							SessionClient,
+							makeSessionClientFromStores(() => store),
+						),
+						tenantMem.layer,
+						harness,
+					)
+					try {
+						yield* openTestSession(runner, sessionId)
+						const send = (text: string, actor: string) =>
+							runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text,
+								actor,
+							})
+						yield* send("Hold", "alice")
+						yield* entered.await
+						yield* send("From Bob", "bob")
+						yield* send("From Alice", "alice")
+						// v0.0.9 gave every waiting message the next turn.
+						db.exec("UPDATE events SET turn = 2 WHERE turn = 3")
+						db.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 2)")
+						const [bob, alice] = store.listPendingInputs()
+						const steer = (inputId: string | undefined) =>
+							runner.steerQueuedMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								input_id: inputId ?? "",
+							})
+						expect(yield* steer(bob?.inputId)).toEqual({ status: "other_sender" })
+						// Alice's passes the sender check; this runner has no engine that can take it.
+						expect(yield* steer(alice?.inputId)).toEqual({ status: "no_turn" })
+						expect(store.listPendingInputs()).toHaveLength(2)
+					} finally {
+						yield* release.open
+						yield* Scope.close(scope, Exit.void)
 					}
 				}),
 			)
@@ -564,6 +634,195 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 	})
 })
 
+describe("a session's context", () => {
+	/** Follows each read with a write to the context that is due as soon as the reader pauses. */
+	const writesAfterEachRead = (
+		store: ReturnType<typeof makeSessionStore>,
+		read: "getDetails" | "getSnapshot",
+	) => {
+		const client = makeSessionClientFromStores(() => store)
+		const written: Record<string, number> = {}
+		const contextNow = () => decodeSessionExtendedContext(store.getDetails().system_context_json)
+		const write = Effect.sync(() => {
+			const turn = String(Object.keys(written).length + 1)
+			written[turn] = 1
+			queueMicrotask(() => {
+				const context = contextNow()
+				store.patchDetails({
+					system_context_json: JSON.stringify({
+						...context,
+						turn_completed_at: { ...context.turn_completed_at, [turn]: 1 },
+					}),
+				})
+			})
+		})
+		const layer = Layer.succeed(SessionClient, {
+			...client,
+			forSession: (id) => {
+				const stub = client.forSession(id)
+				return read === "getDetails"
+					? { ...stub, getDetails: () => Effect.tap(stub.getDetails(), () => write) }
+					: { ...stub, getSnapshot: () => Effect.tap(stub.getSnapshot(), () => write) }
+			},
+		})
+		return { layer, written, contextNow }
+	}
+
+	it("keeps what another fiber writes to it while a system message is added", async () => {
+		using db = new DatabaseSync(":memory:")
+		const { layer, written, contextNow } = writesAfterEachRead(
+			makeSessionStore(makeNodeDoSql(db)),
+			"getDetails",
+		)
+		const tenants = makeTenantClientMemory()
+		const sessionId = SessionId.make("sesn_context_write")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { runner, scope } = yield* makeIsolatedRunner(
+					layer,
+					tenants.layer,
+					makeStubHarness(() => Effect.never),
+				)
+				yield* openTestSession(runner, sessionId)
+				const added = yield* runner
+					.sendSystemMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "Answer in French.",
+					})
+					.pipe(Effect.provideService(References.MaxOpsBeforeYield, 1))
+				expect(added.status).toBe("ok")
+				yield* Effect.promise(() => Promise.resolve())
+				yield* Scope.close(scope, Exit.void)
+			}),
+		).finally(() => tenants.close())
+		expect(Object.keys(written).length).toBeGreaterThan(0)
+		expect(contextNow()).toMatchObject({
+			system_messages: ["Answer in French."],
+			turn_completed_at: written,
+		})
+	})
+
+	it("keeps what another fiber writes to it while a turn asks the model", async () => {
+		using db = new DatabaseSync(":memory:")
+		const { layer, written, contextNow } = writesAfterEachRead(
+			makeSessionStore(makeNodeDoSql(db)),
+			"getSnapshot",
+		)
+		const tenants = makeTenantClientMemory()
+		const sessionId = SessionId.make("sesn_context_turn")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const asked = yield* Latch.make()
+				const { runner, scope } = yield* makeIsolatedRunner(
+					layer,
+					tenants.layer,
+					makeStubHarness(() => Effect.andThen(asked.open, Effect.never)),
+				)
+				yield* openTestSession(runner, sessionId)
+				const sent = yield* runner
+					.sendUserMessage({ session_id: sessionId, workspace_id: WORKSPACE_ID, text: "Go." })
+					.pipe(Effect.provideService(References.MaxOpsBeforeYield, 1))
+				expect(sent.status).toBe("ok")
+				yield* asked.await
+				yield* Effect.promise(() => Promise.resolve())
+				expect(contextNow().preview.request_id).toEqual(expect.any(String))
+				expect(contextNow().turn_completed_at).toEqual(written)
+				yield* Scope.close(scope, Exit.void)
+			}),
+		).finally(() => tenants.close())
+		expect(Object.keys(written).length).toBeGreaterThan(0)
+	})
+})
+
+it("refuses the outputs of a turn once the session's data is erased", () => {
+	using db = new DatabaseSync(":memory:")
+	const store = makeSessionStore(makeNodeDoSql(db))
+	store.initSession({
+		sessionId: "sess_1",
+		tenantId: "ws_1",
+		agentId: "agnt_1",
+		agentVersion: 1,
+		environmentId: "env_1",
+		harness: "pi",
+		model: "model",
+	})
+	const outputs = { turn: 1, saved_json: "[]", skipped_json: "[]" }
+	expect(store.putSessionOutputs(outputs).webhook).toMatchObject({
+		sessionId: "sess_1",
+		workspaceId: "ws_1",
+	})
+	store.eraseAll()
+	expect(() => store.putSessionOutputs(outputs)).toThrow("has not been initialized")
+	expect(store.getSessionOutputs(1)).toBeNull()
+	expect(store.countPendingOutbox()).toBe(0)
+})
+
+it("sends a turn's outputs webhook from the outbox when its first send fails", async () => {
+	using db = new DatabaseSync(":memory:")
+	const tenant = makeTenantClientMemory(() => 1000)
+	let reachable = false
+	const unanswered = Promise.withResolvers<void>()
+	const published: Array<string> = []
+	const sends: Array<Promise<unknown>> = []
+	const controller = makeSessionObjectController({
+		sql: makeNodeDoSql(db),
+		now: () => 1000,
+		alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+		tenants: tenant.service,
+		waitUntil: (sending) => {
+			sends.push(sending)
+		},
+		webhookEvents: {
+			publish: (event) =>
+				Effect.suspend(() => {
+					if (!reachable) {
+						// No answer while the test runs, then a failure.
+						return Effect.andThen(
+							Effect.promise(() => unanswered.promise),
+							Effect.die(new Error("The webhook store is unavailable")),
+						)
+					}
+					published.push(`${event.event_type} ${event.event_id}`)
+					return Effect.void
+				}),
+		},
+	})
+	const queued = () =>
+		db.prepare("SELECT count(*) AS n FROM tenant_outbox WHERE kind = 'outputs_webhook'").get()
+	try {
+		controller.store.initSession({
+			sessionId: "sess_1",
+			tenantId: "ws_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "model",
+		})
+		const outputs = { turn: 1, saved_json: "[]", skipped_json: "[]" }
+		// The record is answered while the send has no answer yet.
+		expect(await Effect.runPromise(controller.putSessionOutputs(outputs))).toMatchObject(outputs)
+		expect(published).toEqual([])
+		expect(queued()).toMatchObject({ n: 1 })
+		reachable = true
+		await controller.fireAlarm(5000)
+		expect(published).toEqual(["session.outputs_recorded evt_session_outputs_sess_1_1"])
+		expect(queued()).toMatchObject({ n: 0 })
+		await controller.fireAlarm(60_000)
+		expect(published).toHaveLength(1)
+		// A send that succeeds at once leaves nothing for the alarm.
+		await Effect.runPromise(controller.putSessionOutputs({ ...outputs, turn: 2 }))
+		await sends.at(-1)
+		expect(published.at(-1)).toBe("session.outputs_recorded evt_session_outputs_sess_1_2")
+		expect(queued()).toMatchObject({ n: 0 })
+	} finally {
+		unanswered.resolve()
+		await Promise.all(sends)
+		tenant.close()
+	}
+})
+
 for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 	it.each([null, "request"])(
 		"commits " + cause + " exactly once for request %s",
@@ -647,14 +906,17 @@ for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 			expect(rows.map((row) => row.type)).toEqual([
 				"session.status_running",
 				...(openRequestId === null ? [] : ["span.model_request_end"]),
-				"session.error",
+				...(cause === "recovery_strike" ? ["session.error"] : []),
 				"session.status_idle",
 			])
-			expect(JSON.parse(rows.at(-2)!.payloadJson)).toMatchObject({
-				error: { type: cause === "recovery_strike" ? "recovery_exhausted" : "harness_unavailable" },
-			})
+			if (cause === "recovery_strike") {
+				expect(JSON.parse(rows.at(-2)!.payloadJson)).toMatchObject({
+					error: { type: "recovery_exhausted" },
+				})
+			}
 			expect(JSON.parse(rows.at(-1)!.payloadJson)).toMatchObject({
 				usage,
+				stop_reason: { type: cause === "recovery_strike" ? "retries_exhausted" : "interrupted" },
 				...(openRequestId === null ? {} : { event_ids: ["call"] }),
 			})
 			expect(rows.at(-1)?.eventId).toBe(submittedSessionEventId("sess_1", "idle:1:2"))

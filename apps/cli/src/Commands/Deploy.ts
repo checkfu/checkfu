@@ -948,9 +948,11 @@ const waitUntilReady = (
 		const missingWorkerError = (recordedOnly: boolean) =>
 			httpFailure(
 				404,
-				recordedOnly
-					? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042). Run \`${COMMAND} destroy --stage ${options.stage}\` to clear the local record, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`
-					: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found). If its Cloudflare resources were deleted, run \`${COMMAND} destroy --stage ${options.stage}\` to clear the local record, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`,
+				`${
+					recordedOnly
+						? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042).`
+						: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found).`
+				} First check that the Cloudflare account and the stage are the ones that hold it, then run the deploy again. To start over without touching this stage's data, deploy a new stage with \`${COMMAND} deploy --stage <name>\`. Only to give this stage up, run \`${COMMAND} destroy --stage ${options.stage}\`: it removes what is left of the deployment and deletes its data for good.`,
 			)
 		yield* verifyApiKey(url, apiKey, options.revision).pipe(
 			Effect.tapError((error) =>
@@ -1006,7 +1008,9 @@ const deployFlags = {
 	),
 	edge: Flag.Boolean("edge").pipe(
 		Flag.withDefault(false),
-		Flag.withDescription("Deploy the current commit on main to a separate development stage."),
+		Flag.withDescription(
+			"Deploy the current commit on main to a separate development stage. Needs --stage <name>.",
+		),
 	),
 	rollback: Flag.Boolean("rollback").pipe(
 		Flag.withDefault(false),
@@ -1045,7 +1049,7 @@ const deploy = (input: DeployInput) =>
 			(input.edge && Option.isSome(input.release)) ||
 			(input.rollback && Option.isNone(input.release))
 		) {
-			return yield* usageError("Use --release <tag> with --rollback, and use --edge on its own.")
+			return yield* usageError("Use --release <tag> with --rollback, and --edge without --release.")
 		}
 		if (
 			Option.isSome(input.fromCheckout) &&
@@ -1243,11 +1247,10 @@ const deploy = (input: DeployInput) =>
 							"",
 						]
 					: [
-							"Next, create an agent, an environment, and a session, then connect to it:",
+							"Next, create an agent and a session, then connect to it:",
 							"",
 							`  ${COMMAND} agents create --name Assistant --model ${starterModel}`,
-							`  ${COMMAND} environments create --name default`,
-							`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
+							`  ${COMMAND} sessions create --agent <agent-id>`,
 							`  ${COMMAND} sessions connect <session-id>`,
 							"",
 						]),
@@ -1366,6 +1369,9 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 		)
 		const accountId = yield* requireAccount(target, Option.none())
 		yield* requireRecordedAccount(Option.some(record), stage, accountId)
+		yield* writeStderrLine(
+			`Destroy removes the "${stage}" deployment${record.url === undefined ? "" : ` at ${record.url}`} from Cloudflare account ${accountId} and deletes all of its data for good.`,
+		)
 		const dataRoot = checkout.managed ? checkout.dataRoot : undefined
 		if (dataRoot !== undefined) {
 			const owner = record.owner
@@ -1392,7 +1398,10 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 			...(input.yes ? ["--yes"] : []),
 		])
 		if (exitCode !== 0) {
-			return yield* deploymentFailure(exitCode, "Destroy did not finish.")
+			return yield* deploymentFailure(
+				exitCode,
+				`Destroy did not finish, so part of the "${stage}" deployment may remain. Run \`${COMMAND} destroy --stage ${stage}\` again to remove the rest.`,
+			)
 		}
 		if (dataRoot !== undefined) {
 			const { destroy } = yield* destroyJournal(() => readRevisions(dataRoot, stage))

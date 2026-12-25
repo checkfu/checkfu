@@ -2,8 +2,9 @@ import { MAX_SESSION_RUN_DIFF_FILES, MAX_SESSION_RUN_PATCH_BYTES } from "@checkf
 import type { SessionRunDiffResource } from "@checkfu/sdk/Api"
 import { FILE_HEADERS_ONLY, createTwoFilesPatch } from "diff"
 import * as Effect from "effect/Effect"
+import { textOf } from "./RefMerge.ts"
 import type { RepoStub } from "./RepoClient.ts"
-import { SESSION_STATE_DIRECTORY } from "../Workspace/WorkspacePolicy.ts"
+import { SESSION_STATE_DIRECTORY } from "../WorkspacePaths.ts"
 import { isSymlinkMode } from "./RepoStore.ts"
 import type { DiffEntry } from "./RepoStore.ts"
 
@@ -13,19 +14,7 @@ const MAX_EDIT_LENGTH = 500
 // Each compared file costs up to two calls to the lineage.
 const MAX_COMPARED_FILES = 100
 
-const decoder = new TextDecoder("utf-8", { fatal: true })
 const encoder = new TextEncoder()
-
-const textOf = (bytes: Uint8Array | null): string | null => {
-	if (bytes === null || bytes.includes(0)) {
-		return null
-	}
-	try {
-		return decoder.decode(bytes)
-	} catch {
-		return null
-	}
-}
 
 const comparable = (entry: DiffEntry): boolean =>
 	!isSymlinkMode(entry.mode) &&

@@ -4,8 +4,12 @@ import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import {
 	MAX_EVAL_CASES,
 	MAX_EVAL_GRADERS,
+	MAX_FILE_BYTES,
+	MAX_FILE_LIFETIME_SECONDS,
 	MAX_IMPORTED_MESSAGES_PER_CALL,
+	MAX_PART_UPLOAD_FILE_BYTES,
 	MAX_SCHEDULED_USER_MESSAGES,
+	MIN_FILE_LIFETIME_SECONDS,
 } from "@checkfu/sdk/Limits"
 import { BUILTIN_TOOL_NAMES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
@@ -54,5 +58,17 @@ it("states the eval, schedule and import limits the API enforces", async () => {
 	expect(value("Scheduled messages waiting")).toBe(String(MAX_SCHEDULED_USER_MESSAGES))
 	expect(value("Imported messages per call")).toBe(
 		MAX_IMPORTED_MESSAGES_PER_CALL.toLocaleString("en"),
+	)
+})
+
+it("states the File sizes and lifetimes the API enforces", async () => {
+	const limits = await doc("reference/limits.mdx")
+	const mib = (bytes: number) => `${bytes / (1024 * 1024)} MiB`
+	const seconds = (value: number) => `${value.toLocaleString("en")} seconds`
+	expect(row(limits, "File size")).toContain(
+		`| ${mib(MAX_FILE_BYTES)} in one request, ${mib(MAX_PART_UPLOAD_FILE_BYTES)} in parts `,
+	)
+	expect(row(limits, "File TTL")).toContain(
+		`| ${seconds(MIN_FILE_LIFETIME_SECONDS)} (1 hour) to ${seconds(MAX_FILE_LIFETIME_SECONDS)} (365 days) `,
 	)
 })

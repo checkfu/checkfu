@@ -69,6 +69,7 @@
 	"audit.list": ["GET", "/v1/audit", "query", false, true],
 	"audit.verify": ["GET", "/v1/audit/verify", "query", false, true],
 	"audit.export": ["GET", "/v1/audit/export", "query", false, true],
+	"activity.list": ["GET", "/v1/activity", "query", false, true],
 	"agents.list_profiles": ["GET", "/v1/agents/{agent_id}/profiles", "query", false, true],
 	"agents.create_profile": ["POST", "/v1/agents/{agent_id}/profiles", "body", false, false],
 	"agents.get_profile": ["GET", "/v1/agents/{agent_id}/profiles/{name}", "query", false, true],
@@ -260,6 +261,13 @@
 		false,
 		true
 	],
+	"inbound_channels.pairing_codes.create": [
+		"POST",
+		"/v1/inbound_channels/{channel_id}/pairing_codes",
+		"body",
+		false,
+		false
+	],
 	"environments.create": ["POST", "/v1/environments", "body", true, false],
 	"environments.list": ["GET", "/v1/environments", "query", false, true],
 	"environments.import_dockerfile": [
@@ -332,7 +340,7 @@
 	],
 	"sessions.runs.create": ["POST", "/v1/sessions/{session_id}/runs", "body", true, false],
 	"sessions.runs.list": ["GET", "/v1/sessions/{session_id}/runs", "query", false, true],
-	"runs.create": ["POST", "/v1/runs", "body", false, false],
+	"runs.create": ["POST", "/v1/runs", "body", true, false],
 	"runs.list": ["GET", "/v1/runs", "query", false, true],
 	"sessions.import_history": [
 		"POST",
@@ -341,7 +349,7 @@
 		false,
 		false
 	],
-	"agents.message": ["POST", "/v1/agents/{agent_id}/message", "body", false, false],
+	"agents.message": ["POST", "/v1/agents/{agent_id}/message", "body", true, false],
 	"agents.suggest_eval_cases": [
 		"GET",
 		"/v1/agents/{agent_id}/eval_suggestions",
@@ -368,7 +376,7 @@
 	"eval_sets.retrieve": ["GET", "/v1/eval_sets/{eval_set_id}", "query", false, true],
 	"eval_sets.update": ["POST", "/v1/eval_sets/{eval_set_id}", "body", false, false],
 	"eval_sets.delete": ["DELETE", "/v1/eval_sets/{eval_set_id}", "query", false, true],
-	"eval_runs.create": ["POST", "/v1/eval_runs", "body", false, false],
+	"eval_runs.create": ["POST", "/v1/eval_runs", "body", true, false],
 	"eval_sets.runs.list": ["GET", "/v1/eval_sets/{eval_set_id}/runs", "query", false, true],
 	"eval_runs.retrieve": ["GET", "/v1/eval_runs/{eval_run_id}", "query", false, true],
 	"eval_runs.compare": ["GET", "/v1/eval_runs/{eval_run_id}/compare", "query", false, true],
@@ -383,6 +391,13 @@
 		"query",
 		false,
 		true
+	],
+	"sessions.inputs.steer": [
+		"POST",
+		"/v1/sessions/{session_id}/inputs/{input_id}/steer",
+		"query",
+		false,
+		false
 	],
 	"sessions.runs.retrieve": [
 		"GET",
@@ -448,6 +463,13 @@
 		"query",
 		false,
 		false
+	],
+	"sessions.workspace.download": [
+		"GET",
+		"/v1/sessions/{session_id}/workspace/files/raw",
+		"bytes",
+		false,
+		true
 	],
 	"sessions.workspace.search": [
 		"GET",
@@ -617,6 +639,7 @@
 		true,
 		false
 	],
+	"runs.batch": ["POST", "/v1/runs/batch", "body", true, false],
 	"automations.runs.list": ["GET", "/v1/automations/{automation_id}/runs", "query", false, true],
 	"automations.runs.retrieve": [
 		"GET",
@@ -752,10 +775,18 @@
 		false,
 		true
 	],
+	"artifacts.versions.download": [
+		"GET",
+		"/v1/artifacts/{artifact_id}/versions/{version}/content",
+		"bytes",
+		false,
+		true
+	],
 	"files.create_link": ["POST", "/v1/files/{file_id}/links", "body", false, false],
 	"files.list": ["GET", "/v1/files", "query", false, true],
 	"files.retrieve": ["GET", "/v1/files/{file_id}", "query", false, true],
 	"files.delete": ["DELETE", "/v1/files/{file_id}", "query", false, true],
+	"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true],
 	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, false],
 	"files.retrieve_upload": ["GET", "/v1/files/{file_id}/upload", "query", false, true],
 	"files.complete_upload": ["POST", "/v1/files/{file_id}/complete", "body", false, true],

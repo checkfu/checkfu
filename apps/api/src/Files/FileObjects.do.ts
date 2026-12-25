@@ -1,10 +1,12 @@
 import { FileObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
@@ -148,7 +150,18 @@ export interface FileObjectsShape {
 		RuntimeContext
 	>
 	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError, RuntimeContext>
+	/** Publishes that the file's lifetime ended. The Tenant Worker calls it: the publishers run here. */
+	readonly announceExpired: (
+		fileId: string,
+		workspaceId: WorkspaceId,
+		deletedAt: number,
+	) => Effect.Effect<void>
 }
+
+export class FileExpiredDriver extends Context.Service<
+	FileExpiredDriver,
+	FileObjectsShape["announceExpired"]
+>()("@checkfu/api/FileExpiredDriver") {}
 
 const overWire = <A, R>(effect: Effect.Effect<A, FileStoreError, R>) =>
 	Effect.mapError(effect, (error) => storeError(String(error.cause)))
@@ -159,9 +172,10 @@ export const FileObjectsLive = FileObjects.make(
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const state = yield* Cloudflare.DurableObjectState
 			const scope = yield* Effect.orDie(storageScope)
-			return { bucket, state, scope }
+			const announceExpired = yield* FileExpiredDriver
+			return { bucket, state, scope, announceExpired }
 		}),
-		({ state, bucket, scope }) => {
+		({ state, bucket, scope, announceExpired }) => {
 			const ownerOf = (fileId: string) =>
 				makeByteOwner({
 					marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
@@ -259,6 +273,7 @@ export const FileObjectsLive = FileObjects.make(
 				const owning = (fileId: string) => (owner ??= ownerOf(fileId))
 
 				return {
+					announceExpired,
 					put: (fileId, reservation, body, size) => {
 						const key = fileContentKey(scope, fileId)
 						const written: Effect.Effect<
@@ -390,13 +405,19 @@ export const FileObjectsLive = FileObjects.make(
 									return { _tag: "Missing" as const, parts: missing }
 								}
 								const key = fileContentKey(scope, fileId)
-								const completed = yield* Effect.exit(
-									bucket
-										.resumeMultipartUpload(key, upload.uploadId)
-										.pipe(Effect.flatMap((multipart) => multipart.complete([...parts]))),
+								// Alone, so a purge or release removes the object after it is made, never before.
+								const { completed, object } = yield* owning(fileId).writeAlone(
+									upload.reservation,
+									Effect.all({
+										completed: Effect.exit(
+											bucket
+												.resumeMultipartUpload(key, upload.uploadId)
+												.pipe(Effect.flatMap((multipart) => multipart.complete([...parts]))),
+										),
+										// R2 completes an upload once, so a call after a cut finds the object it made.
+										object: bucket.get(key).pipe(Effect.mapError(storeError)),
+									}),
 								)
-								// R2 completes an upload once, so a call after a cut finds the object it made.
-								const object = yield* bucket.get(key).pipe(Effect.mapError(storeError))
 								if (object === null || object.size !== upload.plan.size) {
 									return yield* storeError(
 										completed._tag === "Failure"
@@ -412,7 +433,12 @@ export const FileObjectsLive = FileObjects.make(
 								yield* state.storage.put(UPLOAD_KEY, joined)
 								yield* deleteParts
 								return { _tag: "Joined" as const, bytes, upload: viewOf(joined, []) }
-							}),
+							}).pipe(
+								Effect.catchTags({
+									BytesPurged: () => Effect.succeed({ _tag: "Gone" as const }),
+									ReservationStale: () => Effect.succeed({ _tag: "Gone" as const }),
+								}),
+							),
 						),
 				}
 			})

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
+import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { ROOT_CONVERSATION_ID, defineExtension, defineTool } from "@earendil-works/pi-durable"
 import type {
@@ -200,8 +201,14 @@ import {
 	runPiDurableTurn,
 } from "../src/Pi/PiDurableEngine.ts"
 import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
+import { MCP_TURN_KEY } from "../src/Pi/Admission.ts"
 import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
-import { mcpCallScope, NO_CREDENTIAL } from "../src/Pi/PiMcpTypes.ts"
+import {
+	CALLER_NOT_NAMED,
+	CALLER_TOKEN_HEADER,
+	mcpCallScope,
+	NO_CREDENTIAL,
+} from "../src/Pi/PiMcpTypes.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { turnCallLog } from "../src/Pi/PiTurnCalls.ts"
 import { makePiSession } from "../src/Pi/Session.ts"
@@ -611,8 +618,8 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 			expect(turn.ok).toBe(true)
 			expect(fakeDo.getsFor("stored-providers")).toBe(1)
 			expect(fakeDo.getsFor("agent-tools")).toBe(1)
-			// Pre-existing agent-tools must not have been overwritten by turn 4's "[]".
-			expect(fakeDo.kvStore.get("agent-tools")).toContain("lookup_ticket")
+			// Turn 4 names no tools, so the saved ones give way to its own.
+			expect(fakeDo.kvStore.get("agent-tools")).toBe("[]")
 
 			// Advancing preview segment via recoverTurn updates workspace-execution in KV and cache cleanly.
 			const recoveredSegment = await Effect.runPromise(session.recoverTurn("turn:4", 2))
@@ -1872,6 +1879,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 				codeMode: () => ({ execute: async () => undefined }),
 				usage: { begin: async () => undefined, settle: async () => undefined },
 				createMcp: async () => ({
+					servers: () => [],
 					publish: () => false,
 					discover: async () => undefined,
 					undiscovered: () => false,
@@ -1893,7 +1901,18 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 					modelId: "gpt-4o-mini",
 					system: null,
 					text: "warm mcp",
-					mcp: { servers: [], networking: null },
+					mcp: {
+						servers: [
+							{
+								name: "docs",
+								url: "https://mcp.example.com/rpc",
+								vault_id: null,
+								credential_id: null,
+								catalog: false,
+							},
+						],
+						networking: null,
+					},
 				}),
 			)
 			expect(turn.ok).toBe(true)
@@ -1901,6 +1920,308 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 
 			await Effect.runPromise(session.eraseConversation())
 			expect(disposeSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	const turnSession = async (
+		name: string,
+		reply: Parameters<typeof makeScriptedPiModels>[0],
+		workspace: Partial<ReturnType<PiSessionOptions["workspace"]>> = {},
+		mcpFetch: typeof fetch = makeFakeMcpFetch(),
+		fakeDo = makeTestObjectState(name),
+	) => {
+		const signed: Array<string | undefined> = []
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: createSessionProviders(makeScriptedPiModels(reply)),
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+					...workspace,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+				createMcp: async (sessionId, admittedTurn, agentTools) => {
+					const unused = async () => ({ ok: false, kind: "connection", message: "unused" }) as const
+					return makeSessionMcp({
+						session: sessionId,
+						kv: {
+							get: (key) => fakeDo.kvStore.get(key) as string | undefined,
+							put: (key, value) => fakeDo.kvStore.set(key, value),
+						},
+						vaults: { list: unused, call: unused, api: unused },
+						admittedTurn,
+						agentTools,
+						fetch: mcpFetch,
+						signCaller: async ({ actor }) => {
+							signed.push(actor)
+							return `signed-for-${actor}`
+						},
+					})
+				},
+			}),
+		)
+		return {
+			fakeDo,
+			signed,
+			run: (
+				turn: number,
+				own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp" | "builtins"> = {},
+			) =>
+				Effect.runPromise(
+					session.runTurn({
+						operationId: `turn:${turn}`,
+						unpublishedOperationIds: [],
+						turn,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "Go on.",
+						...own,
+					}),
+				),
+		}
+	}
+	/** The tool results the model has read since the turn's message. */
+	const resultsThisTurn = (messages: ReadonlyArray<{ readonly role: string }>) => {
+		const roles = messages.map(({ role }) => role)
+		return roles.slice(roles.lastIndexOf("user") + 1).filter((role) => role === "toolResult").length
+	}
+	const lookup = {
+		type: "custom",
+		name: "lookup_ticket",
+		description: "Looks a ticket up",
+		input_schema: { type: "object", properties: {} },
+	}
+
+	const pingServers = () => {
+		const listing = makeFakeMcpFetch()
+		const counted = { pings: 0, callers: [] as Array<string | null> }
+		const mcpFetch: typeof fetch = async (input, init) => {
+			const body = typeof init?.body === "string" ? init.body : "{}"
+			const { id, method } = JSON.parse(body) as { readonly id?: number; readonly method?: string }
+			if (method !== "tools/call") {
+				return listing(input, init)
+			}
+			counted.pings += 1
+			counted.callers.push(new Headers(init?.headers).get(CALLER_TOKEN_HEADER))
+			return Response.json({
+				jsonrpc: "2.0",
+				id,
+				result: { content: [{ type: "text", text: "pong" }] },
+			})
+		}
+		return { counted, mcpFetch }
+	}
+	/** A model that searches for a server's tool, calls the one `script.called` names, and ends. */
+	const pinging =
+		(script: {
+			called: string
+			readonly offered: Array<ReadonlyArray<string>>
+		}): Parameters<typeof makeScriptedPiModels>[0] =>
+		async (model, context) => {
+			script.offered.push(getCurrentTools(context.messages).map(({ name }) => name))
+			switch (resultsThisTurn(context.messages)) {
+				case 0:
+					return makeToolCallReply(model, null, [
+						{ id: "find", name: "tool_search", arguments: { query: "ping" } },
+					])
+				case 1:
+					return makeToolCallReply(model, null, [
+						{ id: "ping", name: script.called, arguments: {} },
+					])
+				default:
+					return makeAssistantReply(model, null, "done", 4, 2)
+			}
+		}
+	const server = (name: string, policy: "always_allow" | "always_ask") => ({
+		binding: {
+			name,
+			url: `https://${name}.example.com/rpc`,
+			vault_id: null,
+			credential_id: null,
+			catalog: false,
+		},
+		toolset: {
+			type: "mcp_toolset",
+			mcp_server_name: name,
+			default_config: { permission_policy: { type: policy } },
+		},
+	})
+	const naming = (
+		servers: ReadonlyArray<ReturnType<typeof server>>,
+		custom: ReadonlyArray<unknown> = [],
+	) => ({
+		mcp: { servers: servers.map(({ binding }) => binding), networking: null },
+		tools: JSON.stringify([...servers.map(({ toolset }) => toolset), ...custom]),
+	})
+
+	it("runs each turn with the tools and servers that turn names", async () => {
+		const { counted, mcpFetch } = pingServers()
+		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
+		const { fakeDo, run } = await turnSession("sess_turn_tools", pinging(script), {}, mcpFetch)
+		const docs = server("docs", "always_allow")
+		const notes = server("notes", "always_allow")
+		try {
+			expect((await run(1, naming([docs, notes], [lookup]))).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+			expect(script.offered.at(-1)).toEqual(
+				expect.arrayContaining(["lookup_ticket", "mcp__docs__ping", "mcp__notes__ping"]),
+			)
+
+			script.called = "mcp__notes__ping"
+			expect((await run(2, naming([docs]))).ok).toBe(true)
+			expect(counted.pings).toBe(1)
+			expect(script.offered.at(-1)).toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("mcp__notes__ping")
+			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
+
+			// A turn that names neither keeps both as they are.
+			script.called = "mcp__docs__ping"
+			expect((await run(3)).ok).toBe(true)
+			expect(counted.pings).toBe(2)
+			expect(script.offered.at(-1)).toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("mcp__notes__ping")
+			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
+
+			expect((await run(4, naming([]))).ok).toBe(true)
+			expect(counted.pings).toBe(2)
+			expect(script.offered.at(-1)).not.toContain("mcp__docs__ping")
+			expect(fakeDo.kvStore.get("agent-tools")).toBe("[]")
+			expect(JSON.parse(fakeDo.kvStore.get(MCP_TURN_KEY) as string)).toMatchObject({
+				turn: 4,
+				servers: [],
+			})
+
+			const waits = await run(5, naming([server("docs", "always_ask")]))
+			expect(waits.ok).toBe("paused")
+			expect(counted.pings).toBe(2)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("signs a tool call only for the person who asked this turn", async () => {
+		const { counted, mcpFetch } = pingServers()
+		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
+		const ping = pinging(script)
+		const read: Array<string> = []
+		const { fakeDo, run, signed } = await turnSession(
+			"sess_turn_caller",
+			async (...call) => {
+				read.push(JSON.stringify(call[1].messages.at(-1)))
+				return ping(...call)
+			},
+			{},
+			mcpFetch,
+		)
+		const docs = server("docs", "always_allow")
+		const notes = server("notes", "always_allow")
+		const askedBy = (actor: string) => {
+			const named = naming([docs, notes])
+			return {
+				...named,
+				mcp: {
+					...named.mcp,
+					servers: [{ ...docs.binding, caller_token: true as const }, notes.binding],
+					caller: { workspace_id: "wksp_1", agent_id: "agent_1", actor },
+				},
+			}
+		}
+		try {
+			expect((await run(1, askedBy("alice"))).ok).toBe(true)
+			expect(counted.callers).toEqual(["signed-for-alice"])
+
+			expect((await run(2)).ok).toBe(true)
+			expect(read.at(-1)).toContain(CALLER_NOT_NAMED)
+			expect(signed).toEqual(["alice"])
+			expect(counted.callers).toEqual(["signed-for-alice"])
+
+			script.called = "mcp__notes__ping"
+			expect((await run(3)).ok).toBe(true)
+			expect(counted.callers).toEqual(["signed-for-alice", null])
+
+			script.called = "mcp__docs__ping"
+			expect((await run(4, askedBy("bob"))).ok).toBe(true)
+			expect(signed).toEqual(["alice", "bob"])
+			expect(counted.callers).toEqual(["signed-for-alice", null, "signed-for-bob"])
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("keeps a session's changed tools and servers when its object starts again", async () => {
+		const { counted, mcpFetch } = pingServers()
+		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
+		const first = await turnSession("sess_turn_restart", pinging(script), {}, mcpFetch)
+		try {
+			const docs = server("docs", "always_allow")
+			const notes = server("notes", "always_allow")
+			expect((await first.run(1, naming([docs, notes], [lookup]))).ok).toBe(true)
+			expect((await first.run(2, naming([docs]))).ok).toBe(true)
+			expect(counted.pings).toBe(2)
+
+			const again = await turnSession(
+				"sess_turn_restart",
+				pinging(script),
+				{},
+				mcpFetch,
+				first.fakeDo,
+			)
+			expect((await again.run(3)).ok).toBe(true)
+			expect(counted.pings).toBe(3)
+			expect(script.offered.at(-1)).toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("mcp__notes__ping")
+			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
+		} finally {
+			first.fakeDo.close()
+		}
+	})
+
+	it("gives a custom tool the name of a built-in tool that is turned off, from the turn that names it", async () => {
+		const workspaceCalls: Array<string> = []
+		let writes = false
+		const { fakeDo, run } = await turnSession(
+			"sess_turn_claimed_name",
+			async (model, context) =>
+				writes && resultsThisTurn(context.messages) === 0
+					? makeToolCallReply(model, null, [
+							{ id: "write", name: "write", arguments: { path: "notes.md" } },
+						])
+					: makeAssistantReply(model, null, "done", 4, 2),
+			{
+				declarations: async () => [
+					{
+						name: "write",
+						description: "Write a file.",
+						parameters: { type: "object", properties: { path: { type: "string" } } },
+					},
+				],
+				call: async (_turn, call) => {
+					workspaceCalls.push(call.name)
+					return { content: [{ type: "text", text: "written" }], isError: false }
+				},
+			},
+		)
+		const builtins = { tools: { write: { enabled: false } } }
+		const own = {
+			type: "custom",
+			name: "write",
+			description: "Writes through the caller's own system",
+			input_schema: { type: "object", properties: { path: { type: "string" } } },
+		}
+		try {
+			expect((await run(1, { builtins, tools: JSON.stringify([lookup]) })).ok).toBe(true)
+			writes = true
+			const asked = await run(2, { builtins, tools: JSON.stringify([lookup, own]) })
+			expect(asked.ok).toBe("paused")
+			expect(workspaceCalls).toEqual([])
 		} finally {
 			fakeDo.close()
 		}

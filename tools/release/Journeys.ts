@@ -44,12 +44,15 @@ const workerdGroups = {
 	"self-hosted": workerd(undefined, ["SelfHostedRunner"]),
 	"harness-automations": workerd(undefined, [
 		"HarnessAutomations",
+		"RunBudget",
 		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
 	]),
 	"harness-recipes": workerd(undefined, [
 		"HarnessAutomationRecipes",
 		"ScheduleArming",
+		"SessionAgentVersion",
+		"StorageLimits",
 		"WorkerRetirement",
 	]),
 	"harness-connections": workerd(undefined, [
@@ -58,13 +61,17 @@ const workerdGroups = {
 		"ConnectSignInSessions",
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
+		"InboundChannelRestart",
+		"OverlappingTransactions",
+		"SignInExpiry",
 	]),
-	"tool-contract": workerd(undefined, ["ToolContract"]),
+	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
 		"ProviderCredentials",
 		"VaultKeyRotation",
 		"TurnExecutor",
 		"SessionAdmission",
+		"RunSpendReport",
 	]),
 	// The coding groups split the same files: one takes the tag and the other every test without it.
 	"coding-sdk-mcp": workerd("!coding-cli-yaml", [...codingFiles, "ToolRecoveryClients"]),
@@ -75,7 +82,7 @@ const workerdGroups = {
 		"WorkflowJudgment",
 		"WorkflowModel",
 	]),
-	"workflow-restarts": workerd(undefined, ["AutomationWorkflowRestarts"]),
+	"workflow-restarts": workerd(undefined, ["AutomationWorkflowRestarts", "KeyedRunRestart"]),
 	"workflow-long-delay": workerd(undefined, ["AutomationLongDelay"]),
 	// Kills, crashes and retries, each waiting on real alarms: the slowest files that had no group.
 	"crash-recovery": workerd("acceptance", [
@@ -87,13 +94,16 @@ const workerdGroups = {
 		"WebhookFanout",
 	]),
 	// Products built on the public SDK, run against the whole stack.
-	examples: workerd(undefined, ["ExampleAssistant"]),
+	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart", "SessionAlarmWakes"]),
 	sandboxes: workerd(undefined, [
 		"Sandboxes",
 		"PlatformSandboxes",
 		"SandboxMount",
 		"EnvironmentLayers",
 		"WorkspaceAgentMachine",
+		"FileLifetime",
+		"FileStream",
+		"ReplacedMachineMemory",
 	]),
 } as const
 

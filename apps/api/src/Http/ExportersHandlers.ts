@@ -1,5 +1,6 @@
 import { parsePublicHttpsWebhookUrl } from "@checkfu/domain/Webhook"
-import type { ExportResult } from "@checkfu/sdk/Traces"
+import { MAX_TRACE_EXPORTERS } from "@checkfu/sdk/Limits"
+import type { ExportResult, SessionTurnTrace, TraceSpan } from "@checkfu/sdk/Traces"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Hex from "effect/encoding/Hex"
@@ -79,7 +80,10 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 							.forTenant(workspace)
 							.createExporter(workspace, id, { ...config, endpoint }, sealed, now))
 					) {
-						return yield* reject(409, "A workspace can have five trace exporters.")
+						return yield* reject(
+							409,
+							`A workspace can have ${MAX_TRACE_EXPORTERS} trace exporters.`,
+						)
 					}
 					return {
 						...config,
@@ -115,20 +119,33 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 				Effect.gen(function* () {
 					const { workspace, tenant, row } = yield* find(params.exporter_id)
 					const time = String(BigInt(yield* Clock.currentTimeMillis) * 1_000_000n)
-					const span = {
+					const span: TraceSpan = {
 						traceId: Hex.encode(yield* random.randomBytes(16)),
 						spanId: Hex.encode(yield* random.randomBytes(8)),
 						name: "checkfu.test",
 						kind: 1,
 						startTimeUnixNano: time,
 						endTimeUnixNano: time,
+						attributes: [],
+						status: { code: 0 },
 					}
-					const body = JSON.stringify({
-						resourceSpans: [{ scopeSpans: [{ scope: { name: "checkfu" }, spans: [span] }] }],
-					})
+					const trace: SessionTurnTrace = {
+						resourceSpans: [
+							{
+								resource: { attributes: [] },
+								scopeSpans: [{ scope: { name: "checkfu" }, spans: [span] }],
+							},
+						],
+					}
 					const status = yield* (
-						host?.sendTrace(workspace, row.id, row.config.endpoint, row.sealed, body) ??
-						Effect.succeed(null)
+						host?.sendTrace(
+							workspace,
+							row.id,
+							row.config.endpoint,
+							row.sealed,
+							JSON.stringify(trace),
+							row.config.protocol,
+						) ?? Effect.succeed(null)
 					)
 					const outcome: ExportResult = {
 						at: yield* Clock.currentTimeMillis,

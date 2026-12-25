@@ -6,8 +6,8 @@ import { createServer } from "node:http"
 import { expect, it } from "vitest"
 import {
 	AUDIT_RECORD_RETENTION_MS,
+	IDEMPOTENCY_KEY_RETENTION_MS,
 	TENANT_RETENTION_CONTINUATION_DELAY_MS,
-	TENANT_RETENTION_INTERVAL_MS,
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 } from "../../src/Tenant/TenantStore.ts"
 import type {
@@ -35,6 +35,7 @@ import {
 	startAlchemyDev,
 	apiAt,
 } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const decodeEnvelope = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String, data: Schema.Unknown })),
@@ -1088,14 +1089,14 @@ it("enforces migration v16, 30-day audit retention with checkpointed /audit/veri
 		expect(midState.head.pruned_through_sequence).toBe(500)
 		expect(midState.counts.audit_records).toBe(35)
 
-		// Pass 2 drains the remaining 20 expired audit rows -> daily reschedule (+24h).
+		// Pass 2 drains the remaining 20 expired audit rows and comes back when the fresh key expires.
 		const pass2At = runAt + TENANT_RETENTION_CONTINUATION_DELAY_MS
 		const pass2 = await postJson<{ readonly executed: number; readonly nextDueAt: number | null }>(
 			"/retention/alarm",
 			{ now_ms: pass2At },
 		)
 		expect(pass2.executed).toBe(1)
-		expect(pass2.nextDueAt).toBe(pass2At + TENANT_RETENTION_INTERVAL_MS)
+		expect(pass2.nextDueAt).toBe(runAt - 60_000 + IDEMPOTENCY_KEY_RETENTION_MS + 1)
 
 		const afterPrune = await inspect()
 		for (const { storageProbe } of [initial, seeded, afterPrune]) {
@@ -1230,7 +1231,7 @@ it("exports a turn through custody and retries with the same trace IDs", async (
 			}
 			expect(attempts).toHaveLength(3)
 			expect(attempts.map((a) => a.key)).toEqual(["private-key", "private-key", "private-key"])
-			expect(attempts[1]?.body).toContain("chat gpt-4o-mini")
+			expect(attempts[1]?.body).toContain(`chat ${TEST_MODEL}`)
 			expect(attempts[1]?.body).not.toContain("Private prompt")
 			expect(attempts[1]?.body).toBe(attempts[2]?.body)
 			await expect
@@ -1462,7 +1463,7 @@ it(
 							const agent = await apiJson<{ id: string }>("/v1/agents", {
 								method: "POST",
 								headers,
-								body: { name: "Burst", model: "gpt-4o-mini" },
+								body: { name: "Burst", model: TEST_MODEL },
 							})
 							expect(agent.status).toBe(201)
 							return `evt_agent_${agent.body.id}_1`

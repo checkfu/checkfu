@@ -1,7 +1,17 @@
-import { execFile, execFileSync } from "node:child_process"
+import { execFile, execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { withTestApi } from "./TestApi.ts"
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import {
+	copyFile,
+	lstat,
+	mkdir,
+	mkdtemp,
+	readFile,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
@@ -34,6 +44,7 @@ import {
 	stageVerificationPackages,
 	verifyQualifiedPackages,
 } from "./Build.ts"
+import { docsExampleErrors, docsExampleGlobals, docsExamples } from "./DocsExamples.ts"
 import { Checkfu } from "@checkfu/sdk"
 import type { File as FileResource } from "@checkfu/sdk/Api"
 import type { JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
@@ -1902,7 +1913,58 @@ it(
 )
 
 it(
-	"runs the Promise client from an install without effect or any other package",
+	"type-checks every TypeScript example of the docs against the installed SDK",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		const directory = join(consumer, "docs-examples")
+		const examples = await docsExamples(join(repoRoot, "apps", "docs"))
+		expect(examples.length).toBeGreaterThanOrEqual(90)
+		expect(examples.filter(({ complete }) => complete).length).toBeGreaterThanOrEqual(30)
+		for (const { path, source } of examples) {
+			await mkdir(dirname(join(directory, path)), { recursive: true })
+			await writeFile(join(directory, path), source)
+		}
+		await mkdir(join(directory, "node_modules", "@modelcontextprotocol"), { recursive: true })
+		await symlink(
+			join(repoRoot, "apps", "mcp", "node_modules", "@modelcontextprotocol", "client"),
+			join(directory, "node_modules", "@modelcontextprotocol", "client"),
+			"junction",
+		)
+		await writeFile(join(directory, "globals.d.ts"), docsExampleGlobals)
+		// An error that must be found shows that the examples were checked at all.
+		await writeFile(join(directory, "wrong.mts"), "export const wrong: number = agentId\n")
+		await writeFile(
+			join(directory, "tsconfig.json"),
+			JSON.stringify({
+				compilerOptions: {
+					strict: true,
+					noEmit: true,
+					skipLibCheck: true,
+					allowImportingTsExtensions: true,
+					module: "NodeNext",
+					moduleResolution: "NodeNext",
+					target: "ES2023",
+					lib: ["ES2024", "ESNext.Disposable"],
+					typeRoots: [join(repoRoot, "tools", "release", "node_modules", "@types")],
+					types: ["node"],
+				},
+				include: ["**/*.ts", "**/*.mts"],
+			}),
+		)
+		// The compiler exits with an error because of the wrong line; its output holds what it found.
+		const { stdout } = spawnSync(
+			join(repoRoot, "node_modules", ".bin", "effect-tsgo"),
+			["tsc", "--pretty", "false", "-p", "tsconfig.json"],
+			{ cwd: directory, encoding: "utf8", timeout: 60_000 },
+		)
+		expect(docsExampleErrors(examples, stdout)).toEqual([
+			"wrong.mts: TS2322 Type 'string' is not assignable to type 'number'.",
+		])
+	},
+)
+
+it(
+	"runs the Promise client and the channel bridge helpers from an install without effect or any other package",
 	{ timeout: 45_000, tags: ["acceptance"] },
 	async () => {
 		const bare = join(scratch, "bare")
@@ -1921,6 +1983,7 @@ it(
 				"--input-type=module",
 				"--eval",
 				`import Checkfu, { NotFoundError } from "@checkfu/sdk"
+import { channelBridgeOptions } from "@checkfu/sdk/ChannelBridge"
 const seen = []
 const client = new Checkfu({
 	apiKey: "ck_bare",
@@ -1941,7 +2004,8 @@ const client = new Checkfu({
 const ids = []
 for await (const agent of client.agents.list()) ids.push(agent.id)
 const missing = await client.agents.retrieve("agent_missing").catch((error) => error instanceof NotFoundError)
-console.log(JSON.stringify({ ids, missing, seen }))`,
+const bridge = channelBridgeOptions("https://bridge.example.com/reply").reply_url
+console.log(JSON.stringify({ ids, missing, seen, bridge }))`,
 			],
 			{ cwd: bare, env: env(), timeout: 10_000 },
 		)
@@ -1949,6 +2013,7 @@ console.log(JSON.stringify({ ids, missing, seen }))`,
 			ids: ["agent_1"],
 			missing: true,
 			seen: ["GET /v1/agents", "GET /v1/agents/agent_missing"],
+			bridge: "https://bridge.example.com/reply",
 		})
 		// The Promise client's declarations must compile without effect installed.
 		await writeFile(join(bare, "Consumer.ts"), bareTypeConsumer)
@@ -1979,6 +2044,11 @@ console.log(JSON.stringify({ ids, missing, seen }))`,
 
 const bareTypeConsumer = `import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
 import type { SessionEvent } from "@checkfu/sdk"
+
+export const spent = async (client: Checkfu): Promise<number | null> => {
+	const page = await client.usage.list({ group_by: "model" })
+	return (await page.getNextPage()).totals.cost_micro_usd
+}
 
 export const run = async (client: Checkfu): Promise<string> => {
 	const agent = await client.agents.create({ name: "Typed", model: "model-id" })

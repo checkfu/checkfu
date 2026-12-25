@@ -1,5 +1,8 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
+import { isAPIStatusError } from "./ErrorClasses.ts"
+import { ERROR_CODES } from "./ErrorCodes.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
+import { generateIdempotencyKey } from "./PromiseTransport.ts"
 
 export type LocalToolJsonPrimitive = string | number | boolean | null
 export type LocalToolJsonValue =
@@ -96,13 +99,17 @@ export interface LocalToolEvent {
 	readonly seq?: number
 	readonly turn?: number
 	readonly cancelled_event_id?: string
+	readonly steered_event_id?: string
 	readonly type: string
 	readonly name?: string
 	readonly input?: LocalToolJsonValue
 	readonly tool_use_id?: string
 	readonly custom_tool_use_id?: string
+	/** Set on an `agent.custom_tool_use` that asks a person for the input this MCP server needs. */
+	readonly mcp_server_name?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
+	readonly error?: { readonly type: string }
 }
 
 export type LocalToolOutgoingEvent =
@@ -111,6 +118,8 @@ export type LocalToolOutgoingEvent =
 			readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	  }
 	| {
+			/** Set when the result may be sent twice, so the API records it once. */
+			readonly id?: string
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
 			readonly is_error: boolean
@@ -123,12 +132,15 @@ export interface StreamedSessionEvent {
 	readonly seq?: unknown
 	readonly turn?: unknown
 	readonly cancelled_event_id?: unknown
+	readonly steered_event_id?: unknown
 	readonly name?: unknown
 	readonly input?: unknown
 	readonly tool_use_id?: unknown
 	readonly custom_tool_use_id?: unknown
+	readonly mcp_server_name?: unknown
 	readonly content?: unknown
 	readonly stop_reason?: unknown
+	readonly error?: unknown
 }
 
 export interface LocalToolSessionClient {
@@ -276,6 +288,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const stop = event.stop_reason
 	const stopType =
 		typeof stop === "object" && stop !== null && "type" in stop ? textOf(stop.type) : undefined
+	const { error } = event
+	const errorType =
+		typeof error === "object" && error !== null && "type" in error ? textOf(error.type) : undefined
 	const eventIds =
 		typeof stop === "object" &&
 		stop !== null &&
@@ -288,6 +303,7 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const name = textOf(event.name)
 	const toolUseId = textOf(event.tool_use_id)
 	const customToolUseId = textOf(event.custom_tool_use_id)
+	const serverName = textOf(event.mcp_server_name)
 	const content = readContent(event.content)
 	return {
 		type,
@@ -297,11 +313,16 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(typeof event.cancelled_event_id === "string"
 			? { cancelled_event_id: event.cancelled_event_id }
 			: {}),
+		...(typeof event.steered_event_id === "string"
+			? { steered_event_id: event.steered_event_id }
+			: {}),
 		...(name === undefined ? {} : { name }),
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
 		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
 		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
+		...(serverName === undefined ? {} : { mcp_server_name: serverName }),
 		...(content === undefined ? {} : { content }),
+		...(errorType === undefined ? {} : { error: { type: errorType } }),
 		...(stopType === undefined
 			? {}
 			: {
@@ -364,6 +385,7 @@ export const runWithLocalTools = async (
 			request,
 		),
 	)
+	let answeringTurn = receipt?.turn
 	let activeTurn: number | undefined
 
 	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
@@ -418,14 +440,26 @@ export const runWithLocalTools = async (
 				is_error: isError,
 				content: [{ type: "text", text: clipToolResult(output) }],
 			} as const
-			if (options.transport === "websocket") {
-				if (!channel) {
-					throw new Error("Session did not open a tool channel.")
-				}
-				await channel.submit(result)
-			} else {
+			if (options.transport !== "websocket") {
 				await events.send(options.sessionId, { events: [result] }, request)
+				continue
 			}
+			// The tool has run, so a socket that cannot carry its result must not lose it. Both sends
+			// carry one ID: if the socket delivered the result before it dropped, the API answers the
+			// second send with the first one's receipt.
+			const identified = { ...result, id: generateIdempotencyKey() }
+			try {
+				if (channel !== undefined) {
+					await channel.submit(identified)
+					continue
+				}
+			} catch (error) {
+				options.signal?.throwIfAborted()
+				if (isAPIStatusError(error)) {
+					throw error
+				}
+			}
+			await events.send(options.sessionId, { events: [identified] }, request)
 		}
 	}
 
@@ -458,7 +492,7 @@ export const runWithLocalTools = async (
 				}
 				lastSeq = event.seq
 			}
-			if (receipt !== undefined) {
+			if (receipt !== undefined && answeringTurn !== undefined) {
 				if (
 					event.type === "user.message_cancelled" &&
 					receipt.id !== undefined &&
@@ -466,17 +500,31 @@ export const runWithLocalTools = async (
 				) {
 					throw new Error("The submitted message was cancelled before its turn started.")
 				}
+				// The queue drops every waiting message of the session at once, and no turn follows.
+				if (event.error?.type === ERROR_CODES.admissionTimeout && activeTurn !== answeringTurn) {
+					throw new Error("The message waited too long for a running slot and was dropped.")
+				}
+				if (
+					event.type === "user.message_steered" &&
+					receipt.id !== undefined &&
+					event.steered_event_id === receipt.id &&
+					event.turn !== undefined
+				) {
+					answeringTurn = event.turn
+					// The turn was already running, so no running status follows.
+					activeTurn = event.turn
+				}
 				// Text and tool events inherit the turn from the running status on the wire.
 				if (event.type === "session.status_running" || event.type === "session.status_idle") {
 					activeTurn = event.turn
-					if (activeTurn !== undefined && activeTurn > receipt.turn) {
+					if (activeTurn !== undefined && activeTurn > answeringTurn) {
 						throw new Error("The session advanced past the submitted turn.")
 					}
 				}
 				if (
 					event.type !== "session.status_terminated" &&
 					event.type !== "session.archived" &&
-					(event.turn ?? activeTurn) !== receipt.turn
+					(event.turn ?? activeTurn) !== answeringTurn
 				) {
 					continue
 				}
@@ -514,7 +562,11 @@ export const runWithLocalTools = async (
 				}
 			} else if (event.type === "agent.custom_tool_use") {
 				const callId = customToolCallId(event)
-				if (callId !== undefined && event.name !== undefined) {
+				if (
+					callId !== undefined &&
+					event.name !== undefined &&
+					event.mcp_server_name === undefined
+				) {
 					pendingCalls.push({
 						callId,
 						eventId: event.id,

@@ -1,10 +1,16 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
-import type { HarnessTurnTiming } from "@checkfu/domain/Session"
-import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
+import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
+import type {
+	BudgetStop,
+	ModelUsage,
+	SessionRemovedResource,
+	StopReason,
+} from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
@@ -12,8 +18,8 @@ import {
 	submittedSessionEventId,
 	addModelUsage,
 	HARNESS_UNAVAILABLE,
-	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
+import type { RunBudgetReport } from "../Workflow/AutomationStore.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox, deliveryTiming } from "../Sqlite/Outbox.ts"
 import type { DeliverySample, SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -26,6 +32,8 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { MAX_PROCESS_WAKES } from "./ProcessWakeLimit.ts"
+import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
@@ -36,9 +44,12 @@ import {
 	contextAfterReply,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
+	decodeSessionResourcesJson,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import { changeMounts } from "./SessionMountChange.ts"
+import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
@@ -175,6 +186,18 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	settledAt: Schema.Int,
 })
 
+/** A model request that this call settled, with the session's state after its cost. */
+export interface SettledModelRequest {
+	readonly settledAt: number
+	readonly transition: SessionTransitionResult
+}
+
+/** A session's spend so far, for the Automation run whose budget holds it. */
+export interface SessionRunBudgetReport {
+	readonly runId: string
+	readonly report: RunBudgetReport
+}
+
 /** Decoded `usage_settlement` outbox payload type. */
 export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
 
@@ -239,6 +262,16 @@ export const decodeSessionRunSummaryOutboxPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionRunSummaryOutboxPayload),
 )
 
+const EvalSettlementOutboxPayload = Schema.Struct({
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	evalRunId: Schema.String,
+})
+/** Decodes a stored settlement of an eval run's case. */
+export const decodeEvalSettlementOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(EvalSettlementOutboxPayload),
+)
+
 const ErrorTypeOf = Schema.fromJsonString(
 	Schema.Struct({ error: Schema.Struct({ type: Schema.String }) }),
 )
@@ -265,9 +298,21 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 )
 
 /** A stored idle webhook, which the object sends as soon as the ending is committed. */
-export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
+
+/** Coordinates of a stored outputs record awaiting workspace webhook delivery. */
+export const decodeOutputsWebhook = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			workspaceId: Schema.String,
+			sessionId: Schema.String,
+			turn: Schema.Int,
+			occurred_at: Schema.Int,
+		}),
+	),
+)
 
 /** A delayed failure may only close the segment and request it observed. */
 export interface TurnFailureFence {
@@ -334,10 +379,12 @@ export type EndTurnSegmentResult =
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
 	"idle_webhook",
+	"outputs_webhook",
 	"status_sync",
 	"usage_settlement",
 	"time_usage",
 	"run_summary",
+	"eval_settlement",
 	"trace_export",
 ] as const
 // machine_usage rows were written before time_usage carried a meter; their payload decodes as machine time.
@@ -409,6 +456,43 @@ export type PendingInputCancellation =
 	| { readonly type: "taken_back"; readonly mark: SessionEventRow }
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
+
+/**
+ * The settings of the extended context that a request changes; null takes one away. The object writes the rest of
+ * the context as its turns run, so a request never sends the context back whole.
+ */
+export interface SessionContextChange {
+	readonly mcp_server_credentials?: SessionExtendedContext["mcp_server_credentials"]
+	readonly model_spend_limit_micro_usd?: number | null
+	readonly workspace_model?: NonNullable<SessionExtendedContext["workspace_model"]> | null
+	readonly refused_agent_version?: number
+}
+
+/** The stored details a request changes beside the extended context. */
+export type SessionSettingsPatch = Omit<Partial<SessionDetailsRecord>, "system_context_json">
+
+/** A change of a Session to another version of its Agent, worked out from the resources it had. */
+export interface AgentVersionMove {
+	readonly from: number
+	readonly to: number
+	readonly harness: string
+	readonly model: string
+	/** The JSON of the resources the move was worked out from. */
+	readonly from_resources: string
+	readonly removed_resources: ReadonlyArray<SessionRemovedResource>
+	readonly patch: SessionSettingsPatch
+	readonly context: SessionContextChange
+}
+
+/** `busy` while a turn runs or waits for an answer, `superseded` when another move or a change of the resources came first. */
+export type AgentVersionMoveResult =
+	| { readonly type: "moved"; readonly event: SessionEventRow }
+	| { readonly type: "busy" }
+	| { readonly type: "ended" }
+	| { readonly type: "superseded" }
+
+/** What a Session did with a request for another model: took it, or why it did not. */
+export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
 
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
@@ -715,10 +799,12 @@ export interface SessionOutboxItem {
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
 	readonly kind:
 		| "idle_webhook"
+		| "outputs_webhook"
 		| "status_sync"
 		| "usage_settlement"
 		| "time_usage"
 		| "run_summary"
+		| "eval_settlement"
 		| "trace_export"
 		| "newer_release"
 	readonly payloadJson: string
@@ -1036,6 +1122,19 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
+/** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
+const LEFT_TURN =
+	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled'))"
+
+/**
+ * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
+ * Turn 1 is the exception while no turn has it, because a session's setup belongs to it.
+ */
+const nextTurn = (lastTurn: number, left: SqlRow | undefined): number =>
+	lastTurn === 0 || left === undefined
+		? lastTurn + 1
+		: Math.max(lastTurn, rowNullableNumber(left, "left_turn") ?? 0) + 1
+
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
 	sql: DoSql,
@@ -1064,18 +1163,21 @@ export const makeSessionStore = (
 		}
 	}
 
-	const readSessionIdsOrNull = (): {
-		readonly sessionId: string
-		readonly tenantId: string
-	} | null => {
+	// The two never change while the session's row exists.
+	let sessionIds: { readonly sessionId: string; readonly tenantId: string } | null = null
+	const readSessionIdsOrNull = (): typeof sessionIds => {
+		if (sessionIds !== null) {
+			return sessionIds
+		}
 		const row = sqlOne(sql, "SELECT session_id, tenant_id FROM session_meta WHERE id = 1")
 		if (row === undefined) {
 			return null
 		}
-		return {
+		sessionIds = {
 			sessionId: rowString(row, "session_id"),
 			tenantId: rowString(row, "tenant_id"),
 		}
+		return sessionIds
 	}
 
 	const readSessionIds = (): { readonly sessionId: string; readonly tenantId: string } => {
@@ -1228,6 +1330,39 @@ export const makeSessionStore = (
 		return decodeMeta(row)
 	}
 
+	/** The model spend settled so far, 0 for a session that was never opened. */
+	const getSettledSpend = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
+		)
+		return row === undefined ? 0 : rowNumber(row, "settled")
+	}
+
+	/**
+	 * What to report to the Automation run whose budget holds this session, once a request settled: the
+	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
+	 * Null when no budget holds the session.
+	 */
+	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE turn <= r.turn) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE turn <= r.turn) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL",
+			requestId,
+		)
+		return row === undefined
+			? null
+			: {
+					runId: rowString(row, "run_id"),
+					report: {
+						payer_id: rowString(row, "session_id"),
+						turn: rowNumber(row, "turn"),
+						spent_micro_usd: rowNumber(row, "spent"),
+						unpriced_requests: rowNumber(row, "unpriced"),
+					},
+				}
+	}
+
 	const getState = (): SessionCoreState => {
 		const row = sqlOne(sql, "SELECT state_json FROM session_meta WHERE id = 1")
 		if (row === undefined) {
@@ -1313,13 +1448,13 @@ export const makeSessionStore = (
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
-			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1",
+			`SELECT h.turn AS left_turn, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
+			currentTurn,
 		)
-		if (last === undefined) {
-			return currentTurn + 1
-		}
-		const lastTurn = rowNumber(last, "turn")
-		return rowNullableString(last, "actor") === actor ? lastTurn : lastTurn + 1
+		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
+		return last !== undefined && lastTurn !== null && rowNullableString(last, "actor") === actor
+			? lastTurn
+			: nextTurn(lastTurn ?? currentTurn, last)
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
@@ -1748,6 +1883,60 @@ export const makeSessionStore = (
 		})
 	}
 
+	const markInputInTx = (
+		eventId: string,
+		turn: number,
+		payload: { readonly type: string; readonly [field: string]: string | number },
+	): SessionEventRow => {
+		const payloadJson = JSON.stringify(payload)
+		const row = sqlOne(
+			sql,
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
+			eventId,
+			turn,
+			payload.type,
+			payloadJson,
+			textEncoder.encode(payloadJson).byteLength,
+			Math.floor(now()),
+		)
+		if (row === undefined) {
+			throw new Error(`The event ${eventId} was not recorded.`)
+		}
+		return decodeEventRow(row)
+	}
+
+	const steerPendingInput = (inputId: string, turn: number): SessionEventRow | null =>
+		sql.transaction(() => {
+			const state = getState()
+			if (state.status !== "running" || state.turn !== turn) {
+				return null
+			}
+			const queued = sqlOne(
+				sql,
+				"DELETE FROM pending_inputs WHERE input_id = ? RETURNING payload_json, created_at",
+				inputId,
+			)
+			if (queued === undefined) {
+				return null
+			}
+			sql.exec(
+				"INSERT INTO steered_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+				inputId,
+				rowString(queued, "payload_json"),
+				rowNumber(queued, "created_at"),
+			)
+			sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
+			applyActionInTx({ type: "input_steered" }, now())
+			// The mark holds the number the message leaves. A message the turn did not answer waits again, and may
+			// steer a later one, so its mark names the turn.
+			const { turn: left } = decodeSessionPendingInputPayload(rowString(queued, "payload_json"))
+			return markInputInTx(`${inputId}_steered_${turn}`, left, {
+				type: "user.message_steered",
+				steered_event_id: inputId,
+				turn,
+			})
+		})
+
 	const cancelPendingInput = async (inputId: string): Promise<PendingInputCancellation> => {
 		const scheduled = sqlOne(
 			sql,
@@ -1776,24 +1965,11 @@ export const makeSessionStore = (
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
 				inputId,
 			)
-			const payloadJson = JSON.stringify({
-				type: "user.message_cancelled",
-				cancelled_event_id: inputId,
-			})
-			const row = sqlOne(
-				sql,
-				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message_cancelled', ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
-				`${inputId}_cancelled`,
-				turn,
-				payloadJson,
-				textEncoder.encode(payloadJson).byteLength,
-				Math.floor(now()),
-			)
-			if (row === undefined) {
-				throw new Error(`The take-back of ${inputId} was not recorded.`)
-			}
 			return {
-				row: decodeEventRow(row),
+				row: markInputInTx(`${inputId}_cancelled`, turn, {
+					type: "user.message_cancelled",
+					cancelled_event_id: inputId,
+				}),
 				spilloverKey: event === undefined ? null : rowNullableString(event, "spillover_r2_key"),
 			}
 		})
@@ -1804,6 +1980,90 @@ export const makeSessionStore = (
 			await bestEffortDeleteSpillover(options?.spillover, [cancelled.spilloverKey])
 		}
 		return { type: "taken_back", mark: cancelled.row }
+	}
+
+	const patchSettingsInTx = (patch: SessionSettingsPatch, change: SessionContextChange): void => {
+		const {
+			mcp_server_credentials,
+			model_spend_limit_micro_usd,
+			workspace_model,
+			refused_agent_version,
+		} = change
+		runtimeStore.patchDetails({
+			...patch,
+			system_context_json: JSON.stringify({
+				...decodeSessionExtendedContext(runtimeStore.getDetails().system_context_json),
+				...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
+				...(model_spend_limit_micro_usd === undefined
+					? {}
+					: { model_spend_limit_micro_usd: model_spend_limit_micro_usd ?? undefined }),
+				...(workspace_model === undefined ? {} : { workspace_model: workspace_model ?? undefined }),
+				...(refused_agent_version === undefined ? {} : { refused_agent_version }),
+			}),
+		})
+	}
+
+	const patchSettings = (patch: SessionSettingsPatch, change: SessionContextChange): void =>
+		sql.transaction(() => patchSettingsInTx(patch, change))
+
+	const moveAgentVersion = (move: AgentVersionMove): AgentVersionMoveResult =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return { type: "ended" }
+			}
+			const { meta, state, details } = snapshot
+			if (details.archived || details.deleted || state.status === "terminated") {
+				return { type: "ended" }
+			}
+			if (state.status !== "idle" || state.pendingActionCallIds.length > 0) {
+				return { type: "busy" }
+			}
+			if (
+				meta.agentVersion !== move.from ||
+				JSON.stringify(decodeSessionResourcesJson(details.resources_json)) !== move.from_resources
+			) {
+				return { type: "superseded" }
+			}
+			sql.exec(
+				"UPDATE session_meta SET agent_version = ?, harness = ?, model = ?, updated_at = ? WHERE id = 1",
+				move.to,
+				move.harness,
+				move.model,
+				now(),
+			)
+			patchSettingsInTx(move.patch, move.context)
+			const payload = {
+				type: "session.agent_updated",
+				from_version: move.from,
+				to_version: move.to,
+				removed_resources: move.removed_resources,
+			}
+			const payloadJson = JSON.stringify(payload)
+			return {
+				type: "moved",
+				event: insertEvent(
+					{
+						eventId: submittedSessionEventId(meta.sessionId, `agent-updated:${getLatestSeq() + 1}`),
+						turn: state.turn,
+						type: payload.type,
+						payload,
+					},
+					payloadJson,
+					textEncoder.encode(payloadJson).byteLength,
+					null,
+				),
+			}
+		})
+
+	/** The agent version in force at an event: the one the next move left, or the session's own when none followed. */
+	const agentVersionAt = (seq: number): number => {
+		const next = sqlOne(
+			sql,
+			"SELECT json_extract(payload_json, '$.from_version') AS version FROM events WHERE seq > ? AND type = 'session.agent_updated' ORDER BY seq ASC LIMIT 1",
+			seq,
+		)
+		return next === undefined ? getMeta().agentVersion : rowNumber(next, "version")
 	}
 
 	const recordSubagentSession = (sessionId: string, turn: number): void => {
@@ -1928,6 +2188,22 @@ export const makeSessionStore = (
 		}
 	}
 
+	/** An interrupt takes back the word of ended processes that still waits for a turn. */
+	const dropWaitingWakes = (): void => {
+		sql.exec(
+			"DELETE FROM scheduled_inputs WHERE json_extract(event_json, '$.process_wakes') IS NOT NULL",
+		)
+		const queued = sqlAll(
+			sql,
+			"SELECT p.input_id FROM pending_inputs p JOIN events e ON e.event_id = p.input_id WHERE json_extract(e.payload_json, '$.process_wakes') IS NOT NULL",
+		)
+		for (const row of queued) {
+			const inputId = rowString(row, "input_id")
+			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
+		}
+	}
+
 	const insertEvent = (
 		input: EventInput,
 		preparedJson: string,
@@ -1959,6 +2235,9 @@ export const makeSessionStore = (
 			input.automationId ?? null,
 		)
 		if (inserted !== undefined) {
+			if (input.type === "user.interrupt") {
+				dropWaitingWakes()
+			}
 			if (
 				input.type === "session.status_idle" ||
 				(input.type === "session.status_terminated" && turnOpenBefore(rowNumber(inserted, "seq")))
@@ -2371,6 +2650,46 @@ FROM session_meta WHERE id=1`,
 	// The actor of the turn's first message, without reading the rest of the turn.
 	const TURN_ACTOR_SQL =
 		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
+	// A fork also names a parent session, but its metadata does not name the same one.
+	const resultTakenBy = (turn: number): ResultTaker | null => {
+		if (
+			sqlOne(
+				sql,
+				"SELECT 1 AS owned FROM events WHERE turn = ? AND type = 'user.message' AND automation_id IS NOT NULL LIMIT 1",
+				turn,
+			) !== undefined
+		) {
+			return "automation"
+		}
+		const subagent = sqlOne(
+			sql,
+			"SELECT 1 AS subagent FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
+		)
+		return subagent === undefined ? null : "parent"
+	}
+
+	/**
+	 * Which turn in a row, since the last message of anyone, the end of a process would start. Null when it may start
+	 * none: enough started already, someone interrupted the session during the turn that started the process or since,
+	 * or an automation or a parent agent took that turn's result.
+	 */
+	const nextProcessWake = (turn: number): number | null => {
+		const interrupted = sqlOne(
+			sql,
+			"SELECT 1 AS stopped FROM events WHERE turn >= ? AND type = 'user.interrupt' LIMIT 1",
+			turn,
+		)
+		if (interrupted !== undefined || resultTakenBy(turn) !== null) {
+			return null
+		}
+		const row = sqlOne(
+			sql,
+			"SELECT MAX(wakes) AS wakes FROM (SELECT json_extract(payload_json, '$.process_wakes') AS wakes FROM (SELECT payload_json FROM events WHERE type = 'user.message' ORDER BY seq DESC LIMIT 1) UNION ALL SELECT json_extract(event_json, '$.process_wakes') FROM scheduled_inputs)",
+		)
+		const wakes = ((row === undefined ? null : rowNullableNumber(row, "wakes")) ?? 0) + 1
+		return wakes > MAX_PROCESS_WAKES ? null : wakes
+	}
+
 	const getTurnActor = (turn: number): string | null => {
 		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
@@ -3005,12 +3324,12 @@ FROM session_meta WHERE id=1`,
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	// Trace export is optional. Every other kind, including one from a newer release,
-	// requires acknowledgement before the only copy can be erased.
+	// Trace export is optional, and an eval settlement tried once only asks a busy grader again. Every
+	// other kind, including one from a newer release, requires acknowledgement before the only copy can be erased.
 	const blocksErasure = () =>
 		sqlOne(
 			sql,
-			"SELECT 1 FROM tenant_outbox WHERE kind != 'trace_export' OR attempts < ? LIMIT 1",
+			"SELECT 1 FROM tenant_outbox WHERE kind NOT IN ('trace_export', 'eval_settlement') OR attempts < CASE kind WHEN 'trace_export' THEN ? ELSE 1 END LIMIT 1",
 			TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE,
 		) !== undefined
 
@@ -3107,38 +3426,92 @@ FROM session_meta WHERE id=1`,
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
-	const { claimIdempotencyInTx, ...runtimeStore } = makeSessionRuntimeStore(sql, now, {
-		initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null,
-		onModelRequestSettled: (settled, ts) => {
-			sql.exec(
-				`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
-				settled.turn,
-				settled.request_id,
-				usageModelId(settled.provider, settled.model),
-				settled.input_tokens,
-				settled.output_tokens,
-				settled.total_tokens,
-				settled.priced ? settled.cost_micro_usd : null,
-				settled.settled_at ?? ts,
-				ts,
-				ts,
+	const { claimIdempotencyInTx, settleModelRequestInTx, ...runtimeStore } = makeSessionRuntimeStore(
+		sql,
+		now,
+		{ initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null },
+	)
+
+	/** Settles a request once: its record, its cost in the session's spend and its debit commit together. */
+	const settleModelRequest = (
+		input: Parameters<typeof settleModelRequestInTx>[0],
+	): SettledModelRequest | null =>
+		sql.transaction(() => {
+			const settled = settleModelRequestInTx(input)
+			if (settled === null) {
+				return null
+			}
+			const settledAt = settled.settled_at ?? now()
+			if (settled.status === "settled") {
+				sql.exec(
+					`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+					settled.turn,
+					settled.request_id,
+					usageModelId(settled.provider, settled.model),
+					settled.input_tokens,
+					settled.output_tokens,
+					settled.total_tokens,
+					settled.priced ? settled.cost_micro_usd : null,
+					settledAt,
+					settledAt,
+					settledAt,
+				)
+			}
+			const transition = applyActionInTx(
+				{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
+				settledAt,
 			)
-		},
-	})
+			return { settledAt, transition }
+		})
 
 	const getSnapshot = (): SessionSnapshot | null => {
 		const row = sqlOne(sql, SNAPSHOT_SELECT_SQL)
 		if (row === undefined) {
 			return null
 		}
+		const meta = decodeMeta(row)
+		sessionIds = { sessionId: meta.sessionId, tenantId: meta.tenantId }
 		return {
-			meta: decodeMeta(row),
+			meta,
 			...(rowNumber(row, "unpriced_acks") === 0
 				? {}
 				: { unpricedAcks: rowNumber(row, "unpriced_acks") }),
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			details: decodeJoinedDetails(row),
 		}
+	}
+
+	/**
+	 * Moves the Session to another model unless it has ended, runs a turn or waits on an answer.
+	 * The check and the write are one step, so no turn starts between them.
+	 */
+	const selectRuntime = (next: Pick<SessionRuntime, "harness" | "model">): RuntimeSelection => {
+		const snapshot = getSnapshot()
+		if (
+			snapshot === null ||
+			snapshot.details.deleted ||
+			snapshot.details.archived ||
+			snapshot.state.status === "terminated"
+		) {
+			return "terminated"
+		}
+		const { state, details } = snapshot
+		if (state.status === "running") {
+			return "running"
+		}
+		if (state.status === "paused" || state.pendingActionCallIds.length > 0) {
+			return "requires_action"
+		}
+		const current = decodeSessionRuntimeJson(details.runtime_json)
+		if (current?.model.id !== next.model.id) {
+			const runtime: SessionRuntime = {
+				harness: next.harness,
+				model: next.model,
+				generation: (current?.generation ?? 0) + 1,
+			}
+			runtimeStore.patchDetails({ runtime_json: JSON.stringify(runtime) })
+		}
+		return "selected"
 	}
 
 	const commitToolAnswer = async (input: {
@@ -3433,7 +3806,12 @@ FROM session_meta WHERE id=1`,
 				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
 			}
 			const replied = ending.type === "replied" ? ending : undefined
-			const failed = ending.type === "failed" && spendStop === null ? ending : undefined
+			const failed =
+				ending.type === "failed" &&
+				spendStop === null &&
+				!(interrupted && ending.error.type === HARNESS_UNAVAILABLE)
+					? ending
+					: undefined
 			const stopReason: StopReason = {
 				type:
 					spendStop ??
@@ -3541,29 +3919,35 @@ FROM session_meta WHERE id=1`,
 					return null
 				}
 				applyActionInTx(
-					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "error" },
+					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "interrupted" },
 					atMs,
 				)
 			}
 			const cancelledIds = cancelPendingCalls(turn)
-			const failure =
-				cause === "recovery_strike"
-					? {
-							type: "recovery_exhausted",
-							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
-						}
-					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
+			const failed = cause === "recovery_strike" && !stopped
+			const interrupted = !failed && !stopped
 			const closed = closeSegmentInTx(
 				snapshot,
 				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
 					usage: EMPTY_MODEL_USAGE,
 					isError: !stopped,
-					...(stopped ? {} : { error: { ...failure, retry: "exhausted" } }),
+					...(failed
+						? {
+								error: {
+									type: "recovery_exhausted",
+									message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
+									retry: "exhausted",
+								},
+							}
+						: {}),
 					status: {
 						type: "idle",
 						payload: {
-							stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
+							stop_reason: {
+								type: stopped ? "budget_reached" : failed ? "retries_exhausted" : "interrupted",
+							},
+							...(interrupted ? { interrupted_by_user: true } : {}),
 							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 						},
 					},
@@ -3742,14 +4126,20 @@ FROM session_meta WHERE id=1`,
 				}
 
 				if (before.status === "idle" && input.awaitingAdmission !== true) {
-					const priorRows = sqlAll(
+					// One statement reads both, because every turn starts here.
+					const rows = sqlAll(
 						sql,
-						"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
+						`SELECT p.seq, p.payload_json, h.turn AS left_turn FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
+						before.turn,
 					)
+					const priorRows = rows.filter((row) => rowNullableNumber(row, "seq") !== null)
 					const priorInputs = priorRows.map((row) =>
 						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 					)
-					const turn = priorRows.length === 0 ? before.turn + 1 : turnForInput(actor, before.turn)
+					const turn =
+						priorRows.length === 0
+							? nextTurn(before.turn, rows[0])
+							: turnForInput(actor, before.turn)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
 						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })
@@ -3956,6 +4346,7 @@ FROM session_meta WHERE id=1`,
 		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
 		sql.exec("DELETE FROM subagent_sessions")
 		sql.exec("DELETE FROM session_meta")
+		sessionIds = null
 	}
 
 	const eraseSessionData = (): void => {
@@ -4103,6 +4494,17 @@ FROM session_meta WHERE id=1`,
 			return { allowed: true }
 		})
 
+	/** Null once stored, or why the change is refused. */
+	const changeMount = (change: SessionMountChange): string | null =>
+		sql.transaction(() => {
+			const changed = changeMounts(runtimeStore.getDetails(), change)
+			if (Result.isFailure(changed)) {
+				return changed.failure
+			}
+			runtimeStore.patchDetails(changed.success)
+			return null
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			eraseSessionDataInTx()
@@ -4123,8 +4525,31 @@ FROM session_meta WHERE id=1`,
 		return snapshot === null ? "free" : snapshot.details.archived ? "archived" : "live"
 	}
 
+	/** Stores a turn's outputs record and, in the same write, the webhook that announces it. */
+	const putSessionOutputs = (input: Parameters<typeof runtimeStore.putSessionOutputs>[0]) =>
+		sql.transaction(() => {
+			const record = runtimeStore.putSessionOutputs(input)
+			const ids = readSessionIds()
+			const webhook = {
+				sessionId: ids.sessionId,
+				workspaceId: ids.tenantId,
+				turn: record.turn,
+				occurred_at: record.saved_at,
+			}
+			return {
+				record,
+				webhook: {
+					...webhook,
+					outboxSeq: enqueueOutbox("outputs_webhook", webhook, record.saved_at),
+				},
+			}
+		})
+
 	return {
 		...runtimeStore,
+		settleModelRequest,
+		changeMount,
+		putSessionOutputs,
 		commitToolAnswer,
 		deleteOutboxRow,
 		endTurnSegment,
@@ -4136,12 +4561,19 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
+		getSettledSpend,
+		getRunBudgetReport,
 		getSnapshot,
+		selectRuntime,
 		applyAction,
 		admitModelRequest,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		moveAgentVersion,
+		patchSettings,
+		agentVersionAt,
+		steerPendingInput,
 		recordSubagentSession,
 		listSubagentSessions,
 		listScheduledInputs,
@@ -4181,6 +4613,8 @@ FROM session_meta WHERE id=1`,
 		getRun,
 		getRunForEvent,
 		getTurnActor,
+		resultTakenBy,
+		nextProcessWake,
 		getFirstTurn,
 		readTurnEvents,
 		getRunCommits,
@@ -4195,6 +4629,8 @@ FROM session_meta WHERE id=1`,
 		countPendingOutbox,
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
+		enqueueEvalSettlement: (settlement: typeof EvalSettlementOutboxPayload.Type, atMs: number) =>
+			enqueueOutbox("eval_settlement", settlement, atMs),
 		sampleTenantOutbox,
 		flushTenantOutbox,
 		blocksErasure,

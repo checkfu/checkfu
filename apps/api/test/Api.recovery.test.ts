@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "@checkfu/pi/session-protocol"
 import { HarnessTurnDeadlineMargin, HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
@@ -152,6 +153,91 @@ describe("one Pi conversation per session", () => {
 		},
 	)
 
+	it.live.each([
+		{
+			stop: "is ignored by the model",
+			abortGrace: "300 millis",
+			interruptTimeout: "10 seconds",
+			reached: true,
+		},
+		{
+			stop: "outlasts the interrupt limit",
+			abortGrace: "1500 millis",
+			interruptTimeout: "300 millis",
+			reached: false,
+		},
+		{
+			stop: "is still waiting when the turn's time limit passes",
+			abortGrace: "1400 millis",
+			interruptTimeout: "20 seconds",
+			turnTimeout: "1 second",
+			reached: false,
+		},
+	] as const)(
+		"ends an interrupted turn whose stop $stop, and then runs the waiting message",
+		({ abortGrace, interruptTimeout, reached, ...rest }) => {
+			const logged: Array<string> = []
+			const started = Latch.makeUnsafe(false)
+			const { layer } = makePiDurableTestLayer(
+				async (model, context) => {
+					const text = extractLastUserText(context)
+					if (text === "long") {
+						started.openUnsafe()
+						await new Promise<never>(() => {})
+					}
+					return makeAssistantReply(model, null, `Echo: ${text}`, 1, 1)
+				},
+				{ abortGrace, interruptTimeout },
+			)
+			return Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(apiFetch)
+				const send = (event: { readonly type: string; readonly content?: unknown }) =>
+					sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+						body: { events: [event] },
+					})
+				yield* send({ type: "user.message", content: [{ type: "text", text: "long" }] })
+				yield* started.await
+				expect((yield* send({ type: "user.interrupt" })).status).toBe(200)
+				yield* send({ type: "user.message", content: [{ type: "text", text: "next" }] })
+				yield* waitForSession(
+					apiFetch,
+					session.id,
+					(current) => current.status === "idle" && current.turn === 2,
+					"the waiting message did not run",
+				)
+				const runs = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: `/v1/sessions/${session.id}/runs`,
+					headers: AUTH_HEADERS,
+				})
+				expect(yield* Effect.promise(() => runs.json())).toMatchObject({
+					data: [
+						{ turn: 1, status: "stopped", stop_reason: { type: "end_turn" }, error: null },
+						{ turn: 2, status: "completed", text: "Echo: next" },
+					],
+				})
+				expect(logged.some((line) => line.includes("could not be reached"))).toBe(!reached)
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					Layer.mergeAll(
+						Layer.succeed(HarnessTurnTimeout, "turnTimeout" in rest ? rest.turnTimeout : "1 hour"),
+						Layer.succeed(HarnessTurnDeadlineMargin, "100 millis"),
+						Logger.layer([
+							Logger.make(({ message }) => {
+								logged.push(JSON.stringify(message))
+							}),
+						]),
+					).pipe(Layer.provideMerge(layer)),
+				),
+			)
+		},
+	)
+
 	it.live(
 		"stops a turn its interrupt never reached before running the next one in the same conversation",
 		() => {
@@ -212,7 +298,6 @@ describe("one Pi conversation per session", () => {
 					"span.model_request_start",
 					"user.interrupt",
 					"span.model_request_end",
-					"session.error",
 					"session.status_idle",
 					"user.message",
 					"session.status_running",
@@ -221,7 +306,6 @@ describe("one Pi conversation per session", () => {
 					"span.model_request_end",
 					"session.status_idle",
 				])
-				expect(events[5]?.error?.type).toBe("harness_unavailable")
 				expect(conversations.at(-1)).toBe(conversationName(session.id))
 			}).pipe(Effect.ensuring(gate.open), Effect.scoped, Effect.provide(layer))
 		},

@@ -1,4 +1,8 @@
-import { channelCreateInputs, channelSecretSources } from "@checkfu/authoring/channel"
+import {
+	channelCreateInputs,
+	channelSecretSources,
+	channelSenderSettings,
+} from "@checkfu/authoring/channel"
 import type { ChannelLockEntry, LockEntry, ProjectLockfile } from "@checkfu/authoring/lockfile"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { looksLikeProjectPath } from "@checkfu/authoring/schemas"
@@ -56,6 +60,8 @@ export interface ChannelPlan {
 
 const anySender = { type: "any" } as const
 
+const channelInputs = [...channelSenderSettings, ...channelCreateInputs] as const
+
 /** What a channel is configured as, without its secrets: what the lock's hash covers. */
 const channelState = (channel: InboundChannel) => ({
 	type: channel.type,
@@ -63,7 +69,7 @@ const channelState = (channel: InboundChannel) => ({
 	environment_id: channel.environment_id,
 	senders: channel.senders ?? anySender,
 	...Object.fromEntries(
-		channelCreateInputs.flatMap((field) =>
+		channelInputs.flatMap((field) =>
 			channel[field] === undefined ? [] : [[field, channel[field]] as const],
 		),
 	),
@@ -262,6 +268,9 @@ export const planChannels = (
 					? ["environment"]
 					: []),
 				...(same(definition.senders ?? anySender, remote.senders ?? anySender) ? [] : ["senders"]),
+				...channelSenderSettings.filter(
+					(field) => !same(definition[field] ?? null, remote[field] ?? null),
+				),
 			]
 			if (changed.length === 0) {
 				channels.push(plan({ file, action: "unchanged", id: remote.id }))
@@ -408,17 +417,25 @@ export const detailedChannelPlan = (plan: ChannelPlan) => [
 		if (row.action !== "update" || remote === null) {
 			return row
 		}
-		const values = new Map([
-			["agent", { from: remote.agent_id, to: targetValue(agent) }],
-			["environment", { from: remote.environment_id, to: targetValue(environment) }],
-			[
-				"senders",
-				{ from: remote.senders ?? anySender, to: source.definition.senders ?? anySender },
-			],
-		])
+		const { definition } = source
+		const values = {
+			agent: { from: remote.agent_id, to: targetValue(agent) },
+			environment: { from: remote.environment_id, to: targetValue(environment) },
+			senders: { from: remote.senders ?? anySender, to: definition.senders ?? anySender },
+			sender_vaults: {
+				from: remote.sender_vaults ?? null,
+				to: definition.sender_vaults ?? null,
+			},
+			connection_requests: {
+				from: remote.connection_requests ?? null,
+				to: definition.connection_requests ?? null,
+			},
+		}
 		return {
 			...row,
-			changes: Object.fromEntries((row.fields ?? []).map((field) => [field, values.get(field)])),
+			changes: Object.fromEntries(
+				Object.entries(values).filter(([field]) => row.fields?.includes(field) === true),
+			),
 		}
 	}),
 	...plan.removed.map(({ row }) => row),
@@ -525,6 +542,12 @@ export const executeChannels = <R>(
 										...(row.fields?.includes("senders") === true
 											? { senders: definition.senders ?? anySender }
 											: {}),
+										...(row.fields?.includes("sender_vaults") === true
+											? { sender_vaults: definition.sender_vaults ?? null }
+											: {}),
+										...(row.fields?.includes("connection_requests") === true
+											? { connection_requests: definition.connection_requests ?? null }
+											: {}),
 									},
 								})
 								.pipe(Effect.mapError(formatClientError))
@@ -574,7 +597,7 @@ export const executeChannels = <R>(
 								credential: { vault_id: vaultId, credential_id: credentialId },
 								...(definition.senders === undefined ? {} : { senders: definition.senders }),
 								...Object.fromEntries(
-									channelCreateInputs
+									channelInputs
 										.filter((field) => field !== "settings")
 										.flatMap((field) =>
 											definition[field] === undefined ? [] : [[field, definition[field]] as const],

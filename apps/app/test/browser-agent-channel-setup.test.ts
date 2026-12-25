@@ -35,6 +35,7 @@ const slack = {
 		create_without_credential: true,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 		steps: ["Request URL: {events_url}"],
 	},
 }

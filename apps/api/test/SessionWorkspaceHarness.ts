@@ -17,6 +17,7 @@ import { ApiWorker } from "../src/Api.ts"
 import { ConnectionLive } from "../src/Connection/Connection.do.ts"
 import { CustodyCipher, plaintextCustodyCipher } from "../src/Connection/CustodyCipher.ts"
 import { Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import type { SqlRow } from "../src/Sqlite/SqlStorage.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../src/Workspace/SessionWorkspace.do.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -27,6 +28,15 @@ interface MockSql {
 			query: string,
 			...bindings: ReadonlyArray<unknown>
 		) => { readonly toArray: () => ReadonlyArray<SqlRow> }
+	}
+}
+interface MockMounts {
+	readonly "/workspace"?: {
+		readonly writeFile: (
+			rel: string,
+			body: ReadableStream,
+			options: Record<string, never>,
+		) => Promise<void>
 	}
 }
 interface VfsNode {
@@ -44,7 +54,7 @@ export class SqliteMockWorkspace {
 	static opens = 0
 	readonly #s: MockSql
 	readonly fs
-	constructor({ storage }: { readonly storage: MockSql }) {
+	constructor({ storage, mounts }: { readonly storage: MockSql; readonly mounts?: MockMounts }) {
 		SqliteMockWorkspace.opens += 1
 		this.#s = storage
 		this.#s.sql.exec(
@@ -73,8 +83,16 @@ export class SqliteMockWorkspace {
 			mkdir: async (raw: string, _opts?: { readonly recursive?: boolean }) => mkdir(raw),
 			writeFile: async (raw: string, content: string | Uint8Array) => {
 				const p = norm(raw)
-				mkdir(p.slice(0, p.lastIndexOf("/")) || "/")
 				const b = typeof content === "string" ? new TextEncoder().encode(content) : content
+				const machine = mounts?.["/workspace"]
+				if (machine !== undefined && p.startsWith("/workspace/")) {
+					return machine.writeFile(
+						p.slice("/workspace/".length),
+						new Blob([b.slice()]).stream(),
+						{},
+					)
+				}
+				mkdir(p.slice(0, p.lastIndexOf("/")) || "/")
 				this.#s.sql.exec("INSERT OR REPLACE INTO vfs_nodes VALUES (?, 'file', ?)", p, b)
 			},
 			readFile: async (raw: string) =>
@@ -172,7 +190,13 @@ export const makeWorkspaceHarness = (
 	{
 		sandboxes = NO_SANDBOX,
 		api = {},
-	}: { readonly sandboxes?: (typeof Sandboxes)["Service"]; readonly api?: object } = {},
+		repo,
+	}: {
+		readonly sandboxes?: (typeof Sandboxes)["Service"]
+		readonly api?: object
+		/** The methods of the repository object that every lineage has. */
+		readonly repo?: object
+	} = {},
 ) => {
 	const TestWorkspaceWorker = Cloudflare.Worker(
 		"SessionWorkspaceTestWorker",
@@ -206,7 +230,7 @@ export const makeWorkspaceHarness = (
 			env: Effect.succeed({
 				SessionWorkspace: dummyNs,
 				Connection: dummyNs,
-				RepoLineageDO: dummyNs,
+				RepoLineageDO: repo === undefined ? dummyNs : { ...dummyNs, getByName: () => repo },
 				[ApiWorker.LogicalId]: api,
 				ArtifactBucket: { get: () => Promise.resolve(null), put: () => Promise.resolve(null) },
 			}),
@@ -256,17 +280,7 @@ export const makeWorkspaceHarness = (
 						: [],
 				),
 		},
-		transactionSync: <A>(fn: () => A): A => {
-			db.exec("BEGIN")
-			try {
-				const out = fn()
-				db.exec("COMMIT")
-				return out
-			} catch (error) {
-				db.exec("ROLLBACK")
-				throw error
-			}
-		},
+		transactionSync: makeNodeDoSql(db).transaction,
 		transaction: async <A>(fn: (txn: unknown) => Promise<A>): Promise<A> =>
 			fn({ ...storage, rollback: () => undefined }),
 		getAlarm: async () => null,

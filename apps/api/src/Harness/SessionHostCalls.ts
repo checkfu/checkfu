@@ -6,6 +6,7 @@ import {
 	OpenApiSelection,
 	ProviderCredentialId,
 	ProviderWireFormat,
+	RunnerMounts,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
@@ -22,6 +23,7 @@ import {
 	SessionBrowserLiveView,
 	ToolEvent,
 } from "@checkfu/pi/session-protocol"
+import { ExporterConfig } from "@checkfu/sdk/Traces"
 import * as Schema from "effect/Schema"
 import { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -41,8 +43,15 @@ import {
 	ProcessAnswer,
 	ProcessCall,
 } from "../Workspace/WorkspaceShapes.ts"
+import { PreparedSession } from "../Workspace/WorkspaceStorageProxy.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
-import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
+import {
+	ConnectedRunner,
+	Heartbeat,
+	ResultReceipt,
+	WorkItem,
+	WorkResult,
+} from "../SelfHosted/WorkQueue.ts"
 
 const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 
@@ -142,7 +151,14 @@ export const SessionHostCalls = {
 		result: Schema.NullOr(Schema.String),
 	},
 	sendTrace: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String, Schema.String]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			ExporterConfig.fields.protocol,
+		]),
 		result: Schema.NullOr(Schema.Int),
 	},
 	machineStatus: {
@@ -160,7 +176,8 @@ export const SessionHostCalls = {
 			Schema.Array(RepositoryMount),
 			Schema.NullOr(EnvironmentConfig),
 			Schema.String,
-			Schema.optionalKey(AgentGitIdentity),
+			Schema.optional(AgentGitIdentity),
+			Schema.optional(PreparedSession),
 		]),
 		result: WorkspacePreparation,
 	},
@@ -203,8 +220,18 @@ export const SessionHostCalls = {
 	sealVault: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	readSkill: { args: Schema.Tuple([Schema.String]), result: SkillReading },
 	leaseWork: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int, Schema.Int]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.Int,
+			Schema.Int,
+			Schema.optionalKey(RunnerMounts),
+		]),
 		result: Schema.Array(WorkItem),
+	},
+	environmentRunner: {
+		args: Schema.Tuple([Schema.String]),
+		result: Schema.NullOr(ConnectedRunner),
 	},
 	heartbeatWork: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Array(Schema.String)]),

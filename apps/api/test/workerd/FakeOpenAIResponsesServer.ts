@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Socket } from "node:net"
@@ -122,6 +123,24 @@ const extractToolNames = (tools: unknown): ReadonlyArray<string> =>
 		? tools.flatMap((tool) => (isRecord(tool) && typeof tool.name === "string" ? [tool.name] : []))
 		: []
 
+/** Newer models take their tools in `additional_tools` input items instead of the top-level list. */
+const extractOfferedToolNames = (body: JsonObject): ReadonlyArray<string> => {
+	const input: ReadonlyArray<unknown> = Array.isArray(body.input) ? body.input : []
+	return [
+		...new Set([
+			...extractToolNames(body.tools),
+			...input.flatMap((item) =>
+				isRecord(item) && item.type === "additional_tools" ? extractToolNames(item.tools) : [],
+			),
+		]),
+	]
+}
+
+/** The result of a tool with a grammar, such as codemode, has its own type for models that take one. */
+const isToolOutput = (item: unknown): item is JsonObject =>
+	isRecord(item) &&
+	(item.type === "function_call_output" || item.type === "custom_tool_call_output")
+
 const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> => {
 	if (!Array.isArray(input)) {
 		return []
@@ -130,11 +149,39 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 	return input
 		.slice(lastUser + 1)
 		.flatMap((item) =>
-			isRecord(item) && item.type === "function_call_output"
+			isToolOutput(item)
 				? [typeof item.output === "string" ? item.output : JSON.stringify(item.output)]
 				: [],
 		)
 }
+
+/** What a handler read and asked for when this server made a tool call, and how often in a row it had by then. */
+interface MadeCall {
+	readonly seen: string
+	readonly asked: string
+	readonly repeats: number
+}
+
+/** The newest call of this server that `input` holds, with the item types that carry it and its result. */
+const newestOwnCall = (input: unknown, made: ReadonlyMap<string, MadeCall>) => {
+	const items: ReadonlyArray<unknown> = Array.isArray(input) ? input : []
+	const own = items.flatMap((item) =>
+		isRecord(item) &&
+		typeof item.call_id === "string" &&
+		typeof item.type === "string" &&
+		made.has(item.call_id)
+			? [{ id: item.call_id, type: item.type }]
+			: [],
+	)
+	const id = own.at(-1)?.id
+	const call = id === undefined ? undefined : made.get(id)
+	return call === undefined
+		? undefined
+		: { ...call, types: own.flatMap((item) => (item.id === id ? [item.type] : [])) }
+}
+
+/** A handler that waits for something its request never shows would ask for one tool call until the turn's limit. */
+const SAME_CALL_LIMIT = 3
 
 // Codex injects retained results before the instruction that starts the next step.
 export const codexToolOutputs = (
@@ -143,11 +190,7 @@ export const codexToolOutputs = (
 ): ReadonlyArray<string> =>
 	Array.isArray(body.input)
 		? body.input.flatMap((item: unknown) => {
-				if (
-					!isRecord(item) ||
-					item.type !== "function_call_output" ||
-					(callId !== undefined && item.call_id !== callId)
-				) {
+				if (!isToolOutput(item) || (callId !== undefined && item.call_id !== callId)) {
 					return []
 				}
 				const output = item.output
@@ -516,6 +559,7 @@ export const startFakeOpenAIResponsesServer = async (
 		readonly resolve: (request: RecordedOpenAIRequest) => void
 	}> = []
 	const sockets = new Set<Socket>()
+	const madeCalls = new Map<string, MadeCall>()
 
 	const server = createServer((req, res) => {
 		void (async () => {
@@ -563,7 +607,7 @@ export const startFakeOpenAIResponsesServer = async (
 				userTexts,
 				assistantTexts,
 				lastUserText: userTexts.at(-1) ?? "",
-				toolNames: extractToolNames(body.tools),
+				toolNames: extractOfferedToolNames(body),
 				toolOutputs: extractToolOutputsAfterLastUser(body.input),
 				aborted: () => aborted,
 				waitAborted,
@@ -582,6 +626,28 @@ export const startFakeOpenAIResponsesServer = async (
 			if (res.destroyed || aborted) {
 				return
 			}
+			const asked =
+				action.kind === "tool_call"
+					? JSON.stringify([[action.name, action.arguments]])
+					: action.kind === "tool_calls"
+						? JSON.stringify(action.calls.map((call) => [call.name, call.arguments]))
+						: undefined
+			const seen = createHash("sha256")
+				.update(JSON.stringify([record.messages, record.toolOutputs]))
+				.digest("hex")
+			const before = newestOwnCall(body.input, madeCalls)
+			const repeats =
+				before !== undefined && before.asked === asked && before.seen === seen
+					? before.repeats + 1
+					: 1
+			if (before !== undefined && repeats >= SAME_CALL_LIMIT) {
+				const message = `The fake model's handler asked for the same tool call ${repeats} times in a row and read nothing new in between: its messages and tool results were unchanged, though its call came back as ${before.types.join(" and ")}. The handler waits for something the request does not show, or this fake does not read that result.`
+				process.stderr.write(`${message}\n`)
+				res.writeHead(400, { "content-type": "application/json" })
+				res.end(JSON.stringify({ error: { message, type: "invalid_request_error" } }))
+				return
+			}
+			const made = asked === undefined ? undefined : { seen, asked, repeats }
 			if (action.kind === "http_error") {
 				res.writeHead(action.status, {
 					"content-type": "application/json",
@@ -626,10 +692,14 @@ export const startFakeOpenAIResponsesServer = async (
 			}
 
 			if (action.kind === "tool_call") {
+				const callId = action.callId ?? `call_fake_${id}`
+				if (made !== undefined) {
+					madeCalls.set(callId, made)
+				}
 				await writeToolCallEvents(
 					res,
 					responseId,
-					action.callId ?? `call_fake_${id}`,
+					callId,
 					action.name,
 					action.arguments,
 					action.preamble,
@@ -648,6 +718,9 @@ export const startFakeOpenAIResponsesServer = async (
 				const outputs: Array<JsonObject> = []
 				for (const [index, call] of action.calls.entries()) {
 					const callId = call.callId ?? `call_fake_${id}_${index}`
+					if (made !== undefined) {
+						madeCalls.set(callId, made)
+					}
 					const itemId = `fc_${callId}`
 					const serialized = JSON.stringify(call.arguments)
 					res.write(

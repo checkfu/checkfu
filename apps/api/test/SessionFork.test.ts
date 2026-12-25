@@ -1,4 +1,4 @@
-import { SessionId } from "@checkfu/domain/Session"
+import { artifactsOf, SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
@@ -14,6 +14,7 @@ import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionSnapshot } from "../src/Session/SessionStore.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { decodeSessionResourcesJson } from "../src/Session/SessionSnapshotCodec.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import {
@@ -570,6 +571,7 @@ interface ForkedSession {
 	readonly id: string
 	readonly turn: number
 	readonly runtime?: { readonly model: { readonly id: string } }
+	readonly resources?: ReadonlyArray<object>
 }
 
 const systemContext = (context: TranscriptContext): ReadonlyArray<string> =>
@@ -679,6 +681,57 @@ describe("Session fork conversation", () => {
 						"assistant: Reply to The hill is Schiehallion",
 						"user: And the loch?",
 					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("mounts a writable artifact read-only in a fork from before the turn that last saved it", async () => {
+		const { layer, closeAll, sessionClient } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post, fork, lastSeq } = yield* calls
+					const created = (response: Response) =>
+						Effect.promise(() => response.json() as Promise<{ readonly id: string }>)
+					const notes = yield* created(
+						yield* post("/v1/artifacts", {
+							name: "Notes",
+							files: [{ path: "a.md", content: "a0" }],
+						}),
+					)
+					const agent = yield* created(
+						yield* post("/v1/agents", { name: "Forked", model: "claude-sonnet-4-6" }),
+					)
+					const source = yield* created(
+						yield* post("/v1/sessions", {
+							agent: agent.id,
+							resources: [{ type: "artifact", artifact_id: notes.id, access: "read_write" }],
+						}),
+					)
+					yield* sendAndSettle(fetch, source.id, ["One"], 1)
+					const afterFirst = yield* lastSeq(source.id)
+					yield* sendAndSettle(fetch, source.id, ["Two"], 2)
+					const latest = yield* lastSeq(source.id)
+
+					const writable = [expect.objectContaining({ access: "read_write" })]
+					const readOnly = [expect.not.objectContaining({ access: "read_write" })]
+					expect((yield* fork(source.id, { at_seq: afterFirst })).resources).toEqual(writable)
+					const store = sessionClient.storeFor(source.id)
+					for (const { id, version, manifest } of artifactsOf(
+						decodeSessionResourcesJson(store.getDetails().resources_json),
+					)) {
+						const to = { version, manifest, older_copies: [], saved_in_turn: 2 }
+						expect(store.changeMount({ type: "move", id, to })).toBeNull()
+					}
+					const whole = yield* fork(source.id)
+					expect(whole.resources).toEqual(writable)
+					expect(whole.resources?.[0]).not.toHaveProperty("saved_in_turn")
+					expect((yield* fork(source.id, { at_seq: latest })).resources).toEqual(writable)
+					expect((yield* fork(source.id, { at_seq: afterFirst })).resources).toEqual(readOnly)
+					expect((yield* fork(whole.id, { at_seq: afterFirst })).resources).toEqual(readOnly)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

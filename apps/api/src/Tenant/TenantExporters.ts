@@ -1,3 +1,4 @@
+import { MAX_TRACE_EXPORTERS } from "@checkfu/sdk/Limits"
 import { ExporterConfig, ExportResult } from "@checkfu/sdk/Traces"
 import * as Schema from "effect/Schema"
 import { sqlAll, sqlOne, rowString, rowNumber, rowNullableString } from "../Sqlite/SqlStorage.ts"
@@ -17,13 +18,14 @@ export const makeExporters = (sql: DoSql) => ({
 	) =>
 		sqlOne(
 			sql,
-			"INSERT INTO otel_exporters(workspace_id,id,config,sealed_headers,created_at) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM otel_exporters WHERE workspace_id=?) < 5 RETURNING id",
+			"INSERT INTO otel_exporters(workspace_id,id,config,sealed_headers,created_at) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM otel_exporters WHERE workspace_id=?) < ? RETURNING id",
 			workspace,
 			id,
 			JSON.stringify(input),
 			sealed,
 			now,
 			workspace,
+			MAX_TRACE_EXPORTERS,
 		) !== undefined,
 	listExporters: (workspace: string, id?: string) =>
 		sqlAll(
@@ -43,6 +45,16 @@ export const makeExporters = (sql: DoSql) => ({
 				last_delivery: last === null ? null : result(last),
 			}
 		}),
+	/** Stores headers sealed again, unless the exporter was deleted or its headers changed since they were read. */
+	resealExporter: (workspace: string, id: string, from: string, to: string) => {
+		sql.exec(
+			"UPDATE otel_exporters SET sealed_headers=? WHERE workspace_id=? AND id=? AND sealed_headers=?",
+			to,
+			workspace,
+			id,
+			from,
+		)
+	},
 	deleteExporter: (workspace: string, id: string) =>
 		sqlOne(
 			sql,

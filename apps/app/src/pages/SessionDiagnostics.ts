@@ -11,7 +11,7 @@ import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { sessionDetails } from "../session-details-api.ts"
+import { sessionPanels } from "../session-panel-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { listModels } from "../model-search-api.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
@@ -34,6 +34,7 @@ import { toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
 import { SessionToolCall } from "./SessionToolCall.ts"
 import { SessionDeletion } from "./SessionDeletion.ts"
+import { SessionVersionMove } from "./SessionVersionMove.ts"
 
 const styles = stylex.create({
 	section: {
@@ -137,7 +138,7 @@ class ChangeRuntime extends Command.Service<ChangeRuntime>()("dashboard/ChangeSe
 	static readonly layer = this.toLayer(({ sessionId, model }) =>
 		Effect.promise(async () => {
 			try {
-				await sessionDetails.selectRuntime(sessionId, { model })
+				await sessionPanels.selectRuntime(sessionId, { model })
 				return null
 			} catch (error) {
 				return errorMessage(error)
@@ -758,15 +759,25 @@ export const SessionDiagnostics = Html.component({
 							),
 				session.archived_at !== null || session.status === "terminated"
 					? null
-					: RuntimeSettings(h, {
-							key: model,
-							props: {
-								sessionId: session.id,
-								model,
-								available: h.props.canChange,
-								usesSavedCredential: (session.agent.model.provider_credential_id ?? "") !== "",
-							},
-						}),
+					: [
+							RuntimeSettings(h, {
+								key: model,
+								props: {
+									sessionId: session.id,
+									model,
+									available: h.props.canChange,
+									usesSavedCredential: (session.agent.model.provider_credential_id ?? "") !== "",
+								},
+							}),
+							SessionVersionMove(h, {
+								props: {
+									sessionId: session.id,
+									agentId: session.agent.id,
+									version: session.agent.version,
+									available: h.props.canChange,
+								},
+							}),
+						],
 				exportError === null ? null : Callout(h, "error", [exportError]),
 				SessionDeletion(h, { props: { sessionId: session.id, returnHref: h.props.returnHref } }),
 				h.details

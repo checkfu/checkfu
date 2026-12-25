@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process"
+import { execFile, spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import * as Http from "node:http"
 import { tmpdir } from "node:os"
@@ -23,6 +23,9 @@ const PINNED_BUN_FLAGS = [
 	"--no-env-file",
 	`--config=${fileURLToPath(new URL("../bunfig.toml", import.meta.url))}`,
 ] as const
+
+const NO_TURN_TO_INTERRUPT =
+	"Interrupt requested. No turn is running: nothing was stopped, and a command left running in the background will not start one."
 
 const createReadySession = (cli: TestCli) =>
 	Effect.gen(function* () {
@@ -101,6 +104,29 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
 				expect(result.stderr).toContain("Unexpected error: render failed")
 				expect(interrupted).toBe(true)
+			}),
+		),
+	)
+
+	it.live("offers typed answers only where the calls are shown", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const id = yield* createReadySession(cli)
+				const banner = (...output: ReadonlyArray<string>) =>
+					Effect.map(
+						cli.run([...output, "sessions", "connect", "--session-id", id], {
+							stdinIsTerminal: true,
+							terminalReads: [Effect.succeed("/exit")],
+						}),
+						({ stderr }) => stderr,
+					)
+				expect(yield* banner()).toContain(
+					"Type a message, /allow, /deny, /answer, /show, /interrupt, or /exit.",
+				)
+				expect(yield* banner("--format", "jsonl")).toContain(
+					"Type a message, /interrupt, or /exit.",
+				)
 			}),
 		),
 	)
@@ -1368,6 +1394,86 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
+	it("says that a message waits for a slot, was handed to a turn, and that the agent version changed", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer({
+						generate: () =>
+							Effect.fail({
+								_tag: "TurnFailed" as const,
+								error_type: "authentication_error",
+								message: "Invalid provider key",
+								terminal: true,
+							}),
+					})
+					const sessionId = yield* createReadySession(cli)
+					const ended = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
+						stdin: "hello\n",
+					})
+					expect(ended.stderr).toContain("[session terminated]")
+					const replayed = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
+						interceptFetch: async (next, request) => {
+							const response = await next(request)
+							if (!request.url.includes("/events/stream") || response.body === null) {
+								return response
+							}
+							const decoder = new TextDecoder()
+							const encoder = new TextEncoder()
+							const rewrites = [
+								[
+									"session.status_running",
+									"session.status_queued",
+									{ reason: "running_session_limit", position: 2 },
+								],
+								["user.message", "user.message_steered", { steered_event_id: "sevt_a", turn: 7 }],
+								[
+									"session.error",
+									"session.agent_updated",
+									{
+										from_version: 1,
+										to_version: 2,
+										removed_resources: [
+											{
+												type: "skill",
+												id: "sesrsc_1",
+												artifact_id: "art_1",
+												version: 3,
+												name: "review",
+											},
+										],
+									},
+								],
+							] as const
+							const rewritten = new TransformStream<Uint8Array, Uint8Array>({
+								transform(chunk, controller) {
+									let text = decoder.decode(chunk, { stream: true })
+									for (const [from, to, fields] of rewrites) {
+										text = text
+											.replaceAll(`event: ${from}`, `event: ${to}`)
+											.replaceAll(
+												`"type":"${from}"`,
+												`"type":"${to}",${JSON.stringify(fields).slice(1, -1)}`,
+											)
+									}
+									controller.enqueue(encoder.encode(text))
+								},
+							})
+							return new Response(response.body.pipeThrough(rewritten), {
+								status: response.status,
+								headers: response.headers,
+							})
+						},
+					})
+					expect(replayed.stderr).toContain("[status: queued (running_session_limit), position 2]")
+					expect(replayed.stderr).toContain("[user message handed to turn 7] sevt_a")
+					expect(replayed.stderr).toContain("[agent version: 1 to 2]")
+					expect(replayed.stderr).toContain("[no longer mounted] skill review")
+				}),
+			),
+		)
+	})
+
 	it("stops a piped connection at a pause with its own exit code, showing each call before the command that allows it", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
@@ -1484,6 +1590,57 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(history.data.filter(({ type }) => type === "user.message")).toHaveLength(1)
 			}),
 		),
+	)
+
+	it.live.each([2000, 2001])(
+		"allows a call of %i characters from the terminal only when all of it was shown",
+		(length) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const input = { text: "x".repeat(length - '{"text":""}'.length) }
+					const cut = length > 2000
+					const cli = yield* makeTestServer({
+						asks: (args) =>
+							args.turn === 1
+								? [{ tool_use_id: "tu_write", name: "write", mcp_server_name: "docs", input }]
+								: [],
+					})
+					const sessionId = yield* createReadySession(cli)
+					const shown = yield* Deferred.make<void>()
+					const replied = yield* Deferred.make<void>()
+					let stderr = ""
+					const result = yield* cli
+						.run(["sessions", "connect", "--session-id", sessionId], {
+							stdinIsTerminal: true,
+							terminalReads: [
+								Effect.succeed("write it"),
+								Deferred.await(shown).pipe(
+									Effect.andThen(Effect.sleep("100 millis")),
+									Effect.as("/allow"),
+								),
+								...(cut ? [Effect.succeed("/show"), Effect.succeed("/allow")] : []),
+								Deferred.await(replied).pipe(Effect.as("/exit")),
+							],
+							onStderrChunk: (chunk) => {
+								stderr += chunk
+								return stderr.includes("  or type: ")
+									? Deferred.succeed(shown, undefined).pipe(Effect.asVoid)
+									: Effect.void
+							},
+							onStdoutChunk: (chunk) =>
+								chunk.includes("Echo: write it")
+									? Deferred.succeed(replied, undefined).pipe(Effect.asVoid)
+									: Effect.void,
+						})
+						.pipe(Effect.timeout("20 seconds"))
+					expect(result.stderr.includes("  or type: /allow")).toBe(!cut)
+					expect(result.stderr.includes("Only the start of this call's arguments was shown.")).toBe(
+						cut,
+					)
+					expect(result.stderr).toContain(JSON.stringify(input))
+					expect(result.stderr.split("Answer sent for ")).toHaveLength(2)
+				}),
+			),
 	)
 
 	it("opens inside a pause knowing what still waits, less the answers its cursor already covers", async () => {
@@ -1793,9 +1950,40 @@ describe("CLI sessions:events and sessions connect", () => {
 					const idleCli = yield* makeTestServer()
 					const idleSessionId = yield* createReadySession(idleCli)
 
-					const pipedInterrupt = yield* idleCli.run(
+					const idleInterrupt = yield* idleCli.run(
 						["sessions", "connect", "--session-id", idleSessionId],
 						{ stdin: "/interrupt\n" },
+					)
+					expect(idleInterrupt.exitCode).toBe(0)
+					expect(idleInterrupt.stderr).toContain(NO_TURN_TO_INTERRUPT)
+
+					const idleTyped = yield* idleCli.run(
+						["sessions", "connect", "--session-id", idleSessionId],
+						{
+							stdinIsTerminal: true,
+							terminalReads: [Effect.succeed("/interrupt"), Effect.succeed("/exit")],
+						},
+					)
+					expect(idleTyped.exitCode, idleTyped.stderr).toBe(0)
+					expect(idleTyped.stderr).toContain(NO_TURN_TO_INTERRUPT)
+
+					const refuseEvents = async (
+						next: (request: Request) => Promise<Response>,
+						request: Request,
+					) =>
+						request.method === "POST" && request.url.endsWith("/events")
+							? Response.json(
+									{
+										type: "error",
+										error: { type: "conflict_error", message: "Refused" },
+										request_id: "req_test",
+									},
+									{ status: 409 },
+								)
+							: next(request)
+					const pipedInterrupt = yield* idleCli.run(
+						["sessions", "connect", "--session-id", idleSessionId],
+						{ stdin: "/interrupt\n", interceptFetch: refuseEvents },
 					)
 					expect(pipedInterrupt.exitCode).toBe(CONFLICT_EXIT_CODE)
 					expect(pipedInterrupt.stderr).toContain("409 conflict_error")
@@ -1803,6 +1991,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					const ttyInterrupt = yield* idleCli.run(
 						["sessions", "connect", "--session-id", idleSessionId],
 						{
+							interceptFetch: refuseEvents,
 							stdinIsTerminal: true,
 							terminalReads: [Effect.succeed("/interrupt"), Effect.succeed("/exit")],
 						},
@@ -1922,6 +2111,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					expect(ttyRes.exitCode).toBe(0)
 					expect(firstSigintConsumed).toBe(true)
 					expect(ttyRes.stderr).toContain("Interrupt requested.")
+					expect(ttyRes.stderr).not.toContain("No turn is running")
 
 					const queuedSigintController = makeSigintController()
 					const turn1QueuedGate = yield* Deferred.make<void>()
@@ -4053,6 +4243,142 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 				for (const res of openSseResponses) {
 					res.end()
 				}
+				await new Promise<void>((resolve) => {
+					server.close(() => {
+						resolve()
+					})
+				})
+			}
+		},
+		25_000,
+	)
+
+	it.runIf(ptySupported)(
+		"sends a line longer than the terminal's own line limit",
+		async () => {
+			const repoRoot = fileURLToPath(new URL("../../..", import.meta.url))
+			const text = "a paragraph ".repeat(420).trim()
+			const posted: Array<unknown> = []
+			const server = Http.createServer((req, res) => {
+				const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1")
+				if (pathname === "/v1/sessions/sess_pty/events/stream") {
+					res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
+					res.write(": open\n\n")
+					return
+				}
+				let body = ""
+				req.setEncoding("utf8")
+				req.on("data", (chunk: string) => {
+					body += chunk
+				})
+				req.on("end", () => {
+					res.writeHead(200, { "content-type": "application/json" })
+					if (req.method === "POST") {
+						posted.push(JSON.parse(body))
+						res.end(
+							JSON.stringify({
+								data: [
+									{
+										type: "user.message",
+										id: "evt_message",
+										content: [{ type: "text", text }],
+										turn: 2,
+										queued: false,
+										processed_at: null,
+									},
+								],
+							}),
+						)
+						return
+					}
+					res.end(
+						JSON.stringify({
+							id: "sess_pty",
+							type: "session",
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+							metadata: {},
+							resources: [],
+							status: "idle",
+							turn: 1,
+							usage: { input_tokens: 0, output_tokens: 0 },
+							agent: {
+								id: "agt_pty",
+								type: "agent",
+								version: 1,
+								name: "Assistant",
+								model: { id: "gpt-6.2-sol" },
+								mcp_servers: [],
+								tools: [],
+								system: null,
+								description: null,
+							},
+							environment_id: "env_pty",
+							title: null,
+							created_at: "2026-11-22T00:00:00.000Z",
+							updated_at: "2026-11-22T00:00:00.000Z",
+							archived_at: null,
+						}),
+					)
+				})
+			})
+			await new Promise<void>((resolve) => {
+				server.listen(0, "127.0.0.1", resolve)
+			})
+			try {
+				const address = server.address()
+				const port = typeof address === "object" && address !== null ? address.port : 0
+				// Writes only what the terminal takes and keeps reading, so neither side waits for the other.
+				const driver = `
+import json, os, pty, select, subprocess, sys, termios, time
+
+master, slave = pty.openpty()
+line_mode = lambda: bool(termios.tcgetattr(slave)[3] & termios.ICANON)
+
+cmd = ["bun", "--no-env-file", "--config=apps/cli/bunfig.toml", "apps/cli/src/main.ts", "sessions", "connect", "--session-id", "sess_pty", "--base-url", f"http://127.0.0.1:{sys.argv[1]}"]
+p = subprocess.Popen(cmd, cwd=sys.argv[2], stdin=slave, stdout=subprocess.DEVNULL, stderr=slave)
+os.set_blocking(master, False)
+
+out = b""
+left = (sys.argv[3] + "\\r/exit\\r").encode()
+typing = False
+deadline = time.time() + 15
+while p.poll() is None and time.time() < deadline:
+    if select.select([master], [], [], 0.02)[0]:
+        out += os.read(master, 65536)
+    typing = typing or (b"Connected to sess_pty" in out and not line_mode())
+    if typing and left:
+        try:
+            left = left[os.write(master, left[:256]):]
+        except BlockingIOError:
+            pass
+rc = p.poll()
+if rc is None:
+    p.kill()
+    p.wait()
+print(json.dumps({"rc": rc, "typed": not left, "lineMode": line_mode(), "output": out.decode("utf-8", errors="replace")[-400:]}))
+`
+				const outcome = await new Promise<unknown>((resolve, reject) => {
+					execFile(
+						"python3",
+						["-c", driver, String(port), repoRoot, text],
+						{ env: cliProcessEnv({ CHECKFU_API_KEY: "ck_pty" }) },
+						(error, stdout) => {
+							if (error === null) {
+								resolve(JSON.parse(stdout))
+							} else {
+								reject(error)
+							}
+						},
+					)
+				})
+				expect(outcome).toMatchObject({ rc: 0, typed: true, lineMode: true })
+				expect(posted).toEqual([
+					{ events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+				])
+			} finally {
+				server.closeAllConnections()
 				await new Promise<void>((resolve) => {
 					server.close(() => {
 						resolve()

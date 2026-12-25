@@ -3,7 +3,7 @@ title: "Quickstart"
 description: "Deploy Checkfu to your Cloudflare account, create an Agent, and run your first Session."
 ---
 
-You need Node.js 22 or later, a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
+You need macOS or Linux (arm64 or x64), Node.js 22 or later, a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
 
 ```sh
 npm install -g checkfu
@@ -15,7 +15,7 @@ checkfu run "Reply with just the word hello."
 
 Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
-If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-5.4 "Reply with just the word hello."` with an OpenAI key.
+If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-6.2-sol "Reply with just the word hello."` with an OpenAI key.
 
 See [Deploy](/self-hosting/deploy) for upgrades. You can also [start the dev stack](https://github.com/checkfu/checkfu#development) without Cloudflare, run `checkfu --base-url http://127.0.0.1:1337 login`, and try the same prompt.
 
@@ -25,13 +25,14 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
 
 <Steps>
   <Step title="Create an Agent">
-    An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-5.4`) so both the CLI and TypeScript examples use it.
+    An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-6.2-sol`) so both the CLI and TypeScript examples use it.
 
     ```sh
+    export CHECKFU_MODEL_ID=anthropic/claude-sonnet-5-5
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
     ```
 
-    `--transform id -r` prints only the created ID. Every workspace already has a default [Environment](/concepts/environments), named `default`, which defines the sandbox and egress policy. A Session that names no `environment_id` uses it.
+    `--transform id -r` prints only the created ID. An [Environment](/concepts/environments) defines the sandbox and egress policy. A Session that names no `environment_id` uses the workspace's default one, named `default`, which Checkfu creates the first time it is needed.
 
   </Step>
 
@@ -56,7 +57,7 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
     export CHECKFU_API_KEY='...'
     ```
 
-    Save `quickstart.mts` and run `npx tsx quickstart.mts`:
+    Save `quickstart.mts` and run `npx tsx quickstart.mts`. The script creates its own Agent, so it runs without the steps above:
 
     ```ts quickstart.mts
     import Checkfu from "@checkfu/sdk"
@@ -69,23 +70,14 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
     })
     const session = await client.sessions.create({ agent: agent.id })
 
-    await client.sessions.events.send(session.id, {
-      events: [{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] }],
+    const run = await client.sessions.runs.create(session.id, {
+      prompt: "Write a short status report.",
+      wait: true,
     })
-
-    for await (const event of client.sessions.events.stream(session.id)) {
-      if (event.type === "agent.message") {
-        console.log(event.content.map((block) => block.text).join(""))
-      }
-      if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
-        console.log("Waiting for tool answers", event.stop_reason.event_ids, "resume after", event.seq)
-        break
-      }
-      if (event.type === "session.status_idle" || event.type === "session.status_terminated") break
-    }
+    console.log(run.text ?? run.status)
     ```
 
-    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. If a turn stops with `requires_action`, send the tool result or confirmation and reopen the stream with `{ after: event.seq }`. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. `wait: true` holds the request until the run settles, up to 30 seconds. After that the answer has the run as it stands: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. A run with the status `requires_action` waits for the calls in `run.stop_reason.event_ids`; see [Tools](/concepts/tools). To show progress while the agent works, [stream the Session's events](/guides/resume-a-stream).
 
   </Step>
 </Steps>

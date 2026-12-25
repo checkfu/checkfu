@@ -16,6 +16,7 @@ import {
 	serializeCustomProviderCatalog,
 } from "../src/Providers/CustomProviders.ts"
 import { synthesizeProviderModel } from "../src/Providers/ModelMaterialization.ts"
+import { PI_CATALOG_SOURCE } from "../src/Providers/CatalogIndex.ts"
 import { LIBRARY_PRICE_SOURCE, modelPriceEvidence } from "../src/Providers/Pricing.ts"
 import type { RefreshedPriceTable } from "../src/Protocol/Pricing.ts"
 
@@ -345,6 +346,37 @@ describe("the newest Anthropic models", () => {
 			type: "catalog",
 			source: LIBRARY_PRICE_SOURCE,
 			per_million_tokens,
+		})
+	})
+
+	it("keeps the catalog's price for a model it prices by tier", async () => {
+		const tiered = "google/gemini-2.5-pro-preview"
+		const open = (table: RefreshedPriceTable | null) =>
+			Effect.runPromise(
+				staticPiProviderRuntime({ env: {} }, Effect.succeed(table)).forSession({ sessionId: "s" }),
+			)
+		const catalog = await open(null)
+		const models = catalog.createModels({ currentOperationId: () => null })
+		const model = models.getModel("openrouter", tiered)
+		const tier = model?.cost.tiers?.[0]
+		if (model === undefined || tier === undefined) {
+			throw new Error("Expected a catalog model with price tiers.")
+		}
+		const priced = snapshotRequestPricing(model, catalog.pricingFor(model))
+		expect(priced).toMatchObject({ type: "catalog", source: PI_CATALOG_SOURCE })
+
+		const refreshed = await open({
+			source: "openrouter",
+			refreshed_at: "2026-12-19T00:00:00.000Z",
+			prices: { openrouter: { [tiered]: { input: 1, output: 2, cache_read: 0, cache_write: 0 } } },
+		})
+		const after = snapshotRequestPricing(model, refreshed.pricingFor(model))
+		expect(after).toEqual(priced)
+		// A request above the tier's input size costs the tier's rates, not the table's.
+		const input = tier.inputTokensAbove + 1_000_000
+		expect(requestCost(after, makeUsage({ input, output: 1_000_000 }))).toEqual({
+			type: "catalog_estimate",
+			micro_usd: Math.round(input * tier.input + 1_000_000 * tier.output),
 		})
 	})
 })

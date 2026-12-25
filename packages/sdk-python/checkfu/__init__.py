@@ -5,18 +5,33 @@ import base64
 import binascii
 import hashlib
 import hmac
+import inspect
 import json
 import os
 import random
 import re
 import time
-from collections.abc import Mapping
+import uuid
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping, Sequence
+from contextlib import aclosing, closing, suppress
+from dataclasses import dataclass
 from functools import partial
 from importlib.resources import files
+from itertools import count
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import quote
 
 import httpx
+
+if TYPE_CHECKING:
+    from ._resources import Resources
+else:
+
+    class Resources:
+        def __class_getitem__(cls, _):
+            return cls
+
 
 _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8"))
 
@@ -41,13 +56,22 @@ _REASON = re.compile(r"[a-z]+(?:_[a-z]+)*")
 class APIError(Exception):
     """An unsuccessful HTTP response, including its correlation ID.
 
-    `type` and `code` are the API's fixed names for the failure, or None. The server's message is in
+    `type` and `code` are the API's fixed names for the failure, or None. `retry_after` is the number of
+    seconds the server asks to wait before the next try, or None. The server's message is in
     `body["error"]["message"]`: it may quote what you sent, so the exception's text leaves it out.
     """
 
-    def __init__(self, response: httpx.Response):
+    status: int
+    request_id: str | None
+    body: Any
+    type: str | None
+    code: str | None
+    retry_after: int | None
+
+    def __init__(self, response: httpx.Response) -> None:
         self.status = response.status_code
         self.request_id = response.headers.get("request-id")
+        self.retry_after = _retry_after(response)
         try:
             self.body = response.json()
         except ValueError:
@@ -68,6 +92,8 @@ class APIError(Exception):
         if self.status == 400 and self.type == "invalid_request_error":
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())
+        if self.retry_after is not None:
+            summary += f", retry after {self.retry_after} s"
         super().__init__(summary)
 
     def __reduce__(self):
@@ -99,7 +125,7 @@ class WebhookVerificationError(ValueError):
     pass
 
 
-def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict:
+def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict[str, Any]:
     """Verify the original bytes before decoding. Accept rotated signatures."""
     fields = {key.lower(): value for key, value in headers.items()}
     stamp = fields.get("webhook-timestamp", "").strip()
@@ -131,7 +157,6 @@ def _check(response):
 
 
 def _decode(response):
-    _check(response)
     return response.json() if response.content else None
 
 
@@ -152,30 +177,78 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
             raise ValueError(f"Invalid {name}")
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
-    if idempotency_key is not None:
-        if not supports_key:
-            raise TypeError("This operation does not accept idempotency_key")
-        headers["Idempotency-Key"] = idempotency_key
+    if idempotency_key is not None and not supports_key:
+        raise TypeError("This operation does not accept idempotency_key")
+    if supports_key:
+        headers["Idempotency-Key"] = str(uuid.uuid4()) if idempotency_key is None else idempotency_key
     if kind == "stream":
         headers["Accept"] = "text/event-stream"
     return dict(method=method, url=path, params=_query(params), json=body, headers=headers)
 
 
-def _repeatable(route, *_, idempotency_key=None, **__):
-    return route[4] or idempotency_key is not None
+def _repeatable(route):
+    return route[3] or route[4]
 
 
-def _retry_wait(attempt, outcome):
-    """Seconds to wait before sending a repeatable request again, or None when its outcome stands."""
+def _retry_after(response):
+    told = response.headers.get("retry-after", "")
+    return int(told) if told.isascii() and told.isdecimal() else None
+
+
+# No connection was made, so the server has not seen the request.
+_UNSENT = (httpx.ConnectError, httpx.ConnectTimeout)
+
+
+def _untaken(outcome):
+    """Whether a request that must not be made twice certainly did nothing."""
+    if isinstance(outcome, Exception):
+        return isinstance(outcome, _UNSENT)
+    if outcome.status_code != 429:
+        return False
+    try:
+        body = outcome.json()
+    except ValueError:
+        return False
+    # A proxy answers 429 without the API's body. A batch of events may be taken in part.
+    match body:
+        case {"type": "error", "error": {"type": str()}}:
+            return not body.get("accepted") and "unconfirmed_index" not in body
+    return False
+
+
+def _retry_wait(attempt, outcome, repeatable=True):
+    """Seconds to wait before sending a request again, or None when its outcome stands."""
+    if not repeatable and not _untaken(outcome):
+        return None
     if isinstance(outcome, httpx.Response):
         advice = outcome.headers.get("x-should-retry")
         status = outcome.status_code
         if advice == "false" or not (advice == "true" or status in (408, 429) or status >= 500):
             return None
-        told = outcome.headers.get("retry-after", "")
-        if told.isdecimal():
-            return min(int(told), 60)
+        told = _retry_after(outcome)
+        if told is not None:
+            return min(told, 60)
     return min(0.5 * 2**attempt, 8) * random.uniform(0.75, 1)
+
+
+def _settle(outcome, request, repeatable):
+    """The successful response, or the failure with what to do about a change that may have been made."""
+    try:
+        if isinstance(outcome, Exception):
+            raise outcome
+        _check(outcome)
+        return outcome
+    except (APIError, httpx.TransportError) as error:
+        if isinstance(error, APIError):
+            unknown = error.status == 408 or error.status >= 500
+        else:
+            unknown = not isinstance(error, _UNSENT)
+        key = request.get("headers", {}).get("Idempotency-Key")
+        if unknown and key is not None:
+            error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
+        elif unknown and not repeatable:
+            error.add_note("The server may have made this change. Check before you send it again.")
+        raise
 
 
 def _upload_parts(upload, data):
@@ -192,14 +265,6 @@ def _buffer(data):
 
 def _upload_end(data):
     return {"sha256": hashlib.sha256(data).hexdigest()}
-
-
-# Calls that answer raw bytes. The generated table holds the ones that answer JSON or events.
-_DOWNLOADS = {
-    "files.download": "/v1/files/{file_id}/content",
-    "artifacts.versions.download": "/v1/artifacts/{artifact_id}/versions/{version}/content",
-    "sessions.workspace.download": "/v1/sessions/{session_id}/workspace/files/raw",
-}
 
 
 def _check_stream(response):
@@ -295,6 +360,131 @@ class _Follower:
         return wait
 
 
+@dataclass(frozen=True)
+class LocalToolRun:
+    """One call a function in `tools` answered. `output` is what the function returned, as text."""
+
+    call_id: str
+    name: str
+    is_error: bool
+    output: str
+
+
+@dataclass(frozen=True)
+class LocalToolsResult:
+    """How the turn of a prompt ended. `text` is the agent's last message in it.
+
+    With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
+    """
+
+    text: str
+    stop_reason: str
+    pending_ids: Sequence[str]
+    tool_runs: Sequence[LocalToolRun]
+
+
+# The API counts a result's length in UTF-16 units.
+_MAX_RESULT_UNITS = 16_384
+
+
+def _clip(text):
+    units = text.encode("utf-16-le", "replace")
+    if len(units) <= 2 * _MAX_RESULT_UNITS:
+        return units.decode("utf-16-le")
+    marker = f"\n[Cut: the tool returned {len(text)} characters]"
+    return units[: 2 * (_MAX_RESULT_UNITS - len(marker))].decode("utf-16-le", "ignore") + marker
+
+
+def _user_message(text):
+    return {"events": [{"type": "user.message", "content": [{"type": "text", "text": text}]}]}
+
+
+def _needs_async(name):
+    return TypeError(f"The function for {name} is async: use AsyncCheckfu, or give a function that is not")
+
+
+class _LocalTurn:
+    """Follows the turn that answers one sent message, and says which calls to answer."""
+
+    def __init__(self, tools, receipt):
+        message = next(item for item in receipt["data"] if item["type"] == "user.message")
+        self._message, self._turn = message["id"], message["turn"]
+        self._tools = tools
+        self._running = None
+        self._calls = {}
+        self._answered = set()
+        self._text = ""
+        self._runs = []
+        self._stopped = None
+
+    def read(self, event):
+        """The function and input of each call to answer now, by call ID."""
+        kind = event["type"]
+        if kind == "user.message_cancelled" and event["cancelled_event_id"] == self._message:
+            raise RuntimeError("The message was taken back before its turn started")
+        if kind == "user.message_steered" and event["steered_event_id"] == self._message:
+            self._turn = self._running = event["turn"]
+        if kind in ("session.status_running", "session.status_idle"):
+            self._running = event["turn"]
+            if self._running > self._turn:
+                raise RuntimeError("The session went on to a later turn than the message's")
+        if kind in ("session.status_terminated", "session.archived"):
+            self._stopped = kind.removeprefix("session.").removeprefix("status_"), ()
+        elif self._running != self._turn:
+            # The queue drops every waiting message of the session at once, and no turn follows.
+            if kind == "session.error" and event["error"]["type"] == "admission_timeout":
+                raise RuntimeError("The message waited too long for a running slot and was dropped")
+        elif kind == "agent.message":
+            text = "".join(block["text"] for block in event["content"] if block["type"] == "text")
+            self._text = text or self._text
+        elif kind == "agent.custom_tool_use":
+            # A call with a server's name asks a person for the input that server needs.
+            if event["name"] in self._tools and "mcp_server_name" not in event:
+                self._calls[event["tool_use_id"]] = event
+        elif kind == "user.custom_tool_result":
+            self._answered.add(event["custom_tool_use_id"])
+        elif kind == "session.status_idle":
+            return self._idle(event["stop_reason"])
+        return {}
+
+    def _idle(self, reason):
+        waiting = [call for call in reason.get("event_ids", ()) if call not in self._answered]
+        mine = {call: self._calls[call] for call in waiting if call in self._calls}
+        self._answered.update(mine)
+        others = tuple(call for call in waiting if call not in mine)
+        if reason["type"] != "requires_action" or others:
+            self._stopped = reason["type"], others
+        return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
+
+    def answer(self, call, outcome):
+        """The body that sends what a function returned, or the exception it raised."""
+        if inspect.isawaitable(outcome):
+            raise _needs_async(self._calls[call]["name"])
+        failed = isinstance(outcome, Exception)
+        if failed:
+            output = str(outcome) or type(outcome).__name__
+        elif isinstance(outcome, str):
+            output = outcome
+        else:
+            try:
+                output = json.dumps(outcome, ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                output = str(outcome)
+        self._runs.append(LocalToolRun(call, self._calls[call]["name"], failed, output))
+        return {"events": [{
+            "type": "user.custom_tool_result",
+            "custom_tool_use_id": call,
+            "is_error": failed,
+            "content": [{"type": "text", "text": _clip(output)}],
+        }]}
+
+    def result(self):
+        if self._stopped is None:
+            return None
+        reason, pending = self._stopped
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs))
+
+
 def _setting(name, value):
     variable = "CHECKFU_" + name.upper()
     if value is None:
@@ -305,7 +495,15 @@ def _setting(name, value):
 
 
 class _Client:
-    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=600, max_retries=2):
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        workspace: str | None = None,
+        timeout: float | httpx.Timeout | None = 600,
+        max_retries: int = 2,
+    ) -> None:
         self._max_retries = max_retries
         url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
@@ -330,9 +528,8 @@ class _Client:
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
-        downloads = {name: ("GET", path, "bytes", False, True) for name, path in _DOWNLOADS.items()}
         calls = {"stream": self._stream, "bytes": self._download}
-        for name, route in {**_ROUTES, **downloads}.items():
+        for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
             for group in groups:
@@ -343,36 +540,35 @@ class _Client:
         self.files.upload = self._upload
 
 
-class Checkfu(_Client):
+class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], bytes]):
     _transport = httpx.Client
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def close(self):
+    def close(self) -> None:
         self._http.close()
 
     def _send(self, request, repeatable=True):
-        for attempt in range(self._max_retries if repeatable else 0):
+        for attempt in count():
             try:
                 outcome = self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
-            wait = _retry_wait(attempt, outcome)
+            wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                if isinstance(outcome, Exception):
-                    raise outcome
-                return outcome
+                return _settle(outcome, request, repeatable)
             time.sleep(wait)
-        return self._http.request(**request)
 
     def _call(self, *args, **kwargs):
-        return _decode(self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
+        return _decode(self._send(_request(*args, **kwargs), _repeatable(args[0])))
 
-    def pages(self, method, *ids, params=None):
+    def pages(
+        self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
+    ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = method(*ids, params=params)
         yield from page["data"]
@@ -380,18 +576,46 @@ class Checkfu(_Client):
             page = method(*ids, params={**(params or {}), "page": page["next_page"]})
             yield from page["data"]
 
+    def run_with_local_tools(
+        self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
+    ) -> LocalToolsResult:
+        """Send a prompt and follow its turn to the end, answering its custom tool calls.
+
+        `tools` maps the name of a custom tool of the agent to a function that takes the call's input. An
+        exception it raises is sent to the agent as the call's error. A call without a function here, such as
+        one that waits for an approval, ends the wait with the stop reason `requires_action`.
+        """
+        for name, tool in tools.items():
+            if inspect.iscoroutinefunction(tool):
+                raise _needs_async(name)
+        events = self.sessions.events
+        newest = events.list(session_id, params={"limit": 1, "order": "desc"})["data"]
+        turn = _LocalTurn(tools, events.send(session_id, body=_user_message(prompt)))
+        after = {"after": newest[0]["seq"]} if newest else None
+        with closing(events.stream(session_id, params=after)) as stream:
+            for event in stream:
+                for call, (tool, value) in turn.read(event).items():
+                    try:
+                        outcome = tool(value)
+                    except Exception as error:
+                        outcome = error
+                    # The call no longer waits: another client answered it or the turn ended. The events say which.
+                    with suppress(ConflictError):
+                        events.send(session_id, body=turn.answer(call, outcome))
+                if (result := turn.result()) is not None:
+                    return result
+        raise RuntimeError("The session's events ended before the turn did")
+
     def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
         data = _buffer(data)
         upload = self.files.create_upload(body={**fields, "size": len(data)})
         for part in _upload_parts(upload, data):
-            _check(self._send(part))
+            self._send(part)
         return self.files.complete_upload(upload["id"], body=_upload_end(data))
 
     def _download(self, *args, **kwargs):
-        response = self._send(_request(*args, **kwargs))
-        _check(response)
-        return response.content
+        return self._send(_request(*args, **kwargs)).content
 
     def _stream(self, *args, **kwargs):
         follower = _Follower(*args, **kwargs)
@@ -415,36 +639,38 @@ class Checkfu(_Client):
             time.sleep(follower.wait(outcome))
 
 
-class AsyncCheckfu(_Client):
+class AsyncCheckfu(
+    _Client,
+    Resources[Coroutine[Any, Any, Any], AsyncGenerator[dict[str, Any], None], Coroutine[Any, Any, bytes]],
+):
     _transport = httpx.AsyncClient
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
-    async def aclose(self):
+    async def aclose(self) -> None:
         await self._http.aclose()
 
     async def _send(self, request, repeatable=True):
-        for attempt in range(self._max_retries if repeatable else 0):
+        for attempt in count():
             try:
                 outcome = await self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
-            wait = _retry_wait(attempt, outcome)
+            wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                if isinstance(outcome, Exception):
-                    raise outcome
-                return outcome
+                return _settle(outcome, request, repeatable)
             await asyncio.sleep(wait)
-        return await self._http.request(**request)
 
     async def _call(self, *args, **kwargs):
-        return _decode(await self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
+        return _decode(await self._send(_request(*args, **kwargs), _repeatable(args[0])))
 
-    async def pages(self, method, *ids, params=None):
+    async def pages(
+        self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
+    ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = await method(*ids, params=params)
         for item in page["data"]:
@@ -454,18 +680,43 @@ class AsyncCheckfu(_Client):
             for item in page["data"]:
                 yield item
 
+    async def run_with_local_tools(
+        self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
+    ) -> LocalToolsResult:
+        """Send a prompt and follow its turn to the end, answering its custom tool calls.
+
+        As on `Checkfu`. A function in `tools` may also be async.
+        """
+        events = self.sessions.events
+        newest = (await events.list(session_id, params={"limit": 1, "order": "desc"}))["data"]
+        turn = _LocalTurn(tools, await events.send(session_id, body=_user_message(prompt)))
+        after = {"after": newest[0]["seq"]} if newest else None
+        async with aclosing(events.stream(session_id, params=after)) as stream:
+            async for event in stream:
+                for call, (tool, value) in turn.read(event).items():
+                    try:
+                        outcome = tool(value)
+                        if inspect.isawaitable(outcome):
+                            outcome = await outcome
+                    except Exception as error:
+                        outcome = error
+                    # The call no longer waits: another client answered it or the turn ended. The events say which.
+                    with suppress(ConflictError):
+                        await events.send(session_id, body=turn.answer(call, outcome))
+                if (result := turn.result()) is not None:
+                    return result
+        raise RuntimeError("The session's events ended before the turn did")
+
     async def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
         data = _buffer(data)
         upload = await self.files.create_upload(body={**fields, "size": len(data)})
         for part in _upload_parts(upload, data):
-            _check(await self._send(part))
+            await self._send(part)
         return await self.files.complete_upload(upload["id"], body=_upload_end(data))
 
     async def _download(self, *args, **kwargs):
-        response = await self._send(_request(*args, **kwargs))
-        _check(response)
-        return response.content
+        return (await self._send(_request(*args, **kwargs))).content
 
     async def _stream(self, *args, **kwargs):
         follower = _Follower(*args, **kwargs)

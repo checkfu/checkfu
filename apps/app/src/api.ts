@@ -27,10 +27,11 @@ import type {
 	JsonMemoryStore,
 	JsonSession,
 } from "@checkfu/sdk/client"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export { CheckfuFetchError as ApiError }
 
-const request = createFetchClient()
+const request = createFetchClient({ fetch: dashboardFetch })
 export { request as apiRequest }
 
 type RunPage = FetchResult<"automations.runs.list">

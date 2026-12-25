@@ -4,8 +4,19 @@ import {
 	encodeResourceMetadata,
 	resourceMetadataFields,
 } from "@checkfu/domain/ResourceMetadata"
-import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { Workspace as WorkspaceResource } from "@checkfu/sdk/Schemas"
+import type { UpdateWorkspaceBody } from "@checkfu/sdk/Api"
+import {
+	ConcreteModelId,
+	DEFAULT_WORKSPACE_ID,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
+import type {
+	Workspace as WorkspaceResource,
+	WorkspaceModel,
+	WorkspaceModelAlias,
+} from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -27,11 +38,13 @@ import {
 	firstWorkspaceStopStep,
 	stopWorkspaceInline,
 } from "../Workspaces/WorkspaceStop.ts"
+import { sameWorkspaceModel } from "../Tenant/TenantControlPlaneStore.ts"
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { ApiCaller, CheckfuApi } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject, reusedKey, sha256Json, rejectArchived } from "./HttpHelpers.ts"
 import { byResourceName } from "./Listing.ts"
+import { makeModelCheck } from "./ModelCheck.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 
 const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
@@ -58,8 +71,12 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 	limits: {
 		requests_per_minute: ws.requests_per_minute,
 		max_running_sessions: ws.max_running_sessions,
+		when_full: ws.queue_when_full === true ? "queue" : "reject",
 	},
 	event_archive_after_turns: ws.event_archive_after_turns,
+	// A directory object still on v0.0.9 answers without them.
+	default_model: ws.default_model ?? null,
+	default_fast_model: ws.default_fast_model ?? null,
 	...resourceMetadataFields(ws.metadata_json),
 	created_at: DateTime.makeUnsafe(ws.created_at),
 	updated_at: DateTime.makeUnsafe(ws.updated_at),
@@ -137,6 +154,48 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 		>()
 		const deletion = yield* Effect.serviceOption(WorkspaceDeletionContinuation)
 		const deletionServices = yield* Effect.context<WorkspaceDeletionServices>()
+
+		const { validateExecution } = yield* makeModelCheck
+
+		/** A workspace model is cleared only while no active agent's current version runs on it. */
+		const refuseModelInUse = (alias: WorkspaceModelAlias, id: WorkspaceId) =>
+			Effect.gen(function* () {
+				const { data } = yield* tenants
+					.forTenant(id)
+					.listAgentsV2({ workspace_id: id, model_id: alias, limit: 1 })
+				const agent = data[0]
+				if (agent !== undefined) {
+					return yield* reject(
+						409,
+						`Agent ${agent.id} runs on "${alias}". Choose another model for the workspace, or give each such agent a model of its own first.`,
+						{ resource_id: agent.id },
+					)
+				}
+			})
+
+		/** What an update stores for a workspace model: undefined when it names none, null when it clears it. */
+		const checkedModel = (
+			alias: WorkspaceModelAlias,
+			asked: UpdateWorkspaceBody["default_model"],
+			current: WorkspaceModel | null,
+			id: WorkspaceId,
+		) =>
+			Effect.gen(function* () {
+				if (asked === undefined) {
+					return undefined
+				}
+				if (asked === null) {
+					if (current !== null) {
+						yield* refuseModelInUse(alias, id)
+					}
+					return null
+				}
+				const model = yield* validateExecution(asked, id, { autoResolveCredential: true })
+				return {
+					id: ConcreteModelId.make(model.id),
+					provider_credential_id: model.provider_credential_id ?? null,
+				}
+			})
 
 		const requireLive = (id: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -303,6 +362,15 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						)
 					}
 					if (
+						(payload.default_model !== undefined || payload.default_fast_model !== undefined) &&
+						(yield* ApiCaller) !== "root"
+					) {
+						return yield* reject(
+							403,
+							"Only the deployment's root API key can change a workspace's default models.",
+						)
+					}
+					if (
 						payload.admission?.stop_running_work === true &&
 						payload.admission.new_work !== "paused"
 					) {
@@ -329,6 +397,18 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 									? null
 									: yield* applyMetadataPatch(state.metadata_json, payload.metadata)
 
+							const defaultModel = yield* checkedModel(
+								WORKSPACE_DEFAULT_MODEL,
+								payload.default_model,
+								state.default_model,
+								params.workspace_id,
+							)
+							const defaultFastModel = yield* checkedModel(
+								WORKSPACE_FAST_MODEL,
+								payload.default_fast_model,
+								state.default_fast_model,
+								params.workspace_id,
+							)
 							const updated = yield* directory.updateWorkspace({
 								id: params.workspace_id,
 								name: nextName,
@@ -346,6 +426,8 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 								...(payload.event_archive_after_turns === undefined
 									? {}
 									: { event_archive_after_turns: payload.event_archive_after_turns }),
+								...(defaultModel === undefined ? {} : { default_model: defaultModel }),
+								...(defaultFastModel === undefined ? {} : { default_fast_model: defaultFastModel }),
 							})
 							if (!updated.ok) {
 								return yield* rejectWorkspaceMutation(params.workspace_id, updated.error)
@@ -360,7 +442,8 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							}
 							if (
 								updated.workspace.requests_per_minute !== state.requests_per_minute ||
-								updated.workspace.max_running_sessions !== state.max_running_sessions
+								updated.workspace.max_running_sessions !== state.max_running_sessions ||
+								updated.workspace.queue_when_full !== state.queue_when_full
 							) {
 								yield* appendWorkspaceAudit({
 									workspace_id: params.workspace_id,
@@ -369,6 +452,21 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 									detail: {
 										requests_per_minute: updated.workspace.requests_per_minute,
 										max_running_sessions: updated.workspace.max_running_sessions,
+										when_full: updated.workspace.queue_when_full ? "queue" : "reject",
+									},
+								})
+							}
+							if (
+								!sameWorkspaceModel(updated.workspace.default_model, state.default_model) ||
+								!sameWorkspaceModel(updated.workspace.default_fast_model, state.default_fast_model)
+							) {
+								yield* appendWorkspaceAudit({
+									workspace_id: params.workspace_id,
+									action: "workspace.default_models_changed",
+									resource_id: params.workspace_id,
+									detail: {
+										default_model: updated.workspace.default_model,
+										default_fast_model: updated.workspace.default_fast_model,
 									},
 								})
 							}

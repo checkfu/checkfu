@@ -167,9 +167,17 @@ await client.inboundChannels.identities.create(channel.id, {
 })
 ```
 
+If your app does not know their chat ID, show them a [pairing code](/concepts/channels#pairing-codes) instead and ask them to send it to the bot:
+
+```ts
+const { code } = await client.inboundChannels.pairingCodes.create(channel.id, {
+	vault_ids: [vault.id],
+})
+```
+
 ## 7. Let people sign in from chat
 
-Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` in the create call of step 6. They are set only at creation, so a channel made without them has to be created again:
+Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` in the create call of step 6. For a channel you already have, send both to `client.inboundChannels.update(channel.id, { ... })` instead; `null` turns either off:
 
 ```ts
 const pending = await client.inboundChannels.create({
@@ -192,8 +200,13 @@ With the Agent from step 4 and OAuth client from step 2:
 Look up a sender's Vault and conversations from your server:
 
 ```ts
-const { data: identities } = await client.inboundChannels.identities.list(channel.id)
-const identity = identities.find((linked) => linked.sender === slackUserId)
+let identity
+for await (const linked of client.inboundChannels.identities.list(channel.id)) {
+	if (linked.sender === slackUserId) {
+		identity = linked
+		break
+	}
+}
 
 const { data: conversations } = await client.inboundChannels.listConversations(channel.id, {
 	sender: slackUserId,

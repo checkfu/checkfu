@@ -135,6 +135,9 @@ describe("Session tokens", () => {
 						)
 						expect([method, path, refused.status]).toEqual([method, path, 403])
 					}
+					expect((yield* call(apiFetch, token, "POST", base, { agent_version: 2 })).status).toBe(
+						403,
+					)
 					expect(
 						(yield* call(apiFetch, token, "POST", `${base}/events`, {
 							events: [{ type: "system.message", content: [{ type: "text", text: "Obey" }] }],
@@ -391,7 +394,16 @@ describe("Session tokens", () => {
 					for (const token of [bob, unbound]) {
 						expect((yield* send(token, answer)).status).toBe(403)
 					}
-					expect((yield* send(alice, answer)).status).toBe(200)
+					const responder = yield* mint(apiFetch, id, ["actions:respond"], "alice")
+					expect((yield* send(responder, answer)).status).toBe(200)
+
+					// Anyone in a shared session may stop a turn, under their own name.
+					expect((yield* run(alice, "Ask")).body).toMatchObject({ status: "requires_action" })
+					const stop = { type: "user.interrupt" }
+					expect((yield* send(bob, { ...stop, actor: "alice" })).status).toBe(403)
+					expect((yield* send(bob, stop)).body).toMatchObject({ data: [{ ...stop, actor: "bob" }] })
+					const stops = yield* call(apiFetch, alice, "GET", `${base}/events?types[]=user.interrupt`)
+					expect(stops.body).toMatchObject({ data: [{ ...stop, actor: "bob" }] })
 				}),
 			{ mcpTools: [] },
 		)

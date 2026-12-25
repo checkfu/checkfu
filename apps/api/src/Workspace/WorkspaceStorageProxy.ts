@@ -60,6 +60,14 @@ export const WorkspaceStorageTarget = Schema.Struct({
 	headCommitId: Schema.NullOr(Schema.String),
 })
 
+/** What the Session's own object already knows that its workspace needs before a turn. */
+export const PreparedSession = Schema.Struct({
+	storage: WorkspaceStorageTarget,
+	/** Whether vault credentials are bound to the Session's machine. */
+	machine_credentials: Schema.Boolean,
+})
+export type PreparedSession = typeof PreparedSession.Type
+
 /** Platform-resolved storage ownership scope bound to a single `SessionWorkspace` instance. */
 export interface WorkspaceStorageScope {
 	readonly tenantId: string
@@ -220,9 +228,7 @@ export const makeWorkspaceStorageProxy = (options: {
 	readonly resolveRepo: (lineageId: string) => WorkspaceStorageRepoPort
 	readonly depCache: WorkspaceStorageDepCachePort
 	readonly limits?: Partial<WorkspaceStorageProxyLimits>
-	readonly author?: string
 }): ((request: Request) => Promise<Response>) => {
-	const defaultAuthor = options.author ?? "workspace-agent"
 	const limits: WorkspaceStorageProxyLimits = {
 		maxDepCacheUploadBytes: options.limits?.maxDepCacheUploadBytes ?? MAX_DEP_CACHE_UPLOAD_BYTES,
 		maxBlobUploadBytes: options.limits?.maxBlobUploadBytes ?? MAX_REPO_BLOB_UPLOAD_BYTES,
@@ -435,7 +441,7 @@ export const makeWorkspaceStorageProxy = (options: {
 				const committed = await repo.commitChanges(
 					{
 						refName: scope.refName,
-						author: defaultAuthor,
+						author: "workspace-agent",
 						message: url.searchParams.get("message") || "workspace-agent commit",
 						parentCommitId: parentCommitId === "" ? null : parentCommitId,
 						replace: replace === "true",

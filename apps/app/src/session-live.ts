@@ -11,6 +11,8 @@ const REFRESH_MS = 250
 const CHANGES_SNAPSHOT: ReadonlySet<SessionEventType> = new Set([
 	"user.message",
 	"user.message_cancelled",
+	"user.message_steered",
+	"session.agent_updated",
 	"session.status_running",
 	"span.model_request_end",
 	"session.status_idle",
@@ -71,6 +73,8 @@ export function watchSessionActivity({
 				event.type === "user.tool_confirmation" ||
 				event.type === "user.custom_tool_result" ||
 				event.type === "user.message_cancelled" ||
+				event.type === "user.message_steered" ||
+				event.type === "session.agent_updated" ||
 				event.type === "session.status_idle" ||
 				event.type === "session.status_terminated" ||
 				event.type === "session.archived"

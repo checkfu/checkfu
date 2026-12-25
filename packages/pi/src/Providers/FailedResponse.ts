@@ -1,4 +1,4 @@
-import { redactProviderErrorText } from "./ProviderFailures.ts"
+import { providerErrorType, redactProviderErrorText } from "./ProviderFailures.ts"
 
 /** What a provider said when it answered a model request with an error status, safe to log. */
 export interface FailedResponse {
@@ -15,21 +15,6 @@ const TOKEN = /^[\w.-]{1,100}$/
 
 const token = (value: unknown): string | undefined =>
 	typeof value === "string" && TOKEN.test(value) ? value : undefined
-
-const bodyErrorType = (body: string): string | undefined => {
-	try {
-		const parsed: unknown = JSON.parse(body)
-		const error =
-			typeof parsed === "object" && parsed !== null ? (parsed as { error?: unknown }).error : null
-		if (typeof error !== "object" || error === null) {
-			return undefined
-		}
-		const record = error as { type?: unknown; code?: unknown }
-		return token(record.type) ?? token(record.code)
-	} catch {
-		return undefined
-	}
-}
 
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024
 const DIAGNOSTIC_TIMEOUT_MS = 500
@@ -81,7 +66,7 @@ export const readFailedResponse = async (clone: Response): Promise<FailedRespons
 	if (body === undefined) {
 		return { ...details, message: "Provider error body unavailable." }
 	}
-	const errorType = bodyErrorType(body)
+	const errorType = providerErrorType(body)
 	return {
 		...details,
 		...(errorType === undefined ? {} : { errorType }),

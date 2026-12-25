@@ -57,8 +57,8 @@ describe("transcript view", () => {
 			(match) => match[0].replaceAll(/<[^>]+>/gu, ""),
 		)
 		expect(lines).toEqual([
-			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.",
-			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.",
+			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its limit or pause it on the Budgets page, then send a message to continue.",
+			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its limit or pause it on the Budgets page, then send a message to continue.",
 			"Turn 3 ended · This session's spend limit was reached. Raise the limit, then send a message to continue.",
 			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
 		])
@@ -76,6 +76,72 @@ describe("transcript view", () => {
 		const html = await renderTranscript([message(1, "user_42"), message(2), reply(3, false)])
 		const text = html.replaceAll(/<[^>]+>/gu, " ").replaceAll(/\s+/gu, " ")
 		expect(text).toContain("user_42 message 1 You message 2 Agent")
+	})
+	it("says that a message waits for a running session of the workspace, and its place in line", async () => {
+		const html = await renderTranscript([
+			{
+				id: "evt_1",
+				seq: 1,
+				type: "session.status_queued",
+				turn: 1,
+				reason: "running_session_limit",
+				position: 3,
+				created_at: "2026-11-24T00:00:00.000Z",
+				processed_at: "2026-11-24T00:00:00.000Z",
+			},
+		])
+		expect(html).toContain(
+			"Waiting for a running session of this workspace to finish. Place in line: 3.",
+		)
+	})
+	it("says which turn took a waiting message, and which mounts left with an agent version", async () => {
+		const at = {
+			created_at: "2026-11-24T00:00:00.000Z",
+			processed_at: "2026-11-24T00:00:00.000Z",
+		}
+		const html = await renderTranscript([
+			{
+				id: "evt_1",
+				seq: 1,
+				type: "user.message_steered",
+				steered_event_id: "evt_0",
+				turn: 4,
+				...at,
+			},
+			{
+				id: "evt_2",
+				seq: 2,
+				type: "session.agent_updated",
+				from_version: 1,
+				to_version: 3,
+				removed_resources: [
+					{
+						type: "memory_store",
+						id: "sesrsc_1",
+						memory_store_id: "memstore_1",
+						access: "read_write",
+						name: "Notes",
+					},
+				],
+				...at,
+			},
+			{
+				id: "evt_3",
+				seq: 3,
+				type: "session.agent_updated",
+				from_version: 3,
+				to_version: 2,
+				removed_resources: [],
+				...at,
+			},
+		])
+		const text = html.replaceAll(/<[^>]+>/gu, "")
+		expect(text).toContain("A waiting message was handed to turn 4.")
+		expect(text).toContain(
+			"Moved from version 1 to version 3 of the agent. No longer mounted: Notes.",
+		)
+		expect(text).toContain("Moved from version 3 to version 2 of the agent.")
+		expect(text.match(/No longer mounted/gu)).toHaveLength(1)
 	})
 	it("marks only the replies reported as incomplete", async () => {
 		const html = await renderTranscript([reply(1, false), reply(2, true)])

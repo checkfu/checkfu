@@ -8,7 +8,7 @@ import {
 	mcpAddressAllowed,
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
-import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentSubagents, RunnerMounts, WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
 	MAX_IMAGE_INPUT_BYTES,
 	UNANSWERED_RESULT,
@@ -66,6 +66,7 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_MEMORIES_PER_STORE,
 	MAX_MEMORY_CONTENT_BYTES,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
@@ -158,8 +159,13 @@ const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
 	Option.getOrElse(decodeCustomToolResultJson(raw), () => ({}))
 import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Session/ImageInputs.ts"
-import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
+import { hostFolderPath, WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
+import {
+	agentInSession,
+	unsetWorkspaceModelMessage,
+	workspaceModelOfSession,
+} from "../Workspaces/WorkspaceModels.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
@@ -399,6 +405,17 @@ const describeUnavailableRepositories = (
 				),
 			].join("\n")
 
+const describeHostFolders = (folders: RunnerMounts = []): string | null =>
+	folders.length === 0
+		? null
+		: [
+				"Folders of the user's own machine. Changes there are changes to the user's files at once. They are not part of /workspace: they are not saved, shown in diffs or restored.",
+				...folders.map(
+					({ name, access }) =>
+						`- ${hostFolderPath(name)} (${access === "read_only" ? "read-only" : "read and write"})`,
+				),
+			].join("\n")
+
 const describeMounts = (
 	system: string | null,
 	repositories: ReadonlyArray<RepositoryMount>,
@@ -453,7 +470,7 @@ const describeMounts = (
 						"Files mounted in your workspace, read-only:",
 						...artifacts.map(
 							(artifact) =>
-								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})`,
+								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})${!repliesOnly && artifact.access === "read_write" ? ". To change it, put new and changed files in a directory and call save_artifact with save_to set to this path" : ""}`,
 						),
 					].join("\n"),
 				]),
@@ -537,7 +554,7 @@ export const SessionHarnessLive = boundedHarness(
 		const metrics = yield* Metrics
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
-		const readSessionSnapshot = (sessionId: SessionId) =>
+		const sessionViewOf = (sessionId: SessionId) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(sessionId)
 				const snapshot = yield* stub.getSnapshot()
@@ -548,8 +565,16 @@ export const SessionHarnessLive = boundedHarness(
 					...buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details),
 					connect_vault: decodeSessionExtendedContext(snapshot.details.system_context_json)
 						.connect_vault,
+					storage: {
+						tenantId: snapshot.meta.tenantId,
+						lineageId: snapshot.meta.lineageId,
+						refName: snapshot.meta.refName,
+						headCommitId: snapshot.state.headCommitId,
+					},
 				}
-			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			})
+		const readSessionSnapshot = (sessionId: SessionId) =>
+			sessionViewOf(sessionId).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 		const storedRuntime = (sessionId: SessionId) =>
 			sessionClient
@@ -1161,15 +1186,19 @@ export const SessionHarnessLive = boundedHarness(
 			runTurn: (args) => {
 				const conversation = conversationName(args.session_id, args.runtime?.generation)
 				const readTurn = Effect.gen(function* () {
-					const sessionView = yield* readSessionSnapshot(args.session_id)
+					const { sessionView, sessionRead } = yield* sessionViewOf(args.session_id).pipe(
+						Effect.map((view) => ({ sessionView: view, sessionRead: true })),
+						Effect.catchDefect(() => Effect.succeed({ sessionView: null, sessionRead: false })),
+					)
 					const workspaceId = sessionView?.workspace_id
 					const pinned = yield* Effect.result(
 						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
 					)
-					return { sessionView, workspaceId, pinned }
+					return { sessionView, sessionRead, workspaceId, pinned }
 				})
 				const settle = Effect.fnUntraced(function* ({
 					sessionView,
+					sessionRead,
 					workspaceId,
 					pinned,
 				}: Effect.Success<typeof readTurn>) {
@@ -1258,7 +1287,17 @@ export const SessionHarnessLive = boundedHarness(
 					if (Result.isFailure(pinned)) {
 						return yield* Effect.fail(pinned.failure)
 					}
-					const { version, harness } = pinned.success
+					const { harness } = pinned.success
+					const version = agentInSession(
+						pinned.success.version,
+						sessionView === null
+							? undefined
+							: yield* workspaceModelOfSession(
+									tenants,
+									sessionView,
+									pinned.success.version.model.id,
+								),
+					)
 					const gitIdentity = version.git_identity
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
@@ -1268,6 +1307,14 @@ export const SessionHarnessLive = boundedHarness(
 						customProviders,
 						sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					)
+					if (isWorkspaceModelAlias(modelId)) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "unknown_model_error",
+							message: `${unsetWorkspaceModelMessage(modelId)} Then start a new session, or give this one a model with POST /v1/sessions/{session_id}/runtime.`,
+							terminal: false,
+						})
+					}
 					const replacement = yield* replacementForRetired(modelId)
 					if (replacement !== undefined) {
 						return yield* Effect.fail<TurnFailed>({
@@ -1355,6 +1402,12 @@ export const SessionHarnessLive = boundedHarness(
 										environmentConfig,
 										args.environment_id,
 										gitIdentity,
+										sessionView === null
+											? undefined
+											: {
+													storage: sessionView.storage,
+													machine_credentials: sessionView.machine_credentials.length > 0,
+												},
 									)
 									.pipe(Effect.filterOrFail(machineStarted, machineUnavailable)),
 							).pipe(
@@ -1437,6 +1490,7 @@ export const SessionHarnessLive = boundedHarness(
 					const systemContext = [
 						repliesOnly ? null : WORKSPACE_PROMPT,
 						mounts,
+						describeHostFolders(prepared.host_folders),
 						describeUnavailableRepositories(unavailableRepositories),
 						machine,
 						args.system_context,
@@ -1493,7 +1547,7 @@ export const SessionHarnessLive = boundedHarness(
 							? (yield* Effect.promise(() => import("../Connection/Catalog.ts"))).connectService
 							: undefined
 					const mcp =
-						toolServers.length === 0 || sessionView === null
+						repliesOnly || sessionView === null
 							? undefined
 							: {
 									servers: bindMcpServers(
@@ -1517,9 +1571,14 @@ export const SessionHarnessLive = boundedHarness(
 								}
 
 					const declaredTools = harnessTools(configured.tools)
-					const tools =
-						repliesOnly || declaredTools.length === 0 ? undefined : encodeAgentTools(declaredTools)
-					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
+					// A session that could not be read may allow less than its agent version does. Its turn names no tools
+					// or servers, so the engine keeps the ones it has, and it runs without the built-in tools.
+					const tools = repliesOnly || !sessionRead ? undefined : encodeAgentTools(declaredTools)
+					const builtins = repliesOnly
+						? undefined
+						: sessionRead
+							? builtinToolsOf(configured.tools)
+							: { default: { enabled: false } }
 					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
 					const isSubagent =
 						sessionView !== null &&

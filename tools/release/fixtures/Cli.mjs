@@ -865,6 +865,25 @@ assert.ok(Array.isArray((await run(["people", "list", "--limit", "5"])).data))
 const runIndex = await run(["runs", "list", "--group-by", "status", "--limit", "5"])
 assert.ok(Array.isArray(runIndex.data))
 assert.ok(Array.isArray(runIndex.groups))
+const activity = await run(["activity", "list", "--limit", "5"])
+assert.ok(Array.isArray(activity.data))
+assert.equal(activity.unreadable_calls, 0)
+await fails(
+	[
+		"runs",
+		"batch",
+		"--agent",
+		agent.id,
+		"--environment-id",
+		"env_000000000000000000000000",
+		"--prompt",
+		"Classify {{trigger.item}}.",
+		"--items",
+		'["one"]',
+	],
+	4,
+	/404/,
+)
 const failureIssues = await run(["issues", "list", "--status", "open", "--limit", "5"])
 assert.ok(Array.isArray(failureIssues.data))
 const missingIssue = ["--issue-id", "iss_000000000000000000000000"]
@@ -989,18 +1008,20 @@ assert.deepEqual(
 	(await run(["sessions:inputs", "list", "--session-id", forkedSession.id])).data,
 	[],
 )
-await fails(
-	[
-		"sessions:inputs",
-		"cancel",
-		"--session-id",
-		forkedSession.id,
-		"--input-id",
-		"sevt_never_queued",
-	],
-	4,
-	/404/,
-)
+for (const action of ["cancel", "steer"]) {
+	await fails(
+		[
+			"sessions:inputs",
+			action,
+			"--session-id",
+			forkedSession.id,
+			"--input-id",
+			"sevt_never_queued",
+		],
+		4,
+		/404/,
+	)
+}
 const messaged = await run([
 	"agents",
 	"message",
@@ -1548,6 +1569,7 @@ assert.deepEqual(
 	(await run(["coding-tasks", "task-artifacts", ...codingId, "--kind", "patch"])).data,
 	[],
 )
+await run(["automations", "archive", ...workflowId])
 await run(["agents", "archive", ...agentId])
 await run(["environments", "archive", ...environmentId])
 await run(["environments", "delete", ...environmentId])

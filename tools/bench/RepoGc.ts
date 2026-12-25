@@ -83,7 +83,8 @@ export const benchmarkRepoGc = async (
 				options,
 			)
 			await assert.rejects(failed.collectGarbage(), /fake R2 unavailable/u)
-			assert.deepEqual(pending(), before)
+			// The cut collection has dropped the dead rows. The uploads still needed wait as before.
+			assert.deepEqual(pending(), survivors)
 		}
 		if (pageCache === "reopened") {
 			db.close()
@@ -137,7 +138,7 @@ export const benchmarkRepoGc = async (
 		measuring = false
 		assert.equal(report.liveRefs, 2)
 		assert.equal(report.liveCommits, history + 1)
-		assert.equal(report.deletedCommits, dead)
+		assert.equal(report.deletedCommits, failFirst ? 0 : dead)
 		assert.equal(report.deletedBlobs, dead)
 		assert.equal(keys, dead)
 		const after = pending()

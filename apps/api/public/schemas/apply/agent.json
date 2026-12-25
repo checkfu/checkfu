@@ -6,6 +6,7 @@
 			"type": "string",
 			"minLength": 1,
 			"maxLength": 256,
+			"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 			"description": "Human-readable agent name"
 		},
 		"replies_only": {
@@ -23,7 +24,8 @@
 					"properties": {
 						"id": {
 							"type": "string",
-							"minLength": 1
+							"minLength": 1,
+							"description": "Model ID. \"workspace-default\" and \"workspace-fast\" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks."
 						},
 						"fallbacks": {
 							"type": "array",
@@ -1210,6 +1212,10 @@
 											},
 											"required": ["type"],
 											"additionalProperties": false
+										},
+										"take_replies": {
+											"type": "boolean",
+											"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 										}
 									},
 									"required": ["name"],

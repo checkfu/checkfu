@@ -2,9 +2,11 @@ import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import * as Arr from "effect/Array"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { sha256Hex } from "../Sha256Hex.ts"
@@ -12,7 +14,7 @@ import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
-import type { SessionMemory } from "./SessionMemory.ts"
+import type { MemoryOutcome, SessionMemory } from "./SessionMemory.ts"
 import type { WorkspaceToolResult } from "@checkfu/pi/workspace"
 
 const READ_CHUNK_BYTES = 256 * 1024
@@ -39,7 +41,6 @@ interface MaterializedSkill {
 	readonly files?: ReadonlyArray<MaterializedFile>
 }
 
-const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const MAX_POSIX_SEGMENT_BYTES = 255
 const textEncoder = new TextEncoder()
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
@@ -265,16 +266,32 @@ const overLimitReason = (storeName: string, scanExit: number): string | undefine
 	}
 }
 
+/** The store does not take this change, so trying it again would not help. */
+class MemoryRefused extends Data.TaggedError("MemoryRefused")<{ readonly message: string }> {}
+
+const requireAccepted = (outcome: MemoryOutcome): void => {
+	if (outcome.ok) {
+		return
+	}
+	throw outcome.code === "EIO"
+		? new Error(outcome.message)
+		: new MemoryRefused({ message: outcome.message })
+}
+
+const notWritten = (what: string, cause: unknown): SandboxError | MemoryRefused => {
+	const message = `Failed to ${what}: ${reasonOf(cause)}`
+	return Predicate.isTagged(cause, "MemoryRefused")
+		? new MemoryRefused({ message })
+		: new SandboxError({ message })
+}
+
 export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
 	write: (storeName, relativePath, content, expectedSha256) =>
 		Effect.tryPromise({
 			try: async () => {
 				const memoryPath = toCanonicalMemoryPath(relativePath)
 				if (expectedSha256 === null) {
-					const outcome = await memory.write(storeName, memoryPath, content, true)
-					if (!outcome.ok) {
-						throw new Error(outcome.message)
-					}
+					requireAccepted(await memory.write(storeName, memoryPath, content, true))
 					return
 				}
 				if (memory.replace === undefined) {
@@ -282,29 +299,20 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 						`Baseline CAS replacement is unavailable for memory '${storeName}/${relativePath}'.`,
 					)
 				}
-				const outcome = await memory.replace(storeName, memoryPath, content, expectedSha256)
-				if (!outcome.ok) {
-					throw new Error(outcome.message)
-				}
+				requireAccepted(await memory.replace(storeName, memoryPath, content, expectedSha256))
 			},
-			catch: (cause) =>
-				new SandboxError({
-					message: `Failed to write memory '${storeName}/${relativePath}': ${reasonOf(cause)}`,
-				}),
+			catch: (cause) => notWritten(`write memory '${storeName}/${relativePath}'`, cause),
 		}),
 	remove: (storeName, relativePath, expectedSha256) =>
 		Effect.tryPromise({
 			try: async () => {
 				const memoryPath = toCanonicalMemoryPath(relativePath)
 				const outcome = await memory.remove(storeName, memoryPath, expectedSha256)
-				if (!outcome.ok && outcome.code !== "ENOENT") {
-					throw new Error(outcome.message)
+				if (outcome.ok || outcome.code !== "ENOENT") {
+					requireAccepted(outcome)
 				}
 			},
-			catch: (cause) =>
-				new SandboxError({
-					message: `Failed to remove memory '${storeName}/${relativePath}': ${reasonOf(cause)}`,
-				}),
+			catch: (cause) => notWritten(`remove memory '${storeName}/${relativePath}'`, cause),
 		}),
 })
 
@@ -327,6 +335,8 @@ const PersistedMemoryStoreSchema = Schema.Struct({
 
 const PersistedMountStateSchema = Schema.Struct({
 	materialized: Schema.Boolean,
+	/** The incarnation of the machine that has the files; a record of v0.0.9 names none. */
+	machine: Schema.optionalKey(Schema.String),
 	snapshot: Schema.NullOr(
 		Schema.Struct({
 			writtenFiles: Schema.Finite,
@@ -339,6 +349,7 @@ export type PersistedMountState = typeof PersistedMountStateSchema.Type
 
 export interface DecodedMountState {
 	readonly materialized: boolean
+	readonly machine?: string
 	readonly snapshot: SandboxMountSnapshot | undefined
 }
 
@@ -350,8 +361,10 @@ const decodePersistedMountStateOrThrow = decodeStoredOrThrow(
 export const encodePersistedMountState = (
 	materialized: boolean,
 	snapshot: SandboxMountSnapshot | undefined,
+	machine?: string,
 ): PersistedMountState => ({
 	materialized,
+	...(machine === undefined ? {} : { machine }),
 	snapshot:
 		snapshot === undefined || snapshot.memoryStores.length === 0
 			? null
@@ -369,12 +382,12 @@ export const decodePersistedMountState = (raw: unknown): DecodedMountState => {
 	if (raw === undefined) {
 		return { materialized: false, snapshot: undefined }
 	}
-	const { materialized, snapshot } = decodePersistedMountStateOrThrow(raw)
+	const { snapshot, ...placed } = decodePersistedMountStateOrThrow(raw)
 	if (snapshot === null || snapshot.memoryStores.length === 0) {
-		return { materialized, snapshot: undefined }
+		return { ...placed, snapshot: undefined }
 	}
 	return {
-		materialized,
+		...placed,
 		snapshot: {
 			writtenFiles: snapshot.writtenFiles,
 			memoryStores: snapshot.memoryStores.map((store) => ({
@@ -392,12 +405,12 @@ export interface MemoryWriteBackPort {
 		relativePath: string,
 		content: string,
 		expectedSha256: string | null,
-	) => Effect.Effect<void, SandboxError>
+	) => Effect.Effect<void, SandboxError | MemoryRefused>
 	readonly remove: (
 		storeName: string,
 		relativePath: string,
 		expectedSha256: string,
-	) => Effect.Effect<void, SandboxError>
+	) => Effect.Effect<void, SandboxError | MemoryRefused>
 }
 
 export interface MemorySyncReport {
@@ -407,10 +420,13 @@ export interface MemorySyncReport {
 	readonly skippedReadOnly: ReadonlyArray<string>
 	/** Why each memory file that could not be saved was left out; the store keeps what it had. */
 	readonly notSaved: ReadonlyArray<string>
+	/** Whether the store did not answer for some of them, so that saving them again may work. */
+	readonly unanswered: boolean
 	readonly nextSnapshot: SandboxMountSnapshot
 }
 
-const isSafeMountName = (name: string): boolean => MOUNT_NAME_PATTERN.test(name)
+const isSafeMountName = (name: string): boolean =>
+	isSafeMountRelativePath(name) && !name.includes("/")
 
 export const isSafeMountRelativePath = (relativePath: string): boolean => {
 	if (relativePath === "" || relativePath.startsWith("/") || relativePath.includes("\0")) {
@@ -666,6 +682,9 @@ export const materializeSandboxMounts = (
 			const artifactPaths: Array<string> = []
 			for (const artifact of artifacts) {
 				assertSafeMountName("artifact", artifact.name)
+				if (!fitsPosixPathSegments(artifact.name)) {
+					continue
+				}
 				const artifactRoot = `${ARTIFACT_MOUNT_ROOT}/${artifact.name}`
 				yield* sandbox.exec(["mkdir", "-p", "--", artifactRoot])
 				artifactPaths.push(`${artifactRoot}/.keep`)
@@ -695,6 +714,9 @@ export const materializeSandboxMounts = (
 			yield* sandbox.exec(["chown", "root:root", "--", MEMORY_MOUNT_ROOT])
 			for (const store of memoryStores) {
 				assertSafeMountName("memory", store.name)
+				if (!fitsPosixPathSegments(store.name)) {
+					continue
+				}
 				const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
 				yield* sandbox.exec(["mkdir", "-p", "--", storeRoot])
 				const hashes = new Map<string, string>()
@@ -702,6 +724,10 @@ export const materializeSandboxMounts = (
 				const files: Array<FileToWrite> = []
 				for (const file of store.files) {
 					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
+					// Left out of the hashes too, so the next save does not take it for one the agent removed.
+					if (!fitsPosixPathSegments(file.relativePath)) {
+						continue
+					}
 					const bytes = toBytes(file.content)
 					const hash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
 					hashes.set(file.relativePath, hash)
@@ -743,6 +769,9 @@ const memoryTextOf = (storeName: string, relativePath: string, bytes: Uint8Array
 	}
 }
 
+/** The scan's exit when the store has no folder, as in a machine that has not had its mounts yet. */
+const MEMORY_FOLDER_MISSING = 46
+
 const MEMORY_SYNC_SCRIPT = `import base64, errno, hashlib, json, os, stat, sys
 
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -783,7 +812,10 @@ def is_safe_segment(seg):
 
 mode = sys.argv[1]
 store_root = sys.argv[2].rstrip("/") or "/"
-root_fd = os.open(store_root, DIR_FLAGS)
+try:
+    root_fd = os.open(store_root, DIR_FLAGS)
+except FileNotFoundError:
+    sys.exit(${MEMORY_FOLDER_MISSING})
 try:
     root_dev = os.fstat(root_fd).st_dev
     if mode == "scan":
@@ -1137,6 +1169,7 @@ export const syncMemoryMountsBack = (
 		const notSaved: Array<string> = []
 		const keptAsWas: Array<MemoryStoreBaseline> = []
 		let unchanged = 0
+		let unanswered = false
 
 		const scannedStores: Array<{
 			readonly store: MemoryStoreBaseline
@@ -1174,6 +1207,10 @@ export const syncMemoryMountsBack = (
 			const overLimit = overLimitReason(store.name, listing.exitCode)
 			if (overLimit !== undefined) {
 				notSaved.push(overLimit)
+				keptAsWas.push(store)
+				continue
+			}
+			if (listing.exitCode === MEMORY_FOLDER_MISSING) {
 				keptAsWas.push(store)
 				continue
 			}
@@ -1236,6 +1273,10 @@ export const syncMemoryMountsBack = (
 			for (const { path, reason } of unsaved) {
 				keepStored(path, reason)
 			}
+			const keepUnwritten = (relativePath: string, error: SandboxError | MemoryRefused) => {
+				unanswered ||= error._tag === "SandboxError"
+				keepStored(relativePath, error.message)
+			}
 
 			const writeDecoded = (relativePath: string, bytes: Uint8Array) =>
 				Effect.gen(function* () {
@@ -1252,9 +1293,15 @@ export const syncMemoryMountsBack = (
 						keepStored(relativePath, memory.reason)
 						return
 					}
-					yield* writer.write(store.name, relativePath, memory.text, baselineHash)
-					nextHashes.set(relativePath, nextHash)
-					written.push(`${store.name}/${relativePath}`)
+					yield* writer.write(store.name, relativePath, memory.text, baselineHash).pipe(
+						Effect.match({
+							onSuccess: () => {
+								nextHashes.set(relativePath, nextHash)
+								written.push(`${store.name}/${relativePath}`)
+							},
+							onFailure: (error) => keepUnwritten(relativePath, error),
+						}),
+					)
 				})
 
 			for (const record of records) {
@@ -1367,8 +1414,14 @@ export const syncMemoryMountsBack = (
 
 			for (const [previousPath, previousHash] of store.hashes.entries()) {
 				if (!currentPaths.has(previousPath)) {
-					yield* writer.remove(store.name, previousPath, previousHash)
-					deleted.push(`${store.name}/${previousPath}`)
+					yield* writer.remove(store.name, previousPath, previousHash).pipe(
+						Effect.match({
+							onSuccess: () => {
+								deleted.push(`${store.name}/${previousPath}`)
+							},
+							onFailure: (error) => keepUnwritten(previousPath, error),
+						}),
+					)
 				}
 			}
 			nextBaselines.push({ name: store.name, access: store.access, hashes: nextHashes })
@@ -1380,6 +1433,7 @@ export const syncMemoryMountsBack = (
 			unchanged,
 			skippedReadOnly,
 			notSaved,
+			unanswered,
 			nextSnapshot: { memoryStores: nextBaselines, writtenFiles: snapshot.writtenFiles },
 		}
 	})

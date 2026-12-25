@@ -4,6 +4,7 @@ import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
 import { apiAt, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const LIMITED = { status: 429, body: { error: { code: "workspace_concurrency_limited" } } }
 
@@ -49,7 +50,7 @@ it(
 			).toMatchObject({ status: 200, body: { limits: { max_running_sessions: 1 } } })
 			const agent = await created("/v1/agents", {
 				name: "Limited",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment_id = await created("/v1/environments", { name: "Limited" })
 			const first = await created("/v1/sessions", { agent, environment_id })
@@ -164,7 +165,7 @@ it(
 			).toBe(200)
 			const agent = await created("/v1/agents", {
 				name: "Queued",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment_id = await created("/v1/environments", { name: "Queued" })
 			const [first, second, third] = [

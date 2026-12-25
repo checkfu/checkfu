@@ -1,9 +1,11 @@
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { SessionId } from "@checkfu/domain/Session"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ConcreteModelId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import type { RepoStub } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -13,9 +15,11 @@ import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantWorkspaceRecord } from "../src/Tenant/TenantControlPlaneStore.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
+import { readTurnTrace } from "../src/Session/TurnTrace.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const PARENT = "sess_subagentparent"
@@ -71,6 +75,7 @@ const startSubagent = async (
 		}
 		const forked: Array<{ readonly sourceCommitId: string; readonly newRefName: string }> = []
 		const opened: Array<OpenSessionInput> = []
+		const sent: Array<Parameters<SessionRunnerService["sendUserMessage"]>[0]> = []
 		const repo: Partial<RepoStub> = {
 			forkRef: (input) => {
 				forked.push(input)
@@ -84,8 +89,7 @@ const startSubagent = async (
 				id === PARENT || spend === undefined
 					? stores.forSession(id)
 					: ({
-							getSnapshot: () =>
-								Effect.succeed({ state: { spend: { settledMicroUsd: spend.childSpent } } }),
+							getSettledSpend: () => Effect.succeed(spend.childSpent),
 						} as never),
 		}
 		const reply = await Effect.runPromise(
@@ -102,19 +106,33 @@ const startSubagent = async (
 							opened.push(input)
 							return Effect.succeed({}) as never
 						},
-						sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+						sendUserMessage: (input) => {
+							sent.push(input)
+							return Effect.succeed({ status: "ok" }) as never
+						},
 					}),
 					Layer.mock(RepoClient, { forLineage: () => repo as RepoStub }),
 				]),
 			),
 		)
-		return { reply, forked, opened }
+		await store.appendEvent({
+			eventId: "evt_call",
+			turn: 1,
+			type: "agent.tool_use",
+			payload: { tool_use_id: "tu_1_0", name: "subagent_start" },
+		})
+		const trace = await Effect.runPromise(
+			Digest.Digest.use((digest) =>
+				readTurnTrace(digest, stores.forSession(PARENT), PARENT, 1),
+			).pipe(Effect.provide(Digest.layerWebCrypto)),
+		)
+		return { reply, forked, opened, sent, trace, recorded: store.listSubagentSessions() }
 	} finally {
 		close()
 	}
 }
 
-const versionOf = (id: string, version: number) =>
+const versionOf = (id: string, version: number, model: string) =>
 	id === "agnt_1" && version === 1
 		? {
 				subagents: JSON.stringify({
@@ -127,19 +145,23 @@ const versionOf = (id: string, version: number) =>
 					name: "reviewer",
 					version: 3,
 					harness: "pi",
-					model_id: "openrouter/review",
+					model_id: model,
 					replies_only: false,
 				}
 			: null
-const REVIEWER = Layer.succeed(TenantClient, {
-	forTenant: () => ({
-		getAgentV2: (id: string) =>
-			Effect.succeed(
-				id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
-			),
-		getAgentVersionV2: (id: string, version: number) => Effect.succeed(versionOf(id, version)),
-	}),
-} as never)
+const reviewerOn = (model: string, workspace: Partial<TenantWorkspaceRecord> = {}) =>
+	Layer.succeed(TenantClient, {
+		directory: { getWorkspace: () => Effect.succeed(workspace) },
+		forTenant: () => ({
+			getAgentV2: (id: string) =>
+				Effect.succeed(
+					id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
+				),
+			getAgentVersionV2: (id: string, version: number) =>
+				Effect.succeed(versionOf(id, version, model)),
+		}),
+	} as never)
+const REVIEWER = reviewerOn("openrouter/review")
 
 describe("subagent_start", () => {
 	it("branches the child's workspace from what the parent last saved", async () => {
@@ -152,6 +174,34 @@ describe("subagent_start", () => {
 		expect(reply.subagent_session_id).toBe(opened[0]?.session_id)
 		// The child names its parent, so GET /v1/sessions?metadata=parent_session_id=<parent> lists the children.
 		expect(JSON.parse(opened[0]?.metadata_json ?? "{}")).toEqual({ parent_session_id: PARENT })
+	})
+
+	it("mounts an artifact read-only when the parent saved it in the turn that starts the subagent", async () => {
+		const mount = {
+			id: "sesrsc_1",
+			type: "artifact",
+			artifact_id: `art_${"1".repeat(24)}`,
+			mount_path: "/mnt/artifacts/notes",
+			name: "Notes",
+			version: 1,
+			manifest: "a".repeat(64),
+			access: "read_write",
+		}
+		const resourcesAfter = async (saved: {
+			readonly version?: number
+			readonly older_copies?: ReadonlyArray<never>
+			readonly saved_in_turn?: number
+		}) => {
+			const { opened } = await startSubagent([], undefined, undefined, undefined, undefined, {
+				resources_json: JSON.stringify([{ ...mount, ...saved }]),
+			})
+			return opened[0]?.resources
+		}
+		expect(await resourcesAfter({})).toEqual([mount])
+		const { access: _access, ...readOnly } = mount
+		expect(await resourcesAfter({ version: 2, older_copies: [], saved_in_turn: 1 })).toEqual([
+			{ ...readOnly, version: 2 },
+		])
 	})
 
 	it("gives a listed agent its own settings, not the parent session's, and refuses approvals when the parent does", async () => {
@@ -201,6 +251,27 @@ describe("subagent_start", () => {
 			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
 		})
 		expect(unknown.opened).toEqual([])
+	})
+
+	it("starts no subagent on a workspace model that is not set, and records and copies nothing for it", async () => {
+		const start = (workspace: Partial<TenantWorkspaceRecord>) =>
+			startSubagent(
+				["commit_saved"],
+				{ task: "Review the change.", agent: "reviewer" },
+				reviewerOn("workspace-fast", workspace),
+				{ sess_childone: "idle" },
+			)
+		const unset = await start({ default_fast_model: null })
+		expect(unset.reply.is_error).toBe(true)
+		expect(unset.reply.text).toContain("this workspace has no default_fast_model")
+		expect(unset.recorded.map(({ sessionId }) => sessionId)).toEqual(["sess_childone"])
+		expect(unset).toMatchObject({ forked: [], opened: [], sent: [] })
+
+		const model = { id: ConcreteModelId.make("gpt-6-luna"), provider_credential_id: null }
+		const set = await start({ default_fast_model: model })
+		expect(set.reply.is_error, set.reply.text).toBe(false)
+		expect(set.opened[0]).toMatchObject({ model: "workspace-fast", workspace_model: model })
+		expect(set.recorded).toHaveLength(2)
 	})
 
 	it("refuses a new subagent while max_concurrent of them are running, and starts one when one is idle", async () => {
@@ -255,6 +326,17 @@ describe("subagent_start", () => {
 		expect(spent.opened).toEqual([])
 		const unlimited = await startSubagent([])
 		expect(unlimited.opened[0]?.model_spend_limit_micro_usd).toBeUndefined()
+	})
+
+	it("puts the child's turn under its own call in the parent's trace", async () => {
+		const { sent, trace } = await startSubagent([])
+		const call = trace?.resourceSpans[0]?.scopeSpans[0]?.spans.find(
+			({ name }) => name === "execute_tool subagent_start",
+		)
+		expect(call).toBeDefined()
+		expect(sent.map(({ traceparent }) => traceparent)).toEqual([
+			`00-${call?.traceId}-${call?.spanId}-01`,
+		])
 	})
 
 	it("says the child starts with an empty workspace when the parent has saved none", async () => {
@@ -325,23 +407,28 @@ describe("subagent_start", () => {
 						payload: {},
 					}),
 				)
-				const reply = yield* sessionSubagent(
-					PARENT,
-					1,
-					0,
-					JSON.stringify({ op: "start", task: "Read p.txt." }),
-				).pipe(
-					Effect.provide([
-						Layer.succeed(SessionClient, memory.service),
-						Layer.succeed(RepoClient, repos.service),
-						Layer.succeed(SessionRunner, {
-							...runner,
-							sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
-						}),
-					]),
-				)
+				const ask = (request: Readonly<Record<string, string>>) =>
+					sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
+						Effect.provide([
+							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(RepoClient, repos.service),
+							Layer.succeed(SessionRunner, {
+								...runner,
+								sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+							}),
+						]),
+					)
+				const reply = yield* ask({ op: "start", task: "Read p.txt." })
 				expect(reply.is_error, reply.text).toBe(false)
 				const childId = reply.text.match(/Started subagent (\S+)\./u)?.[1] ?? "missing"
+				// The files of a subagent are read from its own ref, and of no other session.
+				const files = yield* ask({ op: "merge", subagent_id: childId })
+				expect(files).toEqual({
+					text: "",
+					is_error: false,
+					workspace: { subagent_id: childId, ref_name: `refs/heads/subagent/${childId}` },
+				})
+				expect(yield* ask({ op: "diff", subagent_id: PARENT })).toMatchObject({ is_error: true })
 				return {
 					saved: saved.commit.commitId,
 					seed: memory.storeFor(childId).rebuildSeedForContainer(),
@@ -353,7 +440,7 @@ describe("subagent_start", () => {
 })
 
 describe("a session with a model spend limit", () => {
-	it("counts what its subagent sessions settled against its own limit", async () => {
+	it("counts what its subagent sessions settled against its own limit, reading only their spend", async () => {
 		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
 		const tenants = makeTenantClientMemory()
 		const repos = makeRepoClientMemory()
@@ -361,13 +448,29 @@ describe("a session with a model spend limit", () => {
 			tenants: tenants.service,
 			repos: repos.service,
 		})
+		const childId = SessionId.make("sess_subagentchild")
+		const updatingId = SessionId.make("sess_subagentupdating")
+		const snapshotReads: Array<string> = []
+		const forSession: typeof memory.service.forSession = (id) => {
+			const stub = memory.service.forSession(id)
+			return {
+				...stub,
+				getSnapshot: () => {
+					snapshotReads.push(id)
+					return stub.getSnapshot()
+				},
+				...(id === updatingId
+					? { getSettledSpend: () => Effect.die(new ObjectUpdating({ method: "getSettledSpend" })) }
+					: {}),
+			}
+		}
 		const answers = await Effect.runPromise(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				const services = yield* Layer.buildWithScope(
 					SessionRunnerLive.pipe(
 						Layer.provide([
-							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(SessionClient, { ...memory.service, forSession }),
 							Layer.succeed(RepoClient, repos.service),
 							Layer.succeed(TenantClient, tenants.service),
 							SessionEventBusLive,
@@ -395,12 +498,15 @@ describe("a session with a model spend limit", () => {
 						vault_ids: [],
 					})
 				const parentId = SessionId.make(PARENT)
-				const childId = SessionId.make("sess_subagentchild")
 				yield* open(parentId, 20_000)
 				yield* open(childId, 20_000)
+				yield* open(updatingId, 20_000)
 				const parent = memory.storeFor(parentId)
 				parent.applyAction({ type: "start_turn", runId: "run_1" })
 				parent.recordSubagentSession(childId, 1)
+				parent.recordSubagentSession(updatingId, 1)
+				// Recorded before it is opened, as a start that stopped halfway leaves it.
+				parent.recordSubagentSession("sess_subagentunopened", 1)
 				const begin = (requestId: string) =>
 					runner.beginModelUsage({
 						session_id: parentId,
@@ -411,11 +517,17 @@ describe("a session with a model spend limit", () => {
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
+				const spend = (id: SessionId, costMicroUsd: number) => {
+					const child = memory.storeFor(id)
+					child.applyAction({ type: "start_turn", runId: `run_${id}` })
+					child.applyAction({ type: "model_started" })
+					child.applyAction({ type: "model_settled", costMicroUsd })
+				}
+				spend(childId, 12_000)
+				snapshotReads.length = 0
 				const before = yield* begin("req_before")
-				const child = memory.storeFor(childId)
-				child.applyAction({ type: "start_turn", runId: "run_child" })
-				child.applyAction({ type: "model_started" })
-				child.applyAction({ type: "model_settled", costMicroUsd: 20_000 })
+				expect(new Set(snapshotReads)).toEqual(new Set([parentId, updatingId]))
+				spend(updatingId, 8000)
 				const after = yield* begin("req_after")
 				return { before, after }
 			}),

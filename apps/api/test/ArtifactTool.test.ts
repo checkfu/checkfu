@@ -70,6 +70,18 @@ const workspace = (
 				changed: true,
 			}
 		},
+		checkUpdate: async (_saveTo, entries) => ({
+			ok: true,
+			changed: entries.map(({ path }) => path),
+			outdated: [],
+		}),
+		updateArtifact: async (_saveTo, entries) => ({
+			ok: true,
+			artifact_id: "art_1",
+			version: 2,
+			file_count: entries.length,
+			changed: true,
+		}),
 		...over,
 	}
 	return { ports, saved, artifacts, reads, sourceChecks }
@@ -136,6 +148,63 @@ describe("the save_artifact tool", () => {
 		expect([reads, saved, artifacts]).toEqual([[], [], []])
 	})
 
+	it("stores only the files the mounted artifact does not already hold", async () => {
+		const checks: Array<unknown> = []
+		const { ports, saved, artifacts } = workspace(
+			new Map([
+				["/workspace/notes/same.md", new Uint8Array([1])],
+				["/workspace/notes/new.md", new Uint8Array([2])],
+			]),
+			{
+				checkUpdate: async (saveTo, files, remove) => {
+					checks.push({ saveTo, paths: files.map(({ path, size }) => [path, size]), remove })
+					return { ok: true, changed: ["new.md"], outdated: ["same.md"] }
+				},
+			},
+		)
+		const result = await saveArtifact(
+			{ directory: "/workspace/notes", save_to: "/mnt/artifacts//notes/", remove: ["old.md"] },
+			ports,
+		)
+		expect(textOf(result)).toBe(
+			"Saved /mnt/artifacts/notes as artifact art_1, version 2, with 1 file. That version is now mounted at /mnt/artifacts/notes. Another session replaced or removed these files after your copy was made, and its change was kept: same.md. Read them at /mnt/artifacts/notes before you change them.",
+		)
+		expect(checks).toEqual([
+			{
+				saveTo: "/mnt/artifacts/notes",
+				paths: [
+					["new.md", 1],
+					["same.md", 1],
+				],
+				remove: ["old.md"],
+			},
+		])
+		expect(saved).toEqual(["new.md"])
+		expect(artifacts).toEqual([])
+	})
+
+	it.each([
+		{ directory: "/workspace/notes" },
+		{ name: "Notes", directory: "/workspace/notes", save_to: "/mnt/artifacts/notes" },
+		{
+			directory: "/workspace/notes",
+			save_to: "/mnt/artifacts/notes",
+			made_from: "/mnt/artifacts/template",
+		},
+		{ name: "Notes", directory: "/workspace/notes", remove: ["a.md"] },
+		{ directory: "/workspace/notes", save_to: "notes" },
+		{ directory: "/workspace/notes", save_to: "/mnt/artifacts/notes", remove: ["../a.md"] },
+		{ directory: "/workspace/notes", save_to: "/mnt/artifacts/notes", remove: ["a.md"] },
+	])("refuses arguments that do not name one thing to save: %j", async (args) => {
+		const { ports, saved, artifacts } = workspace(new Map([["/workspace/notes/a.md", 1]]), {
+			checkUpdate: async () => {
+				throw new Error("Refused arguments are not checked.")
+			},
+		})
+		expect((await saveArtifact(args, ports)).isError).toBe(true)
+		expect([saved, artifacts]).toEqual([[], []])
+	})
+
 	it("makes no saves when the source check fails to return a result", async () => {
 		const { ports, saved, artifacts } = workspace(new Map([["/workspace/site/report.md", 10]]), {
 			checkSource: async () => {
@@ -199,7 +268,9 @@ describe("the save_artifact tool", () => {
 			return textOf(result)
 		}
 		const one = new Map<string, number | "symlink">([["/workspace/site/index.html", 1]])
-		expect(await refusal(one, { name: "Site" })).toContain("needs a name and a directory")
+		expect(await refusal(one, { name: "Site" })).toContain(
+			"needs a directory, and a name or save_to",
+		)
 		expect(await refusal(one, { name: "Site", directory: "site" })).toContain("absolute path")
 		expect(await refusal(one, { name: "Site", directory: "/workspace/../mnt/files" })).toContain(
 			"Choose a directory",

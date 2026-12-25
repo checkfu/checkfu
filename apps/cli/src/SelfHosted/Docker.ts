@@ -1,5 +1,6 @@
 import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
-import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
+import { randomUUID } from "node:crypto"
+import { MACHINE_ENTRYPOINT_SCRIPT, MACHINE_ID_ENV } from "@checkfu/pi/machine-entrypoint"
 import { MachineFailed } from "./Machines.ts"
 import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
@@ -8,6 +9,8 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import { WORKSPACE_RELAY_ORIGIN } from "./EgressProxy.ts"
+import { hostMountArgs, hostMountsDigest, WRITE_AS_SCRIPT } from "./HostMounts.ts"
+import type { HostMount } from "./HostMounts.ts"
 
 const DEFAULT_MAX_STDOUT_BYTES = MAX_WORK_BODY_BYTES + 1
 const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
@@ -235,6 +238,14 @@ export const describePlatform = (platform: string | undefined, hostArch: string)
 		: `${platform}, emulated on this ${hostArch} host`
 }
 
+/** What the runner's machines can do beyond running work. */
+export interface DockerMachines extends Machines {
+	/** Removes machines an earlier run of this runner left with other host folders than it has now. */
+	readonly removeOutdated: Effect.Effect<void, MachineFailed>
+}
+
+const MOUNTS_LABEL = "checkfu.mounts"
+
 export const dockerMachines = (options: {
 	readonly image: string
 	/** The image's platform, such as linux/amd64, which Docker emulates on another host; the host's own when left out. */
@@ -243,9 +254,12 @@ export const dockerMachines = (options: {
 	readonly runnerId: string
 	readonly limits?: ContainerLimits
 	readonly proxy?: DockerProxyConfig
+	readonly hostMounts?: ReadonlyArray<HostMount>
+	/** The user id sessions write mounted folders as; the image's own when left out. */
+	readonly writeAs?: number
 	readonly maxStdoutBytes?: number
 	readonly maxStderrBytes?: number
-}): Effect.Effect<Machines, never, ChildProcessSpawner.ChildProcessSpawner> =>
+}): Effect.Effect<DockerMachines, never, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES
@@ -289,6 +303,8 @@ export const dockerMachines = (options: {
 			`checkfu.runner=${options.runnerId}`,
 			`checkfu.environment=${options.environmentId}`,
 		]
+		const hostMounts = options.hostMounts ?? []
+		const mountsDigest = hostMountsDigest(hostMounts, options.writeAs)
 		const name = (session: string) =>
 			`checkfu-${safeName(options.environmentId)}-${safeName(session)}`
 
@@ -305,6 +321,25 @@ export const dockerMachines = (options: {
 			Effect.map(docker(["rm", "-f", name(session)]), (ran) =>
 				missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran,
 			).pipe(Effect.ensuring(afterRemoval(session)))
+
+		const writeAs = (container: string): Effect.Effect<Ran, MachineFailed> =>
+			options.writeAs === undefined
+				? Effect.succeed({ exitCode: 0, stdout: empty, stderr: empty })
+				: docker([
+						"exec",
+						container,
+						"sh",
+						"-c",
+						WRITE_AS_SCRIPT,
+						"write-as",
+						String(options.writeAs),
+					]).pipe(
+						Effect.onExit((exit) =>
+							Exit.isFailure(exit) || exit.value.exitCode !== 0
+								? Effect.ignore(docker(["rm", "-f", container]))
+								: Effect.void,
+						),
+					)
 
 		const start = (session: string) =>
 			Effect.gen(function* () {
@@ -392,7 +427,11 @@ export const dockerMachines = (options: {
 					...ownLabels.flatMap((label) => ["--label", label]),
 					"--label",
 					`checkfu.session=${session}`,
+					...(mountsDigest === "" ? [] : ["--label", `${MOUNTS_LABEL}=${mountsDigest}`]),
+					...hostMountArgs(hostMounts),
 					...containerSecurityArgs(options.limits ?? DEFAULT_CONTAINER_LIMITS),
+					"-e",
+					`${MACHINE_ID_ENV}=${randomUUID()}`,
 					...proxyArgs,
 					...(options.platform === undefined ? [] : ["--platform", options.platform]),
 					options.image,
@@ -400,6 +439,10 @@ export const dockerMachines = (options: {
 					"-c",
 					MACHINE_ENTRYPOINT_SCRIPT,
 				]).pipe(
+					Effect.filterOrElse(
+						(ran) => ran.exitCode !== 0,
+						() => writeAs(container),
+					),
 					Effect.onExit((exit) =>
 						Exit.isFailure(exit) || exit.value.exitCode !== 0 ? afterRemoval(session) : Effect.void,
 					),
@@ -448,34 +491,56 @@ export const dockerMachines = (options: {
 				),
 			)
 
-		const removeAll = Effect.gen(function* () {
-			const listed = yield* docker([
-				"ps",
-				"-aq",
-				"--no-trunc",
-				...ownLabels.flatMap((label) => ["--filter", `label=${label}`]),
-			])
-			if (listed.stdoutTruncated) {
-				return yield* new MachineFailed({ message: "docker ps: incomplete container list" })
-			}
-			if (listed.exitCode !== 0) {
-				return yield* new MachineFailed({
-					message: `docker ps: ${text.decode(listed.stderr).trim()}`,
-				})
-			}
-			const ids = text
-				.decode(listed.stdout)
-				.split(/\s+/u)
-				.filter((id) => id !== "")
-			if (ids.length > 0) {
+		const listOwn = (args: ReadonlyArray<string>) =>
+			Effect.gen(function* () {
+				const listed = yield* docker([
+					"ps",
+					...args,
+					"--no-trunc",
+					...ownLabels.flatMap((label) => ["--filter", `label=${label}`]),
+				])
+				if (listed.stdoutTruncated) {
+					return yield* new MachineFailed({ message: "docker ps: incomplete container list" })
+				}
+				if (listed.exitCode !== 0) {
+					return yield* new MachineFailed({
+						message: `docker ps: ${text.decode(listed.stderr).trim()}`,
+					})
+				}
+				return text
+					.decode(listed.stdout)
+					.split("\n")
+					.map((line) => line.trim())
+					.filter((line) => line !== "")
+			})
+
+		const removeContainers = (ids: ReadonlyArray<string>) =>
+			Effect.gen(function* () {
+				if (ids.length === 0) {
+					return
+				}
 				const removed = yield* docker(["rm", "-f", ...ids])
 				if (removed.exitCode !== 0) {
 					return yield* new MachineFailed({
 						message: `docker rm: ${text.decode(removed.stderr).trim() || "could not remove machines"}`,
 					})
 				}
-			}
-		}).pipe(Effect.ensuring(Effect.sync(() => options.proxy?.onRemoveAll?.())))
+			})
 
-		return { start, exec, remove, removeAll } satisfies Machines
+		const removeAll = Effect.flatMap(listOwn(["-aq"]), removeContainers).pipe(
+			Effect.ensuring(Effect.sync(() => options.proxy?.onRemoveAll?.())),
+		)
+
+		const removeOutdated = Effect.flatMap(
+			listOwn(["-a", "--format", `{{.ID}} {{.Label "${MOUNTS_LABEL}"}}`]),
+			(lines) =>
+				removeContainers(
+					lines.flatMap((line) => {
+						const [id = "", digest = ""] = line.split(" ")
+						return digest === mountsDigest ? [] : [id]
+					}),
+				),
+		)
+
+		return { start, exec, remove, removeAll, removeOutdated } satisfies DockerMachines
 	})

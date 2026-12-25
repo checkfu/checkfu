@@ -1,44 +1,6 @@
 import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
-import * as Context from "effect/Context"
-import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { CheckfuApi, REQUEST_ID_HEADER, SessionTokenAccess } from "./Api.ts"
-
-interface TokenRoute {
-	readonly method: string
-	readonly segments: ReadonlyArray<string>
-}
-
-const matches = (segments: ReadonlyArray<string>, path: string) => {
-	const parts = path.split("/")
-	return (
-		parts.length === segments.length &&
-		segments.every((segment, at) =>
-			segment.startsWith(":") ? parts[at] !== "" : parts[at] === segment,
-		)
-	)
-}
-
-/** The routes a session token may call, read from the API's own SessionTokenAccess annotations. */
-const tokenRoutes: ReadonlyArray<TokenRoute> = (() => {
-	const routes: Array<TokenRoute> = []
-	HttpApi.reflect(CheckfuApi, {
-		onGroup: () => undefined,
-		onEndpoint: ({ endpoint }) => {
-			if (Context.getOption(endpoint.annotations, SessionTokenAccess)._tag === "Some") {
-				routes.push({ method: endpoint.method, segments: endpoint.path.split("/") })
-			}
-		},
-	})
-	return routes
-})()
-
-/** The methods a session token may call at a path; none outside the session token routes. */
-export const sessionTokenMethods = (path: string): ReadonlyArray<string> => [
-	...new Set(
-		tokenRoutes.flatMap(({ method, segments }) => (matches(segments, path) ? [method] : [])),
-	),
-]
+import { REQUEST_ID_HEADER } from "./Api.ts"
 
 const ALLOWED_HEADERS = [
 	"authorization",

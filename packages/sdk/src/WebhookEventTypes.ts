@@ -2,6 +2,7 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"agent.created",
 	"agent.updated",
 	"agent.archived",
+	"model.retiring",
 	"environment.created",
 	"environment.updated",
 	"environment.archived",

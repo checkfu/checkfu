@@ -16,7 +16,6 @@ const client = new Checkfu()
 
 const session = await client.sessions.create({
 	agent: process.env.AGENT_ID!,
-	environment_id: process.env.ENVIRONMENT_ID, // optional; defaults to the workspace's default Environment
 })
 
 await client.sessions.events.send(session.id, {
@@ -40,7 +39,7 @@ checkfu sessions connect "$SESSION_ID"
 
 </CodeGroup>
 
-Passing an Agent ID pins its latest version. Later edits to the Agent never change running Sessions. Omitting `environment_id` uses (or creates) the workspace's default Environment.
+Passing an Agent ID pins its latest version, or the version a running [experiment](/concepts/agents#experiments) assigns. Later edits to the Agent never change running Sessions. Omitting `environment_id` uses the workspace's default Environment, named `default`, which Checkfu creates the first time it is needed.
 
 ## Turn lifecycle
 
@@ -57,9 +56,28 @@ stateDiagram-v2
   terminated --> archived: POST /archive
 ```
 
-Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
+Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. That turn ends with `end_turn` and its run is `stopped`; `interrupted` means the runtime cut the turn itself, as a fork does. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
+
+### Tell whether a Session is finished
+
+`GET /v1/sessions/{session_id}` answers two fields that a list leaves out:
+
+- `settled` is `true` when nothing more happens until someone acts: no turn runs or is about to start, no subagent Session runs, and no background process runs. A Session that waits for an approval is settled too. `checkfu sessions wait --session-id "$SESSION_ID"` returns at that point.
+- `machine`, once the Session has used one, says whether its machine is asleep or awake. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). Reading a Session does not wake its machine or keep it up.
+
+### Steer with a waiting message
+
+A message sent while a turn runs waits for a later turn, unless it was sent with `while_running: "steer"`. To hand it to the running turn after all, name its ID from `GET /v1/sessions/{session_id}/inputs`:
+
+```ts
+await client.sessions.inputs.steer(session.id, inputId)
+```
+
+The turn reads it before its next model call. The message keeps its sender, the other waiting messages keep their turns, and the ID of the message's own run answers with the run that holds it.
+
+It answers `409`, and the message goes on waiting, when no running turn can still read it, when the running turn is another [person's](#actors), or when the message has images or its run set `output_schema`, `verify` or a spend limit. If the Session restarts at that moment, the agent may read the message twice. The call needs an API key; a session token cannot make it.
 
 ### Schedule a message
 
@@ -107,7 +125,7 @@ const trial = await client.sessions.create({
 })
 ```
 
-`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`). `effort` changes the same way, so one hard question does not need a new Session.
+`mcp_servers` and `tools` replace the Agent version's full list when passed and are validated the same way. You can also replace `mcp_servers` or `tools` later on an idle Session with `client.sessions.update(sessionId, { mcp_servers, tools })` (`null` restores the Agent version's list; running or ended Sessions return `409`). The new list applies from the next turn. A turn that waits for an answer keeps the tools it started with. `effort` changes the same way, so one hard question does not need a new Session.
 
 ### Title and metadata
 
@@ -131,14 +149,31 @@ Switch the model on an idle Session (returns `409` while running or waiting on `
 <CodeGroup>
 
 ```ts TypeScript
-await client.sessions.selectRuntime(session.id, { model: "openai/gpt-5.4" })
+await client.sessions.selectRuntime(session.id, { model: "openai/gpt-6.2-sol" })
 ```
 
 ```sh CLI
-checkfu sessions select-runtime --session-id "$SESSION_ID" --model openai/gpt-5.4
+checkfu sessions select-runtime --session-id "$SESSION_ID" --model openai/gpt-6.2-sol
 ```
 
 </CodeGroup>
+
+### Move to another Agent version
+
+A Session keeps the Agent version it started with when you publish a new one, unless it is a conversation of a channel that [follows its Agent](/concepts/channels#update-test-and-inspect-events). Send `agent_version` to move it, to a newer version or an older one, and keep its conversation:
+
+```ts
+const moved = await client.sessions.update(session.id, { agent_version: 4 })
+```
+
+The next turn runs on that version's instructions, model, tools, MCP servers, Skills, memory stores and subagents. What the Session was given itself stays: its own resources, its overrides, a model chosen for it and its spend limit. Credentials for MCP servers are matched again in its Vaults.
+
+- A Skill or memory store that only the old version lists leaves the Session. `removed_resources` in the answer names each one, and nothing in the store is deleted. One that you attached yourself leaves too when the old version lists it in the same way. Neither can be attached to a Session that exists, so to get it back, list it in a newer Agent version and move there, or move back.
+- The move answers `409` while a turn runs or waits for an answer, and when the Session cannot mount a Skill or memory store of the new version. The Session then stays as it was.
+- A Session that an eval run, an Automation run or a parent Session started keeps its version and answers `409`. [Fork](#fork) it and move the fork.
+- A fork from an earlier event and a [replay](#replay-a-turn) of an earlier turn run on the version in force then.
+
+The Session logs [`session.agent_updated`](/reference/events#session-and-span-events). SDK 0.0.9 and older stop reading a stream at an event type they do not know, unless you pass `allowUnknownEventTypes: true`, so update the SDK first.
 
 ## Runs and structured output
 
@@ -184,7 +219,7 @@ A `queued` run has `held_by` when the turn before it stopped at a spend limit or
 
 ### Actors
 
-Name the person an input is for with `actor` (up to 200 characters: your own user ID, an email or a name). It is accepted on a `user.message` event, on `POST /v1/sessions/{session_id}/runs`, on `POST /v1/agents/{agent_id}/message`, and on each of a Session's `initial_events`, and is returned on the `user.message` event.
+Name the person an input is for with `actor` (up to 200 characters: your own user ID, an email or a name). It is accepted on a `user.message` or `user.interrupt` event, on an answer, on `POST /v1/sessions/{session_id}/runs`, on `POST /v1/agents/{agent_id}/message`, and on each of a Session's `initial_events`, and is returned on the `user.message` and `user.interrupt` events.
 
 ```sh
 curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs" \
@@ -196,6 +231,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 - **A run is its opening message's person**: `run.actor` is the actor of the first message of the run's turn, or `null` when that message named no one. Messages waiting from different people never share a turn, and turns keep the order the messages came in. The messages in `initial_events` open one turn, which belongs to the first message's `actor`.
 - **Only that person answers**: a `user.tool_confirmation`, `user.custom_tool_result` or `user.answer` that names a different `actor` from the one the waiting turn was started for is refused with `403 permission_error`. An answer that names no one is taken when it is sent with an API key.
 - **A message from anyone ends the wait**: a `user.message` ends a turn that waits on `requires_action`, whoever sends it. The waiting calls never run, and a later answer to them is refused with `409`. If another person's message should not do that, have your app hold it back until the Session has left `requires_action`.
+- **Anyone may stop a turn**: a `user.interrupt` stops the running turn whoever it was started for, and its `actor` says who stopped it.
 - **Session tokens**: a [session token](#session-tokens) names its person when you mint it, so a browser does not send `actor`.
 - **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives each person's runs and model cost.
 - **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
@@ -221,11 +257,11 @@ The endpoints are under `/v1/history_stores/{history_store_id}`.
 
 `POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.
 
-### Failures grouped into issues
+A run still going at `timeout_ms` is stopped: it answers `status: "stopped"` with an `error` of type `timeout` and its usage so far.
 
-When runs of one Agent version fail with the same `error.type` three times within a day, the workspace opens an issue for that version and error type. `GET /v1/issues` lists issues with the newest failure first. It filters by `agent_id`, `agent_version` (with `agent_id`, as for runs and Sessions) and `status`. Each issue gives `occurrences` (its failed runs still in the run index), `first_seen_at`, `last_seen_at` and up to five `example_runs`.
+Send an `Idempotency-Key` to retry a lost answer without paying for a second run. A repeat with the same key and body gets the first request's answer, and waits for its run if that is still going. For this, Checkfu keeps the answer, with its reply and parsed output, for about 24 hours. An answer above 128 KiB is not kept, and its repeat gets `409`. Without a key nothing is kept. The TypeScript SDK sends a key by itself; create the client with `autoIdempotencyKey: false` to keep nothing.
 
-`POST /v1/issues/{id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note` (up to 2,000 characters; left out, the note is kept, and `null` clears it). A resolved issue opens again at its next failure after it was resolved and keeps its note, so the open issue shows what was tried. An ignored issue stays ignored. The CLI commands are `checkfu issues list|retrieve|update`.
+Runs that keep failing the same way are grouped into [failure issues](#failure-issues).
 
 ### A turn as a trace
 
@@ -257,12 +293,12 @@ const { token, expires_at } = await client.sessions.createToken(session.id, {
 })
 ```
 
-| Scope             | Allows                                                                                                         |
-| :---------------- | :------------------------------------------------------------------------------------------------------------- |
-| `events:read`     | List and stream events; list and retrieve runs.                                                                |
-| `events:write`    | Send `user.message` and `user.interrupt`; create runs, though not a run with `verify`, which needs an API key. |
-| `actions:respond` | Answer `requires_action` with `user.tool_confirmation` and `user.custom_tool_result`.                          |
-| `processes:write` | List, start, read and stop the processes of the Session's machine. Not granted unless asked for.               |
+| Scope             | Allows                                                                                                                        |
+| :---------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| `events:read`     | List and stream events; list and retrieve runs.                                                                               |
+| `events:write`    | Send `user.message`, `user.interrupt` and `user.answer`; create runs, though not a run with `verify`, which needs an API key. |
+| `actions:respond` | Answer `requires_action` with `user.tool_confirmation`, `user.custom_tool_result` and `user.answer`.                          |
+| `processes:write` | List, start, read and stop the processes of the Session's machine. Not granted unless asked for.                              |
 
 Mint one token per person, with `actor` set to the [person](#actors) who will hold it:
 
@@ -291,25 +327,27 @@ flowchart LR
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
 ```
 
-The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
+The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version at that event, Environment, mounts, Vaults, model choice, and spend cap. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
+
+An [Artifact](/concepts/artifacts) mounted `read_write` becomes `read_only` in a fork whose files can be older than the Artifact, such as a fork from before the latest event. To save a new version, mount the Artifact in a new Session.
 
 ## Filesystem and workspace history
 
-| Mount path                    | Contents                                                       | Access                  |
-| :---------------------------- | :------------------------------------------------------------- | :---------------------- |
-| `/workspace`                  | Persistent working tree and cloned repos                       | Read-write              |
-| `/mnt/session/outputs`        | Captured as immutable [Files](/concepts/files) after each turn | Read-write              |
-| `/mnt/memory/<store>`         | [Memory stores](/concepts/memory-stores)                       | Read-only or read-write |
-| `/mnt/artifacts/<name>`       | Version-pinned [Artifacts](/concepts/artifacts)                | Read-only               |
-| `/mnt/session/uploads/<path>` | Attached [Files](/concepts/files)                              | Read-only               |
-| `/mnt/skills/<name>`          | Mounted Skills (`SKILL.md` + resources)                        | Read-only               |
+| Mount path                    | Contents                                                       | Access                                                                                                     |
+| :---------------------------- | :------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `/workspace`                  | Persistent working tree and cloned repos                       | Read-write                                                                                                 |
+| `/mnt/session/outputs`        | Captured as immutable [Files](/concepts/files) after each turn | Read-write                                                                                                 |
+| `/mnt/memory/<store>`         | [Memory stores](/concepts/memory-stores)                       | Read-only or read-write                                                                                    |
+| `/mnt/artifacts/<name>`       | Version-pinned [Artifacts](/concepts/artifacts)                | Read-only; [`save_artifact`](/concepts/artifacts#keep-a-folder-between-sessions) can save the next version |
+| `/mnt/session/uploads/<path>` | Attached [Files](/concepts/files)                              | Read-only                                                                                                  |
+| `/mnt/skills/<name>`          | Mounted Skills (`SKILL.md` + resources)                        | Read-only                                                                                                  |
 
-Both file tools and `bash` read every mount directly. The file tools work only in these paths, and refuse any other, such as `/tmp` or `/etc`; `bash` reaches the rest of the Linux container. Four API routes inspect saved `/workspace` commits without starting the Linux container:
+Both file tools and `bash` read every mount directly. The file tools work only in these paths, and refuse any other, such as `/tmp` or `/etc`; `bash` reaches the rest of the Linux container. Five API routes read the saved `/workspace` without starting the Linux container:
 
 - `GET /v1/sessions/{session_id}/workspace/files?path=/workspace` — directory listing
 - `GET /v1/sessions/{session_id}/workspace/files/content?path=...` — single file up to 1 MiB (`utf8` or `base64`)
 - `GET /v1/sessions/{session_id}/workspace/files/raw?path=...` — a file's bytes of any size, whole or by one `Range`, with its sha256 as the `ETag`
-- Both take `at_commit`, a commit ID from `…/workspace/commits`, to read the file as it was at that commit
+- `files/content` and `files/raw` take `at_commit`, a commit ID from `…/workspace/commits`, to read the file as it was at that commit
 - `GET /v1/sessions/{session_id}/workspace/search?query=...` — text search
 - `GET /v1/sessions/{session_id}/workspace/commits` — commit log, newest first
 
@@ -354,7 +392,7 @@ For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-git
 
 `GET /v1/sessions` returns Sessions newest first. Use `order=asc` for oldest first, `limit` to set the page size and `include_archived=true` to include archived Sessions. Pass `next_page` as `page` even when a filtered page is empty. Stop when `next_page` is null.
 
-For creation times, use ISO 8601 timestamps with a time zone, such as `2026-05-01T00:00:00Z`.
+For creation times, use RFC 3339 times with a time zone, such as `2026-05-01T00:00:00Z`.
 
 <SessionListFilters />
 
@@ -365,13 +403,13 @@ For creation times, use ISO 8601 timestamps with a time zone, such as `2026-05-0
 
 ## Failure issues
 
-When three runs of one agent version fail with the same error type within a day, the workspace opens an issue for that version and error type. An issue counts its failed runs, keeps when the first and last happened, and links the newest failed runs as examples.
+When three runs of one Agent version fail with the same `error.type` within a day, the workspace opens an issue for that version and error type. Each issue gives `occurrences` (its failed runs still in the run index), `first_seen_at`, `last_seen_at` and up to five `example_runs`.
 
 In the Dashboard, open **Issues** to resolve, ignore or reopen an issue. These shortcuts keep the existing note. To explain a decision, choose **Add note** or **Edit note**, enter up to 2,000 characters, then select the status action that saves the note. To remove a note, delete its text and select the action that clears it. **Cancel** discards the draft.
 
-- `GET /v1/issues` (`checkfu issues list`) lists issues, newest failure first, filtered by `agent_id`, `agent_version` and `status`.
-- `GET /v1/issues/{issue_id}` reads one issue.
-- `POST /v1/issues/{issue_id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note`. A resolved issue opens again at its next failure. An ignored one stays ignored.
+- `GET /v1/issues` (`checkfu issues list`) lists issues, newest failure first, filtered by `agent_id`, `agent_version` (with `agent_id`, as for runs and Sessions) and `status`.
+- `GET /v1/issues/{issue_id}` (`checkfu issues retrieve`) reads one issue.
+- `POST /v1/issues/{issue_id}` (`checkfu issues update`) sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note` (up to 2,000 characters; left out, the note is kept, and `null` clears it). A resolved issue opens again at its next failure after it was resolved and keeps its note, so the open issue shows what was tried. An ignored one stays ignored.
 
 ## Archive and delete
 
