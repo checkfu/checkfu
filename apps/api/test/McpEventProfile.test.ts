@@ -347,6 +347,7 @@ it.effect(
 		const subscribeCalls: Array<{ readonly subscription_id: string; readonly attempt: number }> = []
 		const removeCalls: Array<string> = []
 		let directoryDown = false
+		let startLost = false
 		let cleanupLost = false
 		const profiles = makeMcpEventProfileLookup([
 			compileMcpEventProfileYaml(reconcilableYaml),
@@ -417,6 +418,10 @@ it.effect(
 				const runner = yield* McpEventRunner
 				return {
 					...runner,
+					onConfigured: (...target: Parameters<typeof runner.onConfigured>) =>
+						startLost
+							? Effect.die(new Error("The Worker stopped before the lease started."))
+							: runner.onConfigured(...target),
 					onRevoked: (...target: Parameters<typeof runner.onRevoked>) =>
 						cleanupLost
 							? Effect.die(new Error("The Worker stopped before the cleanup started."))
@@ -588,12 +593,18 @@ it.effect(
 				arguments: { table: "returns" },
 			}
 			directoryDown = true
-			const failed = yield* Effect.exit(
+			const noDirectory = yield* Effect.exit(
 				ingress.create(workspace, "inb_first_try", retried, "retried-create"),
 			)
-			expect(failed._tag).toBe("Failure")
+			expect(noDirectory._tag).toBe("Failure")
 			directoryDown = false
-			const finished = yield* ingress.create(workspace, "inb_second_try", retried, "retried-create")
+			startLost = true
+			const noLease = yield* Effect.exit(
+				ingress.create(workspace, "inb_second_try", retried, "retried-create"),
+			)
+			expect(noLease._tag).toBe("Failure")
+			startLost = false
+			const finished = yield* ingress.create(workspace, "inb_third_try", retried, "retried-create")
 			if (finished === null || typeof finished === "string") {
 				throw new Error(`The repeated create answered ${String(finished)}`)
 			}
