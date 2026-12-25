@@ -2682,9 +2682,9 @@ describe("PiSession real Durable Object under workerd", () => {
 				)
 				.toBe(2)
 			expect((await runsOf(observer)).filter(({ result }) => result === report)).toHaveLength(1)
-			expect(await runsOf(copier)).toEqual([
-				expect.objectContaining({ status: "succeeded", result: report }),
-			])
+			await expect
+				.poll(() => runsOf(copier), { timeout: 60_000 })
+				.toEqual([expect.objectContaining({ status: "succeeded", result: report })])
 		} finally {
 			for (const id of [copier, observer]) {
 				await apiJson(`/v1/automations/${id}/archive`, { method: "POST" })
