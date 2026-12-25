@@ -610,8 +610,12 @@ const RESOURCE_RENEWAL_DEDUP_MS = 60_000
 const RESOURCE_RECOVERY_INTERVAL_MS = 15_000
 const resourceCreationKey = (nonce: string) => `resource-creation:${nonce}`
 const resourceCleanupKey = (subscriptionId: string) => `resource-cleanup:${subscriptionId}`
-const MAX_PENDING = 32
-const MAX_THREAD_PENDING = 8
+/** The most messages waiting for a session, in the channel and in one conversation. Past it a delivery is refused, and not every platform sends it again. */
+const MAX_PENDING = 128
+const MAX_THREAD_PENDING = 32
+const MAX_RESOURCE_PENDING = 32
+/** How long a message waits for each one ahead of it before it looks at its queue again. */
+const QUEUE_POLL_MS = 2000
 interface ThreadQueue {
 	readonly head: number
 	readonly tail: number
@@ -2991,7 +2995,12 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				if (job.position > queue.head) {
-					yield* reschedule(deliver, id, id)
+					yield* reschedule(
+						deliver,
+						id,
+						id,
+						Duration.millis((job.position - queue.head) * QUEUE_POLL_MS),
+					)
 					return
 				}
 				const admitted = yield* admitMessage(job).pipe(
@@ -4217,7 +4226,7 @@ const channelObject = Effect.gen(function* () {
 							return resourceAccepted
 						}
 						const pending = (yield* storage.get<number>(RESOURCE_PENDING)) ?? 0
-						if (pending >= MAX_PENDING) {
+						if (pending >= MAX_RESOURCE_PENDING) {
 							return resourceUnavailable
 						}
 						yield* storage.put(RESOURCE_PENDING, pending + 1)
