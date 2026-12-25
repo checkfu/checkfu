@@ -23,6 +23,7 @@ import {
 	stripAnsi,
 	userMessage,
 } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
 	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
@@ -1912,7 +1913,7 @@ describe("automation workflows through native Workers", () => {
 								}),
 								{
 									node: "agent",
-									definition: { name: "Workflow override", model: "gpt-4o-mini" },
+									definition: { name: "Workflow override", model: TEST_MODEL },
 								},
 							)
 							expect(authored.nodeAgentId).toMatch(/^agent_/u)

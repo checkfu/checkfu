@@ -13,6 +13,7 @@ import { installCodingClients } from "./CodingClients.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { historyMessages, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"runs a scoped MCP step and keeps its credential out of workflow results",
@@ -531,7 +532,7 @@ it(
 			)
 
 			const [reportAgent, reportEnvironment] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Report reviewer", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Report reviewer", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Report environment" }),
 			])
 			const report = await api.createResource("/v1/automations", {
@@ -946,7 +947,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "CI fixer", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "CI fixer", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "CI environment" }),
 				api.createResource("/v1/vaults", { display_name: "CI tools" }),
 			])

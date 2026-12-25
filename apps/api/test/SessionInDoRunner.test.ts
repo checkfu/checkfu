@@ -1499,7 +1499,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						expect(
 							yield* recorded.pipe(
 								Effect.repeat({
-									until: (seen) => seen.parent.length > 0,
+									until: (seen) => seen.parent.length > 0 && seen.evals.length > 0,
 									times: 100,
 									schedule: Schedule.spaced("5 millis"),
 								}),

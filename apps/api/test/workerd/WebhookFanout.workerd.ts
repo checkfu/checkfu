@@ -35,6 +35,7 @@ import {
 	startAlchemyDev,
 	apiAt,
 } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const decodeEnvelope = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String, data: Schema.Unknown })),
@@ -1230,7 +1231,7 @@ it("exports a turn through custody and retries with the same trace IDs", async (
 			}
 			expect(attempts).toHaveLength(3)
 			expect(attempts.map((a) => a.key)).toEqual(["private-key", "private-key", "private-key"])
-			expect(attempts[1]?.body).toContain("chat gpt-4o-mini")
+			expect(attempts[1]?.body).toContain(`chat ${TEST_MODEL}`)
 			expect(attempts[1]?.body).not.toContain("Private prompt")
 			expect(attempts[1]?.body).toBe(attempts[2]?.body)
 			await expect
@@ -1462,7 +1463,7 @@ it(
 							const agent = await apiJson<{ id: string }>("/v1/agents", {
 								method: "POST",
 								headers,
-								body: { name: "Burst", model: "gpt-4o-mini" },
+								body: { name: "Burst", model: TEST_MODEL },
 							})
 							expect(agent.status).toBe(201)
 							return `evt_agent_${agent.body.id}_1`

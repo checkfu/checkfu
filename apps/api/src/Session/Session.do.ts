@@ -25,7 +25,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
-import { EvalSettlement } from "../Evals/EvalSettlement.ts"
+import { EvalSettlement, isLastEvalTry } from "../Evals/EvalSettlement.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
@@ -75,7 +75,7 @@ import type {
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
-import { decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
+import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
@@ -86,6 +86,7 @@ import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
 	decodeIdleWebhook,
+	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -1354,6 +1355,7 @@ export const makeSessionObjectController = (
 	const deliverOutboxItem = async (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
+		nowMs: number,
 	): Promise<void> => {
 		if (item.kind === "newer_release") {
 			throw new Error(
@@ -1445,16 +1447,6 @@ export const makeSessionObjectController = (
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
-			if (run.evalRunId !== undefined && options.evalSettlement !== undefined) {
-				await runEffect(
-					options.evalSettlement.deliver({
-						workspaceId: run.workspaceId,
-						evalRunId: run.evalRunId,
-						sessionId: run.sessionId,
-						getRunForEvent: store().getRunForEvent,
-					}),
-				)
-			}
 			if (run.parentSessionId !== undefined) {
 				await runEffect(tellParent(run.parentSessionId, run))
 			}
@@ -1465,6 +1457,27 @@ export const makeSessionObjectController = (
 					),
 				)
 			}
+			// Its own item, so a grader that is asked again holds up nothing above. Last, so a retry above
+			// does not queue it twice; after the run index, which says whether the eval run's cases have settled.
+			if (run.evalRunId !== undefined) {
+				store().enqueueEvalSettlement(
+					{ workspaceId: run.workspaceId, sessionId: run.sessionId, evalRunId: run.evalRunId },
+					nowMs,
+				)
+				// Started now: this flush may still wait for a slow webhook. The alarm delivers it if this fails.
+				const settling = flushAndSchedule(nowMs).catch(() => undefined)
+				options.waitUntil?.(settling)
+			}
+			return
+		}
+		if (item.kind === "eval_settlement") {
+			await runEffect(
+				options.evalSettlement?.deliver({
+					...decodeEvalSettlementOutboxPayload(item.payloadJson),
+					lastTry: isLastEvalTry(item, nowMs),
+					getRunForEvent: store().getRunForEvent,
+				}) ?? Effect.void,
+			)
 			return
 		}
 		if (item.kind === "usage_settlement") {
@@ -1550,7 +1563,7 @@ export const makeSessionObjectController = (
 		}
 		try {
 			return await currentStore.flushTenantOutbox(
-				(item) => deliverOutboxItem(tenantClient, item),
+				(item) => deliverOutboxItem(tenantClient, item, nowMs),
 				nowMs,
 				{
 					observe: (item, sample) =>
@@ -1832,6 +1845,10 @@ export const makeSessionObjectController = (
 					...(input.cost_reported === true ? { cost_reported: true } : {}),
 					...(input.cached === undefined ? {} : { cached: input.cached }),
 					record_workspace_budgets: input.record_workspace_budgets === true,
+					budget_run_id:
+						snapshot === null
+							? undefined
+							: decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 					now_ms: nowMs,
 				})
 				return settled

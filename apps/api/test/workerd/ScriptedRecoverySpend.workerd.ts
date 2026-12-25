@@ -13,6 +13,7 @@ import { startTurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import type { TurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import { TEST_GITHUB_TOKEN, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 import type { SessionResource } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 // Longer than the recovery alarm's 30 s interval, so a due alarm has fired and finished.
 const UNWATCHED_MS = 45_000
@@ -64,7 +65,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		const { createResource } = helpers()
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Scripted recovery spend agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			system: "You follow scripted test instructions concisely.",
 			subagents: { max_concurrent: 3 },
 		})
@@ -104,7 +105,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 				body: { wait: true, timeout_ms: 60_000, ...body },
 			})
 
-		// One gpt-4o-mini request may cost several thousand micro-USD at its largest output; a 1,000 cap holds none.
+		// One request may cost several thousand micro-USD at its largest output; a 1,000 cap holds none.
 		const before = fakeOpenAI.requests.length
 		const capped = await run({ prompt: "[reply:must-not-run]", model_spend_limit_micro_usd: 1000 })
 		expect(capped.body).toMatchObject({
@@ -123,7 +124,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		// A cap that holds one request lets it go and settles under the cap.
 		const roomy = await run({
 			prompt: "[cost:0.001][reply:fits]",
-			model_spend_limit_micro_usd: 50_000,
+			model_spend_limit_micro_usd: 100_000,
 		})
 		expect(roomy.body).toMatchObject({ status: "completed", text: "fits" })
 
@@ -271,75 +272,60 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		expect(sentStrikePrompts).toEqual([...strikePrompts])
 	}, 360_000)
 
-	it("ends a crashed turn that no client reads again", async () => {
-		const { apiJson, createSession, listAllEvents } = helpers()
-		const prompt = "abandoned-turn [reply:never]"
+	// One wait serves both: neither Session is read during it, as when a schedule or webhook started them.
+	it("ends a crashed turn that no client reads again, and leaves a healthy turn alone when it outlasts the recovery interval unread", async () => {
+		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
+		const abandonedPrompt = "abandoned-turn [reply:never]"
+		const healthyPrompt = "slow-healthy-turn"
+		const release = Promise.withResolvers<string | null>()
 		let restarted = false
 
 		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> => {
-			if (request.lastUserText === prompt) {
+			if (request.lastUserText === abandonedPrompt) {
 				return restarted
 					? { kind: "reply", text: "unexpected replay after crash" }
 					: { kind: "hold" }
 			}
-			return scripted(request)
+			return request.lastUserText === healthyPrompt
+				? { kind: "hold", release: release.promise }
+				: scripted(request)
 		})
+		const start = async (sessionId: string, prompt: string) => {
+			const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
+				method: "POST",
+				body: { events: [userMessage(prompt)] },
+			})
+			expect(sent.status).toBe(200)
+			return fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+		}
 
-		const session = await createSession()
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage(prompt)] },
-		})
-		expect(sent.status).toBe(200)
-		const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
-
+		const abandoned = await createSession()
+		const held = await start(abandoned.id, abandonedPrompt)
 		await worker.crash()
 		await expect.poll(held.aborted, { timeout: 15_000 }).toBe(true)
 		restarted = true
 		await restartWorker()
 
-		// Nothing reads the Session, as when a schedule or webhook started it.
+		const healthy = await createSession()
+		collector.reset()
+		await start(healthy.id, healthyPrompt)
 		await sleep(UNWATCHED_MS)
 
 		// A read returns the state from before it starts any recovery of its own.
-		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
-		expect(first.status).toBe(200)
-		expect(first.body).toMatchObject({ status: "idle", turn: 1 })
-		const events = await listAllEvents(session.id)
+		const ended = await apiJson<SessionResource>(`/v1/sessions/${abandoned.id}`)
+		expect(ended.status).toBe(200)
+		expect(ended.body).toMatchObject({ status: "idle", turn: 1 })
+		const abandonedEvents = await listAllEvents(abandoned.id)
 		expect(
-			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+			abandonedEvents.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
 		).toMatchObject({ turn: 1, stop_reason: { type: "interrupted" } })
-		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
-	}, 240_000)
 
-	it("leaves a healthy turn alone when it outlasts the recovery interval unread", async () => {
-		const { apiJson, createSession, listAllEvents } = helpers()
-		const prompt = "slow-healthy-turn"
-		const release = Promise.withResolvers<string | null>()
-
-		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
-			request.lastUserText === prompt
-				? { kind: "hold", release: release.promise }
-				: scripted(request),
-		)
-
-		const session = await createSession()
-		collector.reset()
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage(prompt)] },
-		})
-		expect(sent.status).toBe(200)
-		await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
-
-		await sleep(UNWATCHED_MS)
 		release.resolve("slow-and-healthy")
-		await sleep(5000)
-
-		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+		await waitForSession(healthy.id, (current) => current.status === "idle", 5000)
+		const first = await apiJson<SessionResource>(`/v1/sessions/${healthy.id}`)
 		expect(first.status).toBe(200)
 		expect(first.body).toMatchObject({ status: "idle", turn: 1 })
-		const events = await listAllEvents(session.id)
+		const events = await listAllEvents(healthy.id)
 		expect(
 			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
 		).toMatchObject({ turn: 1, stop_reason: { type: "end_turn" } })
@@ -347,10 +333,12 @@ describe("scripted recovery and spend invariants under workerd", () => {
 			"slow-and-healthy",
 		)
 		expect(events.filter((event) => event.type === "session.error")).toHaveLength(0)
-		// The turn ran once: no recovery attached to it a second time.
+		// The healthy turn ran once, with no recovery attached to it, and the crashed one never ran again.
 		expect(collector.snapshot().rpcByEdge["SessionDO->SessionHostWorker.runTurn"]).toBe(1)
-		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
-	}, 180_000)
+		for (const prompt of [abandonedPrompt, healthyPrompt]) {
+			expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
+		}
+	}, 240_000)
 
 	it("ends a model stream that sends nothing for the agent's stream idle timeout", async () => {
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
@@ -360,7 +348,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Stream idle agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			stream_idle_timeout_seconds: 5,
 		})
 		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
@@ -400,7 +388,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Repeating agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			max_identical_tool_calls: 3,
 		})
 		const session = await createResource<{ readonly id: string }>("/v1/sessions", {

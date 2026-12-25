@@ -14,7 +14,9 @@ import type {
 import type { InSandbox } from "./SandboxMount.ts"
 
 const MOUNT_STATE = "mount-state"
-const UNREAD = "What changed in /mnt/memory since the last command could not be read."
+/** Why changes were not saved from a machine that then slept, until a command's result says so. */
+const LOST_CHANGES = "memory-not-saved"
+export const MEMORY_UNREAD = "What changed in /mnt/memory since the last command could not be read."
 const KEPT =
 	"The mounted folders were left as they are for this command. The next one saves the changes again, then refreshes the folders."
 
@@ -23,6 +25,8 @@ export interface MountStateStore {
 	readonly put: (key: string, value: unknown) => void
 	readonly delete: (key: string) => boolean | void
 }
+
+type MemorySaved = Pick<MemorySyncReport, "notSaved" | "unanswered">
 
 /**
  * The session's mounts as files of its machine. Commands that run side by side share one copy: it
@@ -48,6 +52,9 @@ export const makeMachineMounts = (options: {
 	let users = 0
 	/** What the last command's result said was not saved. */
 	let told: ReadonlyArray<string> = []
+	const notTold = (reasons: ReadonlyArray<string>) =>
+		reasons.filter((reason) => !told.includes(reason))
+	const lostChanges = () => kv.get<ReadonlyArray<string>>(LOST_CHANGES) ?? []
 	/** Whether the last refresh was left out because the folders held changes that may still be saved. */
 	let keptOnce = false
 	let last: Promise<unknown> = Promise.resolve()
@@ -57,9 +64,7 @@ export const makeMachineMounts = (options: {
 		return next
 	}
 
-	const saveMemory = async (
-		signal: AbortSignal | undefined,
-	): Promise<Pick<MemorySyncReport, "notSaved" | "unanswered">> => {
+	const saveMemory = async (signal: AbortSignal | undefined): Promise<MemorySaved> => {
 		const { snapshot } = state()
 		if (
 			snapshot?.memoryStores.some((store) => store.access === "read_write") !== true ||
@@ -84,9 +89,9 @@ export const makeMachineMounts = (options: {
 		// A process left running may have written memory since the last command saved it.
 		const { notSaved, unanswered } = await saveMemory(signal).catch(() => {
 			signal.throwIfAborted()
-			return { notSaved: [UNREAD], unanswered: true }
+			return { notSaved: [MEMORY_UNREAD], unanswered: true }
 		})
-		const unsaved = notSaved.filter((reason) => !told.includes(reason))
+		const unsaved = notTold(notSaved)
 		// Once only: a folder that can never be read, as when the agent took its own access away, is
 		// put right by a refresh.
 		if (unanswered && !keptOnce) {
@@ -116,15 +121,14 @@ export const makeMachineMounts = (options: {
 		return unsaved
 	}
 
-	/** Saves what changed in the machine's memory folders, answering why each other file was not. */
-	const save = async (signal?: AbortSignal): Promise<ReadonlyArray<string>> =>
-		(await inTurn(() => saveMemory(signal))).notSaved
+	/** Saves what changed in the machine's memory folders. */
+	const save = (signal?: AbortSignal): Promise<MemorySaved> => inTurn(() => saveMemory(signal))
 
 	return {
 		save,
 		/** Saves after a command whose result tells the answer, so the next command does not repeat it. */
 		saveAndTell: async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
-			told = await save(signal)
+			told = (await save(signal)).notSaved
 			return told
 		},
 		/** Runs `work` with the mounts in place; it is told which earlier memory changes were not saved. */
@@ -135,7 +139,9 @@ export const makeMachineMounts = (options: {
 			const unsaved = await inTurn(async () => {
 				const reasons = users === 0 ? await place(signal) : []
 				users += 1
-				return reasons
+				const lost = lostChanges()
+				kv.delete(LOST_CHANGES)
+				return [...lost, ...reasons]
 			})
 			try {
 				return await work(unsaved)
@@ -143,9 +149,14 @@ export const makeMachineMounts = (options: {
 				users -= 1
 			}
 		},
-		/** The machine is gone, and its files with it. */
-		forget: () => {
+		/** The machine is gone, and its files with it; the next command is told what was not saved. */
+		forget: (notSaved: ReadonlyArray<string> = []) => {
 			kv.delete(MOUNT_STATE)
+			const lost = notTold(notSaved)
+			if (lost.length > 0) {
+				kv.put(LOST_CHANGES, [...lostChanges(), ...lost])
+			}
+			told = []
 		},
 	}
 }

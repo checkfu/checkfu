@@ -1716,6 +1716,99 @@
 					}
 				}
 			},
+			"GET /v1/activity": {
+				"operationId": "activity.list",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "actor",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "agent_id",
+						"required": false,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "from",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "include",
+						"required": false,
+						"schemaHash": "04ec49955ff559cd58e5ef72877943656bb8a67da5a0fa8087a4b21f655c1dca"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "session_id",
+						"required": false,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "to",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "6143c63be55c0f44b59492df89995ad3275b73a7a13a62051fb05be1215d2071"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/agents": {
 				"operationId": "agents.list",
 				"parameters": [
@@ -3798,7 +3891,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "373b42db1d6cac7004f147d1f5ce796b3a698aa5d3c88749d5bb12a327c25f1b"
+						"schemaHash": "de288d830cf40377a40646d651b3a0e6faf064f8458513cf103bbb17b2ef66bf"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3871,6 +3964,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -3910,7 +4004,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12419,12 +12513,13 @@
 						"platform_triggers",
 						"polling",
 						"resources",
+						"run_budget_micro_usd",
 						"schedule",
 						"start",
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "4c9af229a3adcceee1c0a912698f46a5517b6c73ea27b8c4a8ca70bce03750f5"
+					"schemaHash": "4177b925130a7a0bc6d022b1cf1d79f1731a8f60c1452893d0be78dd159975b7"
 				},
 				"responses": {
 					"201": {
@@ -12453,6 +12548,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -12492,7 +12588,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12566,12 +12662,13 @@
 						"polling",
 						"resources",
 						"revision",
+						"run_budget_micro_usd",
 						"schedule",
 						"start",
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "96d9ff5772987a4d561959b361a1b2b20fca15ef7fd200fcdbe5ac69742cb59b"
+					"schemaHash": "85c1b67fbbe34ee6afe3c38184f4597793f5cced27f9c992c7469b9f1db10d14"
 				},
 				"responses": {
 					"200": {
@@ -12600,6 +12697,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -12639,7 +12737,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12726,6 +12824,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -12765,7 +12864,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13036,6 +13135,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -13075,7 +13175,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13293,6 +13393,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -13332,7 +13433,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13374,9 +13475,18 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["automation_id", "connections", "nodes", "start", "step", "text", "trigger"],
+					"fields": [
+						"automation_id",
+						"connections",
+						"nodes",
+						"run_budget_micro_usd",
+						"start",
+						"step",
+						"text",
+						"trigger"
+					],
 					"requiredFields": ["nodes", "start", "trigger"],
-					"schemaHash": "27f7b21158544578dcd6f2792074ac68892b2a2050101735106687742e4fe2d1"
+					"schemaHash": "14ce698273146de3d440fbe1cc1300f4f2487ab27a01edcba81f19300a2b97b5"
 				},
 				"responses": {
 					"200": {
@@ -13433,9 +13543,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["connections", "nodes", "start"],
+					"fields": ["connections", "nodes", "run_budget_micro_usd", "start"],
 					"requiredFields": ["nodes", "start"],
-					"schemaHash": "2319df4d641636d42d5c07ec3ac0a018e39e3a4b0b9555cd7bc64cd973d2c065"
+					"schemaHash": "2486e5397e6a03028254098a88470a2d29ca2f52ce47535b17d42c052b9093d5"
 				},
 				"responses": {
 					"200": {
@@ -14884,7 +14994,14 @@
 			},
 			"POST /v1/eval_runs": {
 				"operationId": "sessions.createEvalRun",
-				"parameters": [],
+				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
@@ -21951,6 +22068,44 @@
 			}
 		},
 		"schemas": {
+			"ActivityToolCall": {
+				"fields": [
+					"actor",
+					"agent_id",
+					"agent_version",
+					"approved",
+					"approved_by",
+					"created_at",
+					"id",
+					"input",
+					"is_error",
+					"mcp_server_name",
+					"name",
+					"permission",
+					"permission_source",
+					"run_id",
+					"session_id",
+					"type"
+				],
+				"required": [
+					"actor",
+					"agent_id",
+					"agent_version",
+					"approved",
+					"approved_by",
+					"created_at",
+					"id",
+					"is_error",
+					"mcp_server_name",
+					"name",
+					"permission",
+					"permission_source",
+					"run_id",
+					"session_id",
+					"type"
+				],
+				"schemaHash": "148ffc0d36637acb1a47251c3232662555ece642255ad127ed4745e4c5b60c42"
+			},
 			"AgentDraft": {
 				"fields": ["base_version", "changes", "updated_at"],
 				"required": ["base_version", "changes", "updated_at"],
@@ -22111,12 +22266,13 @@
 					"platform_triggers",
 					"polling",
 					"resources",
+					"run_budget_micro_usd",
 					"schedule",
 					"start",
 					"vault_ids"
 				],
 				"required": ["name"],
-				"schemaHash": "fec2da9d0c62f5e38d4b25184fd43dcc468829575e05a9834e767daf920431c7"
+				"schemaHash": "cbfef6ee8fe8fb5a2eb0a95a39e67ee79b6f043eacde3acb4bec8281b52c9501"
 			},
 			"AutomationDraftResource": {
 				"fields": ["automation_id", "draft", "revision", "type"],
@@ -22517,6 +22673,7 @@
 					"polling",
 					"resources",
 					"revision",
+					"run_budget_micro_usd",
 					"schedule",
 					"start",
 					"type",
@@ -22540,7 +22697,7 @@
 					"type",
 					"vault_ids"
 				],
-				"schemaHash": "819f91001b0e3a1a2fd25a9a5bf2ae09432b8103748093438b2f65d3026632bb"
+				"schemaHash": "a30ee79c6a7a9da9c014193649a07818f4a5b3061037f2a422f57dcf3a15b9e4"
 			},
 			"AutomationWorkflowUsage": {
 				"fields": ["metered_runs", "steps", "tool_calls"],
@@ -22665,6 +22822,11 @@
 					"type"
 				],
 				"schemaHash": "b112e50706b67a6a1e3090cdb1b26f0bf9f59c163f7ed0da33798323b980d239"
+			},
+			"ListActivityResponse": {
+				"fields": ["data", "next_page", "unreadable_calls"],
+				"required": ["data", "next_page", "unreadable_calls"],
+				"schemaHash": "e300eaadb3d8460a9baa748c61c4035d75cf9cc18f1e25c2e49494742755b128"
 			},
 			"OAuthClient": {
 				"fields": [
@@ -23641,6 +23803,7 @@
 					"WebhookVerificationError"
 				],
 				"types": [
+					"ActivityListParams",
 					"Agent",
 					"AgentArchiveParams",
 					"AgentChangeExperimentParams",
@@ -23941,6 +24104,7 @@
 			},
 			"./api": {
 				"values": [
+					"ActivityToolCall",
 					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
@@ -24090,6 +24254,7 @@
 					"IssueResource",
 					"IssueStatus",
 					"LeaseWorkBody",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListAgentVersionsResponse",
 					"ListArtifactsResponse",
@@ -24275,6 +24440,7 @@
 					"WriteWorkspaceFileBody"
 				],
 				"types": [
+					"ActivityToolCall",
 					"Admission",
 					"Agent",
 					"AgentDraft",
@@ -24371,6 +24537,7 @@
 					"IssueId",
 					"IssueResource",
 					"IssueStatus",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListArtifactsResponse",
 					"ListArtifactVersionsResponse",
@@ -24490,6 +24657,7 @@
 			},
 			"./Api": {
 				"values": [
+					"ActivityToolCall",
 					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
@@ -24639,6 +24807,7 @@
 					"IssueResource",
 					"IssueStatus",
 					"LeaseWorkBody",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListAgentVersionsResponse",
 					"ListArtifactsResponse",
@@ -24824,6 +24993,7 @@
 					"WriteWorkspaceFileBody"
 				],
 				"types": [
+					"ActivityToolCall",
 					"Admission",
 					"Agent",
 					"AgentDraft",
@@ -24920,6 +25090,7 @@
 					"IssueId",
 					"IssueResource",
 					"IssueStatus",
+					"ListActivityResponse",
 					"ListAgentsResponse",
 					"ListArtifactsResponse",
 					"ListArtifactVersionsResponse",
@@ -25199,6 +25370,7 @@
 					"AutomationRepositoryParams",
 					"AutomationResourceAction",
 					"AutomationResourceNode",
+					"AutomationRunBudget",
 					"AutomationRunError",
 					"AutomationRunFirstTurnStatus",
 					"AutomationRunOutcome",
@@ -25768,6 +25940,7 @@
 					"WritePrecondition"
 				],
 				"types": [
+					"ActivityListParams",
 					"Agent",
 					"AgentArchiveParams",
 					"AgentChangeExperimentParams",
@@ -26293,6 +26466,7 @@
 			},
 			"./fetch": {
 				"values": [
+					"activityList",
 					"agentsArchive",
 					"agentsChangeExperiment",
 					"agentsCreate",
@@ -26602,6 +26776,8 @@
 					"FILE_PART_BYTES",
 					"FILE_UPLOAD_WINDOW_SECONDS",
 					"IMAGE_MEDIA_TYPES",
+					"MAX_ACTIVITY_DAYS",
+					"MAX_ACTIVITY_INPUT_LENGTH",
 					"MAX_AGENT_SYSTEM_LENGTH",
 					"MAX_APPROVAL_SUMMARY_LENGTH",
 					"MAX_ARTIFACT_CONTENT_TYPE_LENGTH",
@@ -26864,6 +27040,7 @@
 					"AutomationRepositoryParams",
 					"AutomationResourceAction",
 					"AutomationResourceNode",
+					"AutomationRunBudget",
 					"AutomationRunError",
 					"AutomationRunFirstTurnStatus",
 					"AutomationRunOutcome",
@@ -27653,6 +27830,11 @@
 			}
 		},
 		"resources": {
+			"activity.list": {
+				"httpMethod": "GET",
+				"path": "/v1/activity",
+				"kind": "paginated"
+			},
 			"agents.archive": {
 				"httpMethod": "POST",
 				"path": "/v1/agents/{agent_id}/archive",
@@ -29088,6 +29270,65 @@
 					"aliases": [],
 					"required": false,
 					"type": "EXPR"
+				}
+			]
+		},
+		"checkfu activity": {
+			"command": "checkfu activity",
+			"args": [],
+			"flags": []
+		},
+		"checkfu activity list": {
+			"command": "checkfu activity list",
+			"args": [],
+			"flags": [
+				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "from",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "include",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "to",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
@@ -30945,6 +31186,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "run-budget-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "schedule",
 					"aliases": [],
 					"required": false,
@@ -31257,6 +31504,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "run-budget-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "start",
 					"aliases": [],
 					"required": false,
@@ -31297,6 +31550,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "run-budget-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				},
 				{
 					"name": "start",
@@ -31420,6 +31679,12 @@
 				},
 				{
 					"name": "revision",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "run-budget-micro-usd",
 					"aliases": [],
 					"required": false,
 					"type": "INT"
@@ -32449,6 +32714,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "INT"
+				},
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
 				},
 				{
 					"name": "system",
@@ -34671,6 +34942,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "SIZE"
+				},
+				{
+					"name": "mount",
+					"aliases": [],
+					"required": false,
+					"type": "PATH:NAME[:rw]"
 				},
 				{
 					"name": "network",
@@ -37494,6 +37771,7 @@
 				"platform_triggers",
 				"polling",
 				"resources",
+				"run_budget_micro_usd",
 				"schedule",
 				"start",
 				"type",
@@ -37517,7 +37795,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "df60ea265df97008a03b7d43b4431d1bea8b3d7de1ee5f4830c7c477f8e8bdf7"
+			"schemaHash": "38fba83eb386cf67a8b59867285c8262dd1f0c47556ea0ef7feb0111172437c1"
 		},
 		"budget": {
 			"fields": [

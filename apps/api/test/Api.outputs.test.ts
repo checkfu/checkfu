@@ -233,6 +233,34 @@ describe("A session's outputs", () => {
 				}),
 		))
 
+	it("sends one session.outputs_recorded webhook for each turn whose outputs it records", () =>
+		withSessions((apiFetch, { replyAndSave, saveOutputs, createSession }) =>
+			Effect.gen(function* () {
+				const webhook = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/outputs",
+						event_types: ["session.outputs_recorded"],
+					}),
+				)
+				const session = yield* createSession
+				const delivered = Effect.map(
+					Effect.flatMap(request(apiFetch, "GET", `/v1/webhooks/${webhook.id}/deliveries`), (res) =>
+						json<{ data: ReadonlyArray<{ event_type: string; event_id: string }> }>(res),
+					),
+					({ data }) =>
+						data.map((delivery) => `${delivery.event_type} ${delivery.event_id}`).toSorted(),
+				)
+				const eventFor = (turn: number) =>
+					`session.outputs_recorded evt_session_outputs_${session.id}_${turn}`
+				yield* replyAndSave(session.id, ["Write it."], 1)
+				// A turn saved again is announced with the same event, which is delivered once.
+				yield* saveOutputs({ session_id: SessionId.make(session.id), turn: 1 })
+				expect(yield* delivered).toEqual([eventFor(1)])
+				yield* replyAndSave(session.id, ["Again."], 2)
+				expect(yield* delivered).toEqual([eventFor(1), eventFor(2)])
+			}),
+		))
+
 	it("lists every file a session saved across turns, apart from uploads and other sessions", () =>
 		withSessions((apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession }) =>
 			Effect.gen(function* () {
