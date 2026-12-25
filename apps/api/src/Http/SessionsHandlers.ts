@@ -3522,9 +3522,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
 					// The outbox delivers a settlement that dies again, waiting longer each time.
 					Effect.flatMap(({ unanswered }) =>
-						unanswered && !local.lastTry
-							? Effect.die(new Error("A grader could not answer yet."))
-							: Effect.void,
+						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
+					),
+					Effect.catchDefect((defect) =>
+						local.lastTry
+							? Effect.logWarning("Eval run left for a read to finish", defect)
+							: Effect.die(defect),
 					),
 					Effect.provideContext(context),
 					Effect.ignore,

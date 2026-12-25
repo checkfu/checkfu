@@ -885,6 +885,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 				readonly pending: Effect.Effect<number>
 				readonly announced: Effect.Effect<ReadonlyArray<string>>
 			}) => Effect.Effect<void>,
+			/** Called when grading reads another case's session; it may throw. */
+			beforeCaseRead: () => void = () => undefined,
 		) =>
 		async () => {
 			const gate = Promise.withResolvers<void>()
@@ -906,6 +908,16 @@ describe("Eval runs that settle with nobody reading them", () => {
 				},
 				{
 					systemOneNetwork: network,
+					wrapSessionClient: (client) => ({
+						forSession: (id) => {
+							const session = client.forSession(id)
+							return {
+								...session,
+								getRunForEvent: (eventId) =>
+									Effect.andThen(Effect.sync(beforeCaseRead), session.getRunForEvent(eventId)),
+							}
+						},
+					}),
 					env: {
 						CHECKFU_API_KEY: TEST_API_KEY,
 						OPENAI_API_KEY: "sk-openai-test",
@@ -1048,6 +1060,33 @@ describe("Eval runs that settle with nobody reading them", () => {
 		),
 		15_000,
 	)
+
+	it("stops after an hour when a case's session cannot be read, and completes on a later read", () => {
+		let broken = false
+		let failed = 0
+		return settling(
+			yes,
+			({ apiFetch, run, settle, later, pending, announced }) =>
+				Effect.gen(function* () {
+					broken = true
+					yield* settle(() => failed > 0)
+					yield* later(HOUR - 2000)
+					expect(yield* pending).toBe(0)
+					const reads = failed
+					yield* later(HOUR)
+					expect(failed).toBe(reads)
+					expect(yield* announced).toEqual([])
+					broken = false
+					expect((yield* settledRun(apiFetch, run.id)).summary.passed).toBe(3)
+				}),
+			() => {
+				if (broken) {
+					failed++
+					throw new Error("The case's session cannot be read.")
+				}
+			},
+		)()
+	}, 15_000)
 
 	it(
 		"fails a grader whose question the decision model refuses, so the run completes",
