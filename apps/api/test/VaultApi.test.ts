@@ -295,8 +295,21 @@ describe("an API operation called with a vault credential", () => {
 		expect(answer).toEqual({
 			ok: false,
 			message: "The credential vcrd_1 is not for https://api.example.com.",
+			no_effect: true,
 		})
 		expect(sent).toEqual([])
+	})
+
+	it("does not say a request had no effect when the API gave no answer", async () => {
+		const offline = (() => Promise.reject(new Error("offline"))) as typeof fetch
+		const answer = decodeAnswer(
+			await makeVaultApi(holding, offline)(
+				"vcrd_1",
+				request("https://api.example.com/v1/items", { method: "POST", body: "{}" }),
+			),
+		)
+		expect(answer).toMatchObject({ ok: false })
+		expect(answer).not.toHaveProperty("no_effect")
 	})
 
 	it("refuses a credential that was archived", async () => {

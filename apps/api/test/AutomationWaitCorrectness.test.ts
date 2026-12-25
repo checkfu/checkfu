@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite"
 import * as Schema from "effect/Schema"
 import {
 	AutomationId,
+	Judgment,
 	SessionInputsUnresolved,
 	WorkflowHttp,
 	WorkflowHttpRefused,
@@ -28,6 +29,7 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import {
 	AutomationClient,
 	makeAutomationClientFromStores,
@@ -260,6 +262,7 @@ const makeIsolatedExecutor = (
 	harness?: Harness["Service"],
 	/** what answers the run's HTTP steps */
 	http?: WorkflowHttp["Service"],
+	judgment?: Judgment["Service"],
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
@@ -282,6 +285,7 @@ const makeIsolatedExecutor = (
 				sessionRunnerLayer,
 				...(harness === undefined ? [SessionInputsUnresolved] : []),
 				...(http === undefined ? [] : [Layer.succeed(WorkflowHttp, http)]),
+				...(judgment === undefined ? [] : [Layer.succeed(Judgment, judgment)]),
 				SecureRandom.layerWebCrypto,
 			]),
 		)
@@ -308,6 +312,7 @@ const withExecutor = (
 		readonly client?: AutomationClientService
 		readonly harness?: Harness["Service"]
 		readonly http?: WorkflowHttp["Service"]
+		readonly judgment?: Judgment["Service"]
 	} = {},
 ): Promise<void> =>
 	Effect.runPromise(
@@ -318,6 +323,7 @@ const withExecutor = (
 					readNow,
 					options.harness,
 					options.http,
+					options.judgment,
 				)
 				cluster.setDriver(iso.executor)
 				yield* body(iso).pipe(
@@ -1228,6 +1234,67 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		["between two steps", "fetch"],
+		["after its last step", "done"],
+	])("goes on at the recovery tick when it is cut %s", async (_when, recorded) => {
+		let clockMs = 1_700_008_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_between")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut between", {
+			start: "fetch",
+			nodes: {
+				fetch: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/issues",
+					then: { out: "done", error: null, refused: null },
+				},
+				done: { type: "end", result: "{{nodes.fetch.output.body}}" },
+			},
+		})
+		let sends = 0
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.sync(() => {
+					sends += 1
+					return { output: { status: 200, body: "fetched" } }
+				}),
+		}
+		const cut = silencingClient(cluster.client, (method) => {
+			const details = cluster.getRunEntry(automationRunId(automationId, 1)).controller.store
+			return (
+				method === "patchDetails" &&
+				parseRunProgress(details.getDetails().progress_json).steps.at(-1)?.node === recorded
+			)
+		})
+		cluster.setRunWrapper(cut.hold)
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					void controller.fireAlarm(clockMs)
+					yield* waitUntil(cut.silenced, "the piece to record its step and be cut")
+					cut.speak()
+					clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					const run = controller.store.getRun()
+					expect(run?.status).toBe("completed")
+					expect(parseRunOutcome(run?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "fetched",
+					})
+					const { steps } = parseRunProgress(controller.store.getDetails().progress_json)
+					expect(steps.map(({ node }) => node)).toEqual(["fetch", "done"])
+					expect(sends).toBe(1)
+				}),
+			{ http },
+		)
+	})
+
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
@@ -1589,6 +1656,59 @@ describe("Automation run recovery after its driver goes silent", () => {
 						null,
 					])
 				}),
+		)
+	})
+
+	it("sends the event of an ended run again when it does not get through at first", async () => {
+		let clockMs = 1_700_013_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_followed")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Followed", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		const sent: Array<string> = []
+		let tries = 0
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, tenantMem }) =>
+				Effect.gen(function* () {
+					// a follower not indexed yet is asked about every event
+					tenantMem.storeFor(WORKSPACE_ID).recordListingRows(
+						[
+							makeAutomationListingRow({
+								id: "auto_follower",
+								name: "Follower",
+								workspace_id: WORKSPACE_ID,
+								created_at: clockMs,
+								revision: 1,
+								agent_id: null,
+								status: 0,
+							}),
+						],
+						[],
+					)
+					const run = cluster.getRunEntry((yield* startByHand(executor, automationId)).run_id)
+					yield* waitUntil(() => tries === 1, "the first try")
+					clockMs += 3_600_000
+					yield* Effect.promise(() => run.controller.fireAlarm(clockMs))
+					expect(sent).toEqual(["automation_run.succeeded"])
+					expect(run.listAlarmJobs()).toEqual([])
+				}),
+			{
+				client: {
+					...cluster.client,
+					dispatchPlatform: ({ event }) =>
+						Effect.sync(() => {
+							tries += 1
+							if (tries === 1) {
+								throw new Error("offline")
+							}
+							sent.push(event.eventType)
+						}),
+				},
+			},
 		)
 	})
 
@@ -2360,6 +2480,95 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 					expect(listed?.finished_at).toBeGreaterThan(sentAt)
 				}),
 			{ harness },
+		)
+	})
+
+	it("returns from a ring while a revision's turn runs, and keeps count of the attempts", async () => {
+		let clockMs = 1_700_008_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_revised")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Revised", {
+			start: "draft",
+			nodes: {
+				draft: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_pieces", version: 1 },
+					environment_id: "env_pieces",
+					prompt: "Write the draft.",
+					criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
+					then: { done: null, not_met: "done", needs_action: null, error: null },
+				},
+				done: { type: "end", result: "{{nodes.draft.output.text}}" },
+			},
+		})
+		const revise = Promise.withResolvers<void>()
+		let turns = 0
+		let judged = 0
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: () =>
+				Effect.promise(async () => {
+					turns += 1
+					const turn = turns
+					if (turn > 1) {
+						await revise.promise
+					}
+					return {
+						thinking: null,
+						text: `Draft ${turn}`,
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		const judgment: Judgment["Service"] = {
+			ask: () => Effect.die("Unexpected question"),
+			askMany: () =>
+				Effect.sync(() => {
+					judged += 1
+					return { probabilities: { ready: [0.05] } }
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+					const { run_id } = yield* startByHand(iso.executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					const ring = () =>
+						Effect.promise(() => {
+							clockMs += 2000
+							return controller.fireAlarm(clockMs)
+						}).pipe(Effect.andThen(Effect.sleep("10 millis")))
+					for (let piece = 0; piece < 20 && turns < 2; piece += 1) {
+						yield* ring()
+					}
+					yield* ring()
+					expect(controller.store.getRun()?.status).toBe("running")
+					revise.resolve()
+					for (
+						let piece = 0;
+						piece < 20 && controller.store.getRun()?.status === "running";
+						piece += 1
+					) {
+						yield* ring()
+					}
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "Draft 2",
+					})
+					expect(parseRunProgress(controller.store.getDetails().progress_json).steps).toMatchObject(
+						[
+							{ node: "draft", exit: "not_met", criteria: [{ attempt: 1 }, { attempt: 2 }] },
+							{ node: "done" },
+						],
+					)
+					expect([turns, judged]).toEqual([2, 2])
+				}),
+			{ harness, judgment },
 		)
 	})
 

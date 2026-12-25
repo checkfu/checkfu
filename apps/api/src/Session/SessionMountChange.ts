@@ -1,9 +1,10 @@
 import { SessionResources } from "@checkfu/domain/Session"
-import type { FileMount } from "@checkfu/domain/Session"
+import type { FileMount, SessionResource } from "@checkfu/domain/Session"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import type { artifactsOf } from "@checkfu/sdk/Schemas"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 
@@ -16,7 +17,7 @@ export type SessionMountChange =
 			readonly id: string
 			readonly to: Pick<
 				ReturnType<typeof artifactsOf>[number],
-				"version" | "manifest" | "older_copies"
+				"version" | "manifest" | "older_copies" | "saved_in_turn"
 			>
 	  }
 
@@ -57,3 +58,18 @@ export const changeMounts = (
 			})
 	}
 }
+
+/**
+ * A session's mounts for a copy of it whose files are those of its last ended turn. An artifact the
+ * session saved after that turn is newer than the files, so a save from the copy would put back
+ * what the session has replaced: the copy mounts it read-only.
+ */
+export const mountsForCopy = (
+	mounts: ReadonlyArray<SessionResource>,
+	endedTurn: number,
+): ReadonlyArray<SessionResource> =>
+	mounts.map((mount) =>
+		mount.type === "artifact" && (mount.saved_in_turn ?? 0) > endedTurn
+			? Struct.omit(mount, ["access", "older_copies", "saved_in_turn"])
+			: mount,
+	)

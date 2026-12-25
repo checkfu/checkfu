@@ -44,7 +44,7 @@ Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `
 ## Versions and downloads
 
 - **List versions**: `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`) returns versions newest first with `file_count`, `total_bytes`, and `made_from`.
-- **Download files**: Fetch one file as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream its raw bytes with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
+- **Download files**: Fetch one file of up to 1 MiB as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream the raw bytes of a file of any size with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
 
 ## Share a file of a version
 
@@ -69,6 +69,36 @@ Mount an existing Artifact read-only at `/mnt/artifacts/<slug>` (`Status page` â
 ```json
 { "type": "artifact", "artifact_id": "art_...", "version": 2 }
 ```
+
+### Keep a folder between Sessions
+
+Mount the Artifact with `access: "read_write"` to let the agent save the next version of it:
+
+```json
+{ "type": "artifact", "artifact_id": "art_...", "access": "read_write" }
+```
+
+The mount starts from the current version, so it takes no `version`. The files under `/mnt/artifacts` stay read-only: the agent puts new and changed files in a directory under `/workspace` and calls `save_artifact` with these arguments.
+
+| Argument    | Meaning                                                                      |
+| ----------- | ---------------------------------------------------------------------------- |
+| `directory` | Its files are added to the Artifact, or replace the files with the same path |
+| `save_to`   | The mount path, such as `/mnt/artifacts/notes`. Takes the place of `name`    |
+| `remove`    | Paths to take out of the Artifact                                            |
+
+Every other file is kept. The mount then shows the version the agent saved, and the next Session that mounts the Artifact starts from it. Nothing is saved without this call.
+
+If another Session saved a version in between, files that only one side changed are all kept. If both changed the same file, the call names it and saves nothing. The agent can leave that file out and save again, which mounts the newest files, and then add its own change to them. A directory that still holds an older copy of a file another Session replaced or removed doesn't bring that copy back: the call keeps the newer state and names the file.
+
+Every Session that mounts the Artifact with `read_write` can replace its files, because the call refuses only changes made at the same time. If your product speaks for many people through one API key, give each person their own Artifact and mount only that person's: a message you send for someone can lead the Agent to save, and an `actor` is a label that grants and refuses nothing. Every earlier version stays, so you can read or mount it again.
+
+To see who saved a version, find the [File](/concepts/files) with the `sha256` of a file the version changed. Its `origin` names the Session and the turn, and that Session's events hold the `save_artifact` call and the message that started the turn, with its `actor`.
+
+Opening an Artifact this way needs the `artifacts:write` scope, when you create, fork or replay a Session and when you set an Automation's resources. An inbound channel refuses it. Anyone who may send messages to the Session can lead its agent to save, and subagents can save too.
+
+A fork whose files can be older than the Artifact, such as one from before the latest event or during a turn, mounts it `read_only`. To save, mount the Artifact in a new Session.
+
+A download link keeps serving the version it was made for.
 
 ## Skills
 

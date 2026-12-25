@@ -11,7 +11,7 @@ import { DashboardRoute } from "./routes.ts"
 import type { CoreRoute } from "./routes.ts"
 
 const WorkspaceTransition = Component.lazy("WorkspaceTransition", () =>
-	import("./WorkspaceSwitcher.ts").then(({ WorkspaceTransition }) => WorkspaceTransition),
+	import("./WorkspaceSwitcher.ts").then((module) => module.WorkspaceTransition),
 )
 // The chunks of the screens the sidebar opens. A visit waits for its chunk behind the page's fallback,
 // so they are asked for before the visit: when the shell has drawn, and when a link is about to be used.
@@ -25,6 +25,7 @@ export const screenModules = {
 	vaults: () => import("../pages/VaultsIndex.ts"),
 	integrationCatalog: () => import("../pages/IntegrationCatalog.ts"),
 	apiKeys: () => import("../pages/ApiKeys.ts"),
+	budgets: () => import("../pages/Budgets.ts"),
 	usage: () => import("../pages/Usage.ts"),
 	signIns: () => import("../pages/SignIns.ts"),
 	members: () => import("../pages/Members.ts"),
@@ -32,97 +33,100 @@ export const screenModules = {
 	webhooks: () => import("../pages/Webhooks.ts"),
 }
 const Sessions = Component.lazy("Sessions", () =>
-	screenModules.sessions().then(({ SessionsPage }) => SessionsPage),
+	screenModules.sessions().then((module) => module.SessionsPage),
 )
 const SessionDetail = Component.lazy("SessionDetail", () =>
-	import("../pages/SessionDetail.ts").then(({ SessionDetail }) => SessionDetail),
+	import("../pages/SessionDetail.ts").then((module) => module.SessionDetail),
 )
 const NewSession = Component.lazy("NewSession", () =>
-	import("../pages/NewSession.ts").then(({ NewSession }) => NewSession),
+	import("../pages/NewSession.ts").then((module) => module.NewSession),
 )
 const NewAutomation = Component.lazy("NewAutomation", () =>
-	import("../pages/NewAutomation.ts").then(({ NewAutomation }) => NewAutomation),
+	import("../pages/NewAutomation.ts").then((module) => module.NewAutomation),
 )
 const MountAutomationDraft = Component.lazy("MountAutomationDraft", () =>
-	import("../pages/MountAutomationDraft.ts").then(
-		({ MountAutomationDraft }) => MountAutomationDraft,
-	),
+	import("../pages/MountAutomationDraft.ts").then((module) => module.MountAutomationDraft),
 )
 const Automation = Component.lazy("AutomationPage", () =>
-	import("../pages/AutomationPage.ts").then(({ AutomationPage }) => AutomationPage),
+	import("../pages/AutomationPage.ts").then((module) => module.AutomationPage),
 )
-const Runs = Component.lazy("Runs", () => screenModules.runs().then(({ Runs }) => Runs))
-const Issues = Component.lazy("Issues", () => screenModules.issues().then(({ Issues }) => Issues))
+const Runs = Component.lazy("Runs", () => screenModules.runs().then((module) => module.Runs))
+const Issues = Component.lazy("Issues", () =>
+	screenModules.issues().then((module) => module.Issues),
+)
 const WorkspaceWorkflowRuns = Component.lazy("WorkspaceWorkflowRuns", () =>
-	import("../pages/WorkspaceWorkflowRuns.ts").then(
-		({ WorkspaceWorkflowRuns }) => WorkspaceWorkflowRuns,
-	),
+	import("../pages/WorkspaceWorkflowRuns.ts").then((module) => module.WorkspaceWorkflowRuns),
 )
 const WorkflowApprovals = Component.lazy("WorkflowApprovals", () =>
-	import("../pages/WorkflowApprovals.ts").then(({ WorkflowApprovals }) => WorkflowApprovals),
+	import("../pages/WorkflowApprovals.ts").then((module) => module.WorkflowApprovals),
 )
 const AutomationRun = Component.lazy("AutomationRun", () =>
-	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
+	import("../pages/AutomationRun.ts").then((module) => module.AutomationRun),
 )
-const Evals = Component.lazy("Evals", () => screenModules.evals().then(({ Evals }) => Evals))
+const Evals = Component.lazy("Evals", () => screenModules.evals().then((module) => module.Evals))
 const Catalog = Component.lazy("Catalog", () =>
-	screenModules.catalog().then(({ NativeCatalog }) => NativeCatalog),
+	screenModules.catalog().then((module) => module.NativeCatalog),
 )
 const Integrations = Component.lazy("Integrations", () =>
-	import("../pages/Integrations.ts").then(({ Integrations }) => Integrations),
+	import("../pages/Integrations.ts").then((module) => module.Integrations),
 )
 const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
-	screenModules.integrationCatalog().then(({ IntegrationCatalog }) => IntegrationCatalog),
+	screenModules.integrationCatalog().then((module) => module.IntegrationCatalog),
 )
 const SignIns = Component.lazy("SignIns", () =>
-	screenModules.signIns().then(({ SignIns }) => SignIns),
+	screenModules.signIns().then((module) => module.SignIns),
 )
 const Members = Component.lazy("Members", () =>
-	screenModules.members().then(({ Members }) => Members),
+	screenModules.members().then((module) => module.Members),
 )
-const Traces = Component.lazy("Traces", () => screenModules.traces().then(({ Traces }) => Traces))
+const Traces = Component.lazy("Traces", () =>
+	screenModules.traces().then((module) => module.Traces),
+)
 const Webhooks = Component.lazy("Webhooks", () =>
-	screenModules.webhooks().then(({ Webhooks }) => Webhooks),
+	screenModules.webhooks().then((module) => module.Webhooks),
 )
 const ApiKeys = Component.lazy("ApiKeys", () =>
-	screenModules.apiKeys().then(({ ApiKeys }) => ApiKeys),
+	screenModules.apiKeys().then((module) => module.ApiKeys),
 )
-const Usage = Component.lazy("Usage", () => screenModules.usage().then(({ Usage }) => Usage))
+const Budgets = Component.lazy("Budgets", () =>
+	screenModules.budgets().then((module) => module.Budgets),
+)
+const Usage = Component.lazy("Usage", () => screenModules.usage().then((module) => module.Usage))
 const CreateResource = Component.lazy("CreateResource", () =>
-	import("../pages/CreateResource.ts").then(({ CreateResource }) => CreateResource),
+	import("../pages/CreateResource.ts").then((module) => module.CreateResource),
 )
 const Memory = Component.lazy("Memory", () =>
-	import("../pages/Memory.ts").then(({ MemoryScreen }) => MemoryScreen),
+	import("../pages/Memory.ts").then((module) => module.MemoryScreen),
 )
 const Vaults = Component.lazy("Vaults", () =>
-	screenModules.vaults().then(({ VaultsIndex }) => VaultsIndex),
+	screenModules.vaults().then((module) => module.VaultsIndex),
 )
 const VaultDetail = Component.lazy("VaultDetail", () =>
-	import("../pages/VaultDetail.ts").then(({ VaultDetail }) => VaultDetail),
+	import("../pages/VaultDetail.ts").then((module) => module.VaultDetail),
 )
 const FileLibrary = Component.lazy("FileLibrary", () =>
-	screenModules.files().then(({ FileLibrary }) => FileLibrary),
+	screenModules.files().then((module) => module.FileLibrary),
 )
 const NewArtifact = Component.lazy("NewArtifact", () =>
-	import("../pages/NewArtifact.ts").then(({ NewArtifact }) => NewArtifact),
+	import("../pages/NewArtifact.ts").then((module) => module.NewArtifact),
 )
 const NewSkill = Component.lazy("NewSkill", () =>
-	import("../pages/NewSkill.ts").then(({ NewSkill }) => NewSkill),
+	import("../pages/NewSkill.ts").then((module) => module.NewSkill),
 )
 export const CoreArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
-	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
+	import("../pages/Artifact.ts").then((module) => module.ArtifactOutlet),
 )
 const AgentDetail = Component.lazy("AgentDetail", () =>
-	import("../pages/Agent.ts").then(({ AgentPage }) => AgentPage),
+	import("../pages/Agent.ts").then((module) => module.AgentPage),
 )
 const NewAgent = Component.lazy("NewAgent", () =>
-	import("../pages/NewAgent.ts").then(({ NewAgent }) => NewAgent),
+	import("../pages/NewAgent.ts").then((module) => module.NewAgent),
 )
 const EnvironmentDetail = Component.lazy("EnvironmentDetail", () =>
-	import("../pages/Environment.ts").then(({ EnvironmentPage }) => EnvironmentPage),
+	import("../pages/Environment.ts").then((module) => module.EnvironmentPage),
 )
 const NewEnvironment = Component.lazy("NewEnvironment", () =>
-	import("../pages/NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),
+	import("../pages/NewEnvironment.ts").then((module) => module.NewEnvironment),
 )
 
 export interface SidebarEntry {
@@ -174,7 +178,13 @@ export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
 			{ href: "/webhooks", title: "Webhooks" },
 		],
 	},
-	{ label: "Workspace", entries: [{ href: "/usage", title: "Usage" }] },
+	{
+		label: "Workspace",
+		entries: [
+			{ href: "/budgets", title: "Budgets" },
+			{ href: "/usage", title: "Usage" },
+		],
+	},
 ]
 
 const sidebar = coreSidebarGroups.flatMap(({ entries }) => entries)
@@ -248,6 +258,8 @@ export const renderCoreRoute = <M>(
 		}
 		case "ApiKeys":
 			return ApiKeys(h, { props: route.search, fallback })
+		case "Budgets":
+			return Budgets(h, { props: {}, fallback })
 		case "Usage":
 			return Usage(h, { props: route.search, fallback })
 		case "SignIns":

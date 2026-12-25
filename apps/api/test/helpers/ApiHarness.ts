@@ -23,6 +23,7 @@ import {
 	replayGateExtension,
 	replayLog,
 	runPiDurableTurn,
+	steerPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
@@ -70,7 +71,7 @@ import { ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange } from "@checkfu/domain/Listing"
 import type { AgentToolInput, CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
-import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
+import { ModelRetirements, checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, JsonReplyGrader, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
 import { CustodyRewrapper } from "../../src/Connection/CustodyRewrapper.ts"
 import { ModelImageSupport } from "../../src/Session/ModelImageSupport.ts"
@@ -136,6 +137,7 @@ import type {
 	WorkspacePreparation,
 } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
@@ -357,7 +359,13 @@ export const checkfuWithHarness = <E, R>(
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const harnessLayer = late.capture(
 		harness.pipe(
-			Layer.provide([executor, tenantClient.layer, sessionClient.layer, fileStore.layer]),
+			Layer.provide([
+				executor,
+				tenantClient.layer,
+				sessionClient.layer,
+				fileStore.layer,
+				SessionEventBusLive,
+			]),
 		),
 	)
 	const sessionRunnerLayer = SessionRunnerLive.pipe(
@@ -472,8 +480,11 @@ export const makePiDurableTestLayer = (
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly wrapAutomationClient?: (client: AutomationClientService) => AutomationClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
-		/** Answers for the harness when a message asks to steer the running turn; it refuses when omitted. */
-		readonly steer?: (text: string) => "steered" | "idle"
+		/**
+		 * Answers for the harness when a message asks to steer the running turn; it refuses when omitted. "pi" asks
+		 * the engine, which leaves a message that comes after the turn's last model call to the next turn.
+		 */
+		readonly steer?: ((text: string) => "steered" | "idle") | "pi"
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
@@ -1011,8 +1022,12 @@ export const makePiDurableTestLayer = (
 				objects.has(conversation)
 					? onObject(conversation, (backend) => changePiContext(backend, change))
 					: Effect.succeed("no_context" as const),
-			steerTurn: (_conversation, _operationId, _steerOperationId, text) =>
-				Effect.sync(() => steer?.(text) ?? "idle"),
+			steerTurn: (conversation, operationId, steerOperationId, text) =>
+				steer === "pi"
+					? onObject(conversation, (backend) =>
+							steerPiDurableTurn(backend, operationId, steerOperationId, text),
+						)
+					: Effect.sync(() => steer?.(text) ?? "idle"),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
@@ -1145,6 +1160,7 @@ export const makePiDurableTestLayer = (
 							workspaceCalls.push(`sleep ${sessionId}`)
 							return true
 						},
+						committed: () => true,
 						restore: () =>
 							repoClient.storeFor(meta.lineageId).restoreCommit({
 								refName: meta.refName,
@@ -1320,6 +1336,7 @@ export const makePiDurableTestLayer = (
 				sessionClientLayer,
 				fileStore.layer,
 				WebhookEventsRuntimeLive,
+				SessionEventBusLive,
 			]),
 		),
 	)
@@ -1473,8 +1490,10 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(Layer.succeed(AutomationHttpNetwork, automationHttpNetwork)),
 		Layer.provideMerge(TestRuntimeContext),
 	)
-	const layer = Layer.merge(
+	const layer = Layer.mergeAll(
 		Layer.succeed(EvalSettlement, evalSettlement),
+		// No test may start failing on the day a provider retires the model it happens to name.
+		Layer.succeed(ModelRetirements, []),
 		memoryCallsLive.pipe(Layer.provideMerge(base)),
 	)
 
@@ -1559,8 +1578,44 @@ const openApiJsonPath = runsFromSource(import.meta.url)
 	? "../../public/openapi.json"
 	: "../../../public/openapi.json"
 
-export const openApiDocument = <Document>(): Document =>
-	JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as Document
+const isJsonList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
+
+/** The published document, whose paths have every reference written out except to a `kept` schema or into itself. */
+export const openApiDocument = <Document>(kept: ReadonlyArray<string> = []): Document => {
+	const document = JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as {
+		readonly paths: Schema.JsonObject
+		readonly components: Readonly<Record<string, Schema.JsonObject>>
+	}
+	const expand = (value: Schema.Json, within: ReadonlyArray<string>): Schema.Json => {
+		if (isJsonList(value)) {
+			return value.map((entry) => expand(entry, within))
+		}
+		if (typeof value !== "object" || value === null) {
+			return value
+		}
+		const reference = value["$ref"]
+		if (typeof reference !== "string") {
+			return Object.fromEntries(
+				Object.entries(value).map(([key, entry]) => [key, expand(entry, within)]),
+			)
+		}
+		const [kind = "", name = ""] = reference.split("/").slice(-2)
+		const found = document.components[kind]?.[name]
+		return found === undefined || kept.includes(name) || within.includes(name)
+			? value
+			: expand(found, [...within, name])
+	}
+	const paths = Object.defineProperties(
+		{},
+		Object.fromEntries(
+			Object.entries(document.paths).map(([path, item]) => [
+				path,
+				{ enumerable: true, get: () => expand(item, []) },
+			]),
+		),
+	)
+	return { ...document, paths } as Document
+}
 
 export const sendRequest = (
 	fetchEffect: Effect.Effect<

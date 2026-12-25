@@ -3,10 +3,10 @@ import { AgentEffort } from "../Protocol/ModelEffort.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import { findProvider } from "../Providers/Catalog.ts"
 import type { ProviderSpec } from "../Providers/Catalog.ts"
-import { ZERO_COST, getIndexedCost } from "../Providers/CatalogCapabilities.ts"
+import { ZERO_COST } from "../Providers/CatalogCapabilities.ts"
 import { materializeModelPlan } from "../Providers/ModelMaterialization.ts"
 import { resolveProviderModelPlan } from "../Providers/ModelResolution.ts"
-import { modelPriceEvidence } from "../Providers/Pricing.ts"
+import { catalogCost, modelPriceEvidence } from "../Providers/Pricing.ts"
 import { resolveCatalogModel } from "./PiCatalog.ts"
 import { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "./PiContextBudget.ts"
 import { snapshotRequestPricing } from "./PiRequestPricing.ts"
@@ -71,18 +71,12 @@ export const catalogModelFacts = (
 		}
 	}
 	const sized = plan.kind === "indexed" ? plan.entry : plan.model
-	const cost =
-		plan.kind !== "listed" && plan.isFreeVariant === true
-			? ZERO_COST
-			: plan.kind === "indexed"
-				? (getIndexedCost(plan.entry.costIndex) ?? ZERO_COST)
-				: plan.model.cost
 	return {
 		provider: spec.id,
 		display_name: plan.kind === "indexed" ? null : plan.model.name,
 		context_window: sized.contextWindow,
 		max_output_tokens: sized.maxTokens,
 		efforts,
-		pricing: snapshotRequestPricing({ cost }, evidence),
+		pricing: snapshotRequestPricing({ cost: catalogCost(plan) }, evidence),
 	}
 }

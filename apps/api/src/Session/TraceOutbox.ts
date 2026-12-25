@@ -71,7 +71,8 @@ export const deliverTrace = (
 		}
 		const body = JSON.stringify(trace)
 		const status = yield* (
-			send?.(workspace, id, row.config.endpoint, row.sealed, body) ?? Effect.succeed(null)
+			send?.(workspace, id, row.config.endpoint, row.sealed, body, row.config.protocol) ??
+			Effect.succeed(null)
 		)
 		const attempt = item.attempts + 1
 		const ok = status !== null && status >= 200 && status < 300

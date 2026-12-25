@@ -76,6 +76,7 @@ import * as Sink from "effect/Sink"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
+import { traceTestLayer } from "../../../api/test/helpers/TraceTestLayer.ts"
 import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { runCli } from "../../src/Cli.ts"
 import { Checkout, CheckoutResolver } from "../../src/Commands/Deploy.ts"
@@ -417,6 +418,7 @@ export const makeTestServer = (
 			Layer.provideMerge(skillReaderLayer),
 			Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
 			Layer.provideMerge(noCustodyRewraps),
+			Layer.provideMerge(traceTestLayer),
 			Layer.provide(
 				Layer.effectDiscard(
 					Effect.addFinalizer(() =>

@@ -27,7 +27,7 @@ sequenceDiagram
 
 ## 1. Save a provider key
 
-Skip this step if your deployment already has a key for the model provider. See [Models and providers](/concepts/models-and-providers).
+Skip this step if your deployment already has a key for the model provider, and in step 4 write `model: "claude-sonnet-5-5"` without `provider_credential_id`. See [Models and providers](/concepts/models-and-providers).
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -169,7 +169,7 @@ await client.inboundChannels.identities.create(channel.id, {
 
 ## 7. Let people sign in from chat
 
-Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` when creating the channel:
+Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` in the create call of step 6. For a channel you already have, send both to `client.inboundChannels.update(channel.id, { ... })` instead; `null` turns either off:
 
 ```ts
 const pending = await client.inboundChannels.create({
@@ -192,8 +192,13 @@ With the Agent from step 4 and OAuth client from step 2:
 Look up a sender's Vault and conversations from your server:
 
 ```ts
-const { data: identities } = await client.inboundChannels.identities.list(channel.id)
-const identity = identities.find((linked) => linked.sender === slackUserId)
+let identity
+for await (const linked of client.inboundChannels.identities.list(channel.id)) {
+	if (linked.sender === slackUserId) {
+		identity = linked
+		break
+	}
+}
 
 const { data: conversations } = await client.inboundChannels.listConversations(channel.id, {
 	sender: slackUserId,

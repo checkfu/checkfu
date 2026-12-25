@@ -2,6 +2,7 @@ import { SUBAGENT_SESSION_TOOLS } from "@checkfu/pi/session-protocol"
 import type { SubagentSessionToolName } from "@checkfu/pi/session-protocol"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import type { SubagentWorkspace } from "./SubagentFiles.ts"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
@@ -20,6 +21,9 @@ const subagentId = () =>
 	})
 const text = () =>
 	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_SUBAGENT_TEXT_LENGTH))
+
+/** The arguments of a tool that takes one subagent and nothing else. */
+export const OneSubagent = Schema.Struct({ subagent_id: subagentId() })
 
 /** The arguments of each subagent tool. */
 export const SubagentToolArguments = {
@@ -61,7 +65,9 @@ export const SubagentToolArguments = {
 			}),
 		),
 	}),
-	subagent_stop: Schema.Struct({ subagent_id: subagentId() }),
+	subagent_diff: OneSubagent,
+	subagent_merge: OneSubagent,
+	subagent_stop: OneSubagent,
 	subagent_list: Schema.Struct({}),
 } satisfies Record<SubagentSessionToolName, Schema.Top>
 
@@ -73,6 +79,10 @@ const descriptions: Record<SubagentSessionToolName, string> = {
 		"Send a subagent a message. It reads it after its current model call, or starts a turn with it if it is idle.",
 	subagent_wait:
 		"Wait until each named subagent's turn ends, or the timeout passes. Returns each one's status and last reply.",
+	subagent_diff:
+		"Read what a subagent changed under /workspace in its own copy, as it last saved it: since it started, or since you last merged it. Git data is left out.",
+	subagent_merge:
+		"Bring a subagent's file changes under /workspace into your workspace, as one commit that workspace_restore can undo. A text file you both changed is merged by lines. Where you both changed the same lines, your version stays and the subagent's is written beside it. The files come over, not its git commits. The machine is put to sleep, so running processes stop.",
 	subagent_stop: "Stop a subagent's running turn.",
 	subagent_list: "List the subagents this session started, with each one's status.",
 }
@@ -103,15 +113,20 @@ export const subagentRequestOf = (name: string, args: unknown): string | undefin
 		: JSON.stringify({ op: name.slice("subagent_".length), ...decoded.value })
 }
 
+interface SubagentAnswer {
+	readonly text: string
+	readonly is_error: boolean
+	readonly subagent_session_id?: string
+	/** The subagent whose saved files the caller's workspace reads itself. */
+	readonly workspace?: { readonly subagent_id: string; readonly ref_name: string }
+}
+
 /** Runs one subagent tool call through `ask`, which reaches the API. */
 export const runSubagentTool = async (
 	name: string,
 	args: unknown,
-	ask: (body: string) => Promise<{
-		readonly text: string
-		readonly is_error: boolean
-		readonly subagent_session_id?: string
-	}>,
+	ask: (body: string) => Promise<SubagentAnswer>,
+	files: (subagent: SubagentWorkspace) => Promise<WorkspaceToolResult>,
 ): Promise<WorkspaceToolResult> => {
 	const body = subagentRequestOf(name, args)
 	if (body === undefined) {
@@ -121,6 +136,10 @@ export const runSubagentTool = async (
 		}
 	}
 	const reply = await ask(body)
+	if (reply.workspace !== undefined) {
+		const { subagent_id, ref_name } = reply.workspace
+		return files({ id: subagent_id, refName: ref_name, note: reply.text })
+	}
 	return {
 		content: [{ type: "text", text: reply.text }],
 		isError: reply.is_error,

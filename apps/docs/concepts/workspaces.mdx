@@ -8,8 +8,6 @@ A Workspace isolates Agents, Environments, Sessions, Vaults, Memory Stores, File
 ```mermaid
 stateDiagram-v2
   [*] --> active
-  active --> paused: admission.new_work = paused\n(+ optional stop_running_work)
-  paused --> active: admission.new_work = allowed
   active --> archived: POST /archive (read-only)
   archived --> active: POST /restore
   active --> erasing: DELETE /v1/workspaces/{id}
@@ -49,11 +47,11 @@ To restrict a service to one Workspace, issue an [API key pinned to that Workspa
 Use the root key to add a person to the active Workspace directory. An identifier is a case-insensitive name or email. Adding it does not send an invitation or sign anyone in.
 
 ```sh
-checkfu workspaces:members create --workspace-id ws_default \
-  --identifier casey@example.test --display-name Casey --role viewer
+MEMBER_ID=$(checkfu workspaces:members create --workspace-id ws_default \
+  --identifier casey@example.test --display-name Casey --role viewer --transform id -r)
 ```
 
-Use the returned member ID to issue a key for that person. Keep the secret private.
+Use the member ID to issue a key for that person. Keep the secret private.
 
 ```sh
 checkfu api-keys create --name casey --workspace-id ws_default --member-id "$MEMBER_ID"
@@ -96,11 +94,11 @@ List with `GET /v1/workspaces` (filter by case-insensitive `name`, pass `include
 
 ## Pause, stop running work, archive, and delete
 
-- **Limits & pausing** (root key only): Adjust `limits.requests_per_minute` (`3,000`, `15,000`, or `60,000`; fixed on `ws_default`) and `limits.max_running_sessions` (`1`–`10,000`, default `100`), or pause new work with `admission: { new_work: "paused", reason }`. Add `"stop_running_work": true` alongside pausing to immediately interrupt running turns and cancel unsettled Automation runs (`admission.stop` reports `"in_progress"` then `"completed"`). See [Configuration](/self-hosting/configuration#workspace-rate-and-concurrency-limits).
+- **Limits & pausing** (root key only): Adjust `limits.requests_per_minute` (`3,000`, `15,000`, or `60,000`; fixed on `ws_default`) and `limits.max_running_sessions` (`1`–`10,000`, default `100`), or pause new work with `admission: { new_work: "paused", reason }`. Add `stop_running_work: true` inside `admission` when pausing to immediately interrupt running turns and cancel unsettled Automation runs (`admission.stop.status` reports `"in_progress"` then `"completed"`). Pausing does not change the Workspace's `status`, which stays `active`: read `admission.new_work`. See [Configuration](/self-hosting/configuration#workspace-rate-and-concurrency-limits).
 - **Waiting for a running slot**: At `max_running_sessions`, a message that would start a turn is refused with `429 workspace_concurrency_limited`. Send it with `admission: "queue"` (on a `user.message` event or `POST /v1/sessions/{session_id}/runs`) and it waits instead. It is listed by `GET /v1/sessions/{session_id}/inputs`, and its turn starts when a slot frees, in the order sessions joined the line. A message without `admission: "queue"` is refused even when a slot has freed but is promised to a session already waiting. A message that waits an hour is dropped, and the session logs a `session.error` of type `admission_timeout`.
 - **Event archive**: Set `event_archive_after_turns` (`1`–`100,000`, default `null`, off) to keep that many settled turns of each Session inline. When a turn ends, the tool calls, tool results and thinking of older turns move to the artifact bucket, a few turns at a time. `GET /v1/sessions/{session_id}/events` still lists every event in full and reads it by sequence, forks copy archived events in full, and messages stay searchable by the agent's history tools.
 - **Archive & restore**: `POST /v1/workspaces/{workspace_id}/archive` makes the Workspace read-only (`409` on writes) until `POST /v1/workspaces/{workspace_id}/restore`.
 - **Delete**: `DELETE /v1/workspaces/{workspace_id}` transitions the Workspace to `status: "erasing"` and purges all Sessions, workspace files, Vaults/secrets, Automation runs, usage, and audit logs in the background. Once erasure finishes, reads return `404`.
-- **Audit log**: Inspect workspace mutations via `GET /v1/audit`, verify chain integrity with `GET /v1/audit/verify`, and export with `GET /v1/audit/export` (retained 30 days). It records changes to the Workspace itself, API keys, Budgets, Vaults and their credentials, provider credentials, custody rewraps that changed or found locked secrets, OAuth clients (created, deleted), incoming endpoints (created, signing secret set, revoked), Webhooks (created, changed, secret rotated, deleted), Environments (created, networking changed with the hosts before and after, runner key created or replaced, runner key deleted) and Vaults (created, renamed or given new metadata, archived). A repeated request that changes nothing adds no record, and a record never holds a secret.
+- **Audit log**: Inspect workspace mutations via `GET /v1/audit`, verify chain integrity with `GET /v1/audit/verify`, and export with `GET /v1/audit/export` (retained 30 days). It records changes to the Workspace itself, its members (added, changed, removed, synchronized) and invitations (created, revoked, accepted), API keys, Budgets, Vaults (created, renamed or given new metadata, archived) and their credentials, provider credentials, custody rewraps that changed or found locked secrets, OAuth clients (created, deleted), incoming endpoints (created, signing secret set, revoked), Webhooks (created, changed, paused, resumed, secret rotated, deleted), and Environments (created, networking changed with the hosts before and after, runner key created or replaced, runner key deleted). A repeated request that changes nothing adds no record, and a record never holds a secret.
 
 To cap model spend across a Workspace, Agent, or Session, add a [Budget](/concepts/budgets).

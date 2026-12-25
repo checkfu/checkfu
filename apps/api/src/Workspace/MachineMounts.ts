@@ -1,0 +1,201 @@
+import * as Effect from "effect/Effect"
+import {
+	decodePersistedMountState,
+	encodePersistedMountState,
+	hasMaterializedMounts,
+	materializeSandboxMounts,
+	syncMemoryMountsBack,
+} from "./MountMaterializer.ts"
+import type {
+	MemorySyncReport,
+	MemoryWriteBackPort,
+	SandboxMountPlanInput,
+	SandboxMountSnapshot,
+} from "./MountMaterializer.ts"
+import type { InSandbox } from "./SandboxMount.ts"
+
+const MOUNT_STATE = "mount-state"
+/** Why changes were not saved that the machine no longer has, until a command's result says so. */
+const LOST_CHANGES = "memory-not-saved"
+export const MEMORY_UNREAD = "What changed in /mnt/memory since the last command could not be read."
+const REPLACED =
+	"The machine was replaced. Any change made in /mnt/memory after the last save went with it."
+const KEPT =
+	"The mounted folders were left as they are for this command. The next one saves the changes again, then refreshes the folders."
+
+export interface MountStateStore {
+	readonly get: <A>(key: string) => A | undefined
+	readonly put: (key: string, value: unknown) => void
+	readonly delete: (key: string) => boolean | void
+}
+
+type MemorySaved = Pick<MemorySyncReport, "notSaved" | "unanswered">
+
+/**
+ * The session's mounts as files of its machine. Commands that run side by side share one copy: it
+ * is written afresh only while no command uses it, and never while memory is being saved from it.
+ */
+export const makeMachineMounts = (options: {
+	readonly kv: MountStateStore
+	readonly load: (signal: AbortSignal) => Promise<SandboxMountPlanInput>
+	readonly setUp: (signal: AbortSignal) => Promise<void>
+	readonly engaged: () => boolean
+	readonly inMachine: InSandbox
+	readonly memory: MemoryWriteBackPort
+}) => {
+	const { kv } = options
+	const state = () => decodePersistedMountState(kv.get<unknown>(MOUNT_STATE))
+	const write = (
+		materialized: boolean,
+		snapshot?: SandboxMountSnapshot,
+		machine?: string,
+	): void => {
+		if (materialized || (snapshot?.memoryStores.length ?? 0) > 0) {
+			kv.put(MOUNT_STATE, encodePersistedMountState(materialized, snapshot, machine))
+		} else {
+			kv.delete(MOUNT_STATE)
+		}
+	}
+	let users = 0
+	/** What the last command's result said was not saved. */
+	let told: ReadonlyArray<string> = []
+	const notTold = (reasons: ReadonlyArray<string>) =>
+		reasons.filter((reason) => !told.includes(reason))
+	const lostChanges = () => kv.get<ReadonlyArray<string>>(LOST_CHANGES) ?? []
+	const setLostChanges = (reasons: ReadonlyArray<string>): void => {
+		if (reasons.length > 0) {
+			kv.put(LOST_CHANGES, [...new Set(reasons)])
+		} else {
+			kv.delete(LOST_CHANGES)
+		}
+	}
+	/** Whether the last refresh was left out because the folders held changes that may still be saved. */
+	let keptOnce = false
+	let last: Promise<unknown> = Promise.resolve()
+	const inTurn = <A>(work: () => Promise<A>): Promise<A> => {
+		const next = last.then(work)
+		last = next.catch(() => undefined)
+		return next
+	}
+
+	const saveMemory = async (signal: AbortSignal | undefined): Promise<MemorySaved> => {
+		const { snapshot, machine } = state()
+		if (
+			snapshot?.memoryStores.some((store) => store.access === "read_write") !== true ||
+			!options.engaged()
+		) {
+			return { notSaved: [], unanswered: false }
+		}
+		const report = await options.inMachine(
+			(sandbox) =>
+				machine === undefined || machine === sandbox.incarnation
+					? syncMemoryMountsBack(sandbox, snapshot, options.memory)
+					: Effect.succeed(null),
+			signal,
+			{ internal: true, passive: true },
+		)
+		if (report === null) {
+			// The machine that had these files is gone. What the new one lacks was not removed.
+			kv.delete(MOUNT_STATE)
+			setLostChanges([...lostChanges(), REPLACED])
+			return { notSaved: [], unanswered: false }
+		}
+		write(state().materialized, report.nextSnapshot, machine)
+		if (!report.unanswered) {
+			keptOnce = false
+		}
+		return report
+	}
+
+	const sameMachine = async (signal: AbortSignal): Promise<boolean> => {
+		const { machine } = state()
+		return (
+			machine === undefined ||
+			machine ===
+				(await options.inMachine(({ incarnation }) => Effect.succeed(incarnation), signal, {
+					internal: true,
+					passive: true,
+				}))
+		)
+	}
+
+	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
+		signal.throwIfAborted()
+		// A process left running may have written memory since the last command saved it.
+		const { notSaved, unanswered } = await saveMemory(signal).catch(() => {
+			signal.throwIfAborted()
+			return { notSaved: [MEMORY_UNREAD], unanswered: true }
+		})
+		const unsaved = notTold(notSaved)
+		// Once only: a folder that can never be read, as when the agent took its own access away, is
+		// put right by a refresh.
+		if (unanswered && !keptOnce && (await sameMachine(signal))) {
+			keptOnce = true
+			return [...unsaved, KEPT]
+		}
+		const plan = await options.load(signal)
+		const hasAny = hasMaterializedMounts(plan)
+		const { materialized } = state()
+		if (!hasAny && !materialized) {
+			return unsaved
+		}
+		await options.setUp(signal)
+		signal.throwIfAborted()
+		setLostChanges([...lostChanges(), ...unsaved])
+		// Until every file is written again, a missing one is not a memory someone removed.
+		write(true)
+		const placed = await options.inMachine(
+			(sandbox) =>
+				Effect.map(
+					materializeSandboxMounts(sandbox, {
+						...plan,
+						...(materialized ? { cleanMissing: true } : {}),
+					}),
+					(snapshot) => ({ snapshot, machine: sandbox.incarnation }),
+				),
+			signal,
+			{ internal: true },
+		)
+		write(hasAny, placed.snapshot, placed.machine)
+		return []
+	}
+
+	/** Saves what changed in the machine's memory folders. */
+	const save = (signal?: AbortSignal): Promise<MemorySaved> => inTurn(() => saveMemory(signal))
+
+	return {
+		save,
+		/** Saves after a command whose result tells the answer, so the next command does not repeat it. */
+		saveAndTell: async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
+			told = (await save(signal)).notSaved
+			return told
+		},
+		/**
+		 * Runs `work` with the mounts in place; it is told which earlier memory changes were not
+		 * saved, and the next is told again when `work` fails.
+		 */
+		use: async <A>(
+			signal: AbortSignal,
+			work: (unsaved: ReadonlyArray<string>) => Promise<A>,
+		): Promise<A> => {
+			const unsaved = await inTurn(async () => {
+				const reasons = users === 0 ? await place(signal) : []
+				users += 1
+				return [...new Set([...lostChanges(), ...reasons])]
+			})
+			try {
+				const answer = await work(unsaved)
+				setLostChanges(lostChanges().filter((reason) => !unsaved.includes(reason)))
+				return answer
+			} finally {
+				users -= 1
+			}
+		},
+		/** The machine is gone, and its files with it; the next command is told what was not saved. */
+		forget: (notSaved: ReadonlyArray<string> = []) => {
+			kv.delete(MOUNT_STATE)
+			setLostChanges([...lostChanges(), ...notTold(notSaved)])
+			told = []
+		},
+	}
+}

@@ -63,7 +63,6 @@ const makeProvider = (clock: { now: number }) => {
 		replays: 0,
 		familyDead: false,
 		failNextLive: false,
-		clientLost: false,
 		requestsAt: new Map<number, number>(),
 		issue: () => {
 			issued += 1
@@ -164,7 +163,6 @@ const makeSystem = () => {
 			live: async () => {
 				if (provider.failNextLive) {
 					provider.failNextLive = false
-					provider.clientLost = true
 					throw new Error("The API Worker is unavailable.")
 				}
 				return custody.read(credential) !== null
@@ -220,7 +218,7 @@ const command = (
 		await run(model, system)
 		await system.settle()
 		system.provider.failNextLive = false
-		if (system.provider.familyDead || system.provider.clientLost) {
+		if (system.provider.familyDead) {
 			model.connected = false
 		}
 		if (model.connected && !model.removed) {
@@ -262,7 +260,7 @@ const usable = (system: System) => {
 	)
 }
 const call = async (model: Model, system: System, expectLease: boolean) => {
-	const { familyDead, clientLost } = system.provider
+	const { familyDead } = system.provider
 	const lease = await system.parts.credentials.resolve(credential, server)
 	if ("refused" in lease) {
 		system.said.push(lease.refused)
@@ -271,8 +269,7 @@ const call = async (model: Model, system: System, expectLease: boolean) => {
 		expectLease &&
 		model.connected &&
 		!model.removed &&
-		familyDead === system.provider.familyDead &&
-		clientLost === system.provider.clientLost
+		familyDead === system.provider.familyDead
 	) {
 		expect(lease, "still usable").not.toHaveProperty("refused")
 	}

@@ -47,6 +47,12 @@ export const MAX_QUERY_INTEGER = 999_999_999_999_999
 export const MAX_OUTPUT_HISTORY_PAGE_SIZE = 10
 export const MAX_SESSION_RUN_PAGE_SIZE = 100
 export const MAX_SESSION_RUN_TOOL_CALLS = 100
+
+/** The longest time one activity listing covers. */
+export const MAX_ACTIVITY_DAYS = 31
+
+/** How much of a tool call's input an activity listing shows. */
+export const MAX_ACTIVITY_INPUT_LENGTH = 2000
 export const MAX_WORKSPACE_FILE_CONTENT_BYTES = 1024 * 1024
 export const MAX_SESSION_RUN_DIFF_FILES = 1000
 export const MAX_SESSION_RUN_PATCH_BYTES = 1024 * 1024
@@ -73,6 +79,8 @@ export const MAX_WORKSPACE_RUNNING_SESSIONS = 10_000
 export const DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS = 100
 /** The most settled turns a workspace can keep inline before older ones move to the archive. */
 export const MAX_EVENT_ARCHIVE_AFTER_TURNS = 100_000
+/** The most trace exporters a workspace can have. */
+export const MAX_TRACE_EXPORTERS = 20
 export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384
 /** The longest resolution note a failure issue keeps. */
 export const MAX_ISSUE_NOTE_LENGTH = 2000

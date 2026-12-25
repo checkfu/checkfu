@@ -25,12 +25,9 @@
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 22,
+			"totalRpcCalls": 19,
 			"rpcByEdge": {
-				"ApiWorker->SessionDO.getDetails": 1,
-				"ApiWorker->SessionDO.getMeta": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
-				"ApiWorker->SessionDO.getState": 1,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
 				"PiSession->SessionDO.beginModelUsage": 1,
@@ -74,12 +71,9 @@
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 30,
+			"totalRpcCalls": 27,
 			"rpcByEdge": {
-				"ApiWorker->SessionDO.getDetails": 1,
-				"ApiWorker->SessionDO.getMeta": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
-				"ApiWorker->SessionDO.getState": 1,
 				"ApiWorker->SessionDO.recordStep": 1,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
@@ -127,9 +121,8 @@
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 22,
+			"totalRpcCalls": 21,
 			"rpcByEdge": {
-				"ApiWorker->SessionDO.getDetails": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
@@ -176,9 +169,8 @@
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 22,
+			"totalRpcCalls": 21,
 			"rpcByEdge": {
-				"ApiWorker->SessionDO.getDetails": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,

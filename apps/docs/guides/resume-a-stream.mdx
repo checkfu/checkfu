@@ -106,4 +106,4 @@ for await (const event of await client.sessions.events.stream(sessionId, { after
 
 ## In the browser
 
-`EventSource` cannot send an `Authorization` header, and your API key must stay on your server. Relay the SSE stream from your backend and forward the browser's `Last-Event-ID` header as `after`. See [Add an agent to your app](/guides/add-an-agent-to-your-app#stream-events-to-the-browser).
+`EventSource` cannot send an `Authorization` header, and your API key must stay on your server. Relay the SSE stream from your backend and forward the browser's `Last-Event-ID` header as `after`. See [Add an agent to your app](/guides/add-an-agent-to-your-app#stream-events-to-the-browser). Or mint a [session token](/concepts/sessions#session-tokens) on your server and stream from the page with `fetch`.
