@@ -25,6 +25,7 @@ import { orderApprovalCases } from "./OpenApiApprovalJourney.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
 import { userMessage } from "./WorkerdStack.ts"
 import type { SessionEventItem } from "./WorkerdStack.ts"
+import { OTHER_TEST_MODEL, TEST_MODEL } from "./TestModel.ts"
 
 export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
@@ -44,7 +45,7 @@ export const automationScheduleEcho = "scheduled-report"
 export const automationWebhookEcho = "webhook-report"
 
 export const productModels = {
-	pi: "gpt-4o-mini",
+	pi: TEST_MODEL,
 } satisfies Record<AgentHarness, string>
 
 export const productJourneyRepo = "acme/parity-input"
@@ -989,7 +990,7 @@ export const verifyAutomationTriggers = async (
 		check(automation.upcoming_runs_at[0]).toBe(firing.toISOString())
 		const updated = await apiJson(`/v1/agents/${agent.id}`, {
 			method: "POST",
-			body: { model: "gpt-4o" },
+			body: { model: OTHER_TEST_MODEL },
 			signal,
 		})
 		check([200, 202], JSON.stringify(updated.body)).toContain(updated.status)
@@ -999,7 +1000,7 @@ export const verifyAutomationTriggers = async (
 			15_000,
 			signal,
 		)
-		check(latest).toMatchObject({ version: 2, model: { id: "gpt-4o" } })
+		check(latest).toMatchObject({ version: 2, model: { id: OTHER_TEST_MODEL } })
 
 		const verifyRun = async (
 			run: Run,

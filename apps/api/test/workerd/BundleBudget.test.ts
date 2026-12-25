@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { measureBundle } from "./BundleBudget.ts"
+import { chunksInImportCycles, measureBundle } from "./BundleBudget.ts"
 
 const dirs: Array<string> = []
 const bundle = (files: Record<string, string | Uint8Array>): string => {
@@ -47,6 +47,16 @@ describe("bundle measurement", () => {
 		expect(measured.totalBytes).toBe(Object.values(shipped).join("").length)
 		expect(measured.startupCpuMs).toBeGreaterThan(0)
 		expect(measured.harnessSources).toEqual([harness])
+	})
+
+	it("names the chunks that import each other", () => {
+		const dir = bundle({
+			"Entry.js": 'import{a}from"./a.js";export default a',
+			"a.js": 'import{b}from"./b.js";export const a=b',
+			"b.js": 'import{a}from"./a.js";export const b=1,c=()=>a',
+			"leaf.js": 'export const later=()=>import("./Entry.js")',
+		})
+		expect(chunksInImportCycles(dir)).toEqual(["Entry.js", "a.js", "b.js"])
 	})
 
 	it("measures a Worker that imports a compiled Wasm module", async () => {

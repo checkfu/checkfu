@@ -13,6 +13,7 @@ import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
 	replacementForRetired,
+	retirementOf,
 	suggestedCatalogModelIds,
 } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -69,9 +70,11 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 				? resolved.modelId
 				: id
 		}
-		const describe = (id: string, usable: boolean) => {
+		const describe = Effect.fnUntraced(function* (id: string, runs: boolean) {
 			const facts = catalogModelFacts(id, providers)
 			const slash = id.indexOf("/")
+			const retirement = yield* retirementOf(id)
+			const retired = retirement?.retired === true
 			return {
 				type: "model" as const,
 				id,
@@ -81,30 +84,30 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 						: {}
 					: { provider: facts.provider }),
 				display_name: facts?.display_name ?? null,
-				usable,
-				unusable_reason: usable ? null : ("provider_not_configured" as const),
+				usable: runs && !retired,
+				unusable_reason: retired
+					? ("model_retired" as const)
+					: runs
+						? null
+						: ("provider_not_configured" as const),
+				...(retirement === undefined
+					? {}
+					: { retires_on: retirement.retires_on, replaced_by: retirement.replaced_by }),
 				context_window: facts?.context_window ?? null,
 				max_output_tokens: facts?.max_output_tokens ?? null,
 				...(facts === null ? {} : { efforts: facts.efforts }),
 				pricing: facts?.pricing ?? { type: "unknown" as const, reason: "custom_provider" as const },
 			}
-		}
+		})
 		return handlers
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
 					const id = catalogId(params.model_id)
-					const replacement = yield* replacementForRetired(id)
-					if (replacement !== undefined) {
-						return {
-							...describe(id, false),
-							unusable_reason: "model_retired" as const,
-							replaced_by: replacement,
-						}
-					}
 					const found = yield* available
 					const runs = runnable(found).includes(id)
-					return runs || suggested.includes(id)
-						? describe(id, runs)
+					const model = yield* describe(id, runs)
+					return runs || suggested.includes(id) || model.unusable_reason === "model_retired"
+						? model
 						: yield* reject(404, `Model ${params.model_id} not found.`, {
 								resource_id: params.model_id,
 							})
@@ -142,7 +145,9 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					const listed =
 						query.include_unusable === true
 							? [...new Set([...usable, ...suggested])].sort()
-							: [...usable]
+							: yield* Effect.filter(usable, (id) =>
+									Effect.map(replacementForRetired(id), (replacement) => replacement === undefined),
+								)
 					const matches = listed
 						.filter(
 							(id) =>
@@ -151,7 +156,9 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 									`${providerOf(id) ?? ""}/${id}`.toLowerCase().includes(search)),
 						)
 						.slice(0, limit + 1)
-					const data = matches.slice(0, limit).map((id) => describe(id, usable.has(id)))
+					const data = yield* Effect.forEach(matches.slice(0, limit), (id) =>
+						describe(id, usable.has(id)),
+					)
 					const last = data.at(-1)
 					return listPage(
 						data,

@@ -206,7 +206,7 @@ it(
 						}
 					}
 
-					const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+					const foldInto = (path: string) => ({
 						name: "Fold support notes",
 						start: "fold",
 						nodes: {
@@ -214,7 +214,7 @@ it(
 								type: "consolidate",
 								agent_id: agent.body.id,
 								memory_store_id: store.body.id,
-								path: "/notes.md",
+								path,
 								model: "lab/small",
 								provider_credential_id: credential.body.id,
 								max_cost_micro_usd: 1000,
@@ -225,6 +225,11 @@ it(
 							clash: { type: "end", result: "conflict" },
 						},
 					})
+					const automation = yield* call<{ readonly id: string }>(
+						"POST",
+						"/v1/automations",
+						foldInto("/notes.md"),
+					)
 					expect(automation.status).toBe(201)
 
 					// The budget stops the first run after its first chunk of twenty sessions commits.
@@ -322,6 +327,16 @@ it(
 					expect(versions.body.data.map(({ author }) => author)).toEqual(
 						[seventh, fifth, fourth, second, first].map(({ id }) => `automation_run:${id}`),
 					)
+
+					const askedBefore = prompts.length
+					const reserved = yield* call<{ readonly id: string }>(
+						"POST",
+						"/v1/automations",
+						foldInto("/.checkfu/notes.md"),
+					)
+					expect((yield* runOnce(reserved.body.id)).status).toBe("failed")
+					expect(prompts).toHaveLength(askedBefore)
+					expect(tenant.getMemoryByPathV2(store.body.id, "/.checkfu/notes.md")).toBeNull()
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(

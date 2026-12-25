@@ -107,7 +107,7 @@ interface RunnerSendUserMessageInput {
 	readonly traceparent?: string
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
-	readonly admission?: "reject" | "queue"
+	readonly admission?: "reject" | "queue" | "workspace_default"
 	readonly output?: TurnOutputContract
 	readonly verify?: RunVerifyStep
 	readonly replay?: ReadonlyArray<TurnReplayCall>
@@ -288,6 +288,7 @@ export type SessionObjectShape = {
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
+	readonly getSettledSpend: () => Effect.Effect<number>
 	readonly slot: () => Effect.Effect<SessionSlot>
 	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	/** Writes how a segment of the running turn is over, in one transaction, and publishes its events. Repeating the call answers the same. */

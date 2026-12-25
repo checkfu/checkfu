@@ -260,6 +260,45 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
+	it("delivers what is queued after an item of a newer release, and keeps that item for it", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_rollback",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "anthropic/claude-sonnet-4-5",
+			})
+			sql.exec("DELETE FROM tenant_outbox")
+			for (const kind of ["from_the_next_release", "run_summary", "status_sync"]) {
+				sql.exec(
+					"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, '{}', 0, 0, 0, NULL)",
+					kind,
+				)
+			}
+			const delivered: Array<string> = []
+			const flush = (nowMs: number) =>
+				store.flushTenantOutbox(async (item) => {
+					if (item.kind === "newer_release") {
+						throw new Error("It waits for the release that wrote it.")
+					}
+					delivered.push(item.kind)
+				}, nowMs)
+			expect(await flush(1000)).toMatchObject({ flushed: 2, failed: 1, remaining: 1 })
+			expect(await flush(1001)).toMatchObject({ attempted: 0, remaining: 1 })
+			expect(delivered.toSorted()).toEqual(["run_summary", "status_sync"])
+			expect(sqlAll(sql, "SELECT kind, payload_json FROM tenant_outbox")).toMatchObject([
+				{ kind: "from_the_next_release", payload_json: "{}" },
+			])
+		} finally {
+			close()
+		}
+	})
+
 	it("meters a turn's running stretches, not the time it was parked for an answer, and delivers an older machine_usage row as machine time", async () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1000

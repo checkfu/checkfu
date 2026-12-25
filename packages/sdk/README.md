@@ -245,7 +245,7 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 | `openTimeoutMs` | 60,000 | How long to wait for the stream to open |
 | `idleTimeoutMs` | 60,000 | How long the stream may go without receiving any bytes; `0` disables it |
 | `maxReconnectAttempts` | 5 | Consecutive reconnects without progress before failing |
-| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt |
+| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt up to one minute |
 | `healthyIdleDurationMs` | 5,000 | How long an open connection must last to count as progress |
 
 The API sends a `: keepalive` comment every 15 seconds, and each one resets the idle timer, so a direct stream on an idle session stays open. An `APIConnectionTimeoutError` from the idle timer means no bytes arrived at all, usually because a proxy in between buffers the response.
