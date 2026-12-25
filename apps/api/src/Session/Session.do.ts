@@ -1864,6 +1864,11 @@ export const makeSessionObjectController = (
 	const runnerBeginModelUsage: SessionObjectShape["runnerBeginModelUsage"] = (input) =>
 		withInDoRunner((runner) =>
 			Effect.gen(function* () {
+				// Time not yet delivered would reach a blocking machine_ms or agent_ms budget only after this request.
+				if (store().countDeliverableTimeUsage(OUTBOX_STUCK_ATTEMPTS) > 0) {
+					const nowMs = yield* Clock.currentTimeMillis
+					yield* Effect.promise(() => flushAndSchedule(nowMs))
+				}
 				const snapshot = store().getSnapshot()
 				// A report naming another session than this object's own is refused.
 				if (
@@ -1877,16 +1882,11 @@ export const makeSessionObjectController = (
 				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
 					return { allowed: false as const, reason: "turn_ended" as const }
 				}
-				// Time not yet delivered would reach a blocking machine_ms or agent_ms budget only after this request.
-				if (store().countDeliverableTimeUsage(OUTBOX_STUCK_ATTEMPTS) > 0) {
-					const nowMs = yield* Clock.currentTimeMillis
-					yield* Effect.promise(() => flushAndSchedule(nowMs))
-				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
 				return yield* runner.beginModelUsage({
 					session_id: input.session_id,
 					workspace_id: workspaceId,
-					agent_id: snapshot.meta.agentId,
+					snapshot,
 					request_id: input.request_id,
 					turn: input.turn,
 					provider: input.provider,

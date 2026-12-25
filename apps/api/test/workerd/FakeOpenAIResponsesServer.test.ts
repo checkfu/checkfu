@@ -51,18 +51,19 @@ const cameBack = (id: string, resultType: string) => [
 	{ type: resultType, call_id: id, output: "same" },
 ]
 
-it("refuses the third same tool call in a row when its handler read nothing new", async () => {
-	const { ask } = await start(() => script)
-	const first = cameBack("call_fake_1", "later_call_output")
-	const second = cameBack("call_fake_2", "later_call_output")
+it("refuses a call of its own that comes back with nothing new for its handler to read", async () => {
+	let asked = 0
+	const { ask } = await start(() => {
+		asked += 1
+		return script
+	})
 	expect((await ask([user])).status).toBe(200)
-	expect((await ask([user, ...first])).status).toBe(200)
 
-	const refused = await ask([user, ...first, ...second])
+	const refused = await ask([user, ...cameBack("call_fake_1", "later_call_output")])
 
 	expect(refused.status).toBe(400)
-	expect(refused.text).toContain("the same tool call 3 times in a row")
 	expect(refused.text).toContain("came back as function_call and later_call_output")
+	expect(asked).toBe(1)
 })
 
 it("lets a handler repeat a tool call whose results it reads", async () => {

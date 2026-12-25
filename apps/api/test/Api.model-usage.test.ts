@@ -655,7 +655,6 @@ it("stops every session a blocking budget covers after one of them makes a reque
 					runner.beginModelUsage({
 						session_id: session.id,
 						workspace_id: DEFAULT_WORKSPACE_ID,
-						agent_id: session.agentId,
 						request_id: id,
 						turn: 1,
 						provider: "custom",
