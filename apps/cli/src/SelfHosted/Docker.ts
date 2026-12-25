@@ -1,5 +1,5 @@
 import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
-import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
+import { MACHINE_ENTRYPOINT_SCRIPT, MACHINE_NAME_FILE_SCRIPT } from "@checkfu/pi/machine-entrypoint"
 import { MachineFailed } from "./Machines.ts"
 import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
@@ -151,6 +151,13 @@ const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran
  */
 const TRACKED_COMMAND = 'echo $$ >"$0"; "$@"; code=$?; rm -f "$0"; exit $code'
 const STOP_COMMAND = '[ ! -s "$0" ] || { kill -9 "-$(cat "$0")"; rm -f "$0"; }'
+
+/**
+ * An image made from a used machine holds that machine's name, and maybe its memory folders. Docker
+ * writes /etc/hostname when it makes a container, so an older name came with the image.
+ */
+const DROP_IMAGE_NAME_SCRIPT = `${MACHINE_NAME_FILE_SCRIPT}
+if [ "$f" -ot /etc/hostname ]; then rm -f -- "$f"; fi`
 
 const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
@@ -321,24 +328,14 @@ export const dockerMachines = (options: {
 				missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran,
 			).pipe(Effect.ensuring(afterRemoval(session)))
 
-		const writeAs = (container: string): Effect.Effect<Ran, MachineFailed> =>
-			options.writeAs === undefined
-				? Effect.succeed({ exitCode: 0, stdout: empty, stderr: empty })
-				: docker([
-						"exec",
-						container,
-						"sh",
-						"-c",
-						WRITE_AS_SCRIPT,
-						"write-as",
-						String(options.writeAs),
-					]).pipe(
-						Effect.onExit((exit) =>
-							Exit.isFailure(exit) || exit.value.exitCode !== 0
-								? Effect.ignore(docker(["rm", "-f", container]))
-								: Effect.void,
-						),
-					)
+		const setUp = (container: string, ...script: ReadonlyArray<string>) =>
+			docker(["exec", container, "sh", "-c", ...script]).pipe(
+				Effect.onExit((exit) =>
+					Exit.isFailure(exit) || exit.value.exitCode !== 0
+						? Effect.ignore(docker(["rm", "-f", container]))
+						: Effect.void,
+				),
+			)
 
 		const start = (session: string) =>
 			Effect.gen(function* () {
@@ -438,7 +435,11 @@ export const dockerMachines = (options: {
 				]).pipe(
 					Effect.filterOrElse(
 						(ran) => ran.exitCode !== 0,
-						() => writeAs(container),
+						() => setUp(container, DROP_IMAGE_NAME_SCRIPT),
+					),
+					Effect.filterOrElse(
+						(ran) => ran.exitCode !== 0 || options.writeAs === undefined,
+						() => setUp(container, WRITE_AS_SCRIPT, "write-as", String(options.writeAs)),
 					),
 					Effect.onExit((exit) =>
 						Exit.isFailure(exit) || exit.value.exitCode !== 0 ? afterRemoval(session) : Effect.void,
