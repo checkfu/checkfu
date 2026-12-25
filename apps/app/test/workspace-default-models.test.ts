@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { BrowserHost } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
 import { WorkspaceDefaultModels } from "../src/pages/WorkspaceDefaultModels.ts"
-import { choose, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
+import { choose, click, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -213,4 +213,29 @@ it.each([
 	if (opened === "/vaults") {
 		expect(page.getByRole("link", { name: "Models page" }).getAttribute("href")).toBe("/models")
 	}
+})
+
+it("asks before an unsaved default model is left, and leaves once it is discarded", async () => {
+	const { form, view } = await open()
+	const main = await form("Default model")
+	const input = main.getByLabelText<HTMLInputElement>("Default model")
+	await type(input, "openai/gpt-7")
+	void view.navigate("/usage")
+	await click(await view.findByRole("button", { name: "Keep editing", hidden: true }))
+	expect(input.value).toBe("openai/gpt-7")
+	expect(view.location().url).toBe("/models")
+	void view.navigate("/usage")
+	await click(await view.findByRole("button", { name: "Discard and leave", hidden: true }))
+	await waitFor(() => expect(view.location().url).toBe("/usage"))
+})
+
+it("does not say Saved beside a default model that sessions cannot run on", async () => {
+	const { form } = await open({
+		facts: { "openai/gpt-7": { unusable_reason: "provider_not_configured" } },
+	})
+	const main = await form("Default model")
+	await type(main.getByLabelText<HTMLInputElement>("Default model"), "openai/gpt-7")
+	await submit(main.element)
+	await main.findByText(/provider has no credential/u)
+	expect(main.queryByText("Saved.")).toBeNull()
 })

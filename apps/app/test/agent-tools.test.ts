@@ -359,7 +359,10 @@ describe("the default MCP permission", () => {
 })
 
 type WorkspaceModels = Readonly<
-	Record<"default_model" | "default_fast_model", { readonly id: string } | null>
+	Record<
+		"default_model" | "default_fast_model",
+		{ readonly id: string; readonly provider_credential_id?: string } | null
+	>
 >
 
 describe("agent revision navigation", () => {
@@ -683,6 +686,20 @@ describe("agent revision navigation", () => {
 		const own = await openRoute(agentPath)
 		await own.findByLabelText("Runtime", undefined, routeRenderWait)
 		expect(own.container.textContent).not.toContain("New sessions run on")
+	})
+
+	it("says when the default model an agent follows has a revoked key", async () => {
+		const follows = { ...agent, model: { id: "workspace-default" } }
+		const models = {
+			default_model: { id: "gpt-5.4", provider_credential_id: `pcrd_${"b".repeat(32)}` },
+			default_fast_model: null,
+		}
+		const view = await openRoute(agentPath, follows, [], undefined, [], models)
+		await view.findByText(
+			"The credential saved for this model was revoked. Choose another one.",
+			undefined,
+			routeRenderWait,
+		)
 	})
 
 	it("says when an agent's model retires and what to use instead, and nothing for a model without a day", async () => {

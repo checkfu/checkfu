@@ -6,7 +6,7 @@ import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { Command, Component, UiSchema } from "effect/ui"
+import { Command, Component, Router, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import {
@@ -18,12 +18,13 @@ import {
 	WorkspaceModels,
 	workspaceModelChoices,
 } from "../effect-ui/AgentData.ts"
+import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { FocusFragmentTarget, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { blockDraftNavigation, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
-import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
-import { RetirementNote } from "./RetirementNote.ts"
+import { credentialProblem, RetirementNote } from "./RetirementNote.ts"
 
 const styles = stylex.create({
 	panel: { maxWidth: "42rem", display: "flex", flexDirection: "column", rowGap: space.xl },
@@ -49,32 +50,16 @@ const labels: Record<typeof WorkspaceModelAlias.Type, string> = {
 	"workspace-fast": "Fast model",
 }
 
-/** Why sessions cannot use the credential a saved default model needs, or null when nothing says so. */
-const credentialProblem = (
-	{ id, credential }: typeof WorkspaceModelChoice.Type,
-	keys: ReadonlyArray<CredentialChoice> | undefined,
-	model: { readonly reason: string | null | undefined; readonly unlisted: boolean },
-) => {
-	if (credential !== "") {
-		return keys === undefined || keys.some((key) => key.id === credential)
-			? null
-			: "The credential saved for this model was revoked. Choose another one."
-	}
-	if (model.reason === "provider_not_configured") {
-		return "This model’s provider has no credential, so no session can run on it. Add one under Model provider credentials."
-	}
-	// A provider described by the workspace may serve a model that no list names.
-	return model.unlisted && keys?.some(({ provider }) => id.startsWith(`${provider}/`)) === false
-		? "This model is not in the list of models this workspace can use. Check its ID, and that its provider has a credential."
-		: null
-}
-
 const Message = UiSchema.TaggedEnum({
 	ChangedId: { value: Schema.String },
 	ChangedCredential: { value: Schema.String },
 	Submitted: {},
 	Saved: { choice: WorkspaceModelChoice },
 	SaveFailed: { message: Schema.String },
+	ReviewedNavigation: { attempt: Router.Attempt },
+	KeptEditing: {},
+	Discarded: {},
+	RetryBlocked: {},
 })
 
 class SaveModel extends Command.Service<SaveModel>()("dashboard/SaveWorkspaceModel", {
@@ -123,6 +108,8 @@ const DefaultModelForm = Html.component({
 		saving: Schema.Boolean,
 		saved: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
+		navigation: Schema.NullOr(Router.Attempt),
+		leaving: Schema.Boolean,
 	}),
 	message: Message,
 	restore: false,
@@ -142,7 +129,19 @@ const DefaultModelForm = Html.component({
 	},
 })
 	.make({
-		init: ({ props }) => ({ ...props.current, saving: false, saved: false, error: null }),
+		init: ({ props }) => ({
+			...props.current,
+			saving: false,
+			saved: false,
+			error: null,
+			navigation: null,
+			leaving: false,
+		}),
+		subscriptions: ({ model, props: { alias, current } }) => [
+			!model.leaving &&
+				(model.id.trim() !== current.id || model.credential !== current.credential) &&
+				blockDraftNavigation(alias, (attempt) => Message.ReviewedNavigation({ attempt })),
+		],
 		update: {
 			// A saved key belongs to one provider, so another model starts without one.
 			ChangedId: ($, { value }) =>
@@ -159,8 +158,23 @@ const DefaultModelForm = Html.component({
 			},
 			Saved: ($, { choice }) => $.evolve({ ...choice, saving: false, saved: true }),
 			SaveFailed: ($, { message }) => $.evolve({ saving: false, error: message }),
+			ReviewedNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
+			KeptEditing: ($) => $.evolve({ navigation: null }),
+			Discarded: ($) => {
+				const { navigation, saving } = $.model
+				return navigation === null || saving
+					? $.model
+					: $.evolve({ navigation: null, leaving: true }).run(
+							RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
+								Command.map((outcome) =>
+									outcome === "navigated" ? Component.noop : Message.RetryBlocked(),
+								),
+							),
+						)
+			},
+			RetryBlocked: ($) => $.evolve({ leaving: false }),
 		},
-		view: (h, { id, credential, saving, saved, error }) => {
+		view: (h, { id, credential, saving, saved, error, navigation }) => {
 			const { alias, current } = h.props
 			const keys = valueOf(h.queries.keys) ?? []
 			const labelFor = credentialLabels(keys)
@@ -176,6 +190,15 @@ const DefaultModelForm = Html.component({
 				.attrs({ "aria-label": labels[alias], ...sx(styles.form) })
 				.on("submit", Message.Submitted())
 				.children(
+					navigation === null
+						? null
+						: draftDiscardDialog(h, {
+								resource: "model",
+								closing: false,
+								pending: saving,
+								keepEditing: Message.KeptEditing(),
+								confirm: Message.Discarded(),
+							}),
 					Field(
 						h,
 						{
@@ -228,7 +251,7 @@ const DefaultModelForm = Html.component({
 						Button(h, { type: "submit", size: "sm" })
 							.disabled(saving || unchanged)
 							.children(saving ? "Saving…" : "Save"),
-						saved && unchanged
+						saved && unchanged && problem === null
 							? h.span
 									.attrs({ role: "status", tabindex: "-1", ...sx(ui.hint) })
 									.onMount(focusOutcome)
@@ -244,6 +267,7 @@ const DefaultModelForm = Html.component({
 			AgentCredentials.layer,
 			ModelRetirement.layer,
 			SaveModel.layer,
+			RetryDiscardedNavigation.layer,
 		]),
 	)
 
