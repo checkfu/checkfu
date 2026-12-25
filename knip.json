@@ -5,7 +5,8 @@
 			"entry": ["alchemy.run.ts"]
 		},
 		"apps/api": {
-			"entry": ["test/workerd/*.stack.ts"]
+			"entry": ["test/workerd/*.stack.ts"],
+			"includeEntryExports": true
 		},
 		"apps/app": {
 			"ignoreDependencies": ["@checkfu/mcp"]
@@ -28,6 +29,9 @@
 	"ignoreBinaries": ["checkfu", "go", "openssl"],
 	"ignoreUnresolved": ["apps/cli/src/main.ts"],
 	"ignoreIssues": {
+		"apps/api/src/Connection/ConnectSignIn.ts": ["exports", "types"],
+		"apps/api/src/Pi/PiCodemodeSandboxWorker.ts": ["exports"],
+		"apps/api/test/workerd/*.stack.ts": ["exports"],
 		"packages/sdk/src/Checkfu.ts": ["duplicates"],
 		"apps/cli/src/Errors.ts": ["duplicates"]
 	}

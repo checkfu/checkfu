@@ -50,6 +50,7 @@ const signInErrors = {
 	empty: "Enter your deployment API key.",
 	rejected: "That key was not accepted. Use the API key for this deployment.",
 	oversized: "That entry is too long. Paste only the API key.",
+	limited: "Too many sign-in attempts from your network. Wait 10 seconds, then try again.",
 	failed: "Could not reach the API. Try again.",
 }
 

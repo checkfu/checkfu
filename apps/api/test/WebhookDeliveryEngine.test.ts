@@ -526,6 +526,49 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 		expect(() => engine.listDeliveries({})).toThrow(column)
 	})
 
+	it.effect("sends an event once when copies arrive while it is being sent and after it", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const { engine } = engineOver(WebhookId.make("whe_copies"))
+			const mac = yield* Mac.Mac
+			const masterKey = yield* makeWebhookMasterKey("copies-master")
+			const endpoint = activeEndpoint()
+			const enqueue = () =>
+				engine.enqueue(
+					{
+						delivery_id: WebhookDeliveryId.make("wdel_copies"),
+						event_id: WebhookEventId.make("evt_copies"),
+						event_type: "session.status_idled",
+						dedupe_key: "evt_copies",
+						payload_json: "{}",
+					},
+					T0,
+				)
+			let sent = 0
+			const drain = engine.drainDue({
+				readEndpoint: Effect.succeed(endpoint),
+				recordOutcome: () => Effect.succeed(endpoint),
+				mac,
+				masterKey: Effect.succeed(masterKey),
+				sender: {
+					send: () =>
+						Effect.sync(() => {
+							sent += 1
+							enqueue()
+							return { kind: "response", status: 200 }
+						}),
+				},
+			})
+			enqueue()
+			yield* drain
+			yield* drain
+			enqueue()
+			yield* drain
+			expect(sent).toBe(1)
+			expect(engine.listDeliveries({}, T0).data).toHaveLength(1)
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it.effect(
 		"deduplicates enqueues, delivers signed payloads with zero health writes when healthy, supports dual-secret rotation, and schedules idle 14d retention cleanup",
 		() =>

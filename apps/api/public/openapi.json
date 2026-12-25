@@ -112413,6 +112413,12 @@
 										"maxLength": 255,
 										"description": "Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session."
 									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+									},
 									"wait": {
 										"type": "boolean",
 										"description": "When true (the default), holds the request until the run settles, asks for an answer, or timeout_ms passes."

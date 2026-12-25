@@ -1,5 +1,7 @@
 import { rowNumber, rowString, rowNullableString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
+import type { makeMembership } from "./TenantMembers.ts"
+import type { TenantNamedApiKeyRecord } from "./TenantStore.ts"
 
 type GrantCommand =
 	| {
@@ -20,7 +22,12 @@ type GrantCommand =
 	| { readonly type: "resolve" | "revoke"; readonly hash: string }
 
 /** Sessions belong to the signing-in credential. Only the digest of each bearer is retained. */
-export const makeDashboardStore = (sql: DoSql, now: () => number) => {
+export const makeDashboardStore = (
+	sql: DoSql,
+	now: () => number,
+	getNamedApiKey: (id: string) => TenantNamedApiKeyRecord | null,
+	activeMember: ReturnType<typeof makeMembership>["activeMember"],
+) => {
 	const openDashboard = (
 		tokenHash: string,
 		principal: string,
@@ -57,14 +64,22 @@ export const makeDashboardStore = (sql: DoSql, now: () => number) => {
 			hash,
 			now(),
 		)
-		return row === undefined
-			? null
-			: {
-					id: rowString(row, "id"),
-					principal: rowString(row, "principal"),
-					member: rowNullableString(row, "member_id"),
-					workspace: rowNullableString(row, "workspace_id"),
-				}
+		if (row === undefined) {
+			return null
+		}
+		const principal = rowString(row, "principal")
+		const member = rowNullableString(row, "member_id")
+		const workspace = rowNullableString(row, "workspace_id")
+		return {
+			id: rowString(row, "id"),
+			principal,
+			member,
+			workspace,
+			// A member's sign-in answers with the key and the member it stands on now, so one read checks all three.
+			...(member === null || workspace === null
+				? {}
+				: { access: { key: getNamedApiKey(principal), member: activeMember(workspace, member) } }),
+		}
 	}
 	const listDashboards = (principal: string) =>
 		sqlAll(

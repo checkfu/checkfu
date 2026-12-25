@@ -2520,10 +2520,11 @@ export const walkGraph = <R>(
 		const appendOutput = (
 			step: AutomationRunStep,
 			{ output, stored_output, state_writes: _writes, ...trace }: WorkflowActionResult,
+			afterWait?: string | null,
 		) =>
 			stored_output === undefined
-				? append({ ...step, ...trace, output })
-				: append({ ...step, ...trace, stored_output }, output)
+				? append({ ...step, ...trace, output }, undefined, afterWait)
+				: append({ ...step, ...trace, stored_output }, output, afterWait)
 		const failPreview = (
 			id: string,
 			type: AutomationRunStep["type"],
@@ -3090,22 +3091,27 @@ export const walkGraph = <R>(
 									: { item_exits: output.success.item_exits }),
 							},
 							output.success,
+							node.then.out,
 						)
 						at = node.then.out
 						continue
 					}
 					failure = output.failure
 				}
-				yield* append({
-					node: id,
-					type: "each",
-					exit: "error",
-					...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
-					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
-					...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
-					...(failure.item_exits === undefined ? {} : { item_exits: failure.item_exits }),
-					error: { type: failure.error_type, message: failure.message },
-				})
+				yield* append(
+					{
+						node: id,
+						type: "each",
+						exit: "error",
+						...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
+						...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
+						...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
+						...(failure.item_exits === undefined ? {} : { item_exits: failure.item_exits }),
+						error: { type: failure.error_type, message: failure.message },
+					},
+					undefined,
+					node.then.error,
+				)
 				if (node.then.error === null) {
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
@@ -3146,6 +3152,7 @@ export const walkGraph = <R>(
 					yield* appendOutput(
 						{ node: id, type: "parallel", exit: "out", branch_exits: result.success.branch_exits },
 						result.success,
+						node.then.out,
 					)
 					at = node.then.out
 				} else {
@@ -3160,7 +3167,9 @@ export const walkGraph = <R>(
 						...(reused_branches === undefined ? {} : { reused_branches }),
 						error: { type: failure.error_type, message: failure.message },
 					}
-					yield* completed === undefined ? append(step) : appendOutput(step, completed)
+					yield* completed === undefined
+						? append(step, undefined, node.then.error)
+						: appendOutput(step, completed, node.then.error)
 					if (node.then.error === null) {
 						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 					}
@@ -3188,16 +3197,24 @@ export const walkGraph = <R>(
 					if (isWorkflowParked(result.success)) {
 						return { kind: "waiting", steps } satisfies GraphOutcome
 					}
-					yield* append({ node: id, type: "run", exit: "out", output: result.success })
+					yield* append(
+						{ node: id, type: "run", exit: "out", output: result.success },
+						undefined,
+						node.then.out,
+					)
 					at = node.then.out
 				} else {
 					const failure = result.failure
-					yield* append({
-						node: id,
-						type: "run",
-						exit: "error",
-						error: { type: failure.error_type, message: failure.message },
-					})
+					yield* append(
+						{
+							node: id,
+							type: "run",
+							exit: "error",
+							error: { type: failure.error_type, message: failure.message },
+						},
+						undefined,
+						node.then.error,
+					)
 					if (node.then.error === null) {
 						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 					}

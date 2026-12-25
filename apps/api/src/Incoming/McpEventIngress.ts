@@ -24,14 +24,14 @@ import { McpEventRunner } from "./McpEventRunner.ts"
 import { McpEventSigning } from "./McpEventSigning.ts"
 import { verifyBoundMcpEventCallback } from "./VerifyMcpEventCallback.ts"
 
-export interface PortableMcpEventArgumentHint {
+interface PortableMcpEventArgumentHint {
 	readonly type: "string" | "boolean" | "integer" | "number"
 	readonly description?: string
 	readonly required?: boolean
 	readonly enum?: ReadonlyArray<string | number | boolean>
 }
 
-export interface PortableMcpEventEditorHint {
+interface PortableMcpEventEditorHint {
 	readonly name: string
 	readonly summary?: string
 	readonly arguments?: Readonly<Record<string, PortableMcpEventArgumentHint>>

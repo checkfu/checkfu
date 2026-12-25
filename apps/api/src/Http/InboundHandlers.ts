@@ -8,7 +8,9 @@ import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { LIST_PAGE_MAX } from "@checkfu/domain/Listing"
 import * as ByteSize from "effect/ByteSize"
+import * as Cache from "effect/Cache"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -528,11 +530,21 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 			const runner = yield* SessionRunner
 			const tenants = yield* TenantClient
 			const withFileLinks = yield* makeWithFileLinks
+			/** The names of a workspace's agents, each read once by the request that asks. */
+			const agentNames = (workspace: WorkspaceId) =>
+				Cache.make({
+					capacity: LIST_PAGE_MAX,
+					lookup: (agentId: InboundChannel["agent_id"]) =>
+						Effect.map(tenants.forTenant(workspace).getAgentV2(agentId), (agent) =>
+							agent === null || agent.workspace_id !== workspace ? null : agent.name,
+						),
+				})
 			/** The channel as answered, with an app manifest in its setup when its vendor takes one. */
 			const present = Effect.fnUntraced(function* (
 				channel: InboundChannel,
 				origin: string | undefined,
 				workspace: WorkspaceId,
+				names?: Effect.Success<ReturnType<typeof agentNames>>,
 			) {
 				const presented = presentChannel(channel, origin)
 				const receiverUrl = presented.receiver_url
@@ -544,11 +556,8 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 				) {
 					return presented
 				}
-				const agent = yield* tenants.forTenant(workspace).getAgentV2(channel.agent_id)
-				const manifest =
-					agent === null || agent.workspace_id !== workspace
-						? null
-						: appManifest(channel.type, receiverUrl, agent.name)
+				const name = yield* Cache.get(names ?? (yield* agentNames(workspace)), channel.agent_id)
+				const manifest = name === null ? null : appManifest(channel.type, receiverUrl, name)
 				return manifest === null
 					? presented
 					: {
@@ -666,9 +675,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channels = yield* channelService
 						const page = yield* channels.list(workspace, query.page, query.limit ?? 50)
 						const origin = yield* publicOrigin
+						const names = yield* agentNames(workspace)
 						return {
-							data: yield* Effect.forEach(page.data, (channel) =>
-								present(channel, origin, workspace),
+							data: yield* Effect.forEach(
+								page.data,
+								(channel) => present(channel, origin, workspace, names),
+								{ concurrency: 10 },
 							),
 							next_page: page.next,
 						}
