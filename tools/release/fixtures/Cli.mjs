@@ -1569,6 +1569,7 @@ assert.deepEqual(
 	(await run(["coding-tasks", "task-artifacts", ...codingId, "--kind", "patch"])).data,
 	[],
 )
+await run(["automations", "archive", ...workflowId])
 await run(["agents", "archive", ...agentId])
 await run(["environments", "archive", ...environmentId])
 await run(["environments", "delete", ...environmentId])
