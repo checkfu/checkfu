@@ -9393,30 +9393,30 @@ export class EffectInboundChannelsResource {
 	/** Bind an agent to an incoming channel */
 	create(
 		params: RequestBody<"inbound_channels", "create">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "create">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"inbound_channels", "create">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"inbound_channels", "create">, CheckfuSdkError>
 	create(
 		params: RequestBody<"inbound_channels", "create">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"inbound_channels", "create">
 		| WithResponse<EndpointSuccess<"inbound_channels", "create">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundChannels.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.inboundChannels.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.inbound_channels.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("inbound_channels", "create", params),
 							responseMode: "decoded-and-response",
 						}),

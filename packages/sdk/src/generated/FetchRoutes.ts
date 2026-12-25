@@ -282,7 +282,7 @@ export const inboundBindingsSetup =
 export const inboundBindingsUpdate =
 	"inboundBindings.update POST /v1/inbound_bindings/{binding_id} 24" as SdkFetchRoute<"inboundBindings.update">
 export const inboundChannelsCreate =
-	"inboundChannels.create POST /v1/inbound_channels 24" as SdkFetchRoute<"inboundChannels.create">
+	"inboundChannels.create POST /v1/inbound_channels 26" as SdkFetchRoute<"inboundChannels.create">
 export const inboundChannelsList =
 	"inboundChannels.list GET /v1/inbound_channels 0 page limit" as SdkFetchRoute<"inboundChannels.list">
 export const inboundChannelsListConversations =

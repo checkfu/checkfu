@@ -135,6 +135,7 @@ export const inWorld = async (
 			path: string,
 			payload?: unknown,
 			workspace?: string,
+			key?: string,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
@@ -203,7 +204,7 @@ export const inWorld = async (
 					replies,
 					checks,
 					attachments,
-					call: (method, path, payload, workspace) =>
+					call: (method, path, payload, workspace, key) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
 								method,
@@ -212,6 +213,7 @@ export const inWorld = async (
 								headers: {
 									...AUTH_HEADERS,
 									...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace }),
+									...(key === undefined ? {} : { "idempotency-key": key }),
 								},
 							})
 							const answer: unknown = yield* Effect.promise(() => response.json())
