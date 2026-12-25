@@ -938,6 +938,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 								"UPDATE session_meta SET state_json = json_set(state_json, '$.status', 'idle', '$.activeRunId', NULL, '$.lastStopReason', 'budget_reached')",
 							)
 							sql.exec("DELETE FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
+							sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
 							sql.exec("UPDATE schema_meta SET schema_version = 25")
 							armedAt = null
 						} else {
