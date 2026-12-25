@@ -117,12 +117,17 @@ it("lists the platform events that start an Automation as the API takes them", (
 	)
 })
 
-it("gives every reason a channel event can carry a row on the Channels page, and no other", () => {
-	const listed = rowsUnder(
-		"apps/docs/concepts/channels.mdx",
-		"## Update, test, and inspect events",
-	).flatMap((row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu))
-	expect(listed.sort(alphabetical)).toEqual(
-		[...ChannelEvent.fields.reason.schema.literals].sort(alphabetical),
+it("gives every reason a channel event can carry a row on the Channels page", () => {
+	// ChannelEvent is in a kernel file, whose pull requests cannot change this page. So this runs one
+	// way, and every change has an order that passes: a new reason gets its row first, and a removed
+	// one loses its row afterwards.
+	const listed = new Set(
+		rowsUnder("apps/docs/concepts/channels.mdx", "## Update, test, and inspect events").flatMap(
+			(row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu),
+		),
 	)
+	expect(listed.size).toBeGreaterThan(0)
+	expect(
+		ChannelEvent.fields.reason.schema.literals.filter((reason) => !listed.has(reason)),
+	).toEqual([])
 })
