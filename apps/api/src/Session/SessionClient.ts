@@ -171,6 +171,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("runnerSteerQueuedMessage", (s) => s.runnerSteerQueuedMessage(input)),
 			runnerSendSystemMessage: (input) =>
 				call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
+			runnerChangeContext: (input) =>
+				call("runnerChangeContext", (s) => s.runnerChangeContext(input)),
 			runnerSendUserInterrupt: (input) =>
 				call("runnerSendUserInterrupt", (s) => s.runnerSendUserInterrupt(input)),
 			runnerAnswerToolConfirmation: (input) =>
@@ -381,6 +383,12 @@ export const makeSessionClientFromStores = (
 					),
 				),
 			runnerSendSystemMessage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerChangeContext: () =>
 				Effect.die(
 					new Error(
 						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",

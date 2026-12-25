@@ -13,6 +13,8 @@ import type {
 	ToolResultContent,
 } from "@checkfu/domain/Session"
 import type {
+	ContextChange,
+	ContextChangeResult,
 	HistoryReadInput,
 	HistorySearchInput,
 	HistorySearchPage,
@@ -183,6 +185,25 @@ type RunnerSendSystemMessageResult =
 	| { readonly status: "terminated" }
 	| { readonly status: "awaiting_action" }
 	| { readonly status: "context_full" }
+
+/** Wire-safe input payload for `SessionDO.runnerChangeContext`. */
+interface RunnerChangeContextInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly change: ContextChange
+	readonly idempotency?: { readonly key_hash: string; readonly fingerprint: string }
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerChangeContext`. */
+interface RunnerChangeContextResult {
+	readonly status:
+		| ContextChangeResult
+		| "not_found"
+		| "terminated"
+		| "running"
+		| "unavailable"
+		| "conflict"
+}
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
 interface RunnerSendUserInterruptInput {
@@ -607,6 +628,9 @@ export type SessionObjectShape = {
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>
+	readonly runnerChangeContext: (
+		input: RunnerChangeContextInput,
+	) => Effect.Effect<RunnerChangeContextResult>
 	readonly runnerSendUserInterrupt: (
 		input: RunnerSendUserInterruptInput,
 	) => Effect.Effect<RunnerSendUserInterruptResult>

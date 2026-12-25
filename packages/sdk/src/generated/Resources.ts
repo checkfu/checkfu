@@ -13833,39 +13833,39 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params: RequestBody<"sessions", "compact"> | undefined,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "compact">>, CheckfuSdkError>
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params?: RequestBody<"sessions", "compact">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "compact">, CheckfuSdkError>
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params?: RequestBody<"sessions", "compact">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"sessions", "compact"> | WithResponse<EndpointSuccess<"sessions", "compact">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "compact", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.compact", options), () =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.compact",
-							"pre-commit-only",
-							options,
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
 							() =>
 								this.#runtime.raw.sessions.compact({
 									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
 									payload: requestPayload("sessions", "compact", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),

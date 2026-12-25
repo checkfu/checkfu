@@ -9,6 +9,7 @@ import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as HttpEffect from "effect/http/HttpEffect"
@@ -246,6 +247,7 @@ const makeFakeExecutor = (
 		readonly onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
 		readonly onRecoverCall?: () => void
 		readonly onToolEvents?: () => ReadonlyArray<ToolEvent>
+		readonly changeContext?: TurnExecutorService["changeContext"]
 	},
 ): TurnExecutorService => ({
 	recoverTurn: (_c, _op, _r, segment) =>
@@ -261,7 +263,7 @@ const makeFakeExecutor = (
 	answerCall: () => Effect.succeed("delivered" as const),
 	eraseConversation: () => Effect.void,
 	forkConversation: () => Effect.succeed(false),
-	changeContext: () => Effect.succeed("no_context" as const),
+	changeContext: hooks?.changeContext ?? (() => Effect.succeed("no_context" as const)),
 	toolEvents: () => Effect.sync(() => hooks?.onToolEvents?.() ?? []),
 })
 
@@ -290,6 +292,7 @@ const runDoFixture = async <E>(
 			wsCounts?: WorkspaceCounts
 			onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
 			onRecoverCall?: () => void
+			changeContext?: TurnExecutorService["changeContext"]
 			db?: ReturnType<typeof makeTestDoSql>
 			metrics?: MetricsService
 			webhooks?: boolean
@@ -380,6 +383,7 @@ const runDoFixture = async <E>(
 						wsCounts?: WorkspaceCounts
 						onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
 						onRecoverCall?: () => void
+						changeContext?: TurnExecutorService["changeContext"]
 						db?: ReturnType<typeof makeTestDoSql>
 						metrics?: MetricsService
 						webhooks?: boolean
@@ -408,6 +412,9 @@ const runDoFixture = async <E>(
 											...(opts.onRecoverCall === undefined
 												? {}
 												: { onRecoverCall: opts.onRecoverCall }),
+											...(opts.changeContext === undefined
+												? {}
+												: { changeContext: opts.changeContext }),
 										}),
 									}),
 						})
@@ -463,6 +470,62 @@ const runDoFixture = async <E>(
 		repoMem.close()
 	}
 }
+
+it("finishes a keyed context change once in the session, and keeps its result over a restart", async () => {
+	const sid = SessionId.make("sesn_keyed_change")
+	const ws = DEFAULT_WORKSPACE_ID
+	let changes = 0
+	await runDoFixture(
+		() => 1_750_000_000_000,
+		() => true,
+		({ seed, makeCtrl, open, lastDb }) =>
+			Effect.gen(function* () {
+				seed(ws, "agnt_keyed", "env_keyed")
+				const entered = yield* Deferred.make<void>()
+				const finish = yield* Deferred.make<void>()
+				const changeContext = () =>
+					Effect.gen(function* () {
+						changes += 1
+						yield* Deferred.succeed(entered, undefined)
+						yield* Deferred.await(finish)
+						return "changed" as const
+					})
+				const onTurn = () => Effect.succeed("Not used.")
+				const c = makeCtrl({ onTurn, changeContext })
+				yield* open(c, sid, ws, "agnt_keyed", "env_keyed")
+				const input = {
+					session_id: sid,
+					workspace_id: ws,
+					change: { _tag: "Compact" as const },
+					idempotency: { key_hash: "key", fingerprint: "body" },
+				}
+				const first = yield* Effect.forkChild(c.runnerChangeContext(input))
+				yield* Deferred.await(entered)
+				const repeat = yield* Effect.forkChild(c.runnerChangeContext(input))
+				yield* Deferred.succeed(finish, undefined)
+				expect([yield* Fiber.join(first), yield* Fiber.join(repeat)]).toEqual([
+					{ status: "changed" },
+					{ status: "changed" },
+				])
+
+				const restarted = makeCtrl({ onTurn, changeContext, db: lastDb() })
+				expect(yield* restarted.runnerChangeContext(input)).toEqual({ status: "changed" })
+				expect(
+					yield* restarted.runnerChangeContext({
+						...input,
+						idempotency: { key_hash: "key", fingerprint: "another body" },
+					}),
+				).toEqual({ status: "conflict" })
+				expect(
+					yield* restarted.runnerChangeContext({
+						...input,
+						workspace_id: WorkspaceId.make("ws_other"),
+					}),
+				).toEqual({ status: "not_found" })
+				expect(changes).toBe(1)
+			}),
+	)
+})
 
 describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 	it("folds plain-turn TenantDO reads into readTurnContext + settleWorkspaceBudgets and eliminates directory/queue RPCs", async () => {

@@ -4931,11 +4931,11 @@ export class SessionsResource {
 		)
 	}
 
-	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.compact"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -4943,7 +4943,8 @@ export class SessionsResource {
 				id: "sessions.compact",
 				method: "POST",
 				path: "/v1/sessions/{session_id}/compact",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ path: { session_id: sessionId }, body: params },
 			options,

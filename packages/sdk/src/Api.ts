@@ -10483,6 +10483,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("compact", "/v1/sessions/:session_id/compact", {
 			params: sessionParams,
+			headers: IdempotencyHeaders,
 			payload: CompactSessionBody,
 			success: SessionContextChanged,
 			error: BodyErrors,
@@ -10491,7 +10492,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+				"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
