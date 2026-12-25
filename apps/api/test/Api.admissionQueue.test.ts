@@ -1127,3 +1127,46 @@ it.each(["first", "last", "alone"] as const)(
 		)
 	},
 )
+
+it(
+	"has nothing left to deliver for a dropped case whose eval set was deleted while it waited",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, _model, advance) =>
+			Effect.gen(function* () {
+				const [other = ""] = yield* setUp(call, 1, 1)
+				yield* ask(call, other, "other")
+				yield* waitFor(call, other, "running", 1)
+				yield* wake(hosted, other)
+				const agent = idOf(
+					(yield* call("POST", "/v1/agents", { name: "Answer", model: "gpt-4o-mini" })).body,
+				)
+				const set = idOf(
+					(yield* call("POST", "/v1/eval_sets", {
+						name: "Deleted",
+						cases: [{ id: "a", input: "a", expected: "ok" }],
+						graders: [{ type: "exact_match" }],
+					})).body,
+				)
+				const run = evalRunOf(
+					(yield* call("POST", "/v1/eval_runs", { eval_set_id: set, agent_id: agent })).body,
+				)
+				const session = run.results[0]?.session_id ?? ""
+				expect(yield* waitingIds(call, session)).toHaveLength(1)
+				expect((yield* call("DELETE", `/v1/eval_sets/${set}`)).status).toBe(200)
+				advance(61)
+				yield* wake(hosted, session)
+				expect(yield* timeouts(call, session)).toHaveLength(1)
+				yield* wake(hosted, session)
+				expect(
+					hosted.sessionClient
+						.dbFor(session)
+						.prepare(
+							"SELECT attempts, last_error FROM tenant_outbox WHERE kind = 'eval_settlement'",
+						)
+						.all(),
+				).toEqual([])
+			}),
+		)
+	},
+)

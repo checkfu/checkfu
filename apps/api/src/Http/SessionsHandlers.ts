@@ -3665,7 +3665,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
 				const row = yield* tenant.getEvalRun(workspaceId, local.evalRunId)
-				if (row === null || row.results_json !== null) {
+				// Also completed, with nothing left of its cases, once its set is deleted.
+				if (row === null || row.completed_at !== null) {
 					return
 				}
 				const now = yield* Clock.currentTimeMillis
