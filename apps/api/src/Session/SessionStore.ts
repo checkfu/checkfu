@@ -2425,8 +2425,8 @@ FROM session_meta WHERE id=1`,
 			params.push(options.turn)
 		}
 		if (options?.types !== undefined && options.types.length > 0) {
-			conditions.push(`type IN (${options.types.map(() => "?").join(", ")})`)
-			params.push(...options.types)
+			conditions.push("type IN (SELECT value FROM json_each(?))")
+			params.push(JSON.stringify(options.types))
 		}
 		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
 		const dir = order === "desc" ? "DESC" : "ASC"
