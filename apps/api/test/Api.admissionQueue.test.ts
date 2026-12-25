@@ -8,6 +8,7 @@ import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { RECOVERY_JOB_KIND } from "../src/Session/Session.do.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import {
 	AUTH_HEADERS,
@@ -911,6 +912,11 @@ it(
 				model.releaseAll()
 				yield* waitFor(call, second, "idle", 1)
 				yield* wake(hosted, second)
+				yield* (yield* SessionRunner).recoverSessionFromAlarm(
+					SessionId.make(first),
+					DEFAULT_WORKSPACE_ID,
+				)
+				expect(yield* waitingIds(call, first)).toEqual(plain)
 				yield* ask(call, first, "next", "alice")
 				yield* waitFor(call, first, "idle", 2)
 				expect(model.asked).toEqual(["refused", "two", expect.stringContaining("plain")])
@@ -945,6 +951,53 @@ it(
 				yield* wake(hosted, second)
 				expect(yield* timeouts(call, second)).toEqual(b)
 				expect(yield* waitingIds(call, second)).toEqual([])
+			}),
+		)
+	},
+)
+
+it(
+	"starts a message with no record that it queued once a slot frees, also after a refusal",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				model.release("refused")
+				yield* ask(call, first, "refused", "alice")
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				yield* ask(call, second, "two", "alice")
+				yield* waitFor(call, second, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, second)
+				yield* ask(call, first, "queued", "alice", { admission: "queue" })
+				const queued = yield* waitingIds(call, first)
+				// As v0.0.9 left it, or an object that stopped right after it took the message.
+				hosted.sessionClient
+					.dbFor(first)
+					.exec("DELETE FROM events WHERE type = 'session.status_queued'")
+				advance(61)
+				yield* wake(hosted, first)
+				expect(yield* timeouts(call, first)).toEqual([])
+				expect(yield* waitingIds(call, first)).toEqual(queued)
+
+				model.releaseAll()
+				yield* waitFor(call, second, "idle", 1)
+				yield* wake(hosted, second)
+				// Here the test makes the call of the recovery alarm, which this world leaves out.
+				expect(
+					hosted.sessionClient
+						.dbFor(first)
+						.prepare("SELECT COUNT(*) AS armed FROM alarm_jobs WHERE kind = ?")
+						.get(RECOVERY_JOB_KIND),
+				).toEqual({ armed: 1 })
+				yield* (yield* SessionRunner).recoverSessionFromAlarm(
+					SessionId.make(first),
+					DEFAULT_WORKSPACE_ID,
+				)
+				yield* waitFor(call, first, "idle", 2)
+				expect(model.asked).toEqual(["refused", "two", "queued"])
 			}),
 		)
 	},

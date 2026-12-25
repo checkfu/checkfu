@@ -307,6 +307,13 @@ const readMessageReceipt = (response: unknown) => {
 	throw new Error("Missing or invalid user.message receipt for local tools.")
 }
 
+/** The messages an admission_timeout error names, listed at the end of its text. */
+const droppedMessages = (message = ""): ReadonlyArray<string> =>
+	message
+		.slice(message.lastIndexOf(": ") + 2)
+		.slice(0, -1)
+		.split(", ")
+
 const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const type = textOf(event.type)
 	if (type === undefined) {
@@ -546,7 +553,7 @@ export const runWithLocalTools = async (
 					event.error?.type === ERROR_CODES.admissionTimeout &&
 					activeTurn !== answeringTurn &&
 					receipt.id !== undefined &&
-					event.error.message?.includes(receipt.id) === true
+					droppedMessages(event.error.message).includes(receipt.id)
 				) {
 					throw new Error("The message waited too long for a running slot and was dropped.")
 				}

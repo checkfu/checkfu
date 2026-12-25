@@ -476,7 +476,8 @@ class _LocalTurn:
             if (
                 kind == "session.error"
                 and event["error"]["type"] == "admission_timeout"
-                and self._message in event["error"]["message"]
+                and self._message
+                in event["error"]["message"].rpartition("dropped: ")[2].removesuffix(".").split(", ")
             ):
                 raise RuntimeError("The message waited too long for a running slot and was dropped")
             # An earlier turn that ended before the message was sent does not hold it back.

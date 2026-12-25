@@ -884,8 +884,9 @@ export const makeSessionObjectController = (
 		if (nowMs >= (currentStore.admissionExpiresAt() ?? payload.expires_at)) {
 			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId, nowMs)))
 			if (currentStore.admissionExpiresAt() === null) {
-				// A message that never joined the queue waits on without a place in it.
+				// A message with no record that it queued waits on without a place in line.
 				if (currentStore.getState().status === "idle" && currentStore.countPendingInputs() > 0) {
+					currentStore.releaseHeldInputs()
 					await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
 				}
 				return

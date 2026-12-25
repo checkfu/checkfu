@@ -2082,6 +2082,19 @@ export const makeSessionStore = (
 			)
 		})
 
+	/**
+	 * Lets the waiting messages start when one of them was sent after the last turn ended, as a new message does.
+	 * One sent while that turn ran stays held by how the turn ended.
+	 */
+	const releaseHeldInputs = (): void => {
+		const state = getState()
+		sql.exec(
+			"UPDATE session_meta SET state_json = ? WHERE id = 1 AND EXISTS (SELECT 1 FROM pending_inputs p JOIN events e ON e.event_id = p.input_id WHERE e.seq > (SELECT MAX(seq) FROM events WHERE turn = ? AND type = 'session.status_idle'))",
+			JSON.stringify({ ...state, lastStopReason: null }),
+			state.turn,
+		)
+	}
+
 	const markInputInTx = (
 		eventId: string,
 		turn: number,
@@ -5034,6 +5047,7 @@ FROM session_meta WHERE id=1`,
 		importHistory,
 		admissionExpiresAt,
 		dropLateInputs,
+		releaseHeldInputs,
 		drainPendingInputs,
 		heartbeatRun,
 		touchActiveRunHeartbeat,

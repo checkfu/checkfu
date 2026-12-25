@@ -365,13 +365,13 @@
 		"error": "waited too long for a running slot"
 	},
 	{
-		"name": "waits on when the queue dropped another message",
+		"name": "waits on when the queue dropped other messages",
 		"events": [
 			{
 				"type": "session.error",
 				"error": {
 					"type": "admission_timeout",
-					"message": "1 message(s) waited 60 minutes for a running slot and were dropped: msg_1."
+					"message": "2 message(s) waited 60 minutes for a running slot and were dropped: msg_1, msg_20."
 				}
 			},
 			{ "type": "user.message_cancelled", "cancelled_event_id": "msg_2" }
