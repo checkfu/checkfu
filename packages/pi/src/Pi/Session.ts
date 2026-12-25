@@ -62,7 +62,9 @@ import { MCP_TURN_KEY, PiAdmittedExecution } from "./Admission.ts"
 import { SCRIPT_DEADLINE, deadlineBeforeTurnEnds } from "../Workspace/CodeModeLimits.ts"
 import { loadToolSurface, scriptOutputEnv, withScriptBounds } from "./Codemode.ts"
 import type { ScriptOutputLocation } from "./Codemode.ts"
-import type { ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
+import { isContextChangeRequest } from "../Protocol/UsageRpc.ts"
+import { isModelSpendRefused } from "./ModelUsageCalls.ts"
+import type { ModelSpendRefused, ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
 import { compactionShortCircuitFor, withCompactionShortCircuit } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS, capOutputTokens } from "./PiContextBudget.ts"
 import { actionsExtension, customToolsExtension } from "./PiActions.ts"
@@ -762,8 +764,19 @@ export const makePiSession = (
 				await receiptRecovery.schedule()
 			}
 		}
+		let summaryRefused: ModelSpendRefused["reason"] | undefined
 		const meteredUsage: ProviderUsageRecorder = {
 			...modelUsage,
+			begin: async (input, signal) => {
+				try {
+					return await modelUsage.begin(input, signal)
+				} catch (error) {
+					if (isContextChangeRequest(input.request_id) && isModelSpendRefused(error)) {
+						summaryRefused = error.reason
+					}
+					throw error
+				}
+			},
 			settle: async (input) => {
 				try {
 					return await modelUsage.settle(input)
@@ -1091,7 +1104,15 @@ export const makePiSession = (
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 			exportContext: (cut) => exportPiContext(backend, cut),
 			importContext: (turn, messages) => importPiContext(backend, turn, messages),
-			changeContext: (change) => changePiContext(backend, change),
+			changeContext: (change) =>
+				Effect.suspend(() => {
+					summaryRefused = undefined
+					return changePiContext(backend, change).pipe(
+						Effect.catchDefect((defect) =>
+							summaryRefused === undefined ? Effect.die(defect) : Effect.succeed(summaryRefused),
+						),
+					)
+				}),
 			browserLiveView: () =>
 				Effect.promise(async () => {
 					if (sessionBrowser !== undefined) {
