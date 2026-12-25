@@ -1008,18 +1008,20 @@ assert.deepEqual(
 	(await run(["sessions:inputs", "list", "--session-id", forkedSession.id])).data,
 	[],
 )
-await fails(
-	[
-		"sessions:inputs",
-		"cancel",
-		"--session-id",
-		forkedSession.id,
-		"--input-id",
-		"sevt_never_queued",
-	],
-	4,
-	/404/,
-)
+for (const action of ["cancel", "steer"]) {
+	await fails(
+		[
+			"sessions:inputs",
+			action,
+			"--session-id",
+			forkedSession.id,
+			"--input-id",
+			"sevt_never_queued",
+		],
+		4,
+		/404/,
+	)
+}
 const messaged = await run([
 	"agents",
 	"message",
