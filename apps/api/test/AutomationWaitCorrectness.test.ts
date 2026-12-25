@@ -1981,7 +1981,10 @@ describe("Automation run recovery after its driver goes silent", () => {
 			nodes: {
 				fork: {
 					type: "parallel",
-					branches: { only: { type: "inline", start: "first" } },
+					branches: {
+						only: { type: "inline", start: "first" },
+						other: { type: "inline", start: "ended" },
+					},
 					then: { out: "done", error: null },
 				},
 				first: fetchPath("first", "second"),
