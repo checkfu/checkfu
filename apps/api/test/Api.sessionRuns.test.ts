@@ -9,9 +9,11 @@ import { createPiTestRegistry, extractLastUserText } from "@checkfu/pi/testing/p
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as Latch from "effect/Latch"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { Metrics, makeMetrics } from "../src/Metrics.ts"
 import {
 	AUTH_HEADERS,
@@ -949,6 +951,83 @@ describe("Session runs", () => {
 						status: "completed",
 						output: { ok: true },
 					})
+					for (const { id } of goals) {
+						expect((yield* getJson(api, `/v1/goals/${id}/rate`)).body).toMatchObject({
+							data: [{ runs: 1, hits: 1, rate: 1 }],
+						})
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+	it("measures goals on a run whose session is deleted while its records wait for a slow workspace", async () => {
+		const { layer, closeAll, sessionClient } = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, '{"ok":true}', 3, 2)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: api } = yield* makeApiHandler
+					const session = yield* createIdleSession(api)
+					const stub = (yield* SessionClient).forSession(session.id)
+					const agent_id = (yield* stub.getSnapshot())?.meta.agentId
+					const goals = yield* Effect.forEach(
+						[
+							{ type: "output", path: ["ok"], value: true },
+							{ type: "event", event_type: "agent.message" },
+						],
+						(matcher) =>
+							Effect.gen(function* () {
+								const response = yield* sendRequest(api, {
+									method: "POST",
+									path: "/v1/goals",
+									headers: AUTH_HEADERS,
+									body: { agent_id, name: matcher.type, matcher },
+								})
+								expect(response.status).toBe(201)
+								return (yield* Effect.promise(() => response.json())) as { id: string }
+							}),
+					)
+					for (let i = 0; i < 7; i++) {
+						sessionClient.storeFor(session.id).enqueueUsageSettlement({
+							requestId: `req_slow_${i}`,
+							model: "openai/gpt-4o-mini",
+							inputTokens: 1,
+							outputTokens: 1,
+							costMicroUsd: 1,
+							settledAt: 1,
+						})
+					}
+					yield* createRun(api, session.id, {
+						prompt: "Check",
+						wait: true,
+						output_schema: { type: "object" },
+					})
+					const tenants = yield* TenantClient
+					const answers = yield* Latch.make(false)
+					const forTenant = tenants.forTenant
+					const slow = vi.spyOn(tenants, "forTenant").mockImplementation((workspace) => {
+						const tenant = forTenant(workspace)
+						return {
+							...tenant,
+							recordUsageSettlement: (row) =>
+								answers.await.pipe(Effect.andThen(tenant.recordUsageSettlement(row))),
+						}
+					})
+					const delivering = yield* Effect.forkChild(stub.flushTenantOutbox(), {
+						startImmediately: true,
+					})
+					const deleted = yield* sendRequest(api, {
+						method: "DELETE",
+						path: `/v1/sessions/${session.id}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(deleted.status).toBe(200)
+					expect(slow).toHaveBeenCalled()
+					yield* answers.open
+					yield* Fiber.join(delivering)
 					for (const { id } of goals) {
 						expect((yield* getJson(api, `/v1/goals/${id}/rate`)).body).toMatchObject({
 							data: [{ runs: 1, hits: 1, rate: 1 }],

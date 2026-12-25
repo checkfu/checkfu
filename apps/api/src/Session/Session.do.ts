@@ -1486,9 +1486,6 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "run_summary") {
 			const run = decodeSessionRunSummaryOutboxPayload(item.payloadJson)
-			// Read before the first await: a deletion erases both.
-			const events = store().runEventTypes(run.turn)
-			const settled = store().getRun(run.turn)
 			const goals = await runEffect(
 				tenantClient
 					.forTenant(run.workspaceId)
@@ -1497,9 +1494,9 @@ export const makeSessionObjectController = (
 			)
 			const measured = goals.filter((goal) => goal.created_at <= run.finishedAt)
 			const results =
-				measured.length === 0 || settled === null
+				measured.length === 0 || item.run === undefined
 					? {}
-					: scoreRunGoals(measured, events, settled.output)
+					: scoreRunGoals(measured, item.run.events, item.run.output)
 			await runEffect(
 				tenantClient
 					.forTenant(run.workspaceId)
