@@ -1,4 +1,7 @@
 import { SessionId } from "@checkfu/sdk/Schemas"
+import type { SessionSnapshot } from "@checkfu/sdk/Schemas"
+import * as DateTime from "effect/DateTime"
+import * as Ref from "effect/Ref"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Duration from "effect/Duration"
@@ -13,7 +16,27 @@ import { endWithRun } from "./Run.ts"
 
 const POLLS = Schedule.min([Schedule.exponential("250 millis", 1.5), Schedule.spaced("5 seconds")])
 
-const waitUntilSettled = (client: CheckfuClient, sessionId: SessionId) =>
+type Seen = Pick<SessionSnapshot, "status" | "turn" | "machine"> | null
+
+/** What the session was last seen doing; null when the deployment did not answer. */
+const whatHolds = (seen: Seen): string => {
+	if (seen === null) {
+		return "The deployment did not answer when it was last asked."
+	}
+	if (seen.status === "running") {
+		return `Turn ${seen.turn} still runs.`
+	}
+	if (seen.machine?.state === "awake" && seen.machine.reason === "command") {
+		return "Its machine is starting or runs a command."
+	}
+	if (seen.machine?.state === "awake" && seen.machine.reason === "background_process") {
+		const until = seen.machine.sleeps_at
+		return `A background process holds its machine${until === null ? "" : `, until ${DateTime.formatIso(until)} at the latest`}.`
+	}
+	return "A message waits for its turn, a subagent session still runs, or its machine does not answer."
+}
+
+const waitUntilSettled = (client: CheckfuClient, sessionId: SessionId, seen: Ref.Ref<Seen>) =>
 	client.api.sessions.get({ params: { session_id: sessionId } }).pipe(
 		Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
 		Effect.mapError(formatClientError),
@@ -21,6 +44,7 @@ const waitUntilSettled = (client: CheckfuClient, sessionId: SessionId) =>
 			(session) => session?.settled !== undefined || session === null,
 			() => failure("This deployment does not say when a session is finished. Update it first."),
 		),
+		Effect.tap((session) => Ref.set(seen, session)),
 		Effect.repeat({ schedule: POLLS, until: (session) => session?.settled === true }),
 	)
 
@@ -45,7 +69,8 @@ export const sessionsWaitCommand = Command.make(
 	({ sessionId, timeout }) =>
 		Effect.gen(function* () {
 			const client = yield* getClient
-			const settled = waitUntilSettled(client, sessionId)
+			const seen = yield* Ref.make<Seen>(null)
+			const settled = waitUntilSettled(client, sessionId, seen)
 			yield* Option.match(timeout, {
 				onNone: () => settled,
 				onSome: (seconds) =>
@@ -53,7 +78,11 @@ export const sessionsWaitCommand = Command.make(
 						Effect.timeoutOrElse({
 							duration: Duration.seconds(seconds),
 							orElse: () =>
-								networkFailure(`Session ${sessionId} is not finished after ${seconds} seconds.`),
+								Effect.flatMap(Ref.get(seen), (last) =>
+									networkFailure(
+										`Session ${sessionId} is not finished after ${seconds} seconds. ${whatHolds(last)}`,
+									),
+								),
 						}),
 					),
 			})
