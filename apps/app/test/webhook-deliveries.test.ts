@@ -856,6 +856,31 @@ it("changes the events of a webhook and keeps its secret", async () => {
 	}
 })
 
+it("moves the focus into the event list, and back to its button when it closes", async () => {
+	stubApi(({ path }) =>
+		path === endpointPath
+			? { body: webhook }
+			: { body: path === "/auth/session" ? {} : { data: [], next_page: null } },
+	)
+	const page = await mountRoute("/webhooks/" + webhook.id)
+	try {
+		const edit = await page.findByRole("button", { name: "Edit events" })
+		edit.focus()
+		fireEvent.click(edit)
+		const form = await page.findByRole("form", { name: "Edit events" })
+		await waitFor(() => expect(document.activeElement).toBe(form))
+		const cancel = page.getByRole("button", { name: "Cancel" })
+		cancel.focus()
+		fireEvent.click(cancel)
+		await waitFor(() => {
+			expect(page.queryByRole("form", { name: "Edit events" })).toBeNull()
+			expect(document.activeElement).toBe(page.getByRole("button", { name: "Edit events" }))
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("names a stored event that is no longer offered before it is removed", async () => {
 	const shown: JsonWebhook = { ...webhook, event_types: ["api_key.created", "agent.updated"] }
 	stubApi(({ path }) =>
