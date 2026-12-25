@@ -191,7 +191,7 @@ export const EvalRunStart = Html.component({
 														? h.option.attr("value", "").children("Loading versions…")
 														: versions.items.map((row, index) =>
 																h.option
-																	.key(row.version)
+																	.key(String(row.version))
 																	.attr("value", String(row.version))
 																	.children(
 																		index === 0 ? `v${row.version} (current)` : `v${row.version}`,
@@ -211,8 +211,7 @@ export const EvalRunStart = Html.component({
 							h.div.attrs(sx(styles.actions)).children(
 								Button(h)
 									.disabled(chosen === undefined)
-									.on(
-										"click",
+									.on("click", () =>
 										chosen === undefined ? undefined : Message.Reviewed({ version: chosen }),
 									)
 									.children("Continue"),
