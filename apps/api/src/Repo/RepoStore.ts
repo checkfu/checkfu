@@ -243,6 +243,7 @@ export type RefBlob =
 	| { readonly size: number; readonly bytes: Uint8Array }
 	| { readonly size: number; readonly bytes: null; readonly key: string }
 
+/** Where a commit stands against the save that opened a memory: after it, in its history, or before that history began. */
 export type MemoryHistoryPlace = "newer" | "within" | "ended"
 
 /** Immutable commit record linking a tree snapshot to its optional parent commit. */
