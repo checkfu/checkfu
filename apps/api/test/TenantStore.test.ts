@@ -1,3 +1,5 @@
+import { applyMigrations } from "../src/Sqlite/Migrations.ts"
+import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
 import assert from "node:assert/strict"
 import { AuditExportResponse, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -699,6 +701,71 @@ describe("TenantDO SQLite store", () => {
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).machine_ms).toBe(7)
 			store.eraseWorkspaceRecords("ws_1")
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
+	it("reads machine and agent time of whole days from the daily totals, and of partial days from their rows", () => {
+		const { sql, close } = makeTestDoSql()
+		const DAY = 86_400_000
+		const today = Date.UTC(2026, 11, 11)
+		let nowMs = today + 12 * 3_600_000
+		const insert = (meter: "machine" | "agent", id: string, at: number, ms: number) =>
+			sql.exec(
+				`INSERT INTO ${meter}_usage (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
+				VALUES (?, 'ws_1', 'sesn_1', 'agnt_1', ?, ?) ON CONFLICT (id) DO NOTHING`,
+				id,
+				ms,
+				at,
+			)
+		try {
+			applyMigrations(
+				sql,
+				TENANT_MIGRATIONS.filter(({ name }) => name !== "time_usage_by_day"),
+			)
+			insert("machine", "before", today - DAY + 1000, 100)
+			insert("agent", "before", today - DAY + 2000, 1000)
+			const store = makeTenantStore(sql, () => nowMs)
+			const time = (
+				range: { readonly from_ms?: number; readonly to_ms?: number } = {},
+				session_id = "sesn_1",
+			) => {
+				const filter = { workspace_id: "ws_1", session_id, ...range }
+				const { machine_ms, agent_ms } = store.listUsageLedgerRows(filter)
+				const days = store.aggregateUsageLedgerSeries(filter, "day")
+				expect([days.machine_ms, days.agent_ms]).toEqual([machine_ms, agent_ms])
+				return [machine_ms, agent_ms]
+			}
+			expect(time()).toEqual([100, 1000])
+			// An older release writes only the row itself.
+			insert("machine", "older", today - DAY + 3000, 20)
+			insert("machine", "older", today - DAY + 3000, 20)
+			const entry = {
+				workspace_id: "ws_1",
+				session_id: "sesn_1",
+				agent_id: "agnt_1",
+				duration_ms: 3,
+				occurred_at_ms: today + 3_600_000,
+			}
+			store.recordTimeUsage({ ...entry, id: "new", meter: "machine" })
+			store.recordTimeUsage({ ...entry, id: "new", meter: "machine" })
+			store.recordTimeUsage({ ...entry, id: "new", meter: "agent" })
+			expect(time()).toEqual([123, 1003])
+			expect(time({}, "sesn_2")).toEqual([0, 0])
+			expect(time({ from_ms: today - DAY + 1500, to_ms: today + 1000 })).toEqual([20, 1000])
+			expect(time({ from_ms: today - DAY + 500, to_ms: today - DAY + 1500 })).toEqual([100, 0])
+			expect(time({ from_ms: today - DAY, to_ms: today - 1 })).toEqual([120, 1000])
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_1" }, { group_by: "model" }).groups,
+			).toEqual([])
+
+			nowMs = today + (USAGE_LEDGER_RETENTION_DAYS + 1) * DAY
+			store.pruneExpiredRetentionData(nowMs)
+			expect([...sql.exec("SELECT id FROM machine_usage")]).toEqual([])
+			expect(time()).toEqual([123, 1003])
+			store.eraseWorkspaceRecords("ws_1")
+			expect(time()).toEqual([0, 0])
 		} finally {
 			close()
 		}
