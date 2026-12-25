@@ -695,4 +695,10 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspaces ADD COLUMN default_fast_model TEXT",
 		],
 	},
+	{
+		// 0 also for a workspace deleted before this column: its next delete finishes what is left.
+		version: 72,
+		name: "workspace_records_erased",
+		statements: ["ALTER TABLE workspaces ADD COLUMN records_erased INTEGER NOT NULL DEFAULT 0"],
+	},
 ]

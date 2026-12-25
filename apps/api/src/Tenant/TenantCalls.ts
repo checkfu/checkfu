@@ -138,8 +138,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().beginWorkspaceErasure(id, allowDefault, nowMs),
 		),
-	completeWorkspaceErasure: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().completeWorkspaceErasure(id, nowMs)),
+	completeWorkspaceErasure: (id, done) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().completeWorkspaceErasure(id, done, nowMs)),
 	listWorkspaces: (options) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().listWorkspaces({ ...options, now_ms: nowMs }),
