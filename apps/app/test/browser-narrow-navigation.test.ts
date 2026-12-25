@@ -1173,13 +1173,18 @@ it.skipIf(!required && !chrome)(
 						status: "failed",
 						group_by: "error_type",
 						limit: "1",
+						from: expect.any(String),
 					})
+					const now = await evaluate<number>("Date.now()")
+					const covered = now - Date.parse(grouped?.get("from") ?? "")
+					expect(Math.round(covered / 86_400_000)).toBe(30)
 					expect(Object.fromEntries(rows ?? [])).toMatchObject({
 						agent_id: "agnt_support",
 						agent_version: "2",
 						status: "failed",
 						error_type: "overload",
 					})
+					expect(rows?.has("from")).toBe(false)
 					await evaluate<void>("history.back()")
 					await until(
 						() => evaluate<boolean>('location.pathname === "/issues"'),
