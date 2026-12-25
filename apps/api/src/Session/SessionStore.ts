@@ -350,6 +350,8 @@ export type PendingInputCancellation =
 export interface SubagentSessionRow {
 	readonly sessionId: string
 	readonly turn: number
+	/** What it has settled in all, once it is idle and cannot settle more without another turn. */
+	readonly settledMicroUsd?: number
 }
 
 /** A message held in `SessionDO.scheduled_inputs` until its time comes. */
@@ -1710,10 +1712,34 @@ export const makeSessionStore = (
 	}
 
 	const listSubagentSessions = (): ReadonlyArray<SubagentSessionRow> =>
-		sqlAll(sql, "SELECT session_id, turn FROM subagent_sessions ORDER BY seq ASC").map((row) => ({
-			sessionId: rowString(row, "session_id"),
-			turn: rowNumber(row, "turn"),
-		}))
+		sqlAll(
+			sql,
+			"SELECT s.session_id, s.turn, p.settled_micro_usd FROM subagent_sessions s LEFT JOIN subagent_spend p ON p.session_id = s.session_id ORDER BY s.seq ASC",
+		).map((row) => {
+			const settledMicroUsd = rowNullableNumber(row, "settled_micro_usd")
+			return {
+				sessionId: rowString(row, "session_id"),
+				turn: rowNumber(row, "turn"),
+				...(settledMicroUsd === null ? {} : { settledMicroUsd }),
+			}
+		})
+
+	const openSubagentSpend = (sessionId: string, turn: number): void => {
+		sql.exec(
+			"INSERT INTO subagent_spend (session_id, turn) SELECT session_id, ? FROM subagent_sessions WHERE session_id = ? ON CONFLICT (session_id) DO UPDATE SET turn = excluded.turn, settled_micro_usd = NULL WHERE excluded.turn > subagent_spend.turn",
+			turn,
+			sessionId,
+		)
+	}
+
+	const closeSubagentSpend = (sessionId: string, turn: number, settledMicroUsd: number): void => {
+		sql.exec(
+			"UPDATE subagent_spend SET settled_micro_usd = ? WHERE session_id = ? AND turn = ?",
+			settledMicroUsd,
+			sessionId,
+			turn,
+		)
+	}
 
 	// A tool result's machine time, or the time since the turn last started running when a status
 	// event stops it; a stop while already stopped (parked for an answer, queued) adds none.
@@ -3580,6 +3606,7 @@ FROM session_meta WHERE id=1`,
 		// Usage, machine time and run summaries stay until deletion delivers them to the workspace.
 		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
 		sql.exec("DELETE FROM subagent_sessions")
+		sql.exec("DELETE FROM subagent_spend")
 		sql.exec("DELETE FROM session_meta")
 	}
 
@@ -3767,6 +3794,8 @@ FROM session_meta WHERE id=1`,
 		cancelPendingInput,
 		recordSubagentSession,
 		listSubagentSessions,
+		openSubagentSpend,
+		closeSubagentSpend,
 		listScheduledInputs,
 		scheduleUserMessage,
 		releaseScheduledInput,

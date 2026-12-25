@@ -121,6 +121,9 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				countPendingInputs: w0("countPendingInputs", c.countPendingInputs),
 				recordSubagentSession: w2("recordSubagentSession", c.recordSubagentSession),
 				listSubagentSessions: w0("listSubagentSessions", c.listSubagentSessions),
+				openSubagentSpend: w2("openSubagentSpend", c.openSubagentSpend),
+				closeSubagentSpend: (a, b, d) =>
+					w1("closeSubagentSpend", () => c.closeSubagentSpend(a, b, d))(a),
 				importHistory: w1("importHistory", c.importHistory),
 				drainPendingInputs: w1("drainPendingInputs", c.drainPendingInputs),
 				heartbeatRun: w1("heartbeatRun", c.heartbeatRun),
@@ -418,6 +421,8 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"countPendingInputs",
 							"recordSubagentSession",
 							"listSubagentSessions",
+							"openSubagentSpend",
+							"closeSubagentSpend",
 							"importHistory",
 							"drainPendingInputs",
 							"heartbeatRun",

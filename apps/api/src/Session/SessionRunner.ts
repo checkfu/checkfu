@@ -123,6 +123,7 @@ import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
+import { announceSubagentTurn, subagentsSpent } from "./SubagentSpend.ts"
 
 interface QueuedTurnMessage {
 	readonly text: string
@@ -3562,20 +3563,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 	}
 
-	// What a session's subagent sessions have settled, when the session has a model spend limit they count against.
-	const subagentsSpentUnderLimit = (stub: ReturnType<typeof sessions.forSession>) =>
-		Effect.gen(function* () {
-			const spent = yield* Effect.forEach(
-				yield* stub.listSubagentSessions(),
-				(child) =>
-					Effect.map(
-						sessions.forSession(child.sessionId).getSnapshot(),
-						(childSnapshot) => childSnapshot?.state.spend.settledMicroUsd ?? 0,
-					),
-				{ concurrency: 8 },
-			)
-			return spent.reduce((sum, micro) => sum + micro, 0)
-		})
+	// The turn each session last announced to the session that started it.
+	const announcedTurns = new Map<string, number>()
 
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
 		Effect.gen(function* () {
@@ -3604,11 +3593,18 @@ export const makeSessionRunner = Effect.gen(function* () {
 				})
 				return { allowed: false as const, reason }
 			}
-			const subagentsSpent =
-				snapshot.state.spend.limitMicroUsd === undefined ? 0 : yield* subagentsSpentUnderLimit(stub)
+			const spentBySubagents =
+				snapshot.state.spend.limitMicroUsd === undefined
+					? 0
+					: yield* subagentsSpent(sessions, input.session_id, yield* stub.listSubagentSessions())
+			const { parentSessionId } = snapshot.meta
+			if (parentSessionId !== null && announcedTurns.get(input.session_id) !== input.turn) {
+				yield* announceSubagentTurn(sessions, parentSessionId, input.session_id, input.turn)
+				announcedTurns.set(input.session_id, input.turn)
+			}
 			// Admission is checked again with the request recorded in one step, after the await above.
 			return yield* stub.admitModelRequest({
-				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),
+				...(spentBySubagents === 0 ? {} : { subagents_spent_micro_usd: spentBySubagents }),
 				request_id: input.request_id,
 				turn: input.turn,
 				provider: input.provider,

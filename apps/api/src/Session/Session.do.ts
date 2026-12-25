@@ -1958,6 +1958,10 @@ export const makeSessionObjectController = (
 		recordSubagentSession: (sessionId, turn) =>
 			Effect.sync(() => store().recordSubagentSession(sessionId, turn)),
 		listSubagentSessions: () => Effect.sync(() => store().listSubagentSessions()),
+		openSubagentSpend: (sessionId, turn) =>
+			Effect.sync(() => store().openSubagentSpend(sessionId, turn)),
+		closeSubagentSpend: (sessionId, turn, settledMicroUsd) =>
+			Effect.sync(() => store().closeSubagentSpend(sessionId, turn, settledMicroUsd)),
 		importHistory: (input) => Effect.sync(() => store().importHistory(input)),
 		drainPendingInputs: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2565,6 +2569,8 @@ export const SessionDOLive = SessionDO.make(
 					countPendingInputs: controller.countPendingInputs,
 					recordSubagentSession: controller.recordSubagentSession,
 					listSubagentSessions: controller.listSubagentSessions,
+					openSubagentSpend: controller.openSubagentSpend,
+					closeSubagentSpend: controller.closeSubagentSpend,
 					importHistory: controller.importHistory,
 					drainPendingInputs: controller.drainPendingInputs,
 					heartbeatRun: controller.heartbeatRun,

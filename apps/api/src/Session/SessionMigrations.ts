@@ -206,4 +206,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"UPDATE events SET turn = 0 WHERE type = 'user.message' AND turn > (SELECT json_extract(state_json, '$.turn') FROM session_meta WHERE json_extract(state_json, '$.status') <> 'terminated') AND event_id NOT IN (SELECT input_id FROM pending_inputs) AND NOT EXISTS (SELECT 1 FROM events AS r WHERE r.type = 'session.status_running' AND r.turn > (SELECT json_extract(state_json, '$.turn') FROM session_meta))",
 		],
 	},
+	{
+		version: 28,
+		name: "subagent_settled_spend",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS subagent_spend (session_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, settled_micro_usd INTEGER)",
+		],
+	},
 ]

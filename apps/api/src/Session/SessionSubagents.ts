@@ -12,6 +12,7 @@ import { SessionRunner } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
+import { subagentsSpent } from "./SubagentSpend.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
 	MAX_SUBAGENT_SESSIONS,
@@ -236,19 +237,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					// A subagent spends from what is left of its parent's model spend limit, its other subagents' spend counted.
 					const parentLimit = parentSnapshot.state.spend.limitMicroUsd
 					if (parentLimit !== undefined) {
-						const childrenSpent = yield* Effect.forEach(
-							children,
-							(child) =>
-								Effect.map(
-									sessions.forSession(child.sessionId).getSnapshot(),
-									(snapshot) => snapshot?.state.spend.settledMicroUsd ?? 0,
-								),
-							{ concurrency: 8 },
-						)
 						const left =
 							parentLimit -
 							parentSnapshot.state.spend.settledMicroUsd -
-							childrenSpent.reduce((sum, spent) => sum + spent, 0)
+							(yield* subagentsSpent(sessions, sessionId, children))
 						if (left <= 0) {
 							return failed(
 								"This session's model spend limit is spent, its subagents' spend counted, so no subagent starts.",

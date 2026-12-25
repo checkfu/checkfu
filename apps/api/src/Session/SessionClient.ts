@@ -70,6 +70,10 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			recordSubagentSession: (sessionId, turn) =>
 				call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
 			listSubagentSessions: () => call("listSubagentSessions", (s) => s.listSubagentSessions()),
+			openSubagentSpend: (sessionId, turn) =>
+				call("openSubagentSpend", (s) => s.openSubagentSpend(sessionId, turn)),
+			closeSubagentSpend: (sessionId, turn, settledMicroUsd) =>
+				call("closeSubagentSpend", (s) => s.closeSubagentSpend(sessionId, turn, settledMicroUsd)),
 			importHistory: (input) => call("importHistory", (s) => s.importHistory(input)),
 			drainPendingInputs: (input) => call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
 			heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
@@ -228,6 +232,10 @@ export const makeSessionClientFromStores = (
 			recordSubagentSession: (sessionId, turn) =>
 				Effect.sync(() => s().recordSubagentSession(sessionId, turn)),
 			listSubagentSessions: () => Effect.sync(() => s().listSubagentSessions()),
+			openSubagentSpend: (sessionId, turn) =>
+				Effect.sync(() => s().openSubagentSpend(sessionId, turn)),
+			closeSubagentSpend: (sessionId, turn, settledMicroUsd) =>
+				Effect.sync(() => s().closeSubagentSpend(sessionId, turn, settledMicroUsd)),
 			importHistory: (input) => Effect.sync(() => s().importHistory(input)),
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),

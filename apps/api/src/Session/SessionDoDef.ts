@@ -297,6 +297,14 @@ export type SessionObjectShape = {
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>
 	/** The sessions subagent tools of this session started, oldest first. */
 	readonly listSubagentSessions: () => Effect.Effect<ReadonlyArray<SubagentSessionRow>>
+	/** A subagent session is about to send its first model request of `turn`: its spend can grow. */
+	readonly openSubagentSpend: (sessionId: string, turn: number) => Effect.Effect<void>
+	/** Keeps what a subagent session had settled when `turn` was over, unless it has announced a later one. */
+	readonly closeSubagentSpend: (
+		sessionId: string,
+		turn: number,
+		settledMicroUsd: number,
+	) => Effect.Effect<void>
 	/** Writes one call of an imported conversation before the session's first turn. */
 	readonly importHistory: (
 		input: Parameters<SessionStore["importHistory"]>[0],

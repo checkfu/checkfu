@@ -353,7 +353,7 @@ describe("subagent_start", () => {
 })
 
 describe("a session with a model spend limit", () => {
-	it("counts what its subagent sessions settled against its own limit", async () => {
+	it("counts what its subagent sessions settled against its own limit, reading an idle one once a turn", async () => {
 		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
 		const tenants = makeTenantClientMemory()
 		const repos = makeRepoClientMemory()
@@ -361,13 +361,21 @@ describe("a session with a model spend limit", () => {
 			tenants: tenants.service,
 			repos: repos.service,
 		})
+		const childId = SessionId.make("sess_subagentchild")
+		let childReads = 0
+		const forSession: typeof memory.service.forSession = (id) => {
+			const stub = memory.service.forSession(id)
+			const getSnapshot = () =>
+				Effect.tap(stub.getSnapshot(), () => Effect.sync(() => (childReads += 1)))
+			return id === childId ? { ...stub, getSnapshot } : stub
+		}
 		const answers = await Effect.runPromise(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				const services = yield* Layer.buildWithScope(
 					SessionRunnerLive.pipe(
 						Layer.provide([
-							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(SessionClient, { ...memory.service, forSession }),
 							Layer.succeed(RepoClient, repos.service),
 							Layer.succeed(TenantClient, tenants.service),
 							SessionEventBusLive,
@@ -393,34 +401,51 @@ describe("a session with a model spend limit", () => {
 						mcp_server_credentials: [],
 						machine_credentials: [],
 						vault_ids: [],
+						...(id === childId ? { parent_session_id: PARENT } : {}),
 					})
 				const parentId = SessionId.make(PARENT)
-				const childId = SessionId.make("sess_subagentchild")
 				yield* open(parentId, 20_000)
 				yield* open(childId, 20_000)
 				const parent = memory.storeFor(parentId)
 				parent.applyAction({ type: "start_turn", runId: "run_1" })
 				parent.recordSubagentSession(childId, 1)
-				const begin = (requestId: string) =>
+				const begin = (requestId: string, session = parentId, turn = 1) =>
 					runner.beginModelUsage({
-						session_id: parentId,
+						session_id: session,
 						workspace_id: workspaceId,
 						agent_id: "agnt_1",
 						request_id: requestId,
-						turn: 1,
+						turn,
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
-				const before = yield* begin("req_before")
 				const child = memory.storeFor(childId)
-				child.applyAction({ type: "start_turn", runId: "run_child" })
-				child.applyAction({ type: "model_started" })
-				child.applyAction({ type: "model_settled", costMicroUsd: 20_000 })
-				const after = yield* begin("req_after")
-				return { before, after }
+				// The answer to a request of the parent's, and how often it read the child.
+				const parentRequest = (requestId: string) =>
+					Effect.gen(function* () {
+						childReads = 0
+						return { ...(yield* begin(requestId)), childReads }
+					})
+				const childTurn = (turn: number) =>
+					Effect.gen(function* () {
+						child.applyAction({ type: "start_turn", runId: `run_${turn}` })
+						expect(yield* begin(`req_child_${turn}`, childId, turn)).toEqual({ allowed: true })
+						const running = yield* parentRequest(`req_running_${turn}`)
+						child.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+						// The turn is over and its request has not settled, so what it spent can still grow.
+						const unsettled = yield* parentRequest(`req_unsettled_${turn}`)
+						child.applyAction({ type: "model_settled", costMicroUsd: 10_000 })
+						const idle = yield* parentRequest(`req_idle_${turn}`)
+						return [running, unsettled, idle, yield* parentRequest(`req_again_${turn}`)]
+					})
+				return [yield* childTurn(1), yield* childTurn(2)]
 			}),
 		)
-		expect(answers.before).toEqual({ allowed: true })
-		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
+		const read = { allowed: true, childReads: 1 }
+		const refused = { allowed: false, reason: "budget_reached" }
+		expect(answers).toEqual([
+			[read, read, read, { allowed: true, childReads: 0 }],
+			[read, read, { ...refused, childReads: 1 }, { ...refused, childReads: 0 }],
+		])
 	})
 })
