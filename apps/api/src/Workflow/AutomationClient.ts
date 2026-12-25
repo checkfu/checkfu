@@ -117,6 +117,8 @@ export const AutomationClientLive = Layer.effect(
 				setPollingCursor: (cursorKey, cursorValue) =>
 					call("setPollingCursor", (s) => s.setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => call("admitRun", (s) => s.admitRun(input)),
+				runOfSlot: (slotId) =>
+					call("runOfSlot", (s) => s.runOfSlot(slotId)).pipe(whenUpdating(Effect.succeed(null))),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
 				pauseAfterRun: (runId, reason) =>
 					call("pauseAfterRun", (s) => s.pauseAfterRun(runId, reason)),
@@ -285,6 +287,7 @@ export const makeAutomationClientFromStores = (
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
+			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
 			getDetails: () => runSync(() => s().getDetails()),

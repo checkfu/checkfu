@@ -458,16 +458,18 @@ const firedEvent = Effect.fnUntraced(function* () {
 	const automation_id = AutomationId.make("auto_mcp_copies")
 	const workspace_id = WorkspaceId.make("workspace_copies")
 	const automation = (yield* AutomationClient).forAutomation(automation_id)
-	yield* automation.upsertConfig({
-		automationId: automation_id,
-		tenantId: workspace_id,
-		name: "Record callbacks",
-		status: "active",
-		graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-		maxConcurrency: 10,
-		reuseKey: null,
-		scheduleCron: null,
-	})
+	const setStatus = (status: "active" | "paused" | "archived") =>
+		automation.upsertConfig({
+			automationId: automation_id,
+			tenantId: workspace_id,
+			name: "Record callbacks",
+			status,
+			graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+			maxConcurrency: 10,
+			reuseKey: null,
+			scheduleCron: null,
+		})
+	yield* setStatus("active")
 	const subscription_id = "inb_mcp_copies"
 	const tenant = (yield* TenantClient).forTenant(workspace_id)
 	yield* tenant.configureMcpEventSubscription({
@@ -488,6 +490,7 @@ const firedEvent = Effect.fnUntraced(function* () {
 	const executor = yield* AutomationRunExecutor
 	return {
 		automation,
+		setStatus,
 		revoke: tenant.revokeMcpEventSubscription(subscription_id),
 		fire: executor.fireMcpEvent({
 			receipt_id: "mcp_event_copied",
@@ -557,29 +560,38 @@ it.live("starts no run for a copy whose subscription was revoked while it waited
 	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 })
 
-it.live("finds the run of an event whose firing was not recorded", () => {
-	let lost = false
-	const env = makeCallbackTestLayer(Date.now, (client) => ({
-		...client,
-		forAutomation: (id) => {
-			const automation = client.forAutomation(id)
-			return {
-				...automation,
-				recordMcpEventFiring: (input) =>
-					Effect.suspend(() => {
-						if (lost) {
-							return automation.recordMcpEventFiring(input)
-						}
-						lost = true
-						return Effect.die(new Error("The object was reset"))
-					}),
+it.live(
+	"finds the run of an event whose firing was not recorded, also once the automation is stopped",
+	() => {
+		let lost = false
+		const env = makeCallbackTestLayer(Date.now, (client) => ({
+			...client,
+			forAutomation: (id) => {
+				const automation = client.forAutomation(id)
+				return {
+					...automation,
+					recordMcpEventFiring: (input) =>
+						Effect.suspend(() => {
+							if (lost) {
+								return automation.recordMcpEventFiring(input)
+							}
+							lost = true
+							return Effect.die(new Error("The object was reset"))
+						}),
+				}
+			},
+		}))
+		return Effect.gen(function* () {
+			const { automation, fire, setStatus } = yield* firedEvent()
+			yield* setStatus("paused")
+			expect(yield* fire).toEqual({ status: "conflict" })
+			yield* setStatus("active")
+			expect((yield* Effect.exit(fire))._tag).toBe("Failure")
+			for (const status of ["active", "paused", "archived"] as const) {
+				yield* setStatus(status)
+				expect(yield* fire).toMatchObject({ status: "fired", run_id: "arun_auto_mcp_copies_1" })
 			}
-		},
-	}))
-	return Effect.gen(function* () {
-		const { automation, fire } = yield* firedEvent()
-		expect((yield* Effect.exit(fire))._tag).toBe("Failure")
-		expect(yield* fire).toMatchObject({ status: "fired" })
-		expect((yield* automation.getDetails()).runs_count).toBe(1)
-	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
-})
+			expect((yield* automation.getDetails()).runs_count).toBe(1)
+		}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
+	},
+)

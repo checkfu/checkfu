@@ -3950,15 +3950,26 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
-			if (config.status === "archived") {
-				return { status: "archived" as const }
-			}
+			const scheduledAt = input.scheduled_at
+			const slotId =
+				scheduledAt === undefined
+					? (input.slot_id ?? null)
+					: deterministicScheduleSlotId(input.automation_id, scheduledAt)
 			const allowPaused = input.trigger_type === "manual" || input.trigger_type === "replay"
-			if (config.status === "paused" && !allowPaused) {
-				return { status: "paused" as const }
-			}
-			if (yield* tenants.workspacePaused(input.workspace_id)) {
-				return { status: "workspace_paused" as const }
+			const refusal =
+				config.status === "archived"
+					? { status: "archived" as const }
+					: config.status === "paused" && !allowPaused
+						? { status: "paused" as const }
+						: (yield* tenants.workspacePaused(input.workspace_id))
+							? { status: "workspace_paused" as const }
+							: undefined
+			if (refusal !== undefined) {
+				// A copy of an event that has its run is answered with it, whatever was stopped since.
+				const held = slotId === null ? null : yield* autoStub.runOfSlot(slotId)
+				return held !== null && (yield* automations.forRun(held).getRun()) !== null
+					? { status: "duplicate" as const, run_id: held }
+					: refusal
 			}
 			const saved = yield* autoStub.getDetails()
 			const pin = saved.agent_profile
@@ -3974,7 +3985,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return { status: "duplicate" as const, run_id: input.run_id }
 				}
 			}
-			const scheduledAt = input.scheduled_at
 			const attempt =
 				input.trigger_type === "platform" && input.slot_id !== null && input.slot_id !== undefined
 					? (input.platformAttempt ?? (yield* nextUuid()))
@@ -3982,10 +3992,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const request = {
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
-				slotId:
-					scheduledAt === undefined
-						? (input.slot_id ?? null)
-						: deterministicScheduleSlotId(input.automation_id, scheduledAt),
+				slotId,
 				...(allowPaused ? { allowPaused: true } : {}),
 			}
 			const admit = autoStub.admitRun(request)
@@ -4254,23 +4261,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	const fireMcpEvent: AutomationRunExecutorService["fireMcpEvent"] = (input) =>
 		Effect.gen(function* () {
-			const autoStub = automations.forAutomation(input.automation_id)
-			const config = yield* autoStub.getConfig()
-			if (
-				config === null ||
-				config.tenantId !== input.workspace_id ||
-				config.status === "archived"
-			) {
-				return { status: "not_found" as const }
-			}
-			if (config.status === "paused") {
-				return { status: "conflict" as const }
-			}
-			const existingFirings = yield* autoStub.listMcpEventFirings(input.subscription_id, 500)
-			const duplicate = existingFirings.find((f) => f.firing_id === input.receipt_id)
-			if (duplicate !== undefined) {
-				return { status: "fired" as const, run_id: duplicate.run_id }
-			}
 			const started = yield* startEventRun(
 				startRunInternal({
 					automation_id: input.automation_id,
@@ -4294,7 +4284,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (started.status === "at_capacity" || started.status === "starting") {
 				return started
 			}
-			yield* autoStub.recordMcpEventFiring({
+			yield* automations.forAutomation(input.automation_id).recordMcpEventFiring({
 				firing_id: input.receipt_id,
 				subscription_id: input.subscription_id,
 				event_id: input.delivery_digest,
