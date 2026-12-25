@@ -10,6 +10,7 @@ import { parseVaultEncryptionKeys } from "../Connection/CustodyCipher.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { deriveWebhookSigningSecret, WebhookSigningMasterKey } from "../Webhooks/WebhookSigning.ts"
 
+/** The kinds of token that are signed, each with keys of its own. */
 export type TokenPurpose = "session" | "download" | "connect"
 
 /** The keys of one kind of token: the first signs, every one verifies. */
@@ -35,6 +36,7 @@ export const parseTokenSigningKeys = (raw: string | null): ReadonlyArray<string>
 	return keys.length === 0 ? [GENERATED] : keys
 }
 
+/** The key one kind of token is signed with, made from an entry of the key list. */
 export const tokenKey = (purpose: TokenPurpose, root: string) => `checkfu/${purpose}/v1:${root}`
 
 /** The key release 0.0.9 signs these tokens with, derived from the webhook secret. */
@@ -54,6 +56,7 @@ const webhookDerivedKey = (mac: Mac.Mac["Service"], master: Mac.Key, purpose: To
 				(key) => (purpose === "download" ? tokenKey("download", key) : key),
 			)
 
+/** Builds the signing keys from the configured list and the deployment's generated secret. */
 export const makeTokenSigning = Effect.fnUntraced(function* (
 	configured: ReadonlyArray<string>,
 	generated: Effect.Effect<string>,
@@ -85,10 +88,12 @@ const configuredKeys = Effect.orDie(optionalSecret(TOKEN_SIGNING_KEYS_ENV)).pipe
 	})),
 )
 
+/** The key list as a Worker binding, or nothing when it is unset. */
 export const tokenSigningEnv = Effect.map(configuredKeys, ({ keys }) =>
 	keys === null ? {} : { [TOKEN_SIGNING_KEYS_ENV]: keys },
 )
 
+/** Token signing in the deployed Worker. */
 export const TokenSigningLive = Layer.effect(
 	TokenSigning,
 	Effect.gen(function* () {
@@ -105,9 +110,11 @@ export const TokenSigningLive = Layer.effect(
 	}),
 )
 
+/** Token signing with exactly the given keys. */
 export const tokenSigningFor = (...roots: ReadonlyArray<string>) =>
 	Layer.succeed(TokenSigning, (purpose) =>
 		Effect.succeed(roots.map((root) => tokenKey(purpose, root))),
 	)
 
+/** Token signing with one fixed key, for tests. */
 export const TokenSigningTest = tokenSigningFor("test-token-signing-key")
