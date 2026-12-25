@@ -20,8 +20,8 @@ export const DOCKER_WAITING: DockerWaiting = {
 	stop: Duration.seconds(5),
 }
 
-const PULL_STARTED = /^Unable to find image /mu
-const PULL_ENDED = /^Status: (?:Downloaded newer image|Image is up to date)/mu
+const PULL_STARTED = /^Unable to find image '(.+)' locally/u
+const PULL_ENDED = /^Status: (?:Downloaded newer image|Image is up to date)/u
 
 const commandOf = (args: ReadonlyArray<string | Redacted.Redacted<string>>) => {
 	const [command, sub] = args
@@ -48,12 +48,16 @@ export const waitForDocker = <A, E>(
 		let pulled = false
 		let line = ""
 		const heard = (stderr: Uint8Array) =>
-			Effect.sync(() => {
+			Effect.gen(function* () {
 				const lines = (line + decoder.decode(stderr, { stream: true })).split("\n")
 				line = lines.pop() ?? ""
 				for (const one of lines) {
-					if (PULL_STARTED.test(one)) {
+					const image = PULL_STARTED.exec(one)?.[1]
+					if (image !== undefined) {
 						pulling = true
+						yield* log(
+							`Docker is pulling the image ${image} for ${command}. The runner waits for it.`,
+						)
 					} else if (PULL_ENDED.test(one)) {
 						pulling = false
 						pulled = true
@@ -62,11 +66,11 @@ export const waitForDocker = <A, E>(
 			})
 		const waiting = Effect.gen(function* () {
 			yield* Effect.sleep(notice)
-			yield* log(
-				pulling
-					? `Docker is pulling the image for ${command}. The runner waits until it has it.`
-					: `Docker has not finished ${command} after ${Duration.format(notice)}. The runner gives up after ${Duration.format(limit)}.`,
-			)
+			if (!pulling) {
+				yield* log(
+					`Docker has not finished ${command} after ${Duration.format(notice)}. The runner gives up after ${Duration.format(limit)}.`,
+				)
+			}
 			while (true) {
 				pulled = false
 				yield* Effect.sleep(limit)

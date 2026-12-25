@@ -31,6 +31,7 @@ run)
 	if [ -e pull ]; then
 		echo "Unable to find image 'sandbox:test' locally" >&2
 		sleep 3
+		[ -e no-image ] && echo "docker: Error response from daemon: pull access denied for sandbox" >&2 && exit 125
 		echo "Status: Downloaded newer image for sandbox:test" >&2
 	fi
 	touch "made-$name"
@@ -190,16 +191,33 @@ describe("a Docker command that does not return", () => {
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 
-	it.live("is not given up while it pulls the image", () =>
+	it.live("is not given up while it pulls an image, which the runner names at once", () =>
 		Effect.gen(function* () {
 			writeFileSync(file("pull"), "")
 			const machines = yield* makeMachines
 			expect((yield* machines.start("ses_a")).exitCode).toBe(0)
 			expect(logged).toEqual([
 				expect.stringContaining(
-					"Docker is pulling the image for docker run of checkfu-env_1-ses_a",
+					"Docker is pulling the image sandbox:test for docker run of checkfu-env_1-ses_a",
 				),
 			])
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live("ends the runner with Docker's reason when the forwarder's image cannot be pulled", () =>
+		Effect.gen(function* () {
+			writeFileSync(file("pull"), "")
+			writeFileSync(file("no-image"), "")
+			const failure = yield* scopedEgressNetwork({
+				runnerId: "r1",
+				environmentId: "env_1",
+				image: "sandbox:test",
+				proxyHost: "host.docker.internal",
+				proxyPort: 1234,
+				waiting,
+			}).pipe(Effect.scoped, Effect.flip)
+			expect(logged.join("\n")).toContain("Docker is pulling the image sandbox:test")
+			expect(failure.message).toContain("pull access denied for sandbox")
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 

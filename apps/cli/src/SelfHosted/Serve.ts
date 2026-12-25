@@ -23,6 +23,7 @@ export const INLINE_WORK_BYTES = 1024 * 1024
 const STDERR_KEPT_BYTES = 256 * 1024
 const LEASE_WAIT_SECONDS = 25
 const REPORT_TIMEOUT = Duration.seconds(10)
+const FULL_NOTICE = Duration.seconds(10)
 const REMOVAL_TIMEOUT = Duration.seconds(50)
 
 export const STOPPED = "The runner stopped before the work finished."
@@ -166,7 +167,19 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			while (true) {
 				const room = options.capacity - running.size
 				if (room <= 0) {
-					yield* Deferred.await(freed)
+					const place = Deferred.await(freed)
+					yield* place.pipe(
+						Effect.timeoutOrElse({
+							duration: FULL_NOTICE,
+							orElse: () =>
+								Effect.andThen(
+									log(
+										`The runner has had no free place for ${Duration.format(FULL_NOTICE)} (--capacity ${options.capacity}). New work waits until a command ends.`,
+									),
+									place,
+								),
+						}),
+					)
 					continue
 				}
 				const leased = yield* Effect.result(
