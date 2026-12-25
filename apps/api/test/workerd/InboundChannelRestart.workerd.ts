@@ -129,17 +129,27 @@ it(
 				})
 				expect(await response.json()).toEqual({ status: "accepted" })
 			}
-			/** The turn each of the conversation's messages is in now. */
-			const messageTurns = async () => {
-				const conversations = await api.apiJson<{
+			/** The conversation's session, how many messages it holds and how many of them wait for a later turn. */
+			const conversation = async () => {
+				const listed = await api.apiJson<{
 					readonly data: ReadonlyArray<{ readonly session_id: string }>
 				}>(`/v1/inbound_channels/${binding.id}/conversations`, { signal })
-				const session = conversations.body.data[0]?.session_id
-				return session === undefined
-					? []
-					: (await api.listAllEvents(session)).flatMap((event) =>
-							event.type === "user.message" ? [event.turn] : [],
-						)
+				const id = listed.body.data[0]?.session_id ?? ""
+				const session = await api.apiJson<{ readonly status: string; readonly turn: number }>(
+					`/v1/sessions/${id}`,
+					{ signal },
+				)
+				const inputs = await api.apiJson<{ readonly data: ReadonlyArray<unknown> }>(
+					`/v1/sessions/${id}/inputs`,
+					{ signal },
+				)
+				const events = await api.listAllEvents(id)
+				return {
+					status: session.body.status,
+					turn: session.body.turn,
+					messages: events.filter(({ type }) => type === "user.message").length,
+					waiting: inputs.body.data.length,
+				}
 			}
 
 			await post("First question")
@@ -149,7 +159,9 @@ it(
 			)
 			// The second message joins the turn that is waiting for its model.
 			await post("Second question")
-			await expect.poll(messageTurns, { timeout: 60_000 }).toEqual([1, 1])
+			await expect
+				.poll(conversation, { timeout: 60_000 })
+				.toEqual({ status: "running", turn: 1, messages: 2, waiting: 0 })
 			expect(replies).toEqual([])
 
 			const { stage } = worker
@@ -163,7 +175,9 @@ it(
 			await expect
 				.poll(() => replies, { timeout: 180_000 })
 				.toEqual([stopped, "Reply to Second question"])
-			expect(await messageTurns()).toEqual([1, 2])
+			await expect
+				.poll(conversation, { timeout: 30_000 })
+				.toEqual({ status: "idle", turn: 2, messages: 2, waiting: 0 })
 			await post("Third question")
 			await expect
 				.poll(() => replies, { timeout: 90_000 })
