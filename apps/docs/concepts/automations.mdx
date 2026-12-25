@@ -414,6 +414,8 @@ The draft has its own edit revision. Read it with `checkfu automations retrieve-
 
 To roll back, open an earlier revision in **Version history** and choose **Restore as draft**. Review the two revision numbers, select **Create draft**, then select **Open draft** to see the restored definition. Publishing the draft creates the next live revision, and earlier versions remain available. If there is already a saved draft, review or discard it before restoring a version.
 
+A restored version brings back its name, description, schedule, triggers, run budget and default Session inputs along with its steps. Metadata, the pinned sample and whether the Automation is paused stay as they are now. If the version has a one-time schedule whose time has passed, publishing returns 400: save a later time or `schedule: null` in the draft first.
+
 Pass the current draft `revision`, current published `base_revision` and earlier `source_revision` to `checkfu automations restore-draft --automation-id ID` on stdin. The same request is available through `client.automations.restoreDraft(id, body)` and the `automations_restoreDraft` MCP operation.
 
 ## Run and inspect an Automation
