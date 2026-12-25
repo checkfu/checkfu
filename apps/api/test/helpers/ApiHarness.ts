@@ -88,6 +88,10 @@ import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/Se
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "../../src/Session/SessionInputs.ts"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
+import {
+	EnvironmentLayerObjects,
+	environmentLayerObjectsOf,
+} from "../../src/Workspace/EnvironmentLayerObjects.ts"
 import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
@@ -146,6 +150,22 @@ import type { InMemoryPiDurableBackend } from "@checkfu/pi/testing/pi"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 import { makeVaultsTestLayer } from "./VaultsHarness.ts"
 import type { VaultsTestLive } from "./VaultsHarness.ts"
+
+/** Setup layers by key, over the eraser the Worker has. */
+const memoryLayerObjects = (keys: Set<string>) =>
+	Layer.succeed(
+		EnvironmentLayerObjects,
+		environmentLayerObjectsOf({
+			list: (prefix, limit) =>
+				Effect.sync(() => [...keys].filter((key) => key.startsWith(prefix)).slice(0, limit)),
+			delete: (erased) =>
+				Effect.sync(() => {
+					for (const key of erased) {
+						keys.delete(key)
+					}
+				}),
+		}),
+	)
 
 export const TEST_API_KEY = "ck_test_secret_token"
 
@@ -411,6 +431,7 @@ export const checkfuWithHarness = <E, R>(
 		auditStore.layer,
 		fileStore.layer,
 		artifactStore.layer,
+		memoryLayerObjects(new Set()),
 		ArtifactBytesLive.pipe(Layer.provide(artifactStore.layer)),
 		FileBytesLive.pipe(Layer.provide(fileStore.layer)),
 		OutputsUnsaved,
@@ -1253,6 +1274,7 @@ export const makePiDurableTestLayer = (
 		},
 	)
 
+	const layerObjects = new Set<string>()
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
 	const tenantClient = makeTenantClientMemory()
@@ -1501,6 +1523,7 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(executorLayer),
 		Layer.provideMerge(tenantClient.layer),
 		Layer.provideMerge(artifactStore.layer),
+		Layer.provideMerge(memoryLayerObjects(layerObjects)),
 		Layer.provideMerge(fileStore.layer),
 		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(
@@ -1557,6 +1580,7 @@ export const makePiDurableTestLayer = (
 		answering,
 		conversations,
 		resets,
+		layerObjects,
 		artifactStore,
 		fileStore,
 		webhookDeliveries: webhookSupport.deliveries,
