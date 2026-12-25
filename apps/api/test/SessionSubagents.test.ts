@@ -15,11 +15,11 @@ import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantWorkspaceRecord } from "../src/Tenant/TenantControlPlaneStore.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import { readTurnTrace } from "../src/Session/TurnTrace.ts"
-import { WorkspaceModelUnset } from "../src/Workspaces/WorkspaceModels.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const PARENT = "sess_subagentparent"
@@ -40,7 +40,6 @@ const startSubagent = async (
 		readonly childSpent: number
 	},
 	parentDetails: Parameters<ReturnType<typeof makeSessionStore>["patchDetails"]>[0] = {},
-	refused?: WorkspaceModelUnset,
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -105,7 +104,7 @@ const startSubagent = async (
 							),
 						openSession: (input) => {
 							opened.push(input)
-							return refused === undefined ? (Effect.succeed({}) as never) : Effect.fail(refused)
+							return Effect.succeed({}) as never
 						},
 						sendUserMessage: (input) => {
 							sent.push(input)
@@ -127,13 +126,13 @@ const startSubagent = async (
 				readTurnTrace(digest, stores.forSession(PARENT), PARENT, 1),
 			).pipe(Effect.provide(Digest.layerWebCrypto)),
 		)
-		return { reply, forked, opened, sent, trace }
+		return { reply, forked, opened, sent, trace, recorded: store.listSubagentSessions() }
 	} finally {
 		close()
 	}
 }
 
-const versionOf = (id: string, version: number) =>
+const versionOf = (id: string, version: number, model: string) =>
 	id === "agnt_1" && version === 1
 		? {
 				subagents: JSON.stringify({
@@ -146,19 +145,23 @@ const versionOf = (id: string, version: number) =>
 					name: "reviewer",
 					version: 3,
 					harness: "pi",
-					model_id: "openrouter/review",
+					model_id: model,
 					replies_only: false,
 				}
 			: null
-const REVIEWER = Layer.succeed(TenantClient, {
-	forTenant: () => ({
-		getAgentV2: (id: string) =>
-			Effect.succeed(
-				id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
-			),
-		getAgentVersionV2: (id: string, version: number) => Effect.succeed(versionOf(id, version)),
-	}),
-} as never)
+const reviewerOn = (model: string, workspace: Partial<TenantWorkspaceRecord> = {}) =>
+	Layer.succeed(TenantClient, {
+		directory: { getWorkspace: () => Effect.succeed(workspace) },
+		forTenant: () => ({
+			getAgentV2: (id: string) =>
+				Effect.succeed(
+					id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
+				),
+			getAgentVersionV2: (id: string, version: number) =>
+				Effect.succeed(versionOf(id, version, model)),
+		}),
+	} as never)
+const REVIEWER = reviewerOn("openrouter/review")
 
 describe("subagent_start", () => {
 	it("branches the child's workspace from what the parent last saved", async () => {
@@ -250,20 +253,25 @@ describe("subagent_start", () => {
 		expect(unknown.opened).toEqual([])
 	})
 
-	it("answers why no session opened when a listed agent's version runs on a setting the workspace has not made", async () => {
-		const message =
-			'The agent runs on "workspace-fast", and this workspace has no default_fast_model.'
-		const { reply, sent } = await startSubagent(
-			[],
-			{ task: "Review the change.", agent: "reviewer" },
-			REVIEWER,
-			{},
-			undefined,
-			{},
-			new WorkspaceModelUnset({ message }),
-		)
-		expect(reply).toEqual({ is_error: true, text: message })
-		expect(sent).toEqual([])
+	it("starts no subagent on a workspace model that is not set, and records and copies nothing for it", async () => {
+		const start = (workspace: Partial<TenantWorkspaceRecord>) =>
+			startSubagent(
+				["commit_saved"],
+				{ task: "Review the change.", agent: "reviewer" },
+				reviewerOn("workspace-fast", workspace),
+				{ sess_childone: "idle" },
+			)
+		const unset = await start({ default_fast_model: null })
+		expect(unset.reply.is_error).toBe(true)
+		expect(unset.reply.text).toContain("this workspace has no default_fast_model")
+		expect(unset.recorded.map(({ sessionId }) => sessionId)).toEqual(["sess_childone"])
+		expect(unset).toMatchObject({ forked: [], opened: [], sent: [] })
+
+		const model = { id: "gpt-6-luna" }
+		const set = await start({ default_fast_model: model })
+		expect(set.reply.is_error, set.reply.text).toBe(false)
+		expect(set.opened[0]).toMatchObject({ model: "workspace-fast", workspace_model: model })
+		expect(set.recorded).toHaveLength(2)
 	})
 
 	it("refuses a new subagent while max_concurrent of them are running, and starts one when one is idle", async () => {
