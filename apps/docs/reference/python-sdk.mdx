@@ -76,9 +76,11 @@ with Checkfu() as client:
     print(result.stop_reason, result.text)
 ```
 
-The result also has `tool_runs`, each call with its output. A function returns text or anything JSON can hold, and what it returns past 16,384 characters is cut. An exception it raises is sent to the agent as the call's error. On `AsyncCheckfu` a function may be `async`.
+The result also has `tool_runs`, each call with its output. A function returns text or anything JSON can hold, and what it returns past 16,384 characters is cut. An exception it raises is sent to the agent as the call's error. On `AsyncCheckfu` a function may be `async`; `Checkfu` refuses one with a `TypeError`.
 
 When the turn waits for something no function answers, such as an approval, the call returns with the stop reason `requires_action` and the waiting calls in `pending_ids`. Answer them with `client.sessions.events.send`, then read the rest of the turn from the event stream. If your program stops while a function runs, that call stays unanswered.
+
+If another client answers a call first, its answer counts and the turn goes on; the TypeScript SDK's `runWithLocalTools` throws there. A message that gets no turn, because it was taken back or waited an hour for a running slot, raises a `RuntimeError`.
 
 ## Files
 
