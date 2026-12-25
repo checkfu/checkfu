@@ -988,6 +988,11 @@ export const Webhooks = Html.component({
 													name === "" ? host : `${host} · ${name}`,
 												),
 										},
+										{
+											key: "id",
+											heading: "ID",
+											cell: ({ id }) => h.span.attrs(sx(ui.codeMuted)).children(shortId(id)),
+										},
 										{ key: "status", heading: "Status", cell: ({ status }) => status },
 									],
 								}),

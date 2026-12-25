@@ -897,3 +897,32 @@ it("names a stored event that is no longer offered before it is removed", async 
 		await page.unmount()
 	}
 })
+
+it("tells two webhooks at the same host apart in the list", async () => {
+	stubApi(({ path }) =>
+		path === "/auth/session"
+			? { body: {} }
+			: {
+					body: {
+						data: [
+							{ ...webhook, id: "whe_00000000000000000000aaaa", description: "" },
+							{ ...webhook, id: "whe_00000000000000000000bbbb", description: "" },
+						],
+						next_page: null,
+					},
+				},
+	)
+	const page = await mountRoute("/webhooks")
+	try {
+		await waitFor(() =>
+			expect(page.getAllByRole("link", { name: "hooks.example.test" })).toHaveLength(2),
+		)
+		const rows = page.getAllByRole("row").slice(1)
+		expect(rows.map((row) => row.textContent?.match(/whe_\S*?(aaaa|bbbb)/u)?.[1])).toEqual([
+			"aaaa",
+			"bbbb",
+		])
+	} finally {
+		await page.unmount()
+	}
+})
