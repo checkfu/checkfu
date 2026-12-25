@@ -2346,10 +2346,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return session.status === "terminated" && session.stopping !== true
 				}
 				const stub = sessions.forSession(session.id)
-				const [next, scheduled, children] = yield* Effect.all(
-					[stub.getRun(session.turn + 1), stub.listScheduledInputs(), stub.listSubagentSessions()],
+				const [waiting, scheduled, children] = yield* Effect.all(
+					[stub.listPendingInputs(), stub.listScheduledInputs(), stub.listSubagentSessions()],
 					{ concurrency: "unbounded" },
 				)
+				const next =
+					waiting.length === 0
+						? null
+						: yield* stub.getRun(Math.min(...waiting.map(({ payload }) => payload.turn)))
 				const now = yield* Clock.currentTimeMillis
 				if (
 					(session.requires_action !== true && next !== null && next.heldBy === undefined) ||
