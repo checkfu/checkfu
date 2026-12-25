@@ -3,7 +3,7 @@ title: "Overview"
 description: "Open-source managed agents on Cloudflare Workers, SQLite Durable Objects, and Pi."
 ---
 
-Checkfu runs long-lived AI agents inside your own Cloudflare account. You define an Agent and an Environment once, then run durable Sessions that keep their conversation log, workspace files, Linux shell, credentials, and spend limits across turns.
+Checkfu runs long-lived AI agents inside your own Cloudflare account. You define an Agent and an Environment once, then run durable Sessions that keep their conversation log, workspace files, Linux shell, credentials, and spend limits across turns. A turn starts with a message and ends when the Agent has answered it. [Pi](https://github.com/earendil-works), which is open source, runs the loop of model requests and tool calls.
 
 ```sh
 npm install -g checkfu
@@ -32,8 +32,8 @@ Four primitives run every workload:
 
 - **[Agent](/concepts/agents):** A versioned configuration with model, system prompt, tools, skills, and subagents.
 - **[Environment](/concepts/environments):** Where a Session executes, what packages are installed, and which hosts its sandbox can reach.
-- **[Session](/concepts/sessions):** One durable conversation backed by Pi, with a persistent `/workspace` tree, on-demand Linux shell, instant zero-copy forks, and spend guards.
-- **[Events](/reference/events):** The append-only log and SSE stream of messages, tool calls, approvals, and status changes.
+- **[Session](/concepts/sessions):** One durable conversation backed by Pi, with files that stay in `/workspace`, a Linux shell when it needs one, copies of the conversation that you can continue apart (forks), and spend limits.
+- **[Events](/reference/events):** The log of a Session, which your app can also follow as a live stream (SSE): messages, tool calls, approvals, and status changes.
 
 ## Resources
 

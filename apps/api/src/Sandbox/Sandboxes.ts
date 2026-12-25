@@ -107,6 +107,8 @@ export type MachineBoot =
 
 export interface Sandbox {
 	readonly restoredLayer?: string
+	/** The snapshot this machine could not start from, though it started without it. */
+	readonly failedSnapshot?: string
 	readonly snapshot?: () => Effect.Effect<MachineSnapshot, SandboxError>
 	readonly incarnation: string
 	readonly exec: (

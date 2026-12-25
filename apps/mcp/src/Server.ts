@@ -400,13 +400,16 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 	const groupWords = wordsOf(group)
 	const nameWords = [...groupWords, ...operationWords]
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
-	const haystack = `${tool.name} ${tool.title} ${tool.path} ${tool.description}`.toLowerCase()
+	const descriptionWords = wordsOf(tool.description)
+	const text = `${tool.name} ${tool.path} ${tool.description}`.toLowerCase()
 	const weight = (term: string) =>
 		nameWords.some((word) => namesWord(term, word))
 			? 3
 			: titleWords.some((word) => namesWord(term, word))
 				? 2
-				: haystack.includes(term)
+				: descriptionWords.some((word) => namesWord(term, word)) ||
+					  // An endpoint's name or path is one term, which no single word matches.
+					  (/[^a-z0-9]/u.test(term) && text.includes(term))
 					? 1
 					: 0
 	const weights = terms.map((term) =>
