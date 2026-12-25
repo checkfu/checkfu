@@ -104,7 +104,7 @@ class CancelScheduled extends Command.Service<CancelScheduled>()(
 	)
 }
 
-class ReloadSchedule extends Command.Service<ReloadSchedule>()("dashboard/ReloadSessionSchedule", {
+class ReloadSchedule extends Command.Service<ReloadSchedule>()("dashboard/ReloadSchedule", {
 	invalidates: () => [ScheduleChanged],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
