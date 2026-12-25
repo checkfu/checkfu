@@ -45,6 +45,7 @@ import type { EnvironmentDraft } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
 import { EnvironmentHostFields } from "./EnvironmentHostFields.ts"
 import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SignIn = Component.lazy("EnvironmentEditSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -683,7 +684,7 @@ export const EnvironmentPage = Html.component({
 							description: "Your Environment draft is still here. Sign in to continue.",
 						},
 						onEmit: () => Message.Authenticated(),
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 				)
 			}
@@ -815,7 +816,7 @@ export const EnvironmentPage = Html.component({
 							current.config.type === "self_hosted" && current.archived_at === null
 								? RunnerSetup(h, {
 										props: { id: current.id, hasKey: current.runner_key !== null },
-										fallback: () => h.p.attr("role", "status").children("Loading runner setup…"),
+										fallback: (result) => loadingPart(h, result, "runner setup"),
 									})
 								: null,
 						]

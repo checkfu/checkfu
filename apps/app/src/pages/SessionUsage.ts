@@ -20,6 +20,7 @@ import {
 	providerReceiptScope,
 	usd,
 } from "../session-usage-format.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SessionUsageHistory = Component.lazy("SessionUsageHistory", () =>
 	import("./SessionUsageHistory.ts").then(({ SessionUsageHistory }) => SessionUsageHistory),
@@ -303,7 +304,7 @@ export const SessionUsage = Html.component({
 					? null
 					: SessionUsageHistory(h, {
 							props: { sessionId: h.props.sessionId },
-							fallback: () => h.p.attr("role", "status").children("Loading requests…"),
+							fallback: (result) => loadingPart(h, result, "requests"),
 						}),
 			)
 		},

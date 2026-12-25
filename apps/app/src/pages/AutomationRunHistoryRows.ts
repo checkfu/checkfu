@@ -18,6 +18,7 @@ import { automationRunHistoryAnchor } from "../automation-run-path.ts"
 import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -204,7 +205,7 @@ export const AutomationRunHistoryRows = Html.component({
 								steps,
 							},
 							onEmit: { Open: ({ href }) => Event.Link({ href }) },
-							fallback: () => h.p.attr("role", "status").children("Loading run path…"),
+							fallback: (result) => loadingPart(h, result, "run path"),
 						}),
 					)
 		const pathDetail = (item: RunRow) => {
