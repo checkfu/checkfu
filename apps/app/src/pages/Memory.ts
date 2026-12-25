@@ -22,6 +22,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { byteSize } from "../artifact-view.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
@@ -362,8 +363,6 @@ const signIn = ({ store, id, folder }: MemoryProps) =>
 		),
 		replace: true,
 	})
-const sizeOf = (bytes: number) =>
-	bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(bytes < 10_000 ? 1 : 0)} kB`
 const memoryLink = (h: Html.H<MemoryMessage>, href: string) =>
 	routeLink(h, href, MemoryMessage.ClickedLink({ href }))
 const NewMemoryPath = Html.ref("Memory.newPath", "input")
@@ -825,7 +824,7 @@ const Memory = Html.component({
 										key: "size",
 										heading: "Size",
 										style: ui.muted,
-										cell: ({ content_size_bytes }) => sizeOf(content_size_bytes),
+										cell: ({ content_size_bytes }) => byteSize(content_size_bytes),
 									},
 									{
 										key: "updated",
@@ -949,7 +948,7 @@ const Memory = Html.component({
 					.attrs(sx(styles.facts, ui.body))
 					.children(
 						h.dt.attrs(sx(ui.muted)).children("Size"),
-						h.dd.children(sizeOf(memory.content_size_bytes)),
+						h.dd.children(byteSize(memory.content_size_bytes)),
 						h.dt.attrs(sx(ui.muted)).children("Version"),
 						h.dd.children(`v${memory.version}`),
 						h.dt.attrs(sx(ui.muted)).children("Updated"),

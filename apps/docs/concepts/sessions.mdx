@@ -194,7 +194,8 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 ```
 
 - **A run is its opening message's person**: `run.actor` is the actor of the first message of the run's turn, or `null` when that message named no one. Messages waiting from different people never share a turn, and turns keep the order the messages came in. The messages in `initial_events` open one turn, which belongs to the first message's `actor`.
-- **Only that person answers**: a `user.tool_confirmation`, `user.custom_tool_result` or `user.answer` that names a different `actor` from the one the waiting turn was started for is refused with `403 permission_error`. An answer that names no one is taken.
+- **Only that person answers**: a `user.tool_confirmation`, `user.custom_tool_result` or `user.answer` that names a different `actor` from the one the waiting turn was started for is refused with `403 permission_error`. An answer that names no one is taken when it is sent with an API key.
+- **Session tokens**: a [session token](#session-tokens) names its person when you mint it, so a browser does not send `actor`.
 - **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives each person's runs and model cost.
 - **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
 
@@ -249,7 +250,8 @@ Mint short-lived `ses_tok_` tokens so browsers or untrusted clients can interact
 
 ```ts
 const { token, expires_at } = await client.sessions.createToken(session.id, {
-	scopes: ["events:read", "events:write"],
+	actor: "user_42",
+	scopes: ["events:read", "events:write", "actions:respond"],
 	ttl_seconds: 900, // 60 to 86,400 (default 3,600)
 })
 ```
@@ -261,7 +263,14 @@ const { token, expires_at } = await client.sessions.createToken(session.id, {
 | `actions:respond` | Answer `requires_action` with `user.tool_confirmation` and `user.custom_tool_result`.                          |
 | `processes:write` | List, start, read and stop the processes of the Session's machine. Not granted unless asked for.               |
 
-Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. To end every token of a Session before it expires, call `POST /v1/sessions/{session_id}/token/revoke` with an API key: each token minted before the call answers `401`, and one minted after it works. A caller that holds only a token cannot revoke.
+Mint one token per person, with `actor` set to the [person](#actors) who will hold it:
+
+- Every message, run and answer sent with the token is recorded for that person. A request that names anyone else returns `403`.
+- The token cannot answer for a turn that was started for someone else.
+- With `while_running: "steer"`, its message joins the running turn only when that turn is the same person's. Otherwise it waits for the next turn.
+- A token minted without `actor` can name no one, and cannot answer for a turn that was started for a person.
+
+Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. To end every token of a Session before it expires, call `POST /v1/sessions/{session_id}/token/revoke` with an API key: each token minted before the call answers `401`, and one minted after it works. Event streams opened with an earlier token end within 15 seconds. A caller that holds only a token cannot revoke.
 
 A page on any origin can call the routes a session token reaches. They answer the browser's preflight and allow every origin, without cookies, so the token is the only credential. Stream events from a page with `fetch`, because `EventSource` cannot send an `Authorization` header.
 
