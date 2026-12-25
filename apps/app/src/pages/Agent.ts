@@ -2,7 +2,7 @@ import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
-import { timeAgo } from "@checkfu/ui/format"
+import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Head, Mount, Router, UiSchema } from "effect/ui"
@@ -14,7 +14,13 @@ import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles } from "../agent-styles.ts"
 import { sourceStyles } from "../agent-definition-styles.ts"
 import { toolStyles } from "../agent-tool-styles.ts"
-import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
+import {
+	Agent,
+	AgentCredentials,
+	AgentKey,
+	GetAgent,
+	RefreshAgent,
+} from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import {
@@ -35,6 +41,7 @@ import {
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels } from "../effort-labels.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
+import { credentialLabels } from "../model-provider-credentials.ts"
 import { signInSearch } from "../return-to.ts"
 import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
@@ -266,6 +273,31 @@ const deferred = (result: { readonly _tag: string }, h: Html.H<Message>, label: 
 		.children(
 			result._tag === "Failure" ? "Could not load this section. Reload to try again." : label,
 		)
+
+const PinnedCredential = Html.component({
+	name: "PinnedCredential",
+	props: Schema.Struct({ id: Schema.String }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+	queries: { keys: { query: AgentCredentials, args: () => ({}) } },
+})
+	.make({
+		init: () => null,
+		update: {},
+		view: (h) => {
+			const keys = valueOf(h.queries.keys)
+			const key = keys?.find(({ id }) => id === h.props.id)
+			return h.span.children(
+				keys === undefined
+					? shortId(h.props.id)
+					: key === undefined
+						? "Revoked. Choose another key to run this agent."
+						: credentialLabels(keys)(key),
+			)
+		},
+	})
+	.pipe(Component.provide(AgentCredentials.layer))
 
 const AgentDetail = Html.component({
 	name: "AgentDetail",
@@ -932,6 +964,11 @@ function configuration(
 						h.h2.attrs(sx(styles.sectionTitle)).children("Runtime"),
 						DescriptionList(h, [
 							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+							...(agent.model.provider_credential_id
+								? Description(h, "Model credential", [
+										PinnedCredential(h, { props: { id: agent.model.provider_credential_id } }),
+									])
+								: []),
 							...(agent.model.effort
 								? Description(h, "Reasoning effort", [agentEffortLabels[agent.model.effort]])
 								: []),

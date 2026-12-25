@@ -20,13 +20,13 @@ export interface MachineCommand {
 	readonly stdin: Uint8Array | undefined
 }
 
-export interface MachineLifecycle {
+interface MachineLifecycle {
 	readonly start: (session: string) => Effect.Effect<Ran, MachineFailed>
 	readonly remove: (session: string) => Effect.Effect<Ran, MachineFailed>
 	readonly removeAll: Effect.Effect<void, MachineFailed>
 }
 
-export interface MachineExecutor {
+interface MachineExecutor {
 	readonly exec: (session: string, command: MachineCommand) => Effect.Effect<Ran, MachineFailed>
 }
 

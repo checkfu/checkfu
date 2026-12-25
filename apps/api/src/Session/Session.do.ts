@@ -1872,7 +1872,10 @@ export const makeSessionObjectController = (
 				const currentStore = store()
 				const result = yield* Effect.promise(async () => {
 					const submitted = await currentStore.submitUserInput(input, nowMs)
-					if (submitted.status === "started") {
+					if (
+						submitted.status === "started" ||
+						(submitted.status === "queued" && submitted.startsWaiting === true)
+					) {
 						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
 						await scheduleOutboxFlush(nowMs)
 					}
