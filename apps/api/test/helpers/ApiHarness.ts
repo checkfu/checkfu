@@ -651,16 +651,18 @@ export const makePiDurableTestLayer = (
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
 		const models = makeScriptedPiModels(handler, customProviders)
-		// As on the server, a model is asked only for what the session admits. Nothing is recorded here.
+		// As on the server, a model is asked only for what the session admits. Nothing is recorded here. A test
+		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
 		const session = canonicalSessionOf(sessionId) ?? sessionId
 		const admitted = recordModelRequests(
 			models,
 			session,
-			() => sessionClientMem.storeFor(session).getState().turn,
+			() => sessionClientMem.storeFor(session).getSnapshot()?.state.turn ?? 1,
 			() => ({ type: "unknown", reason: "price_unavailable" }),
 			{
 				begin: async (request) => {
-					if (!acceptsModelRequest(sessionClientMem.storeFor(session).getState(), request)) {
+					const state = sessionClientMem.storeFor(session).getSnapshot()?.state
+					if (state !== undefined && state.turn > 0 && !acceptsModelRequest(state, request)) {
 						throw new Error("The session does not admit this model request.")
 					}
 					return undefined
