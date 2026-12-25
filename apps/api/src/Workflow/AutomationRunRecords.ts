@@ -265,6 +265,15 @@ export const StoredRunPositionSchema = Schema.Struct({
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
+	session_cursor_starts: Schema.optionalKey(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				step: Schema.String,
+				position: Schema.NullOr(AutomationSessionPositionSchema),
+			}),
+		),
+	),
 	in_flight: Schema.optionalKey(
 		Schema.Struct({
 			node: Schema.String,
@@ -474,6 +483,10 @@ export interface StoredRunPosition {
 	/** A script that wrote state and whose step may not be recorded yet: a drive that takes the step up again applies this, and runs no script. */
 	readonly script_result?: typeof StoredScriptResultSchema.Type
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
+	/** The step that last moved each cursor and where it began: taken up again, it reads from there. */
+	readonly session_cursor_starts?: Readonly<
+		Record<string, { readonly step: string; readonly position: AutomationSessionPosition | null }>
+	>
 	/**
 	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
 	 * `since` is when the node was first marked, which is when its step began.

@@ -496,6 +496,8 @@ const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floo
 const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
+const DELETING: ReadonlySet<string> = new Set(["erasing", "erased"])
+
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
 	// A drive inside a run's own object calls the object directly, never through its stub.
@@ -2894,13 +2896,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							// The run stages its cursor moves and the Automation keeps them only if the run
 							// does not fail, so a failed run leaves the same Sessions for the next one.
 							const cursorRun = automations.forRun(params.rootRunId)
-							const staged =
+							const cursorStep = `${params.runId}/${step}`
+							const stagedPosition =
 								cursorKey === null
 									? undefined
 									: parseRunPosition((yield* cursorRun.getDetails()).position_json)
-											.session_cursors?.[cursorKey]
+							const start =
+								cursorKey === null ? undefined : stagedPosition?.session_cursor_starts?.[cursorKey]
+							const takenUpAgain = start?.step === cursorStep
+							const staged = takenUpAgain
+								? (start.position ?? undefined)
+								: cursorKey === null
+									? undefined
+									: stagedPosition?.session_cursors?.[cursorKey]
 							const rawPosition =
-								cursorKey === null || staged !== undefined
+								cursorKey === null || takenUpAgain || staged !== undefined
 									? null
 									: yield* autoStub.getSessionCursor(cursorKey)
 							const previousPosition: AutomationSessionPosition | undefined =
@@ -2949,6 +2959,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									position_json: JSON.stringify({
 										...current,
 										session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+										session_cursor_starts: {
+											...current.session_cursor_starts,
+											[cursorKey]: { step: cursorStep, position: previousPosition ?? null },
+										},
 									} satisfies StoredRunPosition),
 								})
 							}
@@ -3832,7 +3846,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { pause_reason: metaOptions.unrecoverableErrorType }),
 			}
-			const { session_cursors: _settled, script_result: _applied, ...settledPos } = pos
+			const {
+				session_cursors: _settled,
+				session_cursor_starts: _starts,
+				script_result: _applied,
+				...settledPos
+			} = pos
 			const ended = yield* runStub.endRun({
 				status: doStatus,
 				outputsJson: JSON.stringify(outcome),
@@ -4063,7 +4082,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: config.status === "paused" && !allowPaused
 						? { status: "paused" as const }
 						: (yield* tenants.workspacePaused(input.workspace_id))
-							? { status: "workspace_paused" as const }
+							? {
+									status: "workspace_paused" as const,
+									deleting: DELETING.has(
+										(yield* tenants.directory.getWorkspace(input.workspace_id))?.status ?? "erased",
+									),
+								}
 							: undefined
 			if (refusal !== undefined) {
 				// A copy of an event that has its run is answered with it, whatever was stopped since.
