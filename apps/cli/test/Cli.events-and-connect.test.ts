@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process"
+import { execFile, spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import * as Http from "node:http"
 import { tmpdir } from "node:os"
@@ -4104,6 +4104,142 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 				for (const res of openSseResponses) {
 					res.end()
 				}
+				await new Promise<void>((resolve) => {
+					server.close(() => {
+						resolve()
+					})
+				})
+			}
+		},
+		25_000,
+	)
+
+	it.runIf(ptySupported)(
+		"sends a line longer than the terminal's own line limit",
+		async () => {
+			const repoRoot = fileURLToPath(new URL("../../..", import.meta.url))
+			const text = "a paragraph ".repeat(420).trim()
+			const posted: Array<unknown> = []
+			const server = Http.createServer((req, res) => {
+				const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1")
+				if (pathname === "/v1/sessions/sess_pty/events/stream") {
+					res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
+					res.write(": open\n\n")
+					return
+				}
+				let body = ""
+				req.setEncoding("utf8")
+				req.on("data", (chunk: string) => {
+					body += chunk
+				})
+				req.on("end", () => {
+					res.writeHead(200, { "content-type": "application/json" })
+					if (req.method === "POST") {
+						posted.push(JSON.parse(body))
+						res.end(
+							JSON.stringify({
+								data: [
+									{
+										type: "user.message",
+										id: "evt_message",
+										content: [{ type: "text", text }],
+										turn: 2,
+										queued: false,
+										processed_at: null,
+									},
+								],
+							}),
+						)
+						return
+					}
+					res.end(
+						JSON.stringify({
+							id: "sess_pty",
+							type: "session",
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+							metadata: {},
+							resources: [],
+							status: "idle",
+							turn: 1,
+							usage: { input_tokens: 0, output_tokens: 0 },
+							agent: {
+								id: "agt_pty",
+								type: "agent",
+								version: 1,
+								name: "Assistant",
+								model: { id: "gpt-6.2-sol" },
+								mcp_servers: [],
+								tools: [],
+								system: null,
+								description: null,
+							},
+							environment_id: "env_pty",
+							title: null,
+							created_at: "2026-11-22T00:00:00.000Z",
+							updated_at: "2026-11-22T00:00:00.000Z",
+							archived_at: null,
+						}),
+					)
+				})
+			})
+			await new Promise<void>((resolve) => {
+				server.listen(0, "127.0.0.1", resolve)
+			})
+			try {
+				const address = server.address()
+				const port = typeof address === "object" && address !== null ? address.port : 0
+				// Writes only what the terminal takes and keeps reading, so neither side waits for the other.
+				const driver = `
+import json, os, pty, select, subprocess, sys, termios, time
+
+master, slave = pty.openpty()
+line_mode = lambda: bool(termios.tcgetattr(slave)[3] & termios.ICANON)
+
+cmd = ["bun", "--no-env-file", "--config=apps/cli/bunfig.toml", "apps/cli/src/main.ts", "sessions", "connect", "--session-id", "sess_pty", "--base-url", f"http://127.0.0.1:{sys.argv[1]}"]
+p = subprocess.Popen(cmd, cwd=sys.argv[2], stdin=slave, stdout=subprocess.DEVNULL, stderr=slave)
+os.set_blocking(master, False)
+
+out = b""
+left = (sys.argv[3] + "\\r/exit\\r").encode()
+typing = False
+deadline = time.time() + 15
+while p.poll() is None and time.time() < deadline:
+    if select.select([master], [], [], 0.02)[0]:
+        out += os.read(master, 65536)
+    typing = typing or (b"Connected to sess_pty" in out and not line_mode())
+    if typing and left:
+        try:
+            left = left[os.write(master, left[:256]):]
+        except BlockingIOError:
+            pass
+rc = p.poll()
+if rc is None:
+    p.kill()
+    p.wait()
+print(json.dumps({"rc": rc, "typed": not left, "lineMode": line_mode(), "output": out.decode("utf-8", errors="replace")[-400:]}))
+`
+				const outcome = await new Promise<unknown>((resolve, reject) => {
+					execFile(
+						"python3",
+						["-c", driver, String(port), repoRoot, text],
+						{ env: cliProcessEnv({ CHECKFU_API_KEY: "ck_pty" }) },
+						(error, stdout) => {
+							if (error === null) {
+								resolve(JSON.parse(stdout))
+							} else {
+								reject(error)
+							}
+						},
+					)
+				})
+				expect(outcome).toMatchObject({ rc: 0, typed: true, lineMode: true })
+				expect(posted).toEqual([
+					{ events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+				])
+			} finally {
+				server.closeAllConnections()
 				await new Promise<void>((resolve) => {
 					server.close(() => {
 						resolve()

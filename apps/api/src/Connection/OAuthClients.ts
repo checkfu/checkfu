@@ -293,7 +293,9 @@ const CONNECT_SIGN_INS_TABLE =
 	"CREATE TABLE IF NOT EXISTS connect_sign_ins_v1 (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, record TEXT NOT NULL)"
 const MAX_CONNECT_SIGN_INS = 64
 const decodeSignIn = Schema.decodeUnknownOption(Schema.fromJsonString(ConnectSignIn))
-const decodeStoredSignIn = Schema.decodeUnknownOption(Schema.Struct({ record: Schema.String }))
+const decodeStoredSignIn = Schema.decodeUnknownOption(
+	Schema.Struct({ id: Schema.String, record: Schema.String }),
+)
 
 /** Single-use connect page sign-in attempts, sealed with the vault's custody key. */
 export const makeConnectSignIns = (
@@ -330,7 +332,7 @@ export const makeConnectSignIns = (
 				expire()
 				const row = Option.getOrNull(
 					decodeStoredSignIn(
-						Array.from(sql.exec("SELECT record FROM connect_sign_ins_v1 WHERE id = ?", id))[0],
+						Array.from(sql.exec("SELECT id, record FROM connect_sign_ins_v1 WHERE id = ?", id))[0],
 					),
 				)
 				if (row === null) {
@@ -343,6 +345,24 @@ export const makeConnectSignIns = (
 				}
 				sql.exec("DELETE FROM connect_sign_ins_v1 WHERE id = ?", id)
 				return attempt
+			}),
+		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
+			sql.transaction(() => {
+				expire()
+				const totals = { updated: 0, skipped: 0, locked: 0 }
+				for (const row of Array.from(sql.exec("SELECT id, record FROM connect_sign_ins_v1"))) {
+					const stored = Option.getOrNull(decodeStoredSignIn(row))
+					if (stored === null) {
+						continue
+					}
+					const { id, record } = stored
+					const next = rewrapCustodyValue(cipher, record, aad(id), direction)
+					if (next.status === "updated") {
+						sql.exec("UPDATE connect_sign_ins_v1 SET record = ? WHERE id = ?", next.value, id)
+					}
+					totals[next.status] += 1
+				}
+				return totals
 			}),
 	}
 }

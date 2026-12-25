@@ -110,6 +110,35 @@ const harnessSources = (root: string): ReadonlyArray<string> =>
 		.filter((source) => HARNESS_SOURCE.test(source) && !MODEL_TABLE.test(source))
 		.toSorted()
 
+const STATIC_CHUNK_IMPORT = /\b(?:from|import)\s*["']\.\/([^"']+\.js)["']/g
+
+/** The chunks of a bundle that import each other, or that import chunks that do. */
+export const chunksInImportCycles = (dir: string): ReadonlyArray<string> => {
+	const names = bundleFiles(dir)
+		.filter((file) => file.endsWith(".js"))
+		.map((file) => file.slice(dir.length + 1))
+	const pending = new Map(
+		names.map((name) => [
+			name,
+			[...readFileSync(join(dir, name), "utf8").matchAll(STATIC_CHUNK_IMPORT)].flatMap(
+				([, imported]) => imported ?? [],
+			),
+		]),
+	)
+	for (let before = Infinity; pending.size < before;) {
+		before = pending.size
+		for (const [name, imports] of pending) {
+			if (!imports.some((imported) => pending.has(imported))) {
+				pending.delete(name)
+			}
+		}
+	}
+	return [...pending.keys()].toSorted()
+}
+
+export const CHUNK_CYCLE_HELP =
+	"These bundle files import each other, or import files that do, so a module can run before one it needs. Move what they share into a module that imports neither, or remove strictExecutionOrder: false (BUILD_OUTPUT in apps/api/src/Compatibility.ts) from this Worker's build."
+
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 const decodeMappings = (

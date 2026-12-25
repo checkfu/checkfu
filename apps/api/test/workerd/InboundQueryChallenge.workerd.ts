@@ -7,6 +7,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const signDelivery = (body: string, secret: string) =>
 	`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`
@@ -98,7 +99,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Query challenge agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Query challenge agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Query challenge environment" }),
 				api.createResource("/v1/vaults", { display_name: "Query challenge vault" }),
 			])

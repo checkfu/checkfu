@@ -51,7 +51,7 @@ flowchart TD
     SafeCheck -->|no| Reconcile["Read resource before re-sending"]
 ```
 
-A `503` carrying `x-should-retry: true` means a write committed but the read-back failed—retry with the same `Idempotency-Key` and body to receive the saved resource. The TypeScript SDK handles this automatically.
+A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempotency-Key` and body: either a write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release. The TypeScript SDK retries it for reads and for writes that are safe to repeat or carry an idempotency key ([retries](/reference/typescript-sdk#retries)).
 
 ## Error codes
 
@@ -61,7 +61,7 @@ A `503` carrying `x-should-retry: true` means a write committed but the read-bac
 | `session_awaiting_action`          | `409`        | A `system.message` was sent while the turn is paused on `requires_action`; answer the waiting calls or interrupt first. A `user.message` ends the waiting turn instead.                                                  |
 | `session_queue_full`               | `429`        | The session already has the most messages that may wait behind its running turn; the message says how many. Wait for the turn to end or cancel a queued message.                                                         |
 | `model_retired`                    | `400`        | The model was retired by its provider. The message names the model to use instead, and `GET /v1/models/{model_id}` answers it as `replaced_by`. A session pinned to it logs a `session.error` of this type when it runs. |
-| `admission_timeout`                | `429`        | A message that asked to wait for a running slot (`admission: "queue"`) waited an hour and was dropped. It appears as the `type` of a `session.error` event.                                                              |
+| `admission_timeout`                | `409`        | A message that asked to wait for a running slot (`admission: "queue"`) waited an hour and was dropped. It appears as the `type` of a `session.error` event.                                                              |
 | `agent_model_unavailable`          | `400`        | Agent creation references a model ID unsupported by this deployment.                                                                                                                                                     |
 | `automation_reference_unavailable` | `404`, `409` | Automation references a missing or archived Agent, Agent version, or Environment.                                                                                                                                        |
 | `automation_memory_store_archived` | `409`        | Automation references an archived Memory Store.                                                                                                                                                                          |
