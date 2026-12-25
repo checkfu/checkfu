@@ -39,6 +39,20 @@ def headers(timestamp=1234567890, body=BODY):
 
 @patch("checkfu.time.time", return_value=1234567890)
 class Webhooks(unittest.TestCase):
+    def test_says_why_a_delivery_is_refused(self, _):
+        def refusal(changed, secret=SECRET):
+            with self.assertRaises(WebhookVerificationError) as raised:
+                verify_webhook(BODY, {**headers(), **changed}, secret)
+            return str(raised.exception)
+
+        for name in ("Webhook-Id", "Webhook-Timestamp", "Webhook-Signature"):
+            self.assertIn("Missing webhook header", refusal({name: ""}))
+        self.assertIn("not a number of seconds", refusal({"Webhook-Timestamp": "yesterday"}))
+        late = headers(1234567890 - 301)
+        self.assertIn("not within 300 seconds of this machine's time", refusal(late))
+        self.assertIn("signing secret", refusal({}, "whsec_***"))
+        self.assertIn("pass the body exactly as it was received", refusal({"Webhook-Signature": "v1,other"}))
+
     def test_rotation_and_unknown_event(self, _):
         self.assertEqual(verify_webhook(BODY, headers(), SECRET)["data"]["type"], "future.test")
 

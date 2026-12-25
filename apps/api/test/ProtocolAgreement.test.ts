@@ -2,8 +2,8 @@ import { readdirSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 
-// @checkfu/pi ships without @checkfu/sdk, so it carries its own copy of what both enforce. The API
-// validates with one copy and the agent loop with the other.
+// @checkfu/pi carries its own copy of what both enforce. The API validates with one copy and the
+// agent loop with the other.
 const exportsOf = async (directory: string) => {
 	const root = new URL(directory, import.meta.url)
 	const files = readdirSync(root).filter((file) => file.endsWith(".ts"))
@@ -27,16 +27,17 @@ const comparable = (value: unknown): string | undefined => {
 	return typeof value === "function" ? undefined : JSON.stringify(value)
 }
 
-it("agrees with the SDK on every limit and schema both packages export", async () => {
-	const theirs = await exportsOf("../../../packages/sdk/src/")
-	const shared = [...(await exportsOf("../../../packages/pi/src/Protocol/"))].flatMap(
-		([name, value]) => {
-			const mine = comparable(value)
-			return theirs.has(name) && mine !== undefined
-				? [{ name, pi: mine, sdk: comparable(theirs.get(name)) }]
-				: []
-		},
-	)
+// Loading takes seconds on a busy machine, so it happens before the test's time starts.
+const theirs = await exportsOf("../../../packages/sdk/src/")
+const ours = await exportsOf("../../../packages/pi/src/Protocol/")
+
+it("agrees with the SDK on every limit and schema both packages export", () => {
+	const shared = [...ours].flatMap(([name, value]) => {
+		const mine = comparable(value)
+		return theirs.has(name) && mine !== undefined
+			? [{ name, pi: mine, sdk: comparable(theirs.get(name)) }]
+			: []
+	})
 	expect(shared.length).toBeGreaterThan(30)
 	expect(shared.filter((entry) => entry.pi !== entry.sdk)).toEqual([])
 })
