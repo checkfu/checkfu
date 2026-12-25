@@ -60,6 +60,7 @@ import {
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
+	workflowGraph,
 	simpleChain,
 	successor,
 	WorkflowAgentIdentity,
@@ -527,11 +528,7 @@ const workflowRevisionOf = (automation: JsonAutomation): typeof WorkflowRevision
 	revision: automation.revision,
 	prompt: messageOf(automation),
 	agent: automation.agent,
-	workflow: describeWorkflow({
-		start: automation.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-		nodes: automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-		...(automation.connections === undefined ? {} : { connections: automation.connections }),
-	}),
+	workflow: describeWorkflow(workflowGraph(automation)),
 })
 
 const saveFailure = (error: unknown, scope: string | null) => {
@@ -612,7 +609,11 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						return Message.ToolsChecked({ result })
 					}
 					if (draft !== undefined) {
-						const { initial_events: _previousPrompt, ...base } = draft.definition
+						const {
+							initial_events: _previousPrompt,
+							run_budget_micro_usd: _previousBudget,
+							...base
+						} = draft.definition
 						const result = await attemptAutomationWrite(draft.scope, signal, (client) =>
 							client(automationsSaveDraft, {
 								path: { automation_id: id },
@@ -642,7 +643,11 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					const changes = {
 						...(canonicalJson(config) === savedGraph
 							? {}
-							: { ...config, connections: config.connections ?? {} }),
+							: {
+									...config,
+									connections: config.connections ?? {},
+									run_budget_micro_usd: config.run_budget_micro_usd ?? null,
+								}),
 						...(prompt === savedPrompt
 							? {}
 							: {
@@ -685,6 +690,8 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 									(changes.connections === undefined ||
 										canonicalJson(latest.connections ?? {}) ===
 											canonicalJson(changes.connections)) &&
+									(changes.run_budget_micro_usd === undefined ||
+										(latest.run_budget_micro_usd ?? null) === changes.run_budget_micro_usd) &&
 									(changes.initial_events === undefined || messageOf(latest) === prompt)
 								) {
 									return { saved: workflowRevisionOf(latest) }
@@ -693,13 +700,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 								return {
 									conflict: {
 										revision: latest.revision,
-										yaml: automationGraphYaml({
-											start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-											nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-											...(latest.connections === undefined
-												? {}
-												: { connections: latest.connections }),
-										}),
+										yaml: automationGraphYaml(workflowGraph(latest)),
 										prompt: messageOf(latest),
 									},
 								}
@@ -1940,8 +1941,12 @@ const AutomationWorkflow = Html.component({
 			},
 			Recipe: ($, { id }) => {
 				const recipe = workflowRecipes[id]
+				const budget = $.model.graph.run_budget_micro_usd
 				return $.evolve({
-					graph: recipe.graph,
+					graph: {
+						...recipe.graph,
+						...(budget === undefined ? {} : { run_budget_micro_usd: budget }),
+					},
 					invalidTimeouts: {},
 					invalidWaitSignals: {},
 					invalidScripts: {},

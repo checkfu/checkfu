@@ -7,7 +7,6 @@ import {
 	AutomationRunRecoveryBranch,
 	AutomationRunStatus,
 	AutomationRunStep,
-	DEFAULT_AUTOMATION_GRAPH,
 } from "@checkfu/sdk/AutomationRuns"
 import {
 	AutomationIncomingTrigger,
@@ -16,7 +15,7 @@ import {
 } from "@checkfu/sdk/AutomationTriggers"
 import { ApiError, apiRequest, checkfu } from "../api.ts"
 import { RunHistoryFilter, runHistoryFilterQuery } from "../automation-run-filter.ts"
-import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
+import { WorkflowOverview, describeWorkflow, workflowGraph } from "../workflow-overview.ts"
 import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -125,18 +124,7 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 		Effect.tryPromise({
 			try: async (signal) => {
 				const automation = await checkfu.automations.retrieve(id, signal)
-				const start = automation.start ?? DEFAULT_AUTOMATION_GRAPH.start
-				const nodes = automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes
-				return {
-					...automation,
-					workflow: describeWorkflow({
-						start,
-						nodes,
-						...(automation.connections === undefined
-							? {}
-							: { connections: automation.connections }),
-					}),
-				}
+				return { ...automation, workflow: describeWorkflow(workflowGraph(automation)) }
 			},
 			catch: collectionError,
 		}),
