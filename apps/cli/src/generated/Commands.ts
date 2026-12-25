@@ -18192,6 +18192,22 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "defaultModel",
+			flagName: "default-model",
+			wireName: "default_model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "defaultFastModel",
+			flagName: "default-fast-model",
+			wireName: "default_fast_model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -18232,6 +18248,20 @@ const workspacesUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline.",
+			),
+			FlagOptional,
+		),
+		defaultModel: FlagString("default-model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'The model of agents whose model is "workspace-default". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		defaultFastModel: FlagString("default-fast-model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'The model of agents whose model is "workspace-fast", under the same rules as default_model. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),

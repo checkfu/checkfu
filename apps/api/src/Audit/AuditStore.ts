@@ -214,6 +214,7 @@ export type AuditAction =
 	| "webhook.updated"
 	| "workspace.created"
 	| "workspace.deleted"
+	| "workspace.default_models_changed"
 	| "workspace.limits_changed"
 	| "workspace.paused"
 	| "workspace.resumed"

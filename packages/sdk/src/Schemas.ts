@@ -249,6 +249,29 @@ export const AgentModelWithCredential = Schema.Struct({
 })
 export type AgentModelWithCredential = typeof AgentModelWithCredential.Type
 
+export const WORKSPACE_DEFAULT_MODEL = "workspace-default"
+export const WORKSPACE_FAST_MODEL = "workspace-fast"
+export type WorkspaceModelAlias = typeof WORKSPACE_DEFAULT_MODEL | typeof WORKSPACE_FAST_MODEL
+
+/** Whether an agent's model id names its workspace's model instead of a model. */
+export const isWorkspaceModelAlias = (modelId: string): modelId is WorkspaceModelAlias =>
+	modelId === WORKSPACE_DEFAULT_MODEL || modelId === WORKSPACE_FAST_MODEL
+
+/** The ID of a model itself, never the name of a workspace's setting. */
+export const ConcreteModelId = NonEmptyString.annotate({
+	description: "Model ID, as an agent names one.",
+})
+	.check(Schema.makeFilter((id: string) => !isWorkspaceModelAlias(id) || "Name a model."))
+	.pipe(Schema.brand("ConcreteModelId"))
+
+export const WorkspaceModel = Schema.Struct({
+	id: ConcreteModelId,
+	provider_credential_id: Schema.NullOr(Schema.String).annotate({
+		description: "The saved credential the model runs on. Null uses deployment credentials.",
+	}),
+})
+export type WorkspaceModel = typeof WorkspaceModel.Type
+
 export const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20
 export const MAX_OPENAPI_TOOLSETS = 20
@@ -4428,6 +4451,16 @@ export const Workspace = Schema.Struct({
 	event_archive_after_turns: WorkspaceEventArchiveAfterTurns.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
+	default_model: Schema.NullOr(WorkspaceModel)
+		.annotate({
+			description: `The model of agents whose model is "${WORKSPACE_DEFAULT_MODEL}". A session takes it when it opens and keeps it. Null when none is set.`,
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	default_fast_model: Schema.NullOr(WorkspaceModel)
+		.annotate({
+			description: `The model of agents whose model is "${WORKSPACE_FAST_MODEL}". A session takes it when it opens and keeps it. Null when none is set.`,
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

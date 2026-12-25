@@ -58553,7 +58553,8 @@
 										"properties": {
 											"id": {
 												"type": "string",
-												"minLength": 1
+												"minLength": 1,
+												"description": "Model ID. \"workspace-default\" and \"workspace-fast\" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks."
 											},
 											"fallbacks": {
 												"type": "array",
@@ -62698,7 +62699,8 @@
 								"properties": {
 									"id": {
 										"type": "string",
-										"minLength": 1
+										"minLength": 1,
+										"description": "Model ID. \"workspace-default\" and \"workspace-fast\" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks."
 									},
 									"fallbacks": {
 										"type": "array",
@@ -71488,7 +71490,8 @@
 								"properties": {
 									"id": {
 										"type": "string",
-										"minLength": 1
+										"minLength": 1,
+										"description": "Model ID. \"workspace-default\" and \"workspace-fast\" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks."
 									},
 									"fallbacks": {
 										"type": "array",
@@ -72347,6 +72350,70 @@
 					},
 					"event_archive_after_turns": {
 						"$ref": "#/components/schemas/WorkspaceEventArchiveAfterTurns"
+					},
+					"default_model": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"description": "Model ID, as an agent names one."
+									},
+									"provider_credential_id": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^pcrd_[0-9a-f]{32}$"
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The saved credential the model runs on. Null uses deployment credentials. Unset uses the one saved credential of the model's provider when the deployment has none."
+									}
+								},
+								"required": ["id"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The model of agents whose model is \"workspace-default\". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it."
+					},
+					"default_fast_model": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"description": "Model ID, as an agent names one."
+									},
+									"provider_credential_id": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^pcrd_[0-9a-f]{32}$"
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The saved credential the model runs on. Null uses deployment credentials. Unset uses the one saved credential of the model's provider when the deployment has none."
+									}
+								},
+								"required": ["id"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The model of agents whose model is \"workspace-fast\", under the same rules as default_model."
 					}
 				},
 				"additionalProperties": false
@@ -74119,6 +74186,28 @@
 					"event_archive_after_turns": {
 						"$ref": "#/components/schemas/WorkspaceEventArchiveAfterTurns"
 					},
+					"default_model": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/WorkspaceModel"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The model of agents whose model is \"workspace-default\". A session takes it when it opens and keeps it. Null when none is set."
+					},
+					"default_fast_model": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/WorkspaceModel"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The model of agents whose model is \"workspace-fast\". A session takes it when it opens and keeps it. Null when none is set."
+					},
 					"metadata": {
 						"type": "object",
 						"additionalProperties": {
@@ -74265,6 +74354,29 @@
 					}
 				},
 				"required": ["requests_per_minute", "max_running_sessions"],
+				"additionalProperties": false
+			},
+			"WorkspaceModel": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Model ID, as an agent names one."
+					},
+					"provider_credential_id": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The saved credential the model runs on. Null uses deployment credentials."
+					}
+				},
+				"required": ["id", "provider_credential_id"],
 				"additionalProperties": false
 			},
 			"WriteWorkspaceFileBody": {

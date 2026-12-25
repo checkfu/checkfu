@@ -22,6 +22,7 @@ import {
 	SessionId as SdkSessionId,
 	VaultId,
 	WorkspaceId,
+	WorkspaceModel,
 	truncateText,
 } from "@checkfu/sdk/Schemas"
 import type { ModelUsage } from "@checkfu/sdk/Schemas"
@@ -56,6 +57,8 @@ export interface SessionExtendedContext {
 	readonly budget_run_id?: string
 	readonly key?: string
 	readonly channel_conversation?: string
+	/** The workspace model the session took when it opened, when its agent runs on one. */
+	readonly workspace_model?: WorkspaceModel
 	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
 	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
@@ -161,6 +164,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	budget_run_id: Schema.optionalKey(Schema.String),
 	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
+	workspace_model: Schema.optionalKey(WorkspaceModel),
 	connect_vault: Schema.optionalKey(Schema.String),
 	connect_link: Schema.optionalKey(
 		Schema.Struct({ origin: Schema.String, return_url: Schema.NullOr(Schema.String) }),
@@ -229,6 +233,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.channel_conversation === undefined
 			? {}
 			: { channel_conversation: record.channel_conversation }),
+		...(record.workspace_model === undefined ? {} : { workspace_model: record.workspace_model }),
 		...(record.connect_vault === undefined ? {} : { connect_vault: record.connect_vault }),
 		...(record.connect_link === undefined ? {} : { connect_link: record.connect_link }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
@@ -490,6 +495,7 @@ export const buildSessionViewSnapshot = (
 		environment_id: meta.environmentId,
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
 		...(ext.key === undefined ? {} : { key: ext.key }),
+		...(ext.workspace_model === undefined ? {} : { workspace_model: ext.workspace_model }),
 		...(details.overrides_json !== "" && details.overrides_json !== "{}"
 			? { overrides: details.overrides_json }
 			: {}),

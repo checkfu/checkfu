@@ -2535,7 +2535,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/workspaces/{workspace_id}",
 		readOnly: false,
-		body: '{ name?: string | null, description?: string | null, metadata?: Record<string, string | null> | null, admission?: { new_work: "allowed" | "paused", reason?: string | null, stop_running_work?: boolean }, limits?: { requests_per_minute?: 3000 | 15000 | 60000, max_running_sessions?: integer, when_full?: "reject" | "queue" }, event_archive_after_turns?: integer | null }',
+		body: '{ name?: string | null, description?: string | null, metadata?: Record<string, string | null> | null, admission?: { new_work: "allowed" | "paused", reason?: string | null, stop_running_work?: boolean }, limits?: { requests_per_minute?: 3000 | 15000 | 60000, max_running_sessions?: integer, when_full?: "reject" | "queue" }, event_archive_after_turns?: integer | null, default_model?: { id: string, provider_credential_id?: string | null } | null, default_fast_model?: { id: string, provider_credential_id?: string | null } | null }',
 		idempotent: false,
 		destructive: true,
 	},

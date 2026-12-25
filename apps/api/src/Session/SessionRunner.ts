@@ -63,6 +63,7 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_AGENT_SYSTEM_LENGTH,
 	WorkspaceId,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type { BudgetStop, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -104,6 +105,7 @@ import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLi
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
+import { workspaceModelFor } from "../Workspaces/WorkspaceModels.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
@@ -1908,6 +1910,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? given
 					: { ...given, model_spend_limit_micro_usd: inherited }
 			const stub = sessions.forSession(input.session_id)
+			const workspaceModel =
+				input.workspace_model ??
+				(yield* workspaceModelFor(tenants, input.workspace_id, input.model))
 			const unattended =
 				input.unattended !== undefined
 					? input.unattended
@@ -1921,7 +1926,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				agentVersion: input.agent_version,
 				environmentId: input.environment_id,
 				harness: input.harness,
-				model: input.model,
+				model: isWorkspaceModelAlias(input.model)
+					? (workspaceModel?.id ?? input.model)
+					: input.model,
 				...(input.lineage_id === undefined ? {} : { lineageId: input.lineage_id }),
 				...(input.ref_name === undefined ? {} : { refName: input.ref_name }),
 				...(input.parent_session_id === undefined
@@ -1962,6 +1969,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.channel_conversation === undefined
 					? {}
 					: { channel_conversation: input.channel_conversation }),
+				...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 				...(input.connect_vault === undefined ? {} : { connect_vault: input.connect_vault }),
 				...(input.connect_link === undefined ? {} : { connect_link: input.connect_link }),
 				...(unattended === undefined ? {} : { unattended }),
@@ -3672,6 +3680,9 @@ const executeForkSession = (
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
+				...(sourceExt.workspace_model === undefined
+					? {}
+					: { workspace_model: sourceExt.workspace_model }),
 				...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 				lineage_id: firstPage.lineageId,
 				ref_name: forkRefName,

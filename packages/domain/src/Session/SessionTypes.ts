@@ -23,6 +23,7 @@ import {
 	ToolDisplay,
 	ToolKind,
 	ToolRejection,
+	WorkspaceModel,
 } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import * as Option from "effect/Option"
@@ -219,6 +220,7 @@ export const SessionViewSnapshot = Schema.Struct({
 	preview: SessionPreviewState,
 	turn_usage: ModelUsage,
 	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.DateTimeUtc)),
+	workspace_model: Schema.optionalKey(WorkspaceModel),
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
 

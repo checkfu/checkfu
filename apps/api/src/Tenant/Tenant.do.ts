@@ -6,6 +6,7 @@ import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
+import type { WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -419,6 +420,8 @@ export type TenantObjectShape = {
 			readonly when_full?: "reject" | "queue"
 		}
 		readonly event_archive_after_turns?: number | null
+		readonly default_model?: WorkspaceModel | null
+		readonly default_fast_model?: WorkspaceModel | null
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
@@ -1036,6 +1039,7 @@ export type TenantObjectShape = {
 	readonly listAgentsV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
+		readonly model_id?: string
 		readonly name_contains?: string
 		readonly created_from?: number
 		readonly created_through?: number

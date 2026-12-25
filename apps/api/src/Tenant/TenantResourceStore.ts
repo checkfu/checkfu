@@ -1628,6 +1628,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	const listAgentsV2 = (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
+		readonly model_id?: string
 		readonly name_contains?: string
 		readonly created_from?: number
 		readonly created_through?: number
@@ -1641,6 +1642,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		const params: Array<string | number | null> = [options.workspace_id]
 		if (options.include_archived !== true) {
 			conditions.push("status = 'active'")
+		}
+		if (options.model_id !== undefined) {
+			conditions.push("model_id = ?")
+			params.push(options.model_id)
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
 			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
