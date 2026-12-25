@@ -770,3 +770,45 @@ it(
 			}),
 		),
 )
+
+const callsHelper = {
+	directly: (helper: string) => ({ type: "run", automation_id: helper }),
+	"in a parallel branch": (helper: string, quiet: string) => ({
+		type: "parallel",
+		branches: { helper: { automation_id: helper }, quiet: { automation_id: quiet } },
+	}),
+} as const
+
+it.for(Object.entries(callsHelper))(
+	"ends a chain of Automations that run the same helper %s",
+	{ timeout: 60_000 },
+	([, step]) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const quiet = yield* world.quiet
+				const helper = yield* world.automation("Helper", {
+					first: {
+						type: "http",
+						method: "GET",
+						url: "https://example.com/unavailable",
+						then: { out: "end", error: null },
+					},
+					end: { type: "end" },
+				})
+				const nodes = {
+					first: { ...step(helper.id, quiet.id), then: { out: "end", error: "end" } },
+					end: { type: "end" },
+				}
+				const event = [{ event: "automation_run.failed" }]
+				const first = yield* world.automation("First", nodes, event)
+				const second = yield* world.automation("Second", nodes, event)
+				yield* world.call("POST", `/v1/automations/${first.id}/run`)
+				yield* Effect.sleep("4 seconds")
+				for (const { id } of [first, second]) {
+					yield* world.call("POST", `/v1/automations/${id}/pause`)
+				}
+				expect(yield* resultsOf(world, second.id)).toHaveLength(1)
+				expect(yield* resultsOf(world, first.id)).toHaveLength(1)
+			}),
+		),
+)

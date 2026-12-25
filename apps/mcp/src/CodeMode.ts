@@ -43,10 +43,12 @@ export const inputs = {
 	execute_read: Schema.Struct({
 		calls: batch(
 			Schema.Struct({
-				method: Schema.Literal("GET").annotate({
-					message:
-						"execute_read refuses non-read methods. Use GET or declare a write with execute_write.",
-				}),
+				method: Schema.optionalKey(
+					Schema.Literal("GET").annotate({
+						message:
+							"execute_read refuses non-read methods. Use GET or declare a write with execute_write.",
+					}),
+				),
 				path,
 				query,
 			}),
