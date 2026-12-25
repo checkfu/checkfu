@@ -289,18 +289,18 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			await send("taken_back", { awaitingAdmission: true })
 			await store.cancelPendingInput("taken_back")
 			store = makeSessionStore(sql, { now: () => 5000 })
-			expect(await send("bob")).toMatchObject({ status: "started", turn: 2, priorInputs: [] })
-			expect(store.getTurnActor(2)).toBe("bob")
+			expect(await send("bob")).toMatchObject({ status: "started", turn: 3, priorInputs: [] })
+			expect(store.getTurnActor(3)).toBe("bob")
 			end()
 
 			// Waiting across a restart.
 			await send("carol", { awaitingAdmission: true })
 			store = makeSessionStore(sql, { now: () => 5000 })
 			expect(await send("dave", from("carol"))).toMatchObject({
-				turn: 3,
+				turn: 4,
 				priorInputs: [{ event_id: "carol" }],
 			})
-			expect(store.getTurnActor(3)).toBe("carol")
+			expect(store.getTurnActor(4)).toBe("carol")
 			end()
 
 			// Come due just before.
@@ -315,17 +315,17 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			})
 			store.releaseScheduledInput("due", 5000)
 			expect(await send("erin", from("due"))).toMatchObject({
-				turn: 4,
+				turn: 5,
 				priorInputs: [{ event_id: "due" }],
 			})
-			expect(store.getTurnActor(4)).toBe("due")
+			expect(store.getTurnActor(5)).toBe("due")
 			end()
 
 			// Waiting without an event of its own, so it has no sender and its turn is nobody else's.
 			await send("no_event", { awaitingAdmission: true, eventPayload: undefined })
-			expect(await send("frank")).toMatchObject({ status: "queued", turn: 6, startsWaiting: true })
-			expect(store.getTurnActor(5)).toBeNull()
-			expect(store.getTurnActor(6)).toBe("frank")
+			expect(await send("frank")).toMatchObject({ status: "queued", turn: 7, startsWaiting: true })
+			expect(store.getTurnActor(6)).toBeNull()
+			expect(store.getTurnActor(7)).toBe("frank")
 		} finally {
 			close()
 		}
