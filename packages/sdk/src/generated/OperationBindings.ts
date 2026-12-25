@@ -4434,6 +4434,7 @@ export const SDK_OPERATION_BINDINGS = [
 			"agent_id",
 			"session_id",
 			"automation_id",
+			"actor",
 			"limit",
 			"page",
 			"group_by",

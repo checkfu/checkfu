@@ -3374,6 +3374,15 @@
 						"required": false
 					},
 					{
+						"name": "actor",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by \"actor\" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by \"model\"."
+						},
+						"required": false
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"schema": {
@@ -64553,7 +64562,7 @@
 								"type": "null"
 							}
 						],
-						"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace."
+						"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session, automation or actor, since storage belongs to the workspace."
 					},
 					"groups": {
 						"type": "array",
@@ -64565,7 +64574,7 @@
 					"groups_truncated": {
 						"type": "boolean",
 						"enum": [true],
-						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id, session_id or actor to read one that is left out."
 					},
 					"data": {
 						"type": "array",
