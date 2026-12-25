@@ -421,9 +421,20 @@ const AgentToolset = Schema.Struct({
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields })).check(
-			Schema.isMaxLength(BUILTIN_TOOL_NAMES.length),
-		),
+		Schema.Array(
+			Schema.Struct({
+				name: BuiltinToolName,
+				...PermissionConfig.fields,
+				take_replies: Schema.optionalKey(Schema.Boolean),
+			}).check(
+				Schema.makeFilter(
+					({ name, take_replies }) =>
+						take_replies === undefined ||
+						name === "send_channel_message" ||
+						`take_replies is a setting of send_channel_message, not ${name}.`,
+				),
+			),
+		).check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length)),
 	),
 })
 
