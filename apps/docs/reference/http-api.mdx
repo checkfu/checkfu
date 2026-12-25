@@ -112,7 +112,7 @@ Send `Idempotency-Key` (`1`–`128` characters, no leading/trailing whitespace) 
 
 ## Write responses and consistency
 
-Creates return `201`; updates and archives return `200` with the saved resource. A `503` with `x-should-retry: true` is safe to retry with the same `Idempotency-Key`: either the write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release and nothing was saved. List views are eventually consistent right after a write.
+Creates return `201`; updates and archives return `200` with the saved resource. A `503` with `x-should-retry: true` is safe to retry with the same `Idempotency-Key`: either the write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release. List views are eventually consistent right after a write.
 
 ## Archive and delete
 
@@ -135,34 +135,34 @@ Guard an archive against concurrent edits by passing `version` (Agent, Environme
 
 Servers are upgraded at different times. `GET /v1/capabilities` answers what this one has, so a client asks instead of comparing versions: `capabilities` is a list of names, `limits` holds the sizes it enforces, and `revision` is the deployed source revision, or null. A name is never removed or renamed. Ignore the ones you do not know.
 
-| Name                    | What it means                                                         |
-| :---------------------- | :-------------------------------------------------------------------- |
-| `agent_keys`            | `/v1/agents/by-key/{key}`.                                            |
-| `audit_filters`         | `from`, `to`, `actor_id` and `resource_id` on the audit log.          |
-| `browser`               | The browser tools. Set by the deployment's configuration.             |
-| `channels`              | Inbound channels. Set by the deployment's configuration.              |
-| `checkout_pull_request` | `checkout: {type: "pull_request"}` on a repository.                   |
-| `context_report`        | `context` on `session.status_idle`.                                   |
-| `decisions`             | `POST /v1/decisions`.                                                 |
-| `fork_overrides`        | `overrides` and a spend limit on a fork.                              |
-| `history_stores`        | One Session reading an actor's earlier messages from others.          |
-| `mcp_elicitation`       | Questions an MCP server asks a person during a call.                  |
-| `mcp_events`            | Events from MCP servers. Set by the deployment's configuration.       |
-| `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.               |
-| `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.                  |
-| `session_connect`       | `connect` when creating a Session.                                    |
-| `session_effort`        | `effort` on a Session update.                                         |
-| `session_processes`     | `/v1/sessions/{session_id}/processes`.                                |
-| `session_runtime`       | Switching a Session's model or provider credential.                   |
-| `sparse_checkout`       | `sparse_paths` on a repository.                                       |
-| `stateless_runs`        | `POST /v1/runs`.                                                      |
-| `subagent_events`       | `session.subagent_idle` and `subagent_session_id`.                    |
-| `thinking_text`         | `include=thinking` on event reads.                                    |
-| `tool_call_limit`       | `max_tool_calls_per_turn` and `max_identical_tool_calls` on an Agent. |
-| `turn_cost`             | `cost` on `session.status_idle` and on runs.                          |
-| `vault_tool_calls`      | `POST /v1/vaults/{vault_id}/tool_calls`.                              |
-| `workspace_edit`        | Deleting and moving workspace files, and `expected_sha256`.           |
-| `workspace_write`       | Writing a workspace file.                                             |
+| Name                    | What it means                                                   |
+| :---------------------- | :-------------------------------------------------------------- |
+| `agent_keys`            | `/v1/agents/by-key/{key}`.                                      |
+| `audit_filters`         | `from`, `to`, `actor_id` and `resource_id` on the audit log.    |
+| `browser`               | The browser tools. Set by the deployment's configuration.       |
+| `channels`              | Inbound channels. Set by the deployment's configuration.        |
+| `checkout_pull_request` | `checkout: {type: "pull_request"}` on a repository.             |
+| `context_report`        | `context` on `session.status_idle`.                             |
+| `decisions`             | `POST /v1/decisions`.                                           |
+| `fork_overrides`        | `overrides` and a spend limit on a fork.                        |
+| `history_stores`        | One Session reading an actor's earlier messages from others.    |
+| `mcp_elicitation`       | Questions an MCP server asks a person during a call.            |
+| `mcp_events`            | Events from MCP servers. Set by the deployment's configuration. |
+| `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.         |
+| `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.            |
+| `session_connect`       | `connect` when creating a Session.                              |
+| `session_effort`        | `effort` on a Session update.                                   |
+| `session_processes`     | `/v1/sessions/{session_id}/processes`.                          |
+| `session_runtime`       | Switching a Session's model or provider credential.             |
+| `sparse_checkout`       | `sparse_paths` on a repository.                                 |
+| `stateless_runs`        | `POST /v1/runs`.                                                |
+| `subagent_events`       | `session.subagent_idle` and `subagent_session_id`.              |
+| `thinking_text`         | `include=thinking` on event reads.                              |
+| `tool_call_limit`       | `max_tool_calls_per_turn` on an Agent.                          |
+| `turn_cost`             | `cost` on `session.status_idle` and on runs.                    |
+| `vault_tool_calls`      | `POST /v1/vaults/{vault_id}/tool_calls`.                        |
+| `workspace_edit`        | Deleting and moving workspace files, and `expected_sha256`.     |
+| `workspace_write`       | Writing a workspace file.                                       |
 
 ## Request IDs
 

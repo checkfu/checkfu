@@ -98,16 +98,16 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 ## Stop reasons
 
-| `stop_reason.type`   | Meaning                                                                                                                      |
-| :------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
-| `end_turn`           | The turn finished normally or applied a user interrupt.                                                                      |
-| `requires_action`    | Paused. Answer every ID in `event_ids` (or wait for `requires_action_timeout_seconds` if configured).                        |
-| `interrupted`        | The runtime stopped the turn (earlier sessions also used this after user interrupts).                                        |
-| `retries_exhausted`  | The turn failed; a `session.error` precedes it. The Session remains open for new messages.                                   |
-| `budget_reached`     | Known model spend reached a blocking budget's `hard_limit` or the Session's `model_spend_limit_micro_usd`.                   |
-| `budget_unavailable` | A request of unknown price settled under a blocking spend budget or the Session's spend limit, blocking further model calls. |
-| `refusal`            | The model refused the request, or repeated one tool call as often as the Agent's `max_identical_tool_calls` allows.          |
-| `tool_limit`         | The turn made as many tool calls as its Agent allows. Its work is kept: send a `user.message` to continue.                   |
+| `stop_reason.type`   | Meaning                                                                                                                                              |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `end_turn`           | The turn finished normally or applied a user interrupt.                                                                                              |
+| `requires_action`    | Paused. Answer every ID in `event_ids` (or wait for `requires_action_timeout_seconds` if configured).                                                |
+| `interrupted`        | The runtime stopped the turn (earlier sessions also used this after user interrupts).                                                                |
+| `retries_exhausted`  | The turn failed; a `session.error` precedes it. The Session remains open for new messages.                                                           |
+| `budget_reached`     | Known model spend reached a blocking budget's `hard_limit` or the Session's `model_spend_limit_micro_usd`.                                           |
+| `budget_unavailable` | A request of unknown price settled under a blocking spend budget or the Session's spend limit, blocking further model calls.                         |
+| `refusal`            | The model refused the request, or made the same tool call, with the same result, as often in a row as the Agent's `max_identical_tool_calls` allows. |
+| `tool_limit`         | The turn made as many tool calls as its Agent allows. Its work is kept: send a `user.message` to continue.                                           |
 
 - Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
 - A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when the Session's own spend limit stopped the turn. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.
