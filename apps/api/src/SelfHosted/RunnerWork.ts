@@ -1,8 +1,10 @@
+import type { RunnerMounts } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { HarnessCallFailed } from "../HarnessCall.ts"
 import { makeWorkQueue } from "./WorkQueue.ts"
 import type {
+	ConnectedRunner,
 	Heartbeat,
 	ResultReceipt,
 	WorkItem,
@@ -18,7 +20,11 @@ export interface RunnerWorkService {
 		runner: string,
 		capacity: number,
 		waitMs: number,
+		mounts?: RunnerMounts,
 	) => Effect.Effect<ReadonlyArray<WorkItem>, HarnessCallFailed>
+	readonly runner: (
+		environmentId: string,
+	) => Effect.Effect<ConnectedRunner | null, HarnessCallFailed>
 	readonly heartbeat: (
 		environmentId: string,
 		runner: string,
@@ -42,6 +48,7 @@ const unavailable = () =>
 export const RunnerWork = Context.Reference<RunnerWorkService>("@checkfu/api/RunnerWork", {
 	defaultValue: () => ({
 		lease: unavailable,
+		runner: unavailable,
 		heartbeat: unavailable,
 		leased: unavailable,
 		report: unavailable,
@@ -67,8 +74,11 @@ export const makeLocalRunnerWork: Effect.Effect<LocalRunnerWork> = Effect.sync((
 		})
 	return {
 		service: {
-			lease: (environmentId, runner, capacity, waitMs) =>
-				Effect.flatMap(queueOf(environmentId), (queue) => queue.lease(runner, capacity, waitMs)),
+			lease: (environmentId, runner, capacity, waitMs, mounts) =>
+				Effect.flatMap(queueOf(environmentId), (queue) =>
+					queue.lease(runner, capacity, waitMs, mounts),
+				),
+			runner: (environmentId) => Effect.flatMap(queueOf(environmentId), (queue) => queue.runner()),
 			heartbeat: (environmentId, runner, leased) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.heartbeat(runner, leased)),
 			leased: (environmentId, item) =>

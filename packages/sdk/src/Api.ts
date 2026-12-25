@@ -188,6 +188,7 @@ import {
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
+	RunnerMounts,
 	RunnerWorkItem,
 	RunnerWorkResult,
 	MAX_ARTIFACT_BODY_BYTES,
@@ -8502,6 +8503,12 @@ export const LeaseWorkBody = Schema.Struct({
 	wait_seconds: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 25 })).annotate({
 			description: "Seconds to wait for work before answering with no items (default 25)",
+		}),
+	),
+	mounts: Schema.optionalKey(
+		RunnerMounts.annotate({
+			description:
+				"Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)",
 		}),
 	),
 })

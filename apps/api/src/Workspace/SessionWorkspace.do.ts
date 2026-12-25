@@ -6,9 +6,14 @@ import {
 	SCRIPT_OUTPUT,
 	SESSION_STATE_IGNORE,
 	WORKING_DIRECTORY,
+	hostFolderPath,
 } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { AgentGitIdentity, DEFAULT_MACHINE_MAX_AWAKE_SECONDS } from "@checkfu/sdk/Schemas"
+import {
+	AgentGitIdentity,
+	DEFAULT_MACHINE_MAX_AWAKE_SECONDS,
+	RunnerMounts,
+} from "@checkfu/sdk/Schemas"
 import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
@@ -175,6 +180,7 @@ import {
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
 	filePathRefusal,
+	inHostFolder,
 	grepPatternRefusal,
 	boundWorkspaceResult,
 	commandThenMemory,
@@ -237,6 +243,9 @@ const tokenKey = (resourceId: string) => `${TOKEN_PREFIX}${resourceId}`
 const repoTokenAad = (sessionId: string, resourceId: string) =>
 	`repo_token:${sessionId}:${resourceId}`
 const REPOSITORIES = "repositories"
+/** The folders the self-hosted runner gives sessions, as of the latest turn. */
+const HOST_FOLDERS = "host-folders"
+const sameMounts = Schema.toEquivalence(RunnerMounts)
 
 const TURN_ENDED = "This turn has ended; the workspace no longer accepts its calls."
 const WORKSPACE_DISCARDED = "The session has ended and its workspace was discarded."
@@ -396,10 +405,8 @@ const failed = (text: string): WorkspaceToolResult => ({
 	isError: true,
 })
 
-const isMachinePath = (path: string): boolean =>
-	[WORKING_DIRECTORY, SESSION_OUTPUTS_PATH].some(
-		(root) => path === root || path.startsWith(`${root}/`),
-	)
+const isMachinePath = (path: string, roots: ReadonlyArray<string>): boolean =>
+	roots.some((root) => path === root || path.startsWith(`${root}/`))
 
 interface Files {
 	readonly fs: Workspace["fs"]
@@ -467,6 +474,7 @@ export interface SessionWorkspaceShape {
 		config: EnvironmentConfig | null,
 		environmentId: string,
 		gitIdentity?: AgentGitIdentity,
+		hostFolders?: RunnerMounts,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -581,6 +589,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
 				const environmentConfig = () => preparedEnvironment()?.config ?? null
+				const hostMounts = () => storage.kv.get<RunnerMounts>(HOST_FOLDERS) ?? []
+				const hostFolders = () => hostMounts().map(({ name }) => hostFolderPath(name))
 				const allowedHosts = (): ReadonlyArray<string> | null =>
 					pinnedAllowedHosts(preparedEnvironment())
 				const machines = Effect.suspend(() => {
@@ -682,12 +692,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const { fs } = local
 					let overMachine: Files | undefined
 					const makeSharedFiles = (): Files => {
+						const roots = [WORKING_DIRECTORY, SESSION_OUTPUTS_PATH, ...hostFolders()]
 						const over = new Workspace({
 							storage,
 							mounts: {
 								...mounts(PASSTHROUGH_WALK_LIMIT),
-								[WORKING_DIRECTORY]: makeSandboxMount(WORKING_DIRECTORY, machine.inMachine),
-								[SESSION_OUTPUTS_PATH]: makeSandboxMount(SESSION_OUTPUTS_PATH, machine.inMachine),
+								...Object.fromEntries(
+									roots.map((root) => [root, makeSandboxMount(root, machine.inMachine)]),
+								),
 							},
 						})
 						return {
@@ -695,15 +707,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								makeSandboxOutputFiles(root, (operation) => machine.inMachine(operation, signal)),
 							fs: over.fs,
 							lstat: (path) =>
-								isMachinePath(path) ? lstatInSandbox(machine.inMachine, path) : over.fs.lstat(path),
+								isMachinePath(path, roots)
+									? lstatInSandbox(machine.inMachine, path)
+									: over.fs.lstat(path),
 							tools: createPiTools({
 								...WORKSPACE_TOOL_OPTIONS,
 								workspace: {
-									fs: withMachineGrep(
-										over.fs,
-										[WORKING_DIRECTORY, SESSION_OUTPUTS_PATH],
-										machine.inMachine,
-									),
+									fs: withMachineGrep(over.fs, roots, machine.inMachine),
 								},
 							}),
 							outputs: makeSessionOutputs(
@@ -1302,6 +1312,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								machine_credentials: binding,
 								environment_config: config,
 								...(unavailable.length === 0 ? {} : { unavailable_repositories: unavailable }),
+								...(hostMounts().length === 0 ? {} : { host_folders: hostMounts() }),
 							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
@@ -1382,8 +1393,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 
 				let wasInMachine = false
-				const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
-					const inMachine = filesInMachine()
+				const onActive = async <A>(
+					work: (on: Files) => Promise<A>,
+					onlyInMachine = false,
+				): Promise<A> => {
+					const inMachine = onlyInMachine || filesInMachine()
 					if (wasInMachine && !inMachine) {
 						opened = undefined
 					}
@@ -1671,11 +1685,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return failed(messageOf(error))
 						})
 					}
-					const outside = filePathRefusal(call)
+					const outside = filePathRefusal(call, hostFolders())
 					if (outside !== undefined) {
 						return failed(outside)
 					}
-					if (!READ_ONLY_WORKSPACE_TOOLS.has(call.name)) {
+					const onlyInMachine = inHostFolder(call, hostFolders())
+					if (!onlyInMachine && !READ_ONLY_WORKSPACE_TOOLS.has(call.name)) {
 						if (cachedLocalWrites !== true) {
 							storage.kv.put(LOCAL_WRITES, true)
 							cachedLocalWrites = true
@@ -1687,7 +1702,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return failed(refused)
 					}
 					return withCallSignal(signal, () =>
-						onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),
+						onActive(
+							(on) => on.tools.execute(asLiteral(call), { abortSignal: signal }),
+							onlyInMachine,
+						),
 					)
 				}
 
@@ -2356,6 +2374,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						config: EnvironmentConfig | null,
 						environmentId: string,
 						gitIdentity?: AgentGitIdentity,
+						folders: RunnerMounts = [],
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
@@ -2368,6 +2387,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								storage.kv.delete(GIT_IDENTITY)
 							} else {
 								storage.kv.put(GIT_IDENTITY, gitIdentity)
+							}
+							if (!sameMounts(folders, hostMounts())) {
+								storage.kv.put(HOST_FOLDERS, folders)
+								opened = undefined
 							}
 							const next = fence.run(token, (signal) =>
 								preparing.then(async () => {
