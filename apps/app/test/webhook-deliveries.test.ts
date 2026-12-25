@@ -855,3 +855,20 @@ it("changes the events of a webhook and keeps its secret", async () => {
 		await page.unmount()
 	}
 })
+
+it("names a stored event that is no longer offered before it is removed", async () => {
+	const shown: JsonWebhook = { ...webhook, event_types: ["api_key.created", "agent.updated"] }
+	stubApi(({ path }) =>
+		path === endpointPath
+			? { body: shown }
+			: { body: path === "/auth/session" ? {} : { data: [], next_page: null } },
+	)
+	const page = await mountRoute("/webhooks/" + webhook.id)
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Edit events" }))
+		await page.findByText("No longer offered, and removed when you save: api_key.created.")
+		expect(page.getByLabelText("agent.updated")).toHaveProperty("checked", true)
+	} finally {
+		await page.unmount()
+	}
+})

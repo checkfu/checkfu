@@ -1,6 +1,7 @@
 import { webhooksUpdate } from "@checkfu/sdk/fetch"
 import { WebhookEventSubscription } from "@checkfu/sdk/Schemas"
 import { Button, Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
@@ -73,8 +74,9 @@ export const WebhookEventsEditor = Html.component({
 			Failed: ($, { message }) => $.evolve({ saving: false, error: message }),
 			Canceled: ($) => ($.model.saving ? $.model : $.emit(Events.Closed())),
 		},
-		view: (h, { events, saving, error }) =>
-			h.form
+		view: (h, { events, saving, error }) => {
+			const gone = h.props.events.filter((event) => !isEvent(event))
+			return h.form
 				.attrs({ "aria-label": "Edit events", ...sx(styles.form) })
 				.on("submit", Message.Submitted())
 				.children(
@@ -82,6 +84,11 @@ export const WebhookEventsEditor = Html.component({
 						props: { events, disabled: saving },
 						onEmit: { Changed: Message.Changed },
 					}),
+					gone.length === 0
+						? null
+						: h.p
+								.attrs(sx(ui.hint))
+								.children(`No longer offered, and removed when you save: ${gone.join(", ")}.`),
 					error === null ? null : Callout(h, "error", [error]),
 					h.div.attrs(sx(styles.actions)).children(
 						Button(h, { type: "submit" })
@@ -92,6 +99,7 @@ export const WebhookEventsEditor = Html.component({
 							.on("click", Message.Canceled())
 							.children("Cancel"),
 					),
-				),
+				)
+		},
 	})
 	.pipe(Component.provide([UpdateEvents.layer]))
