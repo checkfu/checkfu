@@ -75,7 +75,7 @@ import type {
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
-import { decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
+import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
@@ -1832,6 +1832,10 @@ export const makeSessionObjectController = (
 					...(input.cost_reported === true ? { cost_reported: true } : {}),
 					...(input.cached === undefined ? {} : { cached: input.cached }),
 					record_workspace_budgets: input.record_workspace_budgets === true,
+					budget_run_id:
+						snapshot === null
+							? undefined
+							: decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 					now_ms: nowMs,
 				})
 				return settled

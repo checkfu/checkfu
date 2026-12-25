@@ -3891,7 +3891,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "373b42db1d6cac7004f147d1f5ce796b3a698aa5d3c88749d5bb12a327c25f1b"
+						"schemaHash": "de288d830cf40377a40646d651b3a0e6faf064f8458513cf103bbb17b2ef66bf"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3964,6 +3964,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -4003,7 +4004,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12512,12 +12513,13 @@
 						"platform_triggers",
 						"polling",
 						"resources",
+						"run_budget_micro_usd",
 						"schedule",
 						"start",
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "4c9af229a3adcceee1c0a912698f46a5517b6c73ea27b8c4a8ca70bce03750f5"
+					"schemaHash": "4177b925130a7a0bc6d022b1cf1d79f1731a8f60c1452893d0be78dd159975b7"
 				},
 				"responses": {
 					"201": {
@@ -12546,6 +12548,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -12585,7 +12588,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12659,12 +12662,13 @@
 						"polling",
 						"resources",
 						"revision",
+						"run_budget_micro_usd",
 						"schedule",
 						"start",
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "96d9ff5772987a4d561959b361a1b2b20fca15ef7fd200fcdbe5ac69742cb59b"
+					"schemaHash": "85c1b67fbbe34ee6afe3c38184f4597793f5cced27f9c992c7469b9f1db10d14"
 				},
 				"responses": {
 					"200": {
@@ -12693,6 +12697,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -12732,7 +12737,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12819,6 +12824,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -12858,7 +12864,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13129,6 +13135,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -13168,7 +13175,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13386,6 +13393,7 @@
 							"polling",
 							"resources",
 							"revision",
+							"run_budget_micro_usd",
 							"run_count",
 							"schedule",
 							"skipped_count",
@@ -13425,7 +13433,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "27d4911873d02ee592bf67f98c6ca76d97a3cfefabc68c3c384c85f8527618cf"
+						"schemaHash": "5eaf1b6205909947f1ed67da2a2f9b242d6a7198184239a9e7d3c4648d9c3b62"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13467,9 +13475,18 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["automation_id", "connections", "nodes", "start", "step", "text", "trigger"],
+					"fields": [
+						"automation_id",
+						"connections",
+						"nodes",
+						"run_budget_micro_usd",
+						"start",
+						"step",
+						"text",
+						"trigger"
+					],
 					"requiredFields": ["nodes", "start", "trigger"],
-					"schemaHash": "27f7b21158544578dcd6f2792074ac68892b2a2050101735106687742e4fe2d1"
+					"schemaHash": "14ce698273146de3d440fbe1cc1300f4f2487ab27a01edcba81f19300a2b97b5"
 				},
 				"responses": {
 					"200": {
@@ -13526,9 +13543,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["connections", "nodes", "start"],
+					"fields": ["connections", "nodes", "run_budget_micro_usd", "start"],
 					"requiredFields": ["nodes", "start"],
-					"schemaHash": "2319df4d641636d42d5c07ec3ac0a018e39e3a4b0b9555cd7bc64cd973d2c065"
+					"schemaHash": "2486e5397e6a03028254098a88470a2d29ca2f52ce47535b17d42c052b9093d5"
 				},
 				"responses": {
 					"200": {
@@ -22242,12 +22259,13 @@
 					"platform_triggers",
 					"polling",
 					"resources",
+					"run_budget_micro_usd",
 					"schedule",
 					"start",
 					"vault_ids"
 				],
 				"required": ["name"],
-				"schemaHash": "fec2da9d0c62f5e38d4b25184fd43dcc468829575e05a9834e767daf920431c7"
+				"schemaHash": "cbfef6ee8fe8fb5a2eb0a95a39e67ee79b6f043eacde3acb4bec8281b52c9501"
 			},
 			"AutomationDraftResource": {
 				"fields": ["automation_id", "draft", "revision", "type"],
@@ -22648,6 +22666,7 @@
 					"polling",
 					"resources",
 					"revision",
+					"run_budget_micro_usd",
 					"schedule",
 					"start",
 					"type",
@@ -22671,7 +22690,7 @@
 					"type",
 					"vault_ids"
 				],
-				"schemaHash": "819f91001b0e3a1a2fd25a9a5bf2ae09432b8103748093438b2f65d3026632bb"
+				"schemaHash": "a30ee79c6a7a9da9c014193649a07818f4a5b3061037f2a422f57dcf3a15b9e4"
 			},
 			"AutomationWorkflowUsage": {
 				"fields": ["metered_runs", "steps", "tool_calls"],
@@ -25344,6 +25363,7 @@
 					"AutomationRepositoryParams",
 					"AutomationResourceAction",
 					"AutomationResourceNode",
+					"AutomationRunBudget",
 					"AutomationRunError",
 					"AutomationRunFirstTurnStatus",
 					"AutomationRunOutcome",
@@ -27013,6 +27033,7 @@
 					"AutomationRepositoryParams",
 					"AutomationResourceAction",
 					"AutomationResourceNode",
+					"AutomationRunBudget",
 					"AutomationRunError",
 					"AutomationRunFirstTurnStatus",
 					"AutomationRunOutcome",
@@ -31158,6 +31179,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "run-budget-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "schedule",
 					"aliases": [],
 					"required": false,
@@ -31470,6 +31497,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "run-budget-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "start",
 					"aliases": [],
 					"required": false,
@@ -31510,6 +31543,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "run-budget-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				},
 				{
 					"name": "start",
@@ -31633,6 +31672,12 @@
 				},
 				{
 					"name": "revision",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "run-budget-micro-usd",
 					"aliases": [],
 					"required": false,
 					"type": "INT"
@@ -37707,6 +37752,7 @@
 				"platform_triggers",
 				"polling",
 				"resources",
+				"run_budget_micro_usd",
 				"schedule",
 				"start",
 				"type",
@@ -37730,7 +37776,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "df60ea265df97008a03b7d43b4431d1bea8b3d7de1ee5f4830c7c477f8e8bdf7"
+			"schemaHash": "38fba83eb386cf67a8b59867285c8262dd1f0c47556ea0ef7feb0111172437c1"
 		},
 		"budget": {
 			"fields": [
