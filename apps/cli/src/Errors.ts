@@ -150,7 +150,11 @@ export const formatClientError = (
 			return httpFailure(reason.response.status, `HTTP ${reason.response.status}: ${error.message}`)
 		}
 		if (reason._tag === "TransportError") {
-			return networkFailure(`Request failed: ${error.message}`)
+			const { cause } = reason
+			const code = Predicate.hasProperty(cause, "code") ? ` with ${String(cause.code)}` : ""
+			return networkFailure(
+				`The connection failed${code} (${reason.methodAndUrl}). Check the address and your network.`,
+			)
 		}
 		if (
 			(reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&
