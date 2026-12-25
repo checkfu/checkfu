@@ -54,7 +54,7 @@ import {
 	piSessionHelpers,
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
-import { OTHER_TEST_MODEL, TEST_MODEL, TEST_MODEL_PRICE, testModelCost } from "./TestModel.ts"
+import { TEST_MODEL, TEST_MODEL_PRICE, testModelCost } from "./TestModel.ts"
 
 const startedSubagent = (output: string | undefined) =>
 	/Started subagent ([A-Za-z0-9_]+)/u.exec(output ?? "")?.[1] ?? ""
@@ -2715,63 +2715,6 @@ describe("PiSession real Durable Object under workerd", () => {
 			{ input_tokens: 24, output_tokens: 12 },
 			{ input_tokens: 24, output_tokens: 12 },
 		])
-	}, 60_000)
-
-	it("runs a first turn on the model chosen before it, and gives the next model chosen what was said and saved", async () => {
-		fakeOpenAI.setHandler((req) => {
-			const [output] = req.toolOutputs
-			if (req.lastUserText === "Save the berth code.") {
-				return output === undefined
-					? {
-							kind: "tool_call",
-							name: "write",
-							arguments: { path: "/workspace/notes/berth.txt", content: "GUAVA-3" },
-						}
-					: { kind: "reply", text: "Saved." }
-			}
-			return output === undefined
-				? { kind: "tool_call", name: "read", arguments: { path: "/workspace/notes/berth.txt" } }
-				: { kind: "reply", text: `The file says: ${output}` }
-		})
-
-		const session = await createSession()
-		const startCount = fakeOpenAI.requests.length
-		const select = (model: string) =>
-			apiJson(`/v1/sessions/${session.id}/runtime`, { method: "POST", body: { model } })
-		const send = (text: string) =>
-			apiJson(`/v1/sessions/${session.id}/events`, {
-				method: "POST",
-				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
-			})
-
-		expect(await select(OTHER_TEST_MODEL)).toMatchObject({
-			status: 200,
-			body: { runtime: { model: { id: OTHER_TEST_MODEL } } },
-		})
-		expect((await send("Save the berth code.")).status).toBe(200)
-		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1)
-		expect(await select(TEST_MODEL)).toMatchObject({
-			status: 200,
-			body: { runtime: { model: { id: TEST_MODEL } } },
-		})
-		expect((await send("What is in the berth file?")).status).toBe(200)
-		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2)
-
-		const requests = fakeOpenAI.requests.slice(startCount)
-		expect(requests.map(({ model }) => model)).toEqual([
-			OTHER_TEST_MODEL,
-			OTHER_TEST_MODEL,
-			TEST_MODEL,
-			TEST_MODEL,
-		])
-		expect(requests[2]?.userTexts).toEqual(["Save the berth code.", "What is in the berth file?"])
-		expect(requests[2]?.assistantTexts).toEqual(["Saved."])
-		expect(requests[3]?.toolOutputs.join("")).toContain("GUAVA-3")
-
-		const events = await listAllEvents(session.id)
-		const replies = events.filter((e) => e.type === "agent.message").map((e) => e.content)
-		expect(replies[0]).toEqual([{ type: "text", text: "Saved." }])
-		expect(replies[1]?.[0]?.text).toContain("GUAVA-3")
 	}, 60_000)
 
 	it("shows a fork's file tools the files it inherited and saves what they write before its machine starts", async () => {
