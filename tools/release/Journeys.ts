@@ -78,11 +78,7 @@ const workerdGroups = {
 		"WorkflowJudgment",
 		"WorkflowModel",
 	]),
-	"workflow-restarts": workerd(undefined, [
-		"AutomationWorkflowRestarts",
-		"KeyedRunRestart",
-		"SessionAlarmWakes",
-	]),
+	"workflow-restarts": workerd(undefined, ["AutomationWorkflowRestarts", "KeyedRunRestart"]),
 	"workflow-long-delay": workerd(undefined, ["AutomationLongDelay"]),
 	// Kills, crashes and retries, each waiting on real alarms: the slowest files that had no group.
 	"crash-recovery": workerd("acceptance", [
@@ -94,7 +90,7 @@ const workerdGroups = {
 		"WebhookFanout",
 	]),
 	// Products built on the public SDK, run against the whole stack.
-	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart"]),
+	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart", "SessionAlarmWakes"]),
 	sandboxes: workerd(undefined, [
 		"Sandboxes",
 		"PlatformSandboxes",
