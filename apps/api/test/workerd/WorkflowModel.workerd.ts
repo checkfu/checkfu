@@ -219,6 +219,41 @@ it(
 )
 
 it(
+	"starts a one-time run once, by its alarm, after the workspace resumes",
+	{ timeout: 180_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await root.workspaces.create({ name: "Paused at the due time" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		const at = new Date(Date.now() + 15_000).toISOString()
+		const automation = await sdk.automations.create({
+			name: "Once",
+			start: "done",
+			nodes: { done: { type: "end", result: "The one-time workflow finished." } },
+			schedule: { type: "once", at },
+		})
+		const runs = async () => (await sdk.automations.runs.list(automation.id)).data
+		await root.workspaces.update(workspace.id, { admission: { new_work: "paused" } })
+		await sleep(Date.parse(at) + 10_000 - Date.now())
+		expect(await runs()).toEqual([])
+		await root.workspaces.update(workspace.id, { admission: { new_work: "allowed" } })
+		// The alarm tries again a minute after the due time. Nothing else starts this run.
+		await expect.poll(runs, { timeout: 100_000, interval: 1000 }).toHaveLength(1)
+		const [run] = await runs()
+		expect(run?.trigger).toMatchObject({ type: "schedule", scheduled_at: at })
+		expect(await outcome(sdk, run?.id ?? "")).toMatchObject({
+			status: "succeeded",
+			result: "The one-time workflow finished.",
+		})
+		expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+			status: "paused",
+			pause_reason: "schedule_exhausted",
+			run_count: 1,
+		})
+		await root.workspaces.archive(workspace.id)
+	},
+)
+
+it(
 	"completes text and validated JSON with a workspace model credential and no Session",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
