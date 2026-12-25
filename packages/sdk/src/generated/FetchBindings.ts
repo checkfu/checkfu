@@ -7956,6 +7956,7 @@ export type JsonAutomationIncomingTrigger = {
 		| "stripe"
 	readonly event?: string
 }
+export type JsonAutomationLastRunOutcome = "succeeded" | "failed" | "cancelled"
 export type JsonAutomationDecisionCalibration = {
 	readonly samples: number
 	readonly ignored: number
@@ -12175,6 +12176,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12260,6 +12267,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12359,6 +12372,12 @@ export interface PromiseOperationTypes {
 					readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 				}
 				readonly last_poll?: { readonly at: string; readonly problem: string | null }
+				readonly last_run?: {
+					readonly id: string
+					readonly run: number
+					readonly outcome: JsonAutomationLastRunOutcome
+					readonly ended_at: string
+				}
 				readonly run_count: number
 				readonly started_count?: number
 				readonly skipped_count?: number
@@ -12434,6 +12453,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12541,6 +12566,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12780,6 +12811,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number
@@ -12853,6 +12890,12 @@ export interface PromiseOperationTypes {
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
 			}
 			readonly last_poll?: { readonly at: string; readonly problem: string | null }
+			readonly last_run?: {
+				readonly id: string
+				readonly run: number
+				readonly outcome: JsonAutomationLastRunOutcome
+				readonly ended_at: string
+			}
 			readonly run_count: number
 			readonly started_count?: number
 			readonly skipped_count?: number

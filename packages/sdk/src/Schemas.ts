@@ -3158,6 +3158,10 @@ export const AutomationWorkflowUsage = Schema.Struct({
 })
 export type AutomationWorkflowUsage = typeof AutomationWorkflowUsage.Type
 
+/** How an automation run ended. */
+export const AutomationLastRunOutcome = Schema.Literals(["succeeded", "failed", "cancelled"])
+export type AutomationLastRunOutcome = typeof AutomationLastRunOutcome.Type
+
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,
 	type: Schema.Literal("automation"),

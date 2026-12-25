@@ -163,6 +163,9 @@ export type AutomationObjectShape = {
 	readonly runOfSlot: (slotId: string) => Effect.Effect<string | null>
 	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
 	readonly pauseAfterRun: (runId: string, reason: string) => Effect.Effect<boolean>
+	readonly recordRunEnd: (
+		...input: Parameters<AutomationStore["recordRunEnd"]>
+	) => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
@@ -456,6 +459,7 @@ export const AutomationDOLive = AutomationDO.make(
 			runOfSlot: (slotId) => Effect.sync(() => store().runOfSlot(slotId)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
 			pauseAfterRun: (runId, reason) => Effect.sync(() => store().pauseAfterRun(runId, reason)),
+			recordRunEnd: (runId, outcome) => Effect.sync(() => store().recordRunEnd(runId, outcome)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
 			patchDetails: (patch) =>
 				Effect.suspend(() => patchAutomationDetails(store(), tenants, patch)),

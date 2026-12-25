@@ -119,6 +119,16 @@ const automationResource = (
 		),
 		initial_events:
 			text === null ? null : [{ type: "user.message", content: [{ type: "text", text }] }],
+		...(stats.last_run === undefined
+			? {}
+			: {
+					last_run: {
+						id: automationRunId(config.automationId, stats.last_run.run),
+						run: stats.last_run.run,
+						outcome: stats.last_run.outcome,
+						ended_at: DateTime.makeUnsafe(stats.last_run.ended_at),
+					},
+				}),
 		run_count: details.runs_count,
 		started_count: stats.started_count,
 		skipped_count: stats.skipped_count,

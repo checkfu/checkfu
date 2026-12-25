@@ -26629,6 +26629,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -27738,6 +27763,31 @@
 														"required": ["at", "problem"],
 														"additionalProperties": false
 													},
+													"last_run": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"run": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															"outcome": {
+																"type": "string",
+																"enum": ["succeeded", "failed", "cancelled"]
+															},
+															"ended_at": {
+																"type": "string"
+															}
+														},
+														"required": ["id", "run", "outcome", "ended_at"],
+														"additionalProperties": false,
+														"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+													},
 													"run_count": {
 														"type": "integer",
 														"minimum": -9007199254740991,
@@ -28407,6 +28457,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -29048,6 +29123,31 @@
 											},
 											"required": ["at", "problem"],
 											"additionalProperties": false
+										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
 										},
 										"run_count": {
 											"type": "integer",
@@ -31088,6 +31188,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -31731,6 +31856,31 @@
 											},
 											"required": ["at", "problem"],
 											"additionalProperties": false
+										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
 										},
 										"run_count": {
 											"type": "integer",
@@ -32401,6 +32551,31 @@
 											},
 											"required": ["at", "problem"],
 											"additionalProperties": false
+										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
 										},
 										"run_count": {
 											"type": "integer",
@@ -71679,7 +71854,7 @@
 				},
 				"minItems": 1,
 				"maxItems": 64,
-				"description": "Subscribed event types (or [\"*\"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
+				"description": "Subscribed event types (or [\"*\"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
 			},
 			"WebhookEventType": {
 				"type": "string",

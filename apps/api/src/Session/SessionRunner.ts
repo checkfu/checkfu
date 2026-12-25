@@ -1991,6 +1991,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				vault_ids: input.vault_ids,
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
 				...(input.budget_run_id === undefined ? {} : { budget_run_id: input.budget_run_id }),
+				...(input.ends_run_id === undefined ? {} : { ends_run_id: input.ends_run_id }),
 				...(input.key === undefined ? {} : { key: input.key }),
 				...(input.channel_conversation === undefined
 					? {}
