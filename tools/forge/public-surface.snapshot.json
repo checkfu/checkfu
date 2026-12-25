@@ -37910,6 +37910,12 @@
 	},
 	"mcp": {
 		"codeModeTools": {
+			"delegate_task": {
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false,
+				"schemaHash": "65b2db8059dff4e84e2c0fa4462ae62e5bfdd53af5c7d45e2b899728e09d496c"
+			},
 			"execute_read": {
 				"readOnly": true,
 				"idempotent": true,
@@ -37933,6 +37939,12 @@
 				"idempotent": true,
 				"destructive": false,
 				"schemaHash": "79ee039bae72545aa3a388b3b9c5b826f6b374703d054daeaeeea952f837d9f8"
+			},
+			"task_status": {
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false,
+				"schemaHash": "b17690edf35e3f115bc35e672d8e42b62eb5fd5d00900c0bc08fb221cb611b9f"
 			}
 		},
 		"generatedTools": {
