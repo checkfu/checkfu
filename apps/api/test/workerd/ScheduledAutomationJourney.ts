@@ -5,6 +5,7 @@ import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIRe
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { historyMessages, piSessionHelpers } from "./PiSessionStack.ts"
 import { TEST_API_KEY, sleep, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 interface ScheduleRequest {
 	readonly name: string
@@ -156,7 +157,7 @@ export async function scheduledAutomationJourney({
 		const credential = await createDocsCredential(vault.id, "Scheduled documents", token)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Scheduled source reviewer",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			mcp_servers: [{ type: "url", name: "docs", url: mcp.url }],
 			tools: [
 				{

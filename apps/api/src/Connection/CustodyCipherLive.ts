@@ -53,6 +53,7 @@ export const CustodyCipherLive = Layer.effect(
 				seal: (plaintext, aad) => current().seal(plaintext, aad),
 				open: (stored, aad) => current().open(stored, aad),
 				isSealed: (stored) => current().isSealed(stored),
+				activeKeyId: () => current().activeKeyId?.() ?? "none",
 			},
 			() => canSealCustody(current()),
 		)

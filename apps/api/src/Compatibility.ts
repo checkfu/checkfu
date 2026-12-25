@@ -28,11 +28,18 @@ export const LEAN_CODE_UPDATE_STRATEGY = {
 	maxDelay: "5 minutes",
 } as const
 
+/**
+ * Alchemy's default wraps each module in an initializer, for chunks that import each other. The
+ * bundle budget test refuses such chunks, so plain module order is enough.
+ */
+export const BUILD_OUTPUT = { strictExecutionOrder: false } as const
+
 export const TURN_WORKER_PROPS = {
+	build: { output: BUILD_OUTPUT },
 	compatibility: {
 		date: COMPATIBILITY_DATE,
 		flags: ["global_fetch_strictly_public"],
 	},
 	codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
 	observability: { enabled: true, issues: { enabled: true } },
-} satisfies Pick<WorkerProps, "compatibility" | "codeUpdateStrategy" | "observability">
+} satisfies Pick<WorkerProps, "build" | "compatibility" | "codeUpdateStrategy" | "observability">

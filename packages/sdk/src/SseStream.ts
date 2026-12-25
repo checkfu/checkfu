@@ -43,6 +43,7 @@ import {
 	makeSseFrameHealthTracker,
 	noProgressBackoffMs,
 	retryDisconnectDelayMs,
+	serverRetryDelayMs,
 } from "./SseReconnect.ts"
 
 const MAX_SSE_EVENT_SIZE = 10 * 1024 * 1024
@@ -508,7 +509,7 @@ export async function* streamSse<Event>(
 			let chunkEvents: Array<{ readonly data: string; readonly id: string | undefined }> = []
 			const parser = makeSseParser((parsed) => {
 				if (parsed._tag === "Retry") {
-					state.retryDelayMs = Math.max(0, Math.trunc(parsed.millis))
+					state.retryDelayMs = serverRetryDelayMs(parsed.millis)
 				} else {
 					chunkEvents.push({ data: parsed.data, id: parsed.id })
 				}

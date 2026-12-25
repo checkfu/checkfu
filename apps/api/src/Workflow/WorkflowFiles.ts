@@ -162,6 +162,8 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 			return yield* Effect.fail(unavailable)
 		}
 
+		// A cut after the create leaves a record that a retry finds complete, so its row comes first.
+		yield* tenants.directory.registerFileDirectory(id, workspace)
 		const created = yield* tenant.createFile({
 			id,
 			workspace_id: workspace,
@@ -182,7 +184,6 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		if (!matchesExisting(created.file, stored.sha256)) {
 			return yield* Effect.fail(unavailable)
 		}
-		yield* tenants.directory.registerFileDirectory(id, workspace)
 		yield* tenant
 			.recordListingRows(
 				[
