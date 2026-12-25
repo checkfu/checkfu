@@ -205,6 +205,41 @@ describe("session history", () => {
 		}
 	})
 
+	it("counts archived tool results as unavailable, and gives their places to matches it can show", async () => {
+		const { store, append, message, close } = openStore()
+		const result = (text: string) => ({ content: [{ type: "text" as const, text }] })
+		try {
+			for (const turn of [1, 2, 3]) {
+				store.applyAction({ type: "start_turn", runId: `run_${turn}` })
+				await message(turn, "user.message", turn === 1 ? "Weigh one kiwi and one plum." : "More.")
+				await append(turn, "agent.tool_use", { name: "bash", tool_use_id: `call_${turn}` })
+				await append(turn, "agent.tool_result", result("kiwi"))
+				store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+				await append(turn, "session.status_idle", {})
+			}
+			const before = store.searchHistory({ terms: ["kiwi"], limit: 2 })
+			expect(before.matches.map(({ turn }) => turn)).toEqual([3, 2])
+			expect(before.unavailable).toBe(0)
+
+			expect(await store.archiveTurns(1)).toBe(4)
+
+			const page = store.searchHistory({ terms: ["kiwi"], limit: 2 })
+			expect(page.matches.map(({ turn, author }) => ({ turn, author }))).toEqual([
+				{ turn: 3, author: "tool" },
+				{ turn: 1, author: "user" },
+			])
+			expect(page.unavailable).toBe(2)
+			expect(store.searchHistory({ terms: ["kiwi"], turnAfter: 1 }).unavailable).toBe(1)
+			expect(store.searchHistory({ terms: ["kiwi"], author: "user" }).unavailable).toBe(0)
+			expect(store.readHistory({ turn: 1 }).messages).toEqual([
+				{ seq: 1, author: "user", text: "Weigh one kiwi and one plum.", offset: 0 },
+				{ seq: 3, author: "tool", text: null, offset: 0 },
+			])
+		} finally {
+			close()
+		}
+	})
+
 	it("reads one turn's messages in order and pages a long one by characters", async () => {
 		const { store, append, message, close } = openStore()
 		try {
