@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { ChannelEvent } from "@checkfu/sdk/Api"
 import { AUTOMATION_PLATFORM_EVENTS } from "@checkfu/sdk/AutomationTriggers"
 import { AutomationComparison, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
@@ -110,5 +111,15 @@ it("lists the platform events that start an Automation as the API takes them", (
 	)
 	expect(listed.sort(alphabetical)).toEqual(
 		AUTOMATION_PLATFORM_EVENTS.filter((event) => !neverSent.has(event)).sort(alphabetical),
+	)
+})
+
+it("gives every reason a channel event can carry a row on the Channels page, and no other", () => {
+	const listed = rowsUnder(
+		"apps/docs/concepts/channels.mdx",
+		"## Update, test, and inspect events",
+	).flatMap((row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu))
+	expect(listed.sort(alphabetical)).toEqual(
+		[...ChannelEvent.fields.reason.schema.literals].sort(alphabetical),
 	)
 })
