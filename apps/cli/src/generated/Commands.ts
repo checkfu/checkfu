@@ -1528,7 +1528,7 @@ const agentsRollbackCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
+		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1996,7 +1996,7 @@ const agentsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update an agent's configuration. Changes create a new version for future sessions. (accepts flags and/or JSON/YAML on stdin)",
+		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3036,7 +3036,7 @@ const auditListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(auditListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List hash-chained audit records for the current workspace, newest first.",
+		"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
 	),
 )
 
@@ -3581,7 +3581,7 @@ const automationRunsRecoverCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsRecoverCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+		"Continue a failed run from the step that failed. Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
 	),
 )
 
@@ -4397,7 +4397,7 @@ const automationsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, platform events or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -4930,7 +4930,7 @@ const automationsRunCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Trigger a run with no input, including while paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
+		"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
 	),
 	CommandWithExamples([
 		{
@@ -5208,7 +5208,7 @@ const automationsTestCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsTestCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item. (accepts flags and/or JSON/YAML on stdin)",
+		"Try a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6118,7 +6118,7 @@ const budgetsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(budgetsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true.",
+		"List budgets, the limits on what the workspace, an agent or a session may spend, in creation order, newest first by default. Archived budgets are left out unless include_archived is true.",
 	),
 )
 
@@ -6965,7 +6965,7 @@ const environmentsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(environmentsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an environment that configures the cloud sandbox where sessions run. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -7417,7 +7417,7 @@ const evalRunsCompareCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCompareCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+		"See whether an agent got better or worse after a change: put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
 	),
 )
 
@@ -7531,7 +7531,7 @@ const evalRunsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
+		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7622,7 +7622,7 @@ const evalSetsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalSetsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a set of test cases, such as questions, to run against an agent version, with the graders each reply is checked by. The set starts at version 1. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9709,7 +9709,7 @@ const inboundChannelsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the workspace's bound incoming channels, in ID order, without credential material.",
+		"List the channels that connect agents to Slack, Telegram and other chat apps or incoming webhooks, in ID order, without credential material.",
 	),
 )
 
@@ -10750,7 +10750,7 @@ const memoryStoresCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a store of memories that sessions can share (accepts flags and/or JSON/YAML on stdin)",
+		"Create a memory store, where an agent keeps what it should remember between conversations. Sessions can share one store. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -11345,7 +11345,7 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Replace a memory's content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
+		"Correct or replace a memory's content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -11551,7 +11551,7 @@ const modelsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+		"List the models you can use: those this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 	),
 )
 
@@ -12174,7 +12174,7 @@ const peopleListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(peopleListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership.",
+		"List the people who use the workspace's agents: its distinct actor labels, in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership.",
 	),
 )
 
@@ -12956,7 +12956,7 @@ const runsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+		"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
 	),
 )
 
@@ -13028,7 +13028,7 @@ const sessionsCompactCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCompactCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
+		"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13233,7 +13233,7 @@ const sessionsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
+		"Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to 2097152 UTF-8 bytes. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
 	),
 	CommandWithExamples([
 		{
@@ -13355,7 +13355,7 @@ const sessionsDeleteCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsDeleteCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+		"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. Subagent sessions it started, and theirs, are archived, not deleted; delete each by its own ID.",
 	),
 )
 
@@ -13457,7 +13457,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
+		"Copy a session into a new one that continues on its own, from its latest event or from an earlier one you name. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13894,7 +13894,7 @@ const sessionsResetContextCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsResetContextCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
+		"Start over with a clean context in the same session: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14001,7 +14001,7 @@ const sessionsSelectRuntimeCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsSelectRuntimeCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
+		"Change the model a session uses, from its next turn on. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14335,7 +14335,7 @@ const sessionsEventsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List persisted events for a session. types=session.error lists what went wrong, such as a model provider that failed or a credential that a tool server refused; a run can complete in spite of a refused credential. Large events can make a page shorter than the requested limit. Continue with next_page until it is null.",
+		"List the persisted events of a session: the whole conversation, with what people wrote, what the agent did and answered, and each tool call. types=session.error lists what went wrong, such as a model provider that failed or a credential that a tool server refused; a run can complete in spite of a refused credential. Large events can make a page shorter than the requested limit. Continue with next_page until it is null.",
 	),
 )
 
@@ -14397,7 +14397,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To approve or deny a tool call that waits, send user.tool_confirmation; a user.message instead ends the wait and the call does not run. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
+		"Send a message to the agent, answer a question it asked with user.answer, or stop its work: a user.interrupt ends the running turn. To approve (allow) or deny a tool call that waits, send user.tool_confirmation; a user.message instead ends the wait and the call does not run. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -14715,7 +14715,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+		"Retrieve the files an agent made and left in its session's outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 	),
 	CommandWithExamples([
 		{
@@ -16392,7 +16392,7 @@ const usageListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(usageListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+		"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
 	),
 )
 
@@ -16491,7 +16491,7 @@ const usageSeriesCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(usageSeriesCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Return hourly or daily aggregated token and spend buckets for the current workspace. Daily buckets cover 400 days; hourly buckets cover the last 35 days.",
+		"See how many tokens the current workspace used and what it spent, per hour or per day. Daily buckets cover 400 days; hourly buckets cover the last 35 days.",
 	),
 )
 
@@ -17540,7 +17540,7 @@ const webhooksCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(webhooksCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Register an outbound HTTPS webhook endpoint and return its Standard Webhooks signing secret once. (accepts flags and/or JSON/YAML on stdin)",
+		"Notify your server when something happens, such as when a session finishes its turn or a run fails: register an HTTPS endpoint for the event types you name, and return its Standard Webhooks signing secret once. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -17682,7 +17682,11 @@ const webhooksPauseCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(webhooksPauseCommandSpec, flags),
-).pipe(CommandWithDescription("Pause deliveries to a webhook endpoint without deleting it."))
+).pipe(
+	CommandWithDescription(
+		"Turn a webhook off for a while: pause deliveries to its endpoint without deleting it.",
+	),
+)
 
 const webhooksResumeCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "webhooks resume",
@@ -18014,7 +18018,7 @@ const webhooksDeliveriesRedeliverCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(webhooksDeliveriesRedeliverCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Queue a fresh delivery attempt for the payload of an existing webhook delivery.",
+		"Send a webhook delivery again, such as one that failed: queue a fresh attempt with the same payload.",
 	),
 )
 

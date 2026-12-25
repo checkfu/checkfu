@@ -111,6 +111,7 @@ import {
 	layerStatus,
 	layerSnapshot,
 	saveLayerSnapshot,
+	forgetLayerSnapshot,
 	trackLayerBuild,
 	buildLayer,
 	layerBuildKey,
@@ -640,7 +641,24 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											layerSnapshot(layers, pinned.environment_id, plan).catch(() => undefined),
 										)
 									: undefined
-							return yield* chosen.open(key, machineSize(), boot)
+							const opened = yield* chosen.open(key, machineSize(), boot)
+							const { failedSnapshot } = opened
+							if (
+								failedSnapshot !== undefined &&
+								pinned?.config?.type === "cloud" &&
+								hasSetup(plan)
+							) {
+								yield* Effect.logWarning(
+									"Environment snapshot did not start",
+									pinned.environment_id,
+								)
+								yield* Effect.promise(() =>
+									forgetLayerSnapshot(layers, pinned.environment_id, plan, failedSnapshot).catch(
+										() => undefined,
+									),
+								)
+							}
+							return opened
 						}),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
 					gone: (key, incarnation) =>

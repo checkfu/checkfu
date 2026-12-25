@@ -1,3 +1,4 @@
+import { joinBytes } from "@checkfu/sdk/JoinBytes"
 import { FileObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
@@ -59,12 +60,7 @@ const collectUpTo = (body: ReadableStream<Uint8Array>, limit: number) =>
 				}
 				chunks.push(chunk)
 			}
-			const bytes = new Uint8Array(size)
-			let offset = 0
-			for (const chunk of chunks) {
-				bytes.set(chunk, offset)
-				offset += chunk.byteLength
-			}
+			const bytes = joinBytes(chunks)
 			return { size, bytes }
 		},
 		catch: storeError,

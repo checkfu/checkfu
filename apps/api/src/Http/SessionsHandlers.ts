@@ -298,7 +298,7 @@ import type {
 	EvalSetSummaryRow,
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
-import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_GROUPS } from "../Tenant/TenantStore.ts"
+import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_SESSIONS } from "../Tenant/TenantStore.ts"
 import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
@@ -3487,7 +3487,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		// Reads the usage of the cases' own sessions, each request for no more sessions than one answer holds.
+		// Reads the usage of the cases' own sessions, each request for as many sessions as one may name.
 		const caseSpends = (
 			workspaceId: WorkspaceId,
 			from: number,
@@ -3496,7 +3496,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const ids = [...new Set(results.flatMap(({ session_id }) => session_id ?? []))]
 				const groups = yield* Effect.forEach(
-					Arr.chunksOf(ids, MAX_USAGE_GROUPS),
+					Arr.chunksOf(ids, MAX_USAGE_SESSIONS),
 					(session_ids) =>
 						Effect.map(
 							usageStore.list(
@@ -4148,15 +4148,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					yield* existing(id)
-					const subagents = yield* sessions.forSession(id).listSubagentSessions()
+					// Deletion erases the list of subagent sessions, which a request sent again still needs.
+					if ((yield* sessions.forSession(id).listSubagentSessions()).length > 0) {
+						yield* archiveWithSubagents(id, workspaceId)
+					}
 					if (!(yield* runner.deleteSession(id, workspaceId))) {
 						return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 					}
-					yield* Effect.forEach(
-						subagents,
-						({ sessionId }) => archiveWithSubagents(SessionId.make(sessionId), workspaceId),
-						{ discard: true },
-					)
 					return { id, type: "session_deleted" as const }
 				}).pipe(handled),
 			)
@@ -4815,6 +4813,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									})
 								}
 								return yield* rejectQueueFull(id, res.queue_length)
+							}
+							if (res.event.type !== "user.message") {
+								return yield* eventConflict
 							}
 							return yield* persistReceipt({
 								type: "user.message" as const,

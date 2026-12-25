@@ -40,7 +40,7 @@ const startSubagent = async (
 		readonly childSpent: number
 	},
 	parentDetails: Parameters<ReturnType<typeof makeSessionStore>["patchDetails"]>[0] = {},
-	taken: "ok" | "workspace_paused" = "ok",
+	taken: "ok" | "workspace_paused" | "terminated" = "ok",
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -188,6 +188,12 @@ describe("subagent_start", () => {
 		expect(refused.reply).toMatchObject({ is_error: true })
 		expect(JSON.stringify(refused.reply)).toContain(`Subagent ${child} was created`)
 		expect(JSON.stringify(refused.reply)).toContain("subagent_message")
+	})
+
+	it("does not advise a message to a subagent that was archived before it got its task", async () => {
+		const ended = await startSubagent([], undefined, undefined, {}, undefined, {}, "terminated")
+		expect(ended.reply).toMatchObject({ is_error: true })
+		expect(JSON.stringify(ended.reply)).not.toContain("subagent_message")
 	})
 
 	it("branches the child's workspace from what the parent last saved", async () => {

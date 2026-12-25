@@ -197,7 +197,13 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				`${lockFile} belongs to ${state.base_url}, and this command uses ${client.baseUrl}. To apply there, add --base-url ${state.base_url}. If that deployment now answers at ${client.baseUrl}, change base_url in the file. To apply to another deployment, pass --lock-file with a new name.`,
 			)
 		}
-		const plan = yield* planProject(client, project, state, options)
+		const plan = yield* planProject(
+			client,
+			project,
+			state,
+			options,
+			path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json"),
+		)
 		for (const line of yield* retirementLines(client.api, plan)) {
 			yield* writeStderrLine(line)
 		}
