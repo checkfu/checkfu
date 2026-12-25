@@ -107,7 +107,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "search",
 		title: "Search the API",
 		description:
-			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, and descriptions before calling execute_read or execute_write. An operation it does not list, such as adding a provider key, is not available over MCP; use the dashboard, CLI or HTTP API.",
+			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, query parameters and bodies before calling execute_read or execute_write. In a body, ? marks a field you may leave out, and {...} an object cut short: search for the endpoint's name to see it whole. An operation it does not list, such as adding a provider key, is not available over MCP; use the dashboard, CLI or HTTP API.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -205,6 +205,9 @@ export const normalizeApiPath = (raw: string): string => {
 	if (parameter !== undefined) {
 		throw new Error(`Replace ${parameter} in ${JSON.stringify(raw)} with its value.`)
 	}
+	if (raw.endsWith("/")) {
+		throw new Error(`Remove the slash at the end of ${JSON.stringify(raw)}.`)
+	}
 	if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
 		throw new Error(`Invalid or non-canonical API path: ${JSON.stringify(raw)}`)
 	}
@@ -236,6 +239,47 @@ const matchesPathTemplate = (template: string, concretePath: string): boolean =>
 		}
 		return segment === pathSegments[index]
 	})
+}
+
+const MAX_LISTED_BODY = 2000
+
+/** A body type short enough to list: its most deeply nested objects are cut until it fits. */
+export const outlineBody = (body: string): string => {
+	const cut = (depth: number) => {
+		let level = 0
+		let text = ""
+		for (const character of body) {
+			level += character === "{" ? 1 : 0
+			text += level <= depth ? character : level === depth + 1 && character === "{" ? "{...}" : ""
+			level -= character === "}" ? 1 : 0
+		}
+		return text.replaceAll(/(?:\{\.{3}\} \| )+(?=\{\.{3}\})/gu, "")
+	}
+	const depths = [6, 5, 4, 3, 2]
+	return body.length <= MAX_LISTED_BODY
+		? body
+		: (depths.map(cut).find((text) => text.length <= MAX_LISTED_BODY) ?? cut(1))
+}
+
+/**
+ * Keeps the operations under a path prefix. A prefix that names a resource by ID, such as
+ * /v1/sessions/sess_1, keeps those under its template.
+ */
+export const pathFilter = <T extends Pick<GeneratedToolDescriptor, "path">>(
+	catalog: ReadonlyArray<T>,
+	given: string | undefined,
+): ((operation: T) => boolean) => {
+	if (given === undefined) {
+		return () => true
+	}
+	const prefix = `/v1/${given.replace(/^\/?(?:v1(?:\/|$))?/u, "")}`
+	const under = ({ path }: T) => path.startsWith(prefix)
+	if (catalog.some(under)) {
+		return under
+	}
+	const concrete = prefix.replace(/\/$/u, "")
+	const depth = concrete.split("/").length
+	return ({ path }) => matchesPathTemplate(path.split("/").slice(0, depth).join("/"), concrete)
 }
 
 const compareTemplateSpecificity = (a: string, b: string): number => {

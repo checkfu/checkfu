@@ -1693,6 +1693,8 @@ export const makeSessionObjectController = (
 				) {
 					return
 				}
+				// The calls below reach a harness that may not answer; what the session has yet to report goes first.
+				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
 			[RECOVERY_JOB_KIND]: async () => {

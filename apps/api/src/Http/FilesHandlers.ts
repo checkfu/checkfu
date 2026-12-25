@@ -270,9 +270,19 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				return state
 			})
 
-		const requireUpload = (id: FileId, workspaceId: WorkspaceId) =>
+		// An upload whose parts were joined stays open until its file is recorded.
+		const openUpload = (id: FileId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				const upload = yield* store.partUpload(id)
+				if (upload?.joined === undefined) {
+					return upload
+				}
+				const file = yield* tenants.forTenant(workspaceId).getFile(id)
+				return file === null || file.status === "" ? upload : null
+			})
+		const requireUpload = (id: FileId, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const upload = yield* openUpload(id, workspaceId)
 				if (upload === null || upload.workspace_id !== workspaceId) {
 					return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
 				}
@@ -389,7 +399,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.file_id
-					const upload = yield* store.partUpload(id)
+					const upload = yield* openUpload(id, workspaceId)
 					if (upload === null) {
 						const file = yield* tenants.forTenant(workspaceId).getFile(id)
 						if (

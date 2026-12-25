@@ -125,7 +125,20 @@ export const REVISION_JOB = "automation_revision"
 type Revision = Parameters<AutomationStore["publishRevision"]>[0]
 const graphFrom = (text: string) => Option.getOrThrow(decodeGraph(text || undefined))
 
-/** Reconcile either outcome of a crash at the revision transaction using committed state only. */
+const armRepair = Effect.fnUntraced(function* (
+	alarms: ReturnType<typeof makeAlarmJobs> | undefined,
+) {
+	const dueAt = (yield* Clock.currentTimeMillis) + 60_000
+	yield* Effect.promise(async () =>
+		alarms?.schedule({ jobId: REVISION_JOB, kind: REVISION_JOB, dueAt, policy: "retry" }),
+	)
+})
+
+/**
+ * Reconcile either outcome of a crash at the revision transaction using committed state only.
+ * An Automation the workspace refuses to list, as it is being erased, would be missed by that
+ * erasure: it is erased here and the answer is false.
+ */
 export const reconcileRevision = (
 	store: AutomationStore,
 	tenants: TenantClientService | undefined,
@@ -133,7 +146,7 @@ export const reconcileRevision = (
 	Effect.gen(function* () {
 		const config = store.getConfig()
 		if (!config || config.status === "archived") {
-			return
+			return true
 		}
 		if (!tenants) {
 			return yield* Effect.die(new Error("Missing TenantClient"))
@@ -146,7 +159,7 @@ export const reconcileRevision = (
 			details.environment_id,
 			graphFrom(config.graphJson),
 		)
-		yield* tenant.recordListingRows(
+		const listed = yield* tenant.recordListingRows(
 			[
 				makeAutomationListingRow({
 					id,
@@ -161,6 +174,11 @@ export const reconcileRevision = (
 			],
 			[],
 		)
+		if (listed === false) {
+			yield* tenants.directory.deleteAutomationDirectory(id)
+			store.eraseAll()
+			return false
+		}
 		const epoch = yield* tenant.editingPlatform(id, workspace)
 		const synced = yield* tenant.claimAutomationResourceRefs({
 			automation_id: id,
@@ -180,7 +198,34 @@ export const reconcileRevision = (
 				(t) => t.event,
 			),
 		})
+		return true
 	})
+
+/** Writes a new Automation and its alarms at once, then lists it, which its object repeats after a cut. */
+export const createAutomation = (
+	store: AutomationStore,
+	tenants: TenantClientService | undefined,
+	input: Parameters<AutomationStore["create"]>[0],
+	alarms?: ReturnType<typeof makeAlarmJobs>,
+) =>
+	store.serializeRevision(
+		Effect.gen(function* () {
+			if (!tenants) {
+				return yield* Effect.die(new Error("Missing TenantClient"))
+			}
+			if (store.getConfig() !== null) {
+				return { kind: "exists" } as const
+			}
+			yield* tenants.directory.registerAutomationDirectory(input.automationId, input.workspace)
+			yield* armRepair(alarms)
+			const created = store.create(input)
+			if (!(yield* reconcileRevision(store, tenants))) {
+				return { kind: "erasing" } as const
+			}
+			yield* Effect.promise(async () => alarms?.cancel(REVISION_JOB))
+			return { kind: "created", ...created } as const
+		}),
+	)
 
 /** Keep the prior references protected until the owner has committed or rejected the new revision. */
 export const publishRevision = (
@@ -206,12 +251,7 @@ export const publishRevision = (
 			}
 			const { automationId: id, tenantId: workspace } = config
 			const tenant = tenants.forTenant(workspace)
-			if (alarms) {
-				const dueAt = (yield* Clock.currentTimeMillis) + 60_000
-				yield* Effect.promise(() =>
-					alarms.schedule({ jobId: REVISION_JOB, kind: REVISION_JOB, dueAt, policy: "retry" }),
-				)
-			}
+			yield* armRepair(alarms)
 			const { agent_id, environment_id, graph_json } = input.definition
 			const refs = collectAutomationResourceRefs(agent_id, environment_id, graphFrom(graph_json))
 			return yield* Effect.acquireUseRelease(
