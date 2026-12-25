@@ -6607,7 +6607,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "ab02085894b40f28b4c4b2383e3df9c89cc1ad97d4a82518bf906d07c420b801"
+						"schemaHash": "fa6dc4f72d275985150292b7521cab76ad20998d98167ebd2f53e4d921592cee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -30098,7 +30098,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -30690,7 +30690,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -31303,7 +31303,7 @@
 					"name": "has-error",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -31740,7 +31740,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -32386,7 +32386,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -33067,7 +33067,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -34719,7 +34719,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -35028,7 +35028,7 @@
 					"name": "include-unusable",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -35431,7 +35431,7 @@
 					"name": "agent",
 					"aliases": [],
 					"required": false,
-					"type": "ID|NAME"
+					"type": "ID|NAME|JSON"
 				},
 				{
 					"name": "environment",
@@ -35724,7 +35724,7 @@
 					"name": "handed-off",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -36077,7 +36077,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "key",
@@ -36119,7 +36119,7 @@
 					"name": "requires-action",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "status",
@@ -36856,7 +36856,7 @@
 					"name": "handed-off",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -37414,7 +37414,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -37645,7 +37645,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",
@@ -38091,7 +38091,7 @@
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "boolean"
 				},
 				{
 					"name": "limit",

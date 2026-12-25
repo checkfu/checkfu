@@ -44,7 +44,7 @@ import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { Harness, SessionId } from "@checkfu/domain/Session"
+import { Harness, MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -1132,8 +1132,12 @@ it(
 			const resumed = yield* deliver("first")
 			expect(resumed.status).toBe(200)
 			expect(yield* deliver("first")).toEqual(resumed)
+			expect((yield* request("POST", target + "/pause")).status).toBe(200)
+			expect(yield* deliver("first")).toEqual(resumed)
+			expect((yield* deliver("second")).status).toBe(409)
+			expect((yield* request("POST", target + "/unpause")).status).toBe(200)
 			expect((yield* request("POST", target + "/archive")).status).toBe(200)
-			expect((yield* deliver("second")).status).toBe(404)
+			expect((yield* deliver("third")).status).toBe(404)
 			expect((yield* request("GET", endpoint)).body).toMatchObject({
 				automation_status: "archived",
 			})
@@ -2399,6 +2403,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 					const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b"
 					const space = "19:fixture@thread.tacv2"
 					const root = "1765285500000"
+					const long = "1765285500100"
 					const replies: Array<string> = []
 					const subscriptionId = "9f9d1ed0-c9cc-42e7-8d80-a7fc4b0cda3c"
 					const replacementId = "c321cedd-0440-44e2-b813-00212bfe0100"
@@ -2490,16 +2495,22 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 													})
 												}
 												if (request.method === "GET") {
+													const over = request.url.includes(long)
 													return request.url.endsWith("/me")
 														? answer({ id: author })
 														: answer({
-																id: root,
+																id: over ? long : root,
 																channelIdentity: { teamId: team, channelId: space },
 																messageType: "message",
 																deletedDateTime: null,
 																replyToId: null,
 																from: { user: { id: "88cf3ed2-2038-4446-ac92-14a306a153bd" } },
-																body: { content: "canonical channel message", contentType: "text" },
+																body: {
+																	content: over
+																		? "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)
+																		: "canonical channel message",
+																	contentType: "text",
+																},
 																createdDateTime: "2026-12-09T12:00:00Z",
 															})
 												}
@@ -2596,7 +2607,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						}),
 					)
 					const { pathname } = new URL(plan.notificationUrl)
-					const channelId = pathname.split("/")[3]
+					const channelId = pathname.split("/")[3] ?? ""
 					const channelPath = `/v1/inbound_channels/${channelId}`
 					const pending = yield* api("GET", channelPath)
 					expect(yield* Effect.promise(() => pending.json())).toMatchObject({
@@ -2739,6 +2750,19 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						expect(providerCalls).toEqual(["GET", "POST", "GET", "GET", "POST"])
 						expect((yield* post(notification)).status).toBe(202)
 						yield* advance
+						const tooLong = {
+							...notification,
+							resource: notification.resource.replace(root, long),
+							resourceData: { ...notification.resourceData, id: long },
+						}
+						expect((yield* post(tooLong)).status).toBe(202)
+						yield* advance
+						expect((yield* post(tooLong)).status).toBe(202)
+						yield* advance
+						expect(providerCalls.splice(5)).toEqual(["GET"])
+						expect((yield* channelEvents(api, channelId))[0]).toBe("failed message_too_long")
+						expect(host.storage.peek("resource-pending")).toBe(0)
+						expect(turns).toHaveLength(1)
 						const lifecycle = (secret: string) =>
 							callback(
 								plan.lifecycleNotificationUrl,
@@ -3355,33 +3379,53 @@ it(
 						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
 					})
 					expect(binding).toMatchObject({ space: appId })
-					const body = JSON.stringify({
-						type: 2,
-						id: "1400000000000000001",
-						application_id: appId,
-						guild_id: "1200000000000000001",
-						channel_id: channelId,
-						context: 0,
-						token: "interaction-token",
-						data: {
-							type: 1,
-							name: "ask",
-							options: [{ name: "text", type: 3, value: "Long task" }],
-						},
+					const ask = Effect.fnUntraced(function* (id: string, value: string) {
+						const body = JSON.stringify({
+							type: 2,
+							id,
+							application_id: appId,
+							guild_id: "1200000000000000001",
+							channel_id: channelId,
+							context: 0,
+							token: "interaction-token",
+							data: {
+								type: 1,
+								name: "ask",
+								options: [{ name: "text", type: 3, value }],
+							},
+						})
+						const timestamp = String(Math.floor(now / 1000))
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: body,
+							headers: {
+								"x-signature-timestamp": timestamp,
+								"x-signature-ed25519": sign(
+									null,
+									Buffer.from(timestamp + body),
+									privateKey,
+								).toString("hex"),
+							},
+						})
+						const reply: unknown = yield* Effect.promise(() => response.json())
+						return reply
 					})
-					const timestamp = String(Math.floor(now / 1000))
-					const response = yield* sendRequest(fetch, {
-						method: "POST",
-						path: binding.path,
-						rawBody: body,
-						headers: {
-							"x-signature-timestamp": timestamp,
-							"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
-								"hex",
-							),
-						},
-					})
-					expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
+					expect(
+						yield* ask("1400000000000000002", "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)),
+					).toMatchObject({ data: { content: "This interaction is not supported." } })
+					expect(
+						yield* channelEvents(
+							(method, path) =>
+								sendRequest(fetch, {
+									method,
+									path,
+									headers: { authorization: `Bearer ${TEST_API_KEY}` },
+								}),
+							binding.id,
+						),
+					).toEqual(["failed message_too_long"])
+					expect(yield* ask("1400000000000000001", "Long task")).toEqual({ type: 5 })
 					for (let step = 0; step < 60 && messages.length === 0; step += 1) {
 						now += 1000
 						yield* host.fire
@@ -4142,6 +4186,132 @@ const signedNumberText = (id: string, text: string, sender = "US.1") =>
 		),
 	)
 
+const channelEvents = (
+	api: (method: string, path: string) => Effect.Effect<Response>,
+	channel: string,
+) =>
+	Effect.gen(function* () {
+		const listed = yield* api("GET", `/v1/inbound_channels/${channel}/events`)
+		const { data } = (yield* Effect.promise(() => listed.json())) as {
+			readonly data: ReadonlyArray<{ readonly outcome: string; readonly reason?: string }>
+		}
+		return data.map(({ outcome, reason }) =>
+			reason === undefined ? outcome : `${outcome} ${reason}`,
+		)
+	})
+
+it(
+	"takes one of two copies of a message that arrive at once",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, settle, inputs }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const copy = Effect.flatMap(signedNumberText("wamid.Y29weQ==", "Once"), (delivery) =>
+				post(binding.path, delivery),
+			)
+			const answers = yield* Effect.all([copy, copy], { concurrency: 2 })
+			expect(answers.map(({ status }) => status)).toEqual([200, 200])
+			yield* settle(1)
+			expect(inputs).toEqual(["Once"])
+			expect((yield* channelEvents(api, binding.id)).toSorted()).toEqual([
+				"deduplicated",
+				"received",
+				"replied",
+			])
+		}),
+	),
+)
+
+it(
+	"answers 429 to a conversation's ninth waiting message, says why, and takes it when it is sent again",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, inputs }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const send = (index: number) =>
+				Effect.flatMap(
+					signedNumberText(`wamid.${btoa(`message-${index}`)}`, `Message ${index}`),
+					(delivery) => Effect.map(post(binding.path, delivery), ({ status }) => status),
+				)
+			for (let index = 1; index <= 8; index++) {
+				expect(yield* send(index)).toBe(200)
+			}
+			expect(yield* send(9)).toBe(429)
+			expect(
+				(yield* channelEvents(api, binding.id)).filter((event) => event !== "received"),
+			).toEqual(["failed queue_full"])
+			yield* until(() => inputs.length === 8)
+			expect(yield* send(9)).toBe(200)
+			yield* until(() => inputs.length === 9)
+			expect(inputs).toEqual(Array.from({ length: 9 }, (_, index) => `Message ${index + 1}`))
+		}),
+	),
+)
+
+it(
+	"says once that an admitted sender's message was over the text limit, and takes one at the limit",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, settle, events, inputs, replies, sessions }) =>
+		Effect.gen(function* () {
+			const binding = yield* create({
+				...signedNumberInput,
+				senders: { type: "listed", ids: ["US.1"] },
+			})
+			const send = (id: string, text: string, sender?: string) =>
+				Effect.gen(function* () {
+					const answer = yield* post(binding.path, yield* signedNumberText(id, text, sender))
+					expect(answer.status).toBe(200)
+					const body: unknown = yield* Effect.promise(() => answer.json())
+					return body
+				})
+			const long = "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)
+			expect(yield* send("wamid.c3RyYW5nZXI=", long, "US.2")).toEqual({ status: "ignored" })
+			expect(events).toEqual([])
+			for (const _ of [1, 2]) {
+				expect(yield* send("wamid.bG9uZw==", long)).toEqual({ status: "ignored" })
+			}
+			yield* until(() => events.length > 0)
+			expect(yield* channelEvents(api, binding.id)).toEqual([
+				"deduplicated",
+				"failed message_too_long",
+				"ignored sender_not_admitted",
+			])
+			expect(events).toMatchObject([
+				{ event_type: "inbound_channel.delivery_failed", data: { reason: "message_too_long" } },
+			])
+			expect([...inputs, ...replies, ...(yield* sessions(binding.id))]).toEqual([])
+
+			expect(yield* send("wamid.bGltaXQ=", long.slice(1))).toEqual({ status: "accepted" })
+			yield* settle(1)
+			expect(inputs).toEqual([long.slice(1)])
+			expect(events).toHaveLength(1)
+		}),
+	),
+)
+
+it(
+	"accepts a message for a paused workspace, starts nothing and says why",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, events, inputs, replies }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const paused = yield* api("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+				admission: { new_work: "paused" },
+			})
+			expect(paused.status).toBe(200)
+			const answer = yield* post(binding.path, yield* signedNumberText("wamid.cGF1c2U=", "Hello"))
+			expect(answer.status).toBe(200)
+			yield* until(() => events.length === 1)
+			expect(yield* channelEvents(api, binding.id)).toEqual([
+				"failed session_unavailable",
+				"received",
+			])
+			expect(events).toMatchObject([{ data: { reason: "session_unavailable" } }])
+			expect([...inputs, ...replies]).toEqual([])
+		}),
+	),
+)
+
 it(
 	"sends a long reply as parts cut at paragraph breaks, in order, and sends a part the vendor put off once",
 	{ timeout: 90_000 },
@@ -4542,7 +4712,7 @@ it(
 	"gives each listed sender to a text message number its own session and reply",
 	{ timeout: 90_000 },
 	installationFixture(
-		({ create, refused, post, sessions, settle, inputs, replies }) =>
+		({ api, create, refused, post, sessions, settle, events, inputs, replies }) =>
 			Effect.gen(function* () {
 				const recipient = "+15550001111"
 				const secret = "fixture-text-message-auth-token0"
@@ -4564,10 +4734,14 @@ it(
 						),
 						(delivery) => post(binding.path, delivery),
 					)
-				for (const index of [1, 1, 2, 3]) {
+				for (const index of [1, 1, 2, 3, 4, 4]) {
 					expect((yield* deliver(index)).status).toBe(200)
 				}
 				yield* settle(2)
+				expect(
+					(yield* channelEvents(api, binding.id)).filter((event) => event.startsWith("failed")),
+				).toEqual(["failed message_too_long"])
+				expect(events).toMatchObject([{ data: { reason: "message_too_long" } }])
 				expect(inputs.toSorted()).toEqual(["First sender", "Second sender"])
 				expect(replies.toSorted()).toEqual([
 					`${recipient} +15550002222 Reply to First sender`,
@@ -4579,6 +4753,10 @@ it(
 			[textMessage(1)]: { sender: "+15550002222", text: "First sender" },
 			[textMessage(2)]: { sender: "+15550003333", text: "Second sender" },
 			[textMessage(3)]: { sender: "+15550004444", text: "Unlisted sender" },
+			[textMessage(4)]: {
+				sender: "+15550002222",
+				text: "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1),
+			},
 		},
 	),
 )

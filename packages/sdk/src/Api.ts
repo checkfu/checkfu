@@ -3463,12 +3463,14 @@ export const UpdateAutomationBody = Schema.Struct({
 /** Decoded request body type for updating an automation. */
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
+/** Request body for unpausing an automation, optionally with a new schedule. */
 export const UnpauseAutomationBody = Schema.Struct({
 	schedule: UpdateAutomationBody.fields.schedule.annotate({
 		description:
 			"New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is.",
 	}),
 })
+/** Decoded request body type for unpausing an automation. */
 export type UnpauseAutomationBody = typeof UnpauseAutomationBody.Type
 
 /** Schema for a caller-supplied idempotency identifier on a submitted session event. */
@@ -7103,8 +7105,11 @@ export const ChannelEvent = Schema.Struct({
 			"reply_unconfirmed",
 			"credential_unavailable",
 			"message_expired",
+			"message_too_long",
 			"session_unavailable",
-		]).annotate({ description: "Why a message was ignored or failed." }),
+		]).annotate({
+			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+		}),
 	),
 	conversation_id: Schema.optionalKey(ChannelConversationId),
 	sender: Schema.optionalKey(channelSender),

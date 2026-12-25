@@ -602,7 +602,12 @@ describe("Vaults", () => {
 					body: credential,
 				})
 				expect(yield* vaults.credentialUsable(credential.id)).toBe(true)
-				expect((yield* call("POST", archive + "?configuration_sha256=" + stale)).status).toBe(409)
+				expect(yield* call("POST", archive + "?configuration_sha256=" + stale)).toMatchObject({
+					status: 409,
+					body: {
+						error: { message: expect.stringContaining("send the hash of what it holds now") },
+					},
+				})
 				expect(yield* call("GET", "/v1/audit?limit=100")).toEqual(audit)
 				expect((yield* call("POST", current)).status).toBe(200)
 				expect(yield* vaults.credentialUsable(credential.id)).toBe(false)

@@ -34,6 +34,7 @@ import { toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
 import { SessionToolCall } from "./SessionToolCall.ts"
 import { SessionDeletion } from "./SessionDeletion.ts"
+import { ScheduleChanged, SessionSchedule } from "./SessionSchedule.ts"
 import { SessionVersionMove } from "./SessionVersionMove.ts"
 
 const styles = stylex.create({
@@ -357,7 +358,7 @@ class RefreshDetails extends Command.Service<RefreshDetails>()(
 	"dashboard/RefreshDiagnosticSession",
 	{
 		args: SessionKey,
-		invalidates: (args) => [ReadSession.entry(args)],
+		invalidates: (args) => [ReadSession.entry(args), ScheduleChanged],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -776,6 +777,9 @@ export const SessionDiagnostics = Html.component({
 									version: session.agent.version,
 									available: h.props.canChange,
 								},
+							}),
+							SessionSchedule(h, {
+								props: { sessionId: session.id, turn: session.turn, status: session.status },
 							}),
 						],
 				exportError === null ? null : Callout(h, "error", [exportError]),

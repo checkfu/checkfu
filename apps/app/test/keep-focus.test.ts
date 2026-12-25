@@ -40,6 +40,7 @@ const members = async () => {
 		}
 	})
 	const page = await mountRoute("/members")
+	await page.findByRole("table", { name: "Members" }, { timeout: 15_000 })
 	const rowOf = async (name: string) => {
 		const row = (await page.findByText(`${name}@example.com`)).closest("tr")
 		if (row === null) {

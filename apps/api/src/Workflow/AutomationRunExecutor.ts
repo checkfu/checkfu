@@ -756,7 +756,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				automation_id: run.automationId,
 			})
 			yield* listed
-			yield* automations.forRun(run.runId).announced()
+			yield* automations.forRun(run.runId).announced(waitId)
 		})
 
 	/** Announces a wait just opened. What fails here, the run object's alarm does again. */
@@ -1939,6 +1939,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 
 			const settledBranchesByNode = new Map<string, Record<string, Schema.Json>>()
+			let sourceFork: { readonly key: string; readonly id: string } | undefined
+			// the visits whose cursor this drive has begun to read from: an `each` reads once per item
+			const cursorVisits = new Set<string>()
 			if (
 				params.resumedParallel?.reusedBranches !== undefined &&
 				Object.keys(params.resumedParallel.reusedBranches).length > 0
@@ -1966,6 +1969,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							params.recoverySourceRunId,
 							sourceProgress.steps.length,
 						)
+						const forkKey = nodeVisitKey(failedParallel.node, failedParallel.visit ?? 1)
+						sourceFork = { key: forkKey, id: sourceForkId }
 						const settledMap: Record<string, Schema.Json> = {}
 						for (const [idx, [branchName, spec]] of Object.entries(
 							parallelNode.branches,
@@ -1994,7 +1999,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							}
 						}
 						if (Object.keys(settledMap).length > 0) {
-							settledBranchesByNode.set(failedParallel.node, settledMap)
+							settledBranchesByNode.set(forkKey, settledMap)
 						}
 					}
 				}
@@ -2997,14 +3002,24 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							// The run stages its cursor moves and the Automation keeps them only if the run
 							// does not fail, so a failed run leaves the same Sessions for the next one.
 							const cursorRun = automations.forRun(params.rootRunId)
-							const cursorStep = `${params.runId}/${step}`
+							const patchCursorRun = (change: (current: StoredRunPosition) => StoredRunPosition) =>
+								Effect.flatMap(cursorRun.getDetails(), ({ position_json }) =>
+									cursorRun.patchDetails({
+										position_json: JSON.stringify(change(parseRunPosition(position_json))),
+									}),
+								)
+							const cursorVisit = `${params.runId}/${
+								graph.nodes[nodeId]?.type === "each" ? step.slice(0, step.lastIndexOf("/")) : step
+							}`
+							const begun = cursorVisits.has(`${cursorVisit} ${cursorKey}`)
+							cursorVisits.add(`${cursorVisit} ${cursorKey}`)
 							const stagedPosition =
 								cursorKey === null
 									? undefined
 									: parseRunPosition((yield* cursorRun.getDetails()).position_json)
 							const start =
 								cursorKey === null ? undefined : stagedPosition?.session_cursor_starts?.[cursorKey]
-							const takenUpAgain = start?.step === cursorStep
+							const takenUpAgain = !begun && start?.step === cursorVisit
 							const staged = takenUpAgain
 								? (start.position ?? undefined)
 								: cursorKey === null
@@ -3019,6 +3034,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								(rawPosition === null || rawPosition === ""
 									? undefined
 									: Option.getOrUndefined(decodeSessionPositionJson(rawPosition)))
+							// A read that fails this time must not leave the cursor where the cut one moved it.
+							if (cursorKey !== null && takenUpAgain) {
+								yield* patchCursorRun((current) => {
+									const { [cursorKey]: _moved, ...others } = current.session_cursors ?? {}
+									return {
+										...current,
+										session_cursors: {
+											...others,
+											...(previousPosition === undefined ? {} : { [cursorKey]: previousPosition }),
+										},
+									}
+								})
+							}
 							const execute = withRuntime(
 								resources.execute({
 									workspace_id: params.workspaceId,
@@ -3055,17 +3083,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							}
 							if (cursorKey !== null && res.position !== undefined) {
 								const moved = res.position
-								const current = parseRunPosition((yield* cursorRun.getDetails()).position_json)
-								yield* cursorRun.patchDetails({
-									position_json: JSON.stringify({
-										...current,
-										session_cursors: { ...current.session_cursors, [cursorKey]: moved },
-										session_cursor_starts: {
-											...current.session_cursor_starts,
-											[cursorKey]: { step: cursorStep, position: previousPosition ?? null },
-										},
-									} satisfies StoredRunPosition),
-								})
+								yield* patchCursorRun((current) => ({
+									...current,
+									session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+									session_cursor_starts: {
+										...current.session_cursor_starts,
+										...(begun && start?.step === cursorVisit
+											? {}
+											: { [cursorKey]: { step: cursorVisit, position: previousPosition ?? null } }),
+									},
+								}))
 							}
 							if (outputStorage === undefined) {
 								return { exit: res.exit, output: res.output }
@@ -3285,11 +3312,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									let reusedFromRecovery:
 										| { readonly branchRunId: string; readonly output: Schema.Json }
 										| undefined
-									if (params.recoverySourceRunId !== undefined) {
-										const sourceForkId = workflowForkId(
-											params.recoverySourceRunId,
-											forkInput.position,
-										)
+									if (sourceFork?.key === forkWaitId) {
+										const sourceForkId = sourceFork.id
 										const sourceHash = yield* Effect.promise(() =>
 											sha256Hex(workflowForkBranchId(sourceForkId, branch.index)),
 										)
@@ -3346,8 +3370,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									inlineBranchIds.push(branchRunId)
 									const branchStub = automations.forRun(branchRunId)
 									const branchNow = yield* Clock.currentTimeMillis
+									const { fork_source_run_id: _parents, ...parentTrigger } = params.trigger
 									const branchTrigger: StoredRunTrigger = {
-										...params.trigger,
+										...parentTrigger,
+										...(childRecoverySourceRunId === undefined
+											? {}
+											: { fork_source_run_id: childRecoverySourceRunId }),
 										parent_run_id: params.runId,
 										parent_wait_id: forkWaitId,
 										parent_fork_node: forkWaitId,
@@ -4090,9 +4118,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	// object's alarm then settles the run again.
 	const cancelChildren = (runId: string): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			const details = yield* automations.forRun(runId).getDetails()
-			const { branch_ids, pending_join: join } = parseRunPosition(details.position_json)
+			const stub = automations.forRun(runId)
+			const details = yield* stub.getDetails()
+			const { branch_ids, in_flight, pending_join: join } = parseRunPosition(details.position_json)
 			const childIds = new Set(branch_ids)
+			// a fork cut before it stored its join is known by the rows of its branches alone
+			if (in_flight !== undefined) {
+				const forked = yield* stub.listForkBranches(nodeVisitKey(in_flight.node, in_flight.visit))
+				for (const { branchId } of forked) {
+					childIds.add(branchId)
+				}
+			}
 			if (join?.kind === "parallel") {
 				for (const branch of join.branches) {
 					if (branch.kind !== "reused" && branch.run_id !== undefined) {
@@ -5031,6 +5067,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return undefined
 			}
 			const join = position.pending_join
+			const sourceBranch = trigger.recovery?.branch
+			const forkSourceRunId = isInlineBranch
+				? trigger.fork_source_run_id
+				: sourceBranch && trigger.recovery?.run_id
 			const params: ExecuteGraphRunParams = {
 				runId,
 				rootRunId: trigger.root_run_id ?? runId,
@@ -5046,6 +5086,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(progress.inherited_steps === undefined
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),
+				// a resumed run cut before its first step was recorded starts as it did the first time
+				...(isInlineBranch ||
+				trigger.recovery === undefined ||
+				progress.steps.length > 0 ||
+				progress.inherited_steps === undefined
+					? {}
+					: { priorSteps: progress.inherited_steps }),
+				...(forkSourceRunId === undefined ? {} : { recoverySourceRunId: forkSourceRunId }),
+				...(forkSourceRunId === undefined || sourceBranch === undefined
+					? {}
+					: { recoveryBranchLeaf: sourceBranch }),
 				...(join?.kind === "each_child" && join.node === node
 					? {
 							resumedEachChild: {

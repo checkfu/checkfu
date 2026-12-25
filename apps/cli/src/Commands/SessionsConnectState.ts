@@ -234,7 +234,7 @@ export const cancelMessageSend = (state: ConnectState): ConnectState =>
 			}
 		: state
 
-/** Waits for a message sent here where it went: in the turn it was handed to, or nowhere when it was taken back. */
+/** Waits for a message sent here where it went: in the turn it was handed to or waits for, or nowhere when it was taken back. */
 const moveMessage = (state: ConnectState, id: string, to: number | null): ConnectState => {
 	const from = state.messageTurns.get(id)
 	if (from === undefined) {
@@ -254,6 +254,9 @@ const moveMessage = (state: ConnectState, id: string, to: number | null): Connec
 		messageTurns.set(id, to)
 		if (to > settledTurnOf(state)) {
 			unsettledSubmittedTurns.add(to)
+		}
+		if (to > observedTurnOf(state)) {
+			unsettledQueuedTurns.add(to)
 		}
 	}
 	return {
@@ -494,6 +497,7 @@ export const applySessionEvent = (
 			return { state: next, duplicate: false, shouldWakeWaiter }
 		}
 		case "user.message_steered":
+		case "user.message_requeued":
 		case "user.message_cancelled": {
 			if (!seen.trackPipedTurns) {
 				return { state: seen, duplicate: false, shouldWakeWaiter: false }
@@ -501,7 +505,9 @@ export const applySessionEvent = (
 			const next =
 				event.type === "user.message_steered"
 					? moveMessage(seen, event.steered_event_id, event.turn)
-					: moveMessage(seen, event.cancelled_event_id, null)
+					: event.type === "user.message_requeued"
+						? moveMessage(seen, event.requeued_event_id, event.turn)
+						: moveMessage(seen, event.cancelled_event_id, null)
 			return {
 				state: next,
 				duplicate: false,

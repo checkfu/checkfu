@@ -10,7 +10,17 @@ import type { ChannelEntry } from "../src/channel-setup.ts"
 import { AddChannel } from "../src/pages/AddChannel.ts"
 import { AgentChannels } from "../src/pages/AgentChannels.ts"
 import { ChannelDetail } from "../src/pages/ChannelDetail.ts"
-import { button, click, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
+import {
+	button,
+	click,
+	mountRoute,
+	mountView,
+	press,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./native-dom.ts"
 import type { Request } from "./native-dom.ts"
 
 afterEach(() => {
@@ -446,10 +456,11 @@ describe("a created channel", () => {
 	})
 
 	it("waits for the first message, then links its session", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
 		let conversations: ReadonlyArray<object> = []
 		const sent = stubChannel(() => conversations)
 		const view = await mountDetail()
-		await view.findByText("Waiting for the first message…", undefined, wait)
+		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
 		conversations = [
 			{
 				type: "channel_conversation",
@@ -461,14 +472,12 @@ describe("a created channel", () => {
 			},
 		]
 		await click(button(view.container, "Check now"))
-		await view.findByText("Connected — first message received", undefined, wait)
+		await vi.waitFor(() => view.getByText("Connected — first message received"), wait)
 		expect(view.getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
 			"/sessions/ses_first",
 		)
 		const reads = sent.filter((request) => pathOf(request).endsWith("/conversations")).length
-		await new Promise((resolve) => {
-			setTimeout(resolve, 3500)
-		})
+		await vi.advanceTimersByTimeAsync(30_000)
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
 	})
 
@@ -985,15 +994,36 @@ describe("a channel set up by hand", () => {
 		expect(sent.filter((request) => pathOf(request).startsWith("/v1/catalog_entries"))).toEqual([])
 	})
 
+	it("names the limit that the last message was over", async () => {
+		stubCustom([event(2, "failed", "message_too_long"), event(1, "received")], [conversation])
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const failure = await view.findByText(
+			/The last delivery failed: the message was over 16,384 characters\./u,
+			undefined,
+			wait,
+		)
+		expect(failure).toBeDefined()
+	})
+
 	it("says what open conversations run, changes it, and names one that could not move", async () => {
 		let saved: "follow" | "keep" = "keep"
 		let failing = false
 		const refused =
 			"Session sess_bridge cannot run on version 2 of its Agent: the store is archived."
-		const sent = stubApi((request) => {
+		let answered = Promise.resolve()
+		const sent = stubApi(async (request) => {
 			const path = pathOf(request)
 			if (path === `/v1/inbound_channels/${channelId}`) {
 				if (request.method === "POST") {
+					await answered
 					if (failing) {
 						return { status: 503, body: { error: { type: "api_error", message: "Try later" } } }
 					}
@@ -1042,11 +1072,18 @@ describe("a channel set up by hand", () => {
 			wait,
 		)
 		const keep = button(view.container, "Keep open conversations on their version")
-		await waitFor(() => expect(document.activeElement).toBe(keep), wait)
 		failing = true
-		await click(keep)
+		let answer = () => {}
+		answered = new Promise<void>((resolve) => {
+			answer = resolve
+		})
+		await press(keep)
+		const elsewhere = view.getByRole("link", { name: "Open session" })
+		elsewhere.focus()
+		answer()
 		await view.findByText("Try later", undefined, wait)
-		await waitFor(() => expect(document.activeElement).toBe(keep), wait)
+		await settle()
+		expect(document.activeElement).toBe(elsewhere)
 		failing = false
 		await click(keep)
 		await view.findByText(/Open conversations stay on the version/u, undefined, wait)

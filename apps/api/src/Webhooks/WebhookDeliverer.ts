@@ -5,14 +5,13 @@ import type { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
-import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { callPlacedObject } from "../Placement.ts"
+import { placedObjectCalls } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWebhookEndpointRecord } from "../Tenant/TenantStore.ts"
 import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
@@ -20,9 +19,9 @@ import type * as WebhookDeliveryEngineModule from "./WebhookDeliveryEngine.ts"
 import type { WebhookDeliveryEngine, WebhookHttpSender } from "./WebhookDeliveryEngine.ts"
 import {
 	WebhookDeliveryStore,
-	WebhookDeliveryStoreError,
 	WebhookAttemptSend,
 	WebhookDispatchGuard,
+	orStoreError,
 } from "./WebhookDeliveryStore.ts"
 import type {
 	EnqueueWebhookDeliveryInput,
@@ -80,8 +79,6 @@ export const toWebhookEndpointState = (
 				created_at: record.created_at,
 				updated_at: record.updated_at,
 			}
-
-const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
 const randomJitterFraction = (
 	random: SecureRandom.SecureRandom["Service"],
@@ -335,31 +332,31 @@ export const makeWebhookDeliveryStoreObjects = (
 		Effect.gen(function* () {
 			const host = yield* ObjectHost
 			const instance = yield* webhookDelivererObject
-			const deliverers = yield* host.declare(
-				WEBHOOK_DELIVERER_CLASS,
-				instance.pipe(Effect.provideServiceEffect(RetainedQueue, retainedRows)),
+			const call = placedObjectCalls<Effect.Success<Effect.Success<typeof webhookDelivererObject>>>(
+				yield* host.declare(
+					WEBHOOK_DELIVERER_CLASS,
+					instance.pipe(Effect.provideServiceEffect(RetainedQueue, retainedRows)),
+				),
 			)
-			const call = <A>(webhookId: WebhookId, method: string, ...args: ReadonlyArray<unknown>) =>
-				callPlacedObject<A>(deliverers, webhookId, method, webhookId, ...args).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.fail(storeError(Cause.squash(cause))),
-					),
-				)
 			return {
 				importRetained: (webhookId, rows, hold) =>
-					hold === undefined
-						? call(webhookId, "importRetained", rows)
-						: call(webhookId, "importRetained", rows, hold),
-				activateRetained: (webhookId) => call(webhookId, "activateRetained"),
-				verifyRetainedImport: (webhookId, rows) => call(webhookId, "verifyRetainedImport", rows),
-				enqueue: (webhookId, input) => call(webhookId, "enqueue", input),
-				listDeliveries: (webhookId, query) => call(webhookId, "listDeliveries", query),
-				getDelivery: (webhookId, deliveryId) => call(webhookId, "getDelivery", deliveryId),
+					orStoreError(
+						hold === undefined
+							? call(webhookId, "importRetained", webhookId, rows)
+							: call(webhookId, "importRetained", webhookId, rows, hold),
+					),
+				activateRetained: (webhookId) =>
+					orStoreError(call(webhookId, "activateRetained", webhookId)),
+				verifyRetainedImport: (webhookId, rows) =>
+					orStoreError(call(webhookId, "verifyRetainedImport", webhookId, rows)),
+				enqueue: (webhookId, input) => orStoreError(call(webhookId, "enqueue", webhookId, input)),
+				listDeliveries: (webhookId, query) =>
+					orStoreError(call(webhookId, "listDeliveries", webhookId, query)),
+				getDelivery: (webhookId, deliveryId) =>
+					orStoreError(call(webhookId, "getDelivery", webhookId, deliveryId)),
 				redeliver: (webhookId, deliveryId, newDeliveryId) =>
-					call(webhookId, "redeliver", deliveryId, newDeliveryId),
-				purge: (webhookId) => call(webhookId, "purge"),
+					orStoreError(call(webhookId, "redeliver", webhookId, deliveryId, newDeliveryId)),
+				purge: (webhookId) => orStoreError(call(webhookId, "purge", webhookId)),
 			}
 		}),
 	)
