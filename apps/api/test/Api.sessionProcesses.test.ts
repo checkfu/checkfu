@@ -100,7 +100,12 @@ describe("A session's processes from the API", () => {
 							"process_list",
 							{},
 							machine.run,
-							{ ...options, sleep: async () => {}, wake: () => true, sawEnd: () => {} },
+							{
+								...options,
+								sleep: async () => {},
+								wake: async () => "held" as const,
+								sawEnd: () => {},
+							},
 							signal,
 						),
 					)
