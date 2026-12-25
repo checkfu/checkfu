@@ -902,62 +902,6 @@ it("refuses an archive or a delete that arrives between a create's claim and its
 	}
 })
 
-it.each(["finished", "cut"] as const)(
-	"gives a claim back only after the create in progress has %s",
-	async (outcome) => {
-		const { sql, close } = makeTestDoSql()
-		const tenants = makeTenantClientMemory()
-		try {
-			const workspace = "ws_in_progress"
-			const automation_id = "auto_in_progress"
-			const owner = tenants.storeFor(workspace)
-			owner.createAgentV2(claimedAgent(workspace))
-			const store = makeAutomationStore(sql)
-			const claimed = Promise.withResolvers<void>()
-			const proceed = Promise.withResolvers<void>()
-			const { directory } = tenants.service
-			const held = {
-				...tenants.service,
-				directory: {
-					...directory,
-					registerAutomationDirectory: (id: string, workspaceId: string) =>
-						Effect.promise(() => {
-							claimed.resolve()
-							return proceed.promise
-						}).pipe(
-							Effect.andThen(
-								outcome === "cut"
-									? Effect.die(new Error("Directory offline"))
-									: directory.registerAutomationDirectory(id, workspaceId),
-							),
-						),
-				},
-			}
-			const create = Effect.runPromiseExit(
-				createAutomation(store, held, creation(automation_id, workspace, "")),
-			)
-			await claimed.promise
-			let answered = false
-			const release = Effect.runPromise(
-				releaseUnsavedClaim(store, tenants.service, { automation_id, workspace_id: workspace }),
-			).then((released) => {
-				answered = true
-				return released
-			})
-			await Effect.runPromise(Effect.sleep("20 millis"))
-			const archive = () => owner.archiveAgentV2({ id: CLAIMED_AGENT }).status
-			expect([answered, archive()]).toEqual([false, "in_use"])
-			proceed.resolve()
-			expect(Exit.isSuccess(await create)).toBe(outcome === "finished")
-			expect(await release).toBe(outcome === "cut")
-			expect(archive()).toBe(outcome === "cut" ? "ok" : "in_use")
-		} finally {
-			tenants.close()
-			close()
-		}
-	},
-)
-
 it("erases an automation cut before it was listed, once its workspace is being erased", async () => {
 	const { sql, close } = makeTestDoSql()
 	const tenants = makeTenantClientMemory()
@@ -1020,3 +964,59 @@ it("erases an automation cut before it was listed, once its workspace is being e
 		close()
 	}
 })
+
+it.each(["finished", "cut"] as const)(
+	"gives a claim back only after the create in progress has %s",
+	async (outcome) => {
+		const { sql, close } = makeTestDoSql()
+		const tenants = makeTenantClientMemory()
+		try {
+			const workspace = "ws_in_progress"
+			const automation_id = "auto_in_progress"
+			const owner = tenants.storeFor(workspace)
+			owner.createAgentV2(claimedAgent(workspace))
+			const store = makeAutomationStore(sql)
+			const claimed = Promise.withResolvers<void>()
+			const proceed = Promise.withResolvers<void>()
+			const { directory } = tenants.service
+			const held = {
+				...tenants.service,
+				directory: {
+					...directory,
+					registerAutomationDirectory: (id: string, workspaceId: string) =>
+						Effect.promise(() => {
+							claimed.resolve()
+							return proceed.promise
+						}).pipe(
+							Effect.andThen(
+								outcome === "cut"
+									? Effect.die(new Error("Directory offline"))
+									: directory.registerAutomationDirectory(id, workspaceId),
+							),
+						),
+				},
+			}
+			const create = Effect.runPromiseExit(
+				createAutomation(store, held, creation(automation_id, workspace, "")),
+			)
+			await claimed.promise
+			let answered = false
+			const release = Effect.runPromise(
+				releaseUnsavedClaim(store, tenants.service, { automation_id, workspace_id: workspace }),
+			).then((released) => {
+				answered = true
+				return released
+			})
+			await Effect.runPromise(Effect.sleep("20 millis"))
+			const archive = () => owner.archiveAgentV2({ id: CLAIMED_AGENT }).status
+			expect([answered, archive()]).toEqual([false, "in_use"])
+			proceed.resolve()
+			expect(Exit.isSuccess(await create)).toBe(outcome === "finished")
+			expect(await release).toBe(outcome === "cut")
+			expect(archive()).toBe(outcome === "cut" ? "ok" : "in_use")
+		} finally {
+			tenants.close()
+			close()
+		}
+	},
+)
