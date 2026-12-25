@@ -546,7 +546,12 @@ export const AutomationForm = Html.component({
 							: draft,
 				})
 			},
-			SetWorkflow: ($, { workflow }) => $.evolve({ draft: { ...$.model.draft, workflow } }),
+			// A new workflow has only an End step, so a schedule waits until it has steps to run.
+			SetWorkflow: ($, { workflow }) =>
+				$.evolve({
+					draft: { ...$.model.draft, workflow },
+					...(workflow ? { trigger: "manual" as const } : {}),
+				}),
 			ChangeChoice: ($, { kind, id }) =>
 				$.evolve({ draft: chooseWorkspace($.model.draft, kind, id) }),
 			OpenSetup: ($, { kind }) => $.evolve({ setup: kind }),
@@ -903,6 +908,7 @@ export const AutomationForm = Html.component({
 				(sourceRuntime.model !== reviewedAgent.model.id || sourceRuntime.customizedAgent === true)
 			const blocked = model.pending || model.recovery !== null
 			const creating = model.base === null
+			const choosesType = creating && h.props.seed === null && h.props.recipe === undefined
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
 			const needsSignIn = model.recovery === "signed-out"
 			const attachmentSignIn = !needsSignIn && model.attachmentRecovery?.phase === "sign-in"
@@ -1027,7 +1033,7 @@ export const AutomationForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
-							creating && h.props.seed === null && h.props.recipe === undefined
+							choosesType
 								? h.section.attrs(sx(styles.typePicker)).children(
 										h.h2.attrs(sx(styles.sectionTitle)).children("Automation type"),
 										h.div
@@ -1098,25 +1104,38 @@ export const AutomationForm = Html.component({
 												.children("Runs when the connected endpoint receives an event.")
 										: recipeEvents.length > 0
 											? h.p.attrs(sx(ui.hint)).children(platformEventsSentence(recipeEvents))
-											: h.div
-													.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
-													.children(
-														...(
-															[
-																["manual", "On demand"],
-																["cron", "On a schedule"],
-																["once", "Once"],
-															] as const
-														).map(([trigger, label]) =>
-															Button(h, {
-																variant: model.trigger === trigger ? "default" : "outline",
-															})
-																.key(trigger)
-																.attr("aria-pressed", model.trigger === trigger ? "true" : "false")
-																.on("click", Message.SetTrigger({ trigger }))
-																.children(label),
+											: choosesType && draft.workflow === true
+												? h.p
+														.attrs(sx(ui.hint))
+														.children(
+															"Create the workflow and add its steps, then set a schedule for it.",
+														)
+												: h.div
+														.attrs({
+															role: "group",
+															"aria-label": "Trigger",
+															...sx(styles.trigger),
+														})
+														.children(
+															...(
+																[
+																	["manual", "On demand"],
+																	["cron", "On a schedule"],
+																	["once", "Once"],
+																] as const
+															).map(([trigger, label]) =>
+																Button(h, {
+																	variant: model.trigger === trigger ? "default" : "outline",
+																})
+																	.key(trigger)
+																	.attr(
+																		"aria-pressed",
+																		model.trigger === trigger ? "true" : "false",
+																	)
+																	.on("click", Message.SetTrigger({ trigger }))
+																	.children(label),
+															),
 														),
-													),
 									model.trigger === "cron"
 										? [
 												h.div.attrs(sx(styles.columns)).children(
