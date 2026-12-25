@@ -1,0 +1,147 @@
+import { setTimeout as sleep } from "node:timers/promises"
+import { afterAll, beforeAll, expect, it } from "vitest"
+import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import type { FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
+
+let model: FakeOpenAIResponsesServer
+let gitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>
+let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+let agent = ""
+let environment = ""
+const { apiJson, createResource, createSession, listAllEvents, replyAfterTurn } = piSessionHelpers({
+	baseUrl: () => worker?.baseUrl ?? "",
+	agentId: () => agent,
+	environmentId: () => environment,
+})
+const start = async (stage?: string) => {
+	worker = await startAlchemyDev(model.baseUrl, gitHub.baseUrl, stage, {
+		waitForApply: true,
+		fixture: {
+			config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
+			stack: "TurnBudgetFixture",
+			worker: "ApiWorker",
+		},
+	})
+}
+
+const seenBy = (question: string) => {
+	const request = model.requests.findLast(({ lastUserText }) => lastUserText === question)
+	expect(request, question).toBeDefined()
+	return JSON.stringify(request?.body)
+}
+
+beforeAll(async () => {
+	model = await startFakeOpenAIResponsesServer(({ lastUserText }) => ({
+		kind: "reply",
+		text: `Heard: ${lastUserText}`,
+		inputTokens: 17,
+		outputTokens: 9,
+	}))
+	gitHub = await startFakeGitHubServer([])
+	await start()
+	const made = await Promise.all([
+		createResource("/v1/agents", { name: "Notes", model: TEST_MODEL }),
+		createResource("/v1/environments", { name: "Notes" }),
+	])
+	agent = made[0].id
+	environment = made[1].id
+}, 480_000)
+
+afterAll(async () => {
+	try {
+		await worker?.stop()
+	} finally {
+		await Promise.all([model?.close(), gitHub?.close()])
+	}
+}, 60_000)
+
+it(
+	"starts the next turn from the summary a reset gave, also after a restart, and from nothing after a reset without one",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async () => {
+		const session = await createSession()
+		const path = `/v1/sessions/${session.id}`
+		const reset = (body: { readonly summary?: string }) =>
+			apiJson(`${path}/reset-context`, { method: "POST", body })
+		const changed = {
+			status: 200,
+			body: {
+				type: "session_context_changed",
+				session_id: session.id,
+				change: "reset",
+				changed: true,
+			},
+		}
+
+		expect((await reset({})).status).toBe(409)
+		await replyAfterTurn(session.id, "The code word is heron.", 1)
+		expect(await reset({ summary: "The colour is teal." })).toMatchObject(changed)
+		if (worker === undefined) {
+			throw new Error("The stack is not running.")
+		}
+		const { stage } = worker
+		await worker.crash()
+		await start(stage)
+
+		expect(await replyAfterTurn(session.id, "What is known?", 2)).toBe("Heard: What is known?")
+		expect(seenBy("What is known?")).toContain("The colour is teal.")
+		expect(seenBy("What is known?")).not.toContain("heron")
+
+		expect(await reset({})).toMatchObject(changed)
+		expect(await replyAfterTurn(session.id, "And now?", 3)).toBe("Heard: And now?")
+		expect(seenBy("And now?")).not.toMatch(/teal|heron|What is known/u)
+
+		const said = (await listAllEvents(session.id)).flatMap(({ type, content }) =>
+			type === "user.message" ? [content?.[0]?.text] : [],
+		)
+		expect(said).toEqual(["The code word is heron.", "What is known?", "And now?"])
+		// A reset asks no model, so only the three turns are recorded.
+		await expect
+			.poll(async () => (await apiJson(`${path}/usage/requests`)).body, { timeout: 20_000 })
+			.toMatchObject({
+				data: [1, 2, 3].map(() => ({ usage: { input_tokens: 17, output_tokens: 9 } })),
+			})
+	},
+)
+
+it(
+	"applies a reset that meets a new message or refuses it, and answers the message either way",
+	{ timeout: 180_000, tags: ["acceptance"] },
+	async () => {
+		const outcomes = await Promise.all(
+			Array.from({ length: 10 }, async (_, index) => {
+				const { id } = await createSession()
+				const [first, second, third] = [`Alpha ${index}.`, `Beta ${index}.`, `Gamma ${index}.`]
+				const summary = `Summary ${index}.`
+				await replyAfterTurn(id, first, 1)
+				// The later sessions reset after a growing delay, to meet the message at different points of its turn.
+				const [reply, reset] = await Promise.all([
+					replyAfterTurn(id, second, 2),
+					sleep(index * 15).then(() =>
+						apiJson(`/v1/sessions/${id}/reset-context`, { method: "POST", body: { summary } }),
+					),
+				])
+				expect(reply).toBe(`Heard: ${second}`)
+				expect([200, 409], JSON.stringify(reset.body)).toContain(reset.status)
+				expect(await replyAfterTurn(id, third, 3)).toBe(`Heard: ${third}`)
+				const request = model.requests.findLast(({ lastUserText }) => lastUserText === third)
+				const sent = JSON.stringify(request?.body)
+				return {
+					status: reset.status,
+					summary: sent.includes(summary),
+					first: sent.includes(first),
+				}
+			}),
+		)
+		for (const { status, ...context } of outcomes) {
+			expect(context, JSON.stringify(outcomes)).toEqual(
+				status === 200 ? { summary: true, first: false } : { summary: false, first: true },
+			)
+		}
+		expect(outcomes.map(({ status }) => status)).toContain(200)
+	},
+)

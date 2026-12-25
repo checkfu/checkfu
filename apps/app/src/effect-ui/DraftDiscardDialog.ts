@@ -61,6 +61,7 @@ const DraftResource = Schema.Literals([
 	"automation",
 	"environment",
 	"memory",
+	"model",
 	"session",
 	"skill",
 	"workflow",

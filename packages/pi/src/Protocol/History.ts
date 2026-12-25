@@ -42,7 +42,7 @@ export interface HistoryMatch {
 
 export interface HistorySearchPage {
 	readonly matches: ReadonlyArray<HistoryMatch>
-	/** Messages in the searched range too large to search. */
+	/** Messages and tool results in the searched range that are too large to search, or archived with an old turn. */
 	readonly unavailable: number
 	readonly nextBeforeSeq: number | null
 }
@@ -57,7 +57,7 @@ export interface HistoryReadInput {
 export interface HistoryMessage {
 	readonly seq: number
 	readonly author: HistoryAuthor
-	/** Null when the message is too large to read here. */
+	/** Null when the entry is too large to read here, or archived with its turn. */
 	readonly text: string | null
 	readonly offset: number
 }

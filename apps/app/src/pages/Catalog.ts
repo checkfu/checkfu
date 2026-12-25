@@ -347,7 +347,7 @@ export const Catalog = Html.component({
 			const search = nameSearch[kind]
 			const emptyMessage =
 				appliedName !== ""
-					? `No ${noun} match “${appliedName}”.`
+					? `No ${noun} match “${appliedName}”.${canIncludeArchived && h.props.include_archived !== "true" ? ` Archived ${noun} are not searched.` : ""}`
 					: kind !== "artifacts" && h.props.include_archived !== "true"
 						? `No active ${noun}.`
 						: `No ${noun} yet.`

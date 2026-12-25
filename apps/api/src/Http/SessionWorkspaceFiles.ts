@@ -41,7 +41,10 @@ const treePathOf = (path: string) => {
 	return !path.startsWith("/") ||
 		path.includes("\0") ||
 		parts.some((part) => part === "." || part === "..")
-		? reject(400, `Path ${JSON.stringify(path)} must be absolute, without . or .. segments.`)
+		? reject(
+				400,
+				`Path ${JSON.stringify(path)} must be absolute, such as /workspace/notes.txt, without . or .. segments.`,
+			)
 		: Effect.succeed(parts.join("/"))
 }
 

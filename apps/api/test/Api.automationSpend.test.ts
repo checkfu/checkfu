@@ -776,10 +776,10 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 						priced: true,
 						budget_run_id: queued.id,
 					})
-				expect(yield* begin(0, "a1")).toEqual({ allowed: true })
-				expect(yield* begin(1, "b1")).toEqual({ allowed: true })
+				expect(yield* begin(0, "a1")).toEqual({ allowed: true, capped: true })
+				expect(yield* begin(1, "b1")).toEqual({ allowed: true, capped: true })
 				yield* settle(0, "a1", 600)
-				expect(yield* begin(1, "b2")).toEqual({ allowed: true })
+				expect(yield* begin(1, "b2")).toEqual({ allowed: true, capped: true })
 				yield* settle(1, "b1", 300)
 				yield* settle(1, "b2", 100)
 				const refused = { allowed: false, reason: "budget_reached" }
@@ -891,7 +891,7 @@ it.each([
 						model: "gpt-4o-mini",
 						pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
 					}),
-				).toEqual({ ok: true })
+				).toEqual({ ok: true, capped: false })
 				reachable = false
 				expect(
 					yield* session.settleModelUsage({

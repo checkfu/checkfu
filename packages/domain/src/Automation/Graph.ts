@@ -1998,6 +1998,14 @@ const missingConnection = (reference: string) =>
 		unrecoverable: false,
 	})
 
+/** The host written in a step's address, unless a template could still change it. */
+const writtenHost = (template: string): string | undefined => {
+	const open = template.indexOf(OPEN)
+	const written = open === -1 ? template : template.slice(0, open)
+	const host = URL.parse(written)?.host
+	return host === "" || (open !== -1 && URL.parse(`${written}1`)?.host !== host) ? undefined : host
+}
+
 const renderAction = <R>(
 	id: string,
 	node: Extract<AutomationNode | ActionNode, { type: "http" | "tool" | "code" }>,
@@ -2022,10 +2030,20 @@ const renderAction = <R>(
 			...(node.credential === undefined ? {} : { credential: node.credential }),
 			...(node.retry === undefined ? {} : { retry: node.retry }),
 		}
+		const host = writtenHost(node.url)
 		return {
 			summary,
 			httpRequest: request,
-			execute: effects?.http(id, request),
+			execute: effects?.http(id, request).pipe(
+				Effect.mapError((failure) =>
+					host === undefined || !failure.error_type.startsWith("http_")
+						? failure
+						: {
+								...failure,
+								message: `${failure.message} The request was ${node.method} ${host}.`,
+							},
+				),
+			),
 		}
 	}
 	if (node.type === "tool") {

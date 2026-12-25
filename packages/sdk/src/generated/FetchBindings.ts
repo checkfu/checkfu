@@ -4931,7 +4931,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
@@ -4988,7 +4988,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API. */
+	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. */
 	delete(
 		sessionId: PromiseOperationTypes["sessions.delete"]["path"]["session_id"],
 		options?: PromiseRequestOptions<never>,
@@ -10885,6 +10885,7 @@ export type JsonMemoryStoreSnapshot = {
 	readonly type: "memory_store"
 	readonly name: string
 	readonly description: string
+	readonly memory_count?: number
 	readonly metadata: JsonResourceMetadata
 	readonly created_at: string
 	readonly updated_at: string
@@ -15057,6 +15058,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -15072,6 +15074,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -15099,6 +15102,7 @@ export interface PromiseOperationTypes {
 				readonly type: "memory_store"
 				readonly name: string
 				readonly description: string
+				readonly memory_count?: number
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -15116,6 +15120,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -15131,6 +15136,7 @@ export interface PromiseOperationTypes {
 			readonly type: "memory_store"
 			readonly name: string
 			readonly description: string
+			readonly memory_count?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
