@@ -61,6 +61,8 @@ export const USAGE_LEDGER_RETENTION_DAYS = 35
 export const USAGE_DAILY_RETENTION_DAYS = 400
 /** Most groups one grouped usage read returns. */
 export const MAX_USAGE_GROUPS = 100
+/** Most sessions one usage read names; each read walks the workspace's usage of the whole range. */
+export const MAX_USAGE_SESSIONS = 1000
 /** Grace window in milliseconds before soft-deleted `listing` tombstones are pruned (30 days). */
 export const LISTING_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for superseded or deleted webhook subscription history rows (30 days). */
@@ -290,7 +292,7 @@ export interface TenantUsageLedgerFilter {
 	readonly to_ms?: number
 	readonly agent_id?: string
 	readonly session_id?: string
-	/** Only these sessions. A read grouped by session answers every one of up to `MAX_USAGE_GROUPS`. */
+	/** Only these sessions, at most `MAX_USAGE_SESSIONS`. A read grouped by session answers every one of them. */
 	readonly session_ids?: ReadonlyArray<string>
 	readonly automation_id?: string
 }
@@ -1508,7 +1510,7 @@ ORDER BY 1 LIMIT ?`,
 						GROUP BY ${groupColumn} HAVING SUM(requests) > 0
 						ORDER BY cost_micro_usd DESC, total_tokens DESC, group_key ASC LIMIT ?`,
 						...groupSource.bindings,
-						MAX_USAGE_GROUPS,
+						filter.session_ids?.length ?? MAX_USAGE_GROUPS,
 					).map((row) => ({ key: rowString(row, "group_key"), ...decodeUsageTotals(row) }))
 		const cursor = options?.page
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))

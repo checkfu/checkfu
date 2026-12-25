@@ -298,7 +298,7 @@ import type {
 	EvalSetSummaryRow,
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
-import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_GROUPS } from "../Tenant/TenantStore.ts"
+import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_SESSIONS } from "../Tenant/TenantStore.ts"
 import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
@@ -3487,7 +3487,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		// Reads the usage of the cases' own sessions, each request for no more sessions than one answer holds.
+		// Reads the usage of the cases' own sessions, each request for as many sessions as one may name.
 		const caseSpends = (
 			workspaceId: WorkspaceId,
 			from: number,
@@ -3496,7 +3496,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const ids = [...new Set(results.flatMap(({ session_id }) => session_id ?? []))]
 				const groups = yield* Effect.forEach(
-					Arr.chunksOf(ids, MAX_USAGE_GROUPS),
+					Arr.chunksOf(ids, MAX_USAGE_SESSIONS),
 					(session_ids) =>
 						Effect.map(
 							usageStore.list(
