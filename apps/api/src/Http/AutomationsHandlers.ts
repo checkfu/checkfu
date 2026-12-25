@@ -2222,9 +2222,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 			}
 			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
-				return yield* reject(400, "Choose an existing node where the rerun should start.", {
-					code: ERROR_CODES.automationGraphUnusable,
-				})
+				return yield* reject(
+					400,
+					`${start === undefined ? "This workflow has several agent steps and no default." : `The published workflow has no step ${start}.`} Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
+					{ code: ERROR_CODES.automationGraphUnusable },
+				)
 			}
 			const origTrigger = parseRunTrigger(meta.triggerJson)
 			return yield* queueRunWithIdempotency({
