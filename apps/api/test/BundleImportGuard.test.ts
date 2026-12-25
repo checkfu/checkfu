@@ -205,6 +205,18 @@ it.each([
 	"Artifacts/ArtifactReadSupport.ts",
 	"Memory/AgentDefaultMemoryStore.ts",
 	"Workflow/AutomationRunExecutor.ts",
+	"Workflow/AutomationPlatformEvents.ts",
+	"Workflow/AutomationRunActions.ts",
+	"Workflow/AutomationRunAgentSession.ts",
+	"Workflow/AutomationRunAgentSteps.ts",
+	"Workflow/AutomationRunDrive.ts",
+	"Workflow/AutomationRunLightweight.ts",
+	"Workflow/AutomationRunParking.ts",
+	"Workflow/AutomationRunRecovery.ts",
+	"Workflow/AutomationRunResume.ts",
+	"Workflow/AutomationRunSettlement.ts",
+	"Workflow/AutomationRunStart.ts",
+	"Workflow/AutomationRunUsage.ts",
 ])("keeps %s independent of HTTP handlers", (entry) => {
 	const pathName = path.join(API_SRC_ROOT, entry)
 	const imports = extractImportSpecifiers(fs.readFileSync(pathName, "utf8"))
