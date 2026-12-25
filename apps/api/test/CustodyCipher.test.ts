@@ -46,6 +46,7 @@ import {
 } from "../src/Connection/CustodyCipherLive.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
+import type { ConnectSignIn } from "../src/Connection/OAuthClientRegistry.ts"
 import { makeConnectSignIns } from "../src/Connection/OAuthClients.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
@@ -1032,6 +1033,7 @@ describe("CustodyCipher seam", () => {
 						{
 							readonly eraseSecret: (id: string) => Effect.Effect<void>
 							readonly seal: () => Effect.Effect<void>
+							readonly beginConnectSignIn: (attempt: ConnectSignIn) => Effect.Effect<boolean>
 							readonly listProviderCredentials: (
 								cursor: string | null,
 								limit: number,
@@ -1140,6 +1142,18 @@ describe("CustodyCipher seam", () => {
 			await Effect.runPromise(vaultZero.actor.seal())
 			expect(openSignIns(vaultDb)).toBe(0)
 			expect(openSignIns(otherVaultDb)).toBe(1)
+
+			// A sealed vault starts no sign-in either.
+			const other = await bootConnection(
+				"vlt_other",
+				{ [VAULT_ENCRYPTION_KEYS_ENV]: "live-key-1" },
+				otherVaultDb,
+			)
+			const later = { ...signIn, id: "later", expires_at: Date.now() + 60_000 }
+			expect(await Effect.runPromise(other.actor.beginConnectSignIn(later))).toBe(true)
+			await Effect.runPromise(other.actor.seal())
+			expect(await Effect.runPromise(other.actor.beginConnectSignIn(later))).toBe(false)
+			expect(openSignIns(otherVaultDb)).toBe(0)
 
 			makeProviderCredentials(provDb.sql, fetch, () => 1000, {
 				cipher: plaintextCustodyCipher,

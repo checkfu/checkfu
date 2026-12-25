@@ -465,7 +465,8 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => oauthClients().remove(workspaceId, id)),
 			oauthClientForService: (workspaceId: WorkspaceId, service: string) =>
 				Effect.sync(() => oauthClients().forService(workspaceId, service)),
-			beginConnectSignIn: (attempt: ConnectSignIn) => Effect.sync(() => signIns().begin(attempt)),
+			beginConnectSignIn: (attempt: ConnectSignIn) =>
+				Effect.sync(() => !openCustody().sealed() && signIns().begin(attempt)),
 			takeConnectSignIn: (id: string, nonce: string) =>
 				Effect.sync(() => signIns().take(id, nonce)),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
