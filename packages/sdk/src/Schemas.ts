@@ -406,6 +406,12 @@ export const CustomTool = Schema.Struct({
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
 	url: Schema.optionalKey(CustomToolUrl),
+	deferred: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false.",
+		}),
+	),
 })
 export type CustomTool = typeof CustomTool.Type
 

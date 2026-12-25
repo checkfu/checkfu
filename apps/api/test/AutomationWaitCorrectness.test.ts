@@ -28,7 +28,10 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
-import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import {
+	AutomationClient,
+	makeAutomationClientFromStores,
+} from "../src/Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../src/Workflow/AutomationClient.ts"
 import {
 	LocalAutomationRun,
@@ -213,52 +216,10 @@ const makeSharedAutomationCluster = (
 	}
 
 	const client: AutomationClientService = {
-		forAutomation: (automationId) => {
-			const s = () => getAutomationStore(automationId)
-			return {
-				changeDraft: (input) => Effect.sync(() => s().changeDraft(input)),
-				publishRevision: (input) => Effect.sync(() => s().publishRevision(input)),
-				archive: (input) => Effect.sync(() => s().archive(input)),
-				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
-				setPauseReason: (reason) => Effect.sync(() => s().setPauseReason(reason)),
-				getConfig: () => Effect.sync(() => s().getConfig()),
-				getRecord: (cursorKeys) => Effect.sync(() => s().getRecord(cursorKeys)),
-				armNextSchedule: () => Effect.void,
-				armMcpEventRecovery: () => Effect.void,
-				armPolling: () => Effect.void,
-				getPollingCursor: (cursorKey) => Effect.sync(() => s().getPollingCursor(cursorKey)),
-				setPollingCursor: (cursorKey, cursorValue) =>
-					Effect.sync(() => s().setPollingCursor(cursorKey, cursorValue)),
-				admitRun: (input) => Effect.sync(() => s().admitRun(input)),
-				releaseRun: (runId, status) => Effect.sync(() => s().releaseRun(runId, status)),
-				pauseAfterRun: (runId, reason) => Effect.sync(() => s().pauseAfterRun(runId, reason)),
-				getDetails: () => Effect.sync(() => s().getDetails()),
-				patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
-				recordVersion: (input) => Effect.sync(() => s().recordVersion(input)),
-				getVersion: (version) => Effect.sync(() => s().getVersion(version)),
-				listVersions: (limit) => Effect.sync(() => s().listVersions(limit)),
-				getDraft: () => Effect.sync(() => s().getDraft()),
-				getStateValues: () => Effect.sync(() => s().getStateValues()),
-				setStateValue: (key, valueJson) => Effect.sync(() => s().setStateValue(key, valueJson)),
-				resetStateValues: () => Effect.sync(() => s().resetStateValues()),
-				getSamplePin: () => Effect.sync(() => s().getSamplePin()),
-				setSamplePin: (sampleJson) => Effect.sync(() => s().setSamplePin(sampleJson)),
-				getDecisionFeedback: (decisionKey) =>
-					Effect.sync(() => s().getDecisionFeedback(decisionKey)),
-				setDecisionFeedback: (decisionKey, labelsJson) =>
-					Effect.sync(() => s().setDecisionFeedback(decisionKey, labelsJson)),
-				eraseDecisionFeedback: () => Effect.sync(() => s().eraseDecisionFeedback()),
-				getSessionCursor: (cursorKey) => Effect.sync(() => s().getSessionCursor(cursorKey)),
-				setSessionCursor: (cursorKey, cursorJson) =>
-					Effect.sync(() => s().setSessionCursor(cursorKey, cursorJson)),
-				recordMcpEventFiring: (input) => Effect.sync(() => s().recordMcpEventFiring(input)),
-				redactMcpEventFiring: (firingId) => Effect.sync(() => s().redactMcpEventFiring(firingId)),
-				eraseMcpEventFiring: (firingId) => Effect.sync(() => s().eraseMcpEventFiring(firingId)),
-				listMcpEventFirings: (subscriptionId, limit) =>
-					Effect.sync(() => s().listMcpEventFirings(subscriptionId, limit)),
-				erase: () => Effect.sync(() => s().eraseAll()),
-			}
-		},
+		...makeAutomationClientFromStores(
+			getAutomationStore,
+			(runId) => getRunEntry(runId).controller.store,
+		),
 		forRun: (runId) => getRunEntry(runId).controller,
 	}
 
@@ -368,9 +329,18 @@ const withExecutor = (
 		),
 	).finally(cluster.close)
 
-const startByHand = (executor: AutomationRunExecutor["Service"], automationId: AutomationId) =>
+const startByHand = (
+	executor: AutomationRunExecutor["Service"],
+	automationId: AutomationId,
+	body = "{}",
+) =>
 	executor
-		.startRun({ automation_id: automationId, workspace_id: WORKSPACE_ID, trigger_type: "manual" })
+		.startRun({
+			automation_id: automationId,
+			workspace_id: WORKSPACE_ID,
+			trigger_type: "manual",
+			delivery: { source: "manual", body },
+		})
 		.pipe(
 			Effect.map((started) => {
 				if (started.status !== "started") {
@@ -1185,6 +1155,78 @@ describe("Automation run recovery after its driver goes silent", () => {
 			)
 		},
 	)
+
+	it.each([
+		["wait", "before it opens the wait", String.raw`\"active_wait\":{`],
+		["child", "as it takes the result", String.raw`\"pending_join\":null`],
+		["each", "as it takes the result", String.raw`\"pending_join\":null`],
+		["parallel", "as it takes the result", String.raw`\"pending_join\":null`],
+	] as const)("goes on after a %s when it is cut %s", async (kind, _when, saved) => {
+		let clockMs = 1_700_007_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const childId = AutomationId.make("auto_joined_child")
+		const parentId = AutomationId.make("auto_joining_parent")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		const child = { automation_id: childId }
+		const then = { out: "done", error: null }
+		const first = {
+			wait: { type: "wait", for: 60, then: { out: "done" } },
+			child: { type: "run", ...child, timeout: 3600, then },
+			each: {
+				type: "each",
+				items: "{{trigger.body}}",
+				do: { type: "run", ...child, timeout: 3600 },
+				then,
+			},
+			parallel: { type: "parallel", branches: { first: child, second: child }, then },
+		} satisfies Readonly<Record<string, AutomationGraph["nodes"][string]>>
+		registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+			start: "first",
+			nodes: {
+				first: first[kind],
+				done: { type: "end", result: "joined" },
+			},
+		})
+		const cut = silencingClient(
+			cluster.client,
+			(method, args) =>
+				method === "patchDetails" && JSON.stringify(args[0] ?? null).includes(saved),
+		)
+		cluster.setRunWrapper(cut.hold)
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const parent = cluster.getRunEntry(
+						(yield* startByHand(executor, parentId, '["one"]')).run_id,
+					)
+					const run = () => parent.controller.store.getRun()
+					const children = [1, 2].map((n) => cluster.getRunEntry(automationRunId(childId, n)))
+					void parent.controller.fireAlarm(clockMs)
+					yield* waitUntil(
+						() => cut.silenced() || run()?.status === "waiting",
+						"the parent to park",
+					)
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					for (const { controller } of children) {
+						void controller.fireAlarm(clockMs)
+					}
+					yield* waitUntil(cut.silenced, "the parent to be cut")
+					cut.speak()
+					for (let ring = 0; ring < 2; ring += 1) {
+						clockMs += 60_000
+						yield* Effect.promise(() => parent.controller.fireAlarm(clockMs))
+					}
+					yield* waitUntil(() => run()?.status === "completed", "the parent to go on")
+					expect(parseRunOutcome(run()?.outputsJson ?? "")?.result).toBe("joined")
+				}),
+			{ client: cut.client },
+		)
+	})
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000

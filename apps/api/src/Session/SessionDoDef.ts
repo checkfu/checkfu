@@ -352,6 +352,7 @@ export type SessionObjectShape = {
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
+	readonly getFirstTurn: () => Effect.Effect<number>
 	readonly readTurnEvents: (
 		turn: number,
 		payloadTypes?: ReadonlyArray<string>,

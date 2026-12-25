@@ -92,14 +92,12 @@ export const HISTORY_TOOL: WorkspaceTool = {
 	name: HISTORY_TOOL_NAME,
 	description: `List the saved commits of /workspace and ${SESSION_OUTPUTS_PATH}, newest first, each with its ID, time and message. The files are saved as a commit when a turn ends and when the machine sleeps, so work since then is not listed. \`limit\` is ${DEFAULT_HISTORY_LIMIT} when left out and at most ${MAX_HISTORY_LIMIT}.`,
 	parameters: toolParameters(HistoryArguments),
-	parallel: true,
 }
 
 export const DIFF_TOOL: WorkspaceTool = {
 	name: DIFF_TOOL_NAME,
 	description: `Show the files changed between two saved commits and a unified patch of the text files. \`to\` is the newest commit when left out, and \`from\` is the commit before \`to\`. A long patch is cut short. Get commit IDs from ${HISTORY_TOOL_NAME}.`,
 	parameters: toolParameters(DiffArguments),
-	parallel: true,
 }
 
 export const RESTORE_TOOL: WorkspaceTool = {
@@ -493,16 +491,11 @@ const GREP_REGEX = {
 	description: "Read query as a JavaScript regular expression. False by default.",
 }
 
-const READ_ONLY_PARALLEL_TOOLS = new Set(["read", "ls", "find", "grep"])
-
 const asDeclared = (tool: WorkspaceTool): WorkspaceTool => {
-	const base: WorkspaceTool = READ_ONLY_PARALLEL_TOOLS.has(tool.name)
-		? { ...tool, parallel: true }
-		: tool
-	if (base.name !== "grep") {
-		return base
+	if (tool.name !== "grep") {
+		return tool
 	}
-	const properties = Object.entries(base.parameters.properties ?? {}).map(
+	const properties = Object.entries(tool.parameters.properties ?? {}).map(
 		([name, schema]): [string, unknown] => [
 			name,
 			name === "query"
@@ -513,9 +506,9 @@ const asDeclared = (tool: WorkspaceTool): WorkspaceTool => {
 		],
 	)
 	return {
-		...base,
+		...tool,
 		description: GREP_DESCRIPTION,
-		parameters: { ...base.parameters, properties: Object.fromEntries(properties) },
+		parameters: { ...tool.parameters, properties: Object.fromEntries(properties) },
 	}
 }
 
