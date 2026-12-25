@@ -1,5 +1,5 @@
 name: Coding
-model: o3
+model: gpt-6.2-sol
 system: "Inspect the repository in /workspace before editing. Make the smallest change that meets the request, run relevant tests, and summarize the diff and any unverified behavior."
 tools:
   - type: agent_toolset

@@ -3,7 +3,7 @@ title: "Agents"
 description: "Versioned configuration bundling model, system prompt, tools, skills, and subagents."
 ---
 
-An Agent defines a model, system prompt, tools, skills, and subagents. Every Agent runs on **Pi** inside Cloudflare Durable Objects, and every edit saves a new immutable version.
+An Agent defines a model, system prompt, tools, skills, and subagents. Every Agent runs on **Pi** inside Cloudflare Durable Objects, and every published change saves a new immutable version.
 
 <CodeGroup>
 
@@ -56,17 +56,13 @@ Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the
 - **`default_model_spend_limit_micro_usd`**: The model spend limit, in millionths of a US dollar, that each new session of this agent starts with when it is created without its own `model_spend_limit_micro_usd`. Sessions from the API, channels and automations all take it. Pinned into each agent version; a session keeps the limit it started with. `null` on update removes it.
 - **`turn_timeout_seconds`** (`30` to `43,200`, default an hour): How long each turn of the agent's sessions may run, in place of the deployment's turn limit. A turn past it ends the way a turn past the deployment's limit does.
 - **`stream_idle_timeout_seconds`** (`5` to `600`): A model stream that sends nothing for this long is ended; the turn ends with `retries_exhausted` and a `session.error` of type `model_stream_idle`. `600` when omitted.
-- **`handoff_tools`** (up to 32 tool names, custom tools included): Tools that hand the work to a person. A run whose last successful tool call is one of them completes with `handed_off: true`, and `GET /v1/sessions/{id}/runs?handed_off=true` lists those runs.
+- **`handoff_tools`** (up to 32 tool names, custom tools included): Tools that hand the work to a person. A run whose last successful tool call is one of them completes with `handed_off: true`, and `GET /v1/sessions/{id}/runs?handed_off=true` lists those runs. Send `[]` on update to clear the list.
 - **`max_identical_tool_calls`** (`2` to `100`): Once the model makes the same tool call, with the same arguments and the same result, this many times in a row in one turn, the turn ends with stop reason `refusal` and no further model request. Off when omitted.
 - **`max_tool_calls_per_turn`** (`1` to `1,000`, default `500`): How many tool calls one turn may make, its subagents' calls included. A turn that reaches it says so in an `agent.message` and ends with stop reason `tool_limit`; its work is kept, and the next `user.message` continues it.
 
-Each of these limits is pinned into each agent version, and `null` on update removes it.
+Each of these settings is pinned into each agent version. `null` on update removes a numeric one.
 
 - **`replies_only`** (`boolean`): Restricts the Agent to text replies without tool execution. Reply-only Agents cannot be referenced as listed subagents.
-
-## Send one message
-
-`POST /v1/agents/{agent_id}/message` sends one message and answers with `{ session_id, run_id, status, text }`. Pass a `key` to keep a conversation: a later message with the same key continues the same session, and a message without a key starts a new one in the workspace's default environment. The request waits up to `timeout_ms` (60 seconds by default, 120 at most) for the run to settle. A run that stops for a tool confirmation or a custom tool result answers `requires_action` at once. The MCP server's `message` tool does the same.
 
 ## Reasoning effort
 
@@ -75,7 +71,7 @@ Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` on models that 
 ```ts
 await client.agents.create({
 	name: "Support",
-	model: { id: "openai/gpt-5.4", effort: "high" },
+	model: { id: "openai/gpt-6.2-sol", effort: "high" },
 })
 ```
 
@@ -88,7 +84,7 @@ Updating `model` without `effort` preserves the current value; `effort: null` cl
 ```ts
 await client.agents.update(agent.id, {
 	version: agent.version,
-	model: { id: "openai/gpt-5.4", fallbacks: [{ id: "anthropic/claude-sonnet-5-5" }] },
+	model: { id: "openai/gpt-6.2-sol", fallbacks: [{ id: "anthropic/claude-sonnet-5-5" }] },
 })
 ```
 
@@ -136,7 +132,7 @@ await client.agents.update(agent.id, {
 
 ## Message an agent
 
-`POST /v1/agents/{agent_id}/message {input, key?, actor?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. When several people write under one key, name each message's sender with [`actor`](/concepts/sessions#actors). By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the same call is the `agents_message` endpoint.
+`POST /v1/agents/{agent_id}/message {input, key?, actor?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. When several people write under one key, name each message's sender with [`actor`](/concepts/sessions#actors). By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the `message` tool does the same.
 
 ## Versions
 
@@ -159,7 +155,7 @@ checkfu agents rollback --agent-id "$AGENT_ID" --current-version 5 --to-version 
 
 The equivalent request is `POST /v1/agents/{agent_id}/rollback` with `{"version":5,"to_version":2}`. A stale current version returns `409`. Review the latest version before trying again.
 
-New Sessions default to the latest version. Pin an earlier version explicitly when needed:
+New Sessions default to the latest version, or to the version a running [experiment](#experiments) assigns. Pin an earlier version explicitly when needed:
 
 ```ts
 await client.sessions.create({
@@ -210,6 +206,20 @@ await client.agents.publish(agent.id, { version: agent.version })
 ```
 
 Publishing saves the draft as the next version and clears it. It answers `409` when there is no draft or the Agent is no longer at the `version` you pass. An update without a target still saves a version at once and leaves the draft as it is. The CLI is `checkfu agents update --target draft` and `checkfu agents publish`.
+
+## Experiments
+
+An experiment sends a share of new Sessions to a draft before you publish it for everyone.
+
+1. Save a [draft](#drafts), then plan the split: `checkfu agents change-experiment --agent-id "$AGENT_ID" --type plan --share 10` prepares 10% (`1` to `99`).
+2. Read it with `checkfu agents experiment --agent-id "$AGENT_ID"`. The answer holds a `confirmation` token, and every change below takes the current one, so read again before each change.
+3. Start it with `--type apply --confirmation TOKEN`. This publishes the draft as the candidate version and starts the split. A draft changed after the plan needs a new plan.
+
+While the split runs, a Session created with only the Agent ID gets the baseline or the candidate version. The choice follows the `actor` of its first message, or the Session ID when there is none, so one person stays on one version. A Session that names a `version` or a `profile` is not part of the split, and existing Sessions keep their version. An Agent has one plan or split at a time.
+
+Reading the experiment compares the two versions over the retained runs of its Sessions: runs, completed and failed counts with 95% intervals, median and 90th-percentile duration, priced spend, unpriced requests, and the rate of each [goal](/concepts/evals#measure-outcomes-in-real-runs).
+
+End it with `--type promote` (keep the candidate) or `--type discard` (cancel a plan, or go back to the baseline during a split). After promoting, `--type undo` restores the baseline while the candidate is still the current version. Going back to the baseline publishes it as a new version.
 
 ## Archive
 

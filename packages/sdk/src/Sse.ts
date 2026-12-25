@@ -45,6 +45,7 @@ import {
 	makeSseFrameHealthTracker,
 	noProgressBackoffMs,
 	retryDisconnectDelayMs,
+	serverRetryDelayMs,
 } from "./SseReconnect.ts"
 
 export type ApiSseError =
@@ -380,7 +381,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 				let chunkEvents: Array<{ readonly data: string; readonly id: string | undefined }> = []
 				const parser = Sse.makeParser((parsed) => {
 					if (parsed._tag === "Retry") {
-						loopState.retryDelayMs = Math.max(0, Math.trunc(Duration.toMillis(parsed.duration)))
+						loopState.retryDelayMs = serverRetryDelayMs(Duration.toMillis(parsed.duration))
 					} else {
 						chunkEvents.push({ data: parsed.data, id: parsed.id })
 					}

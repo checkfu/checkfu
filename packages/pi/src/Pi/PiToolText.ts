@@ -2,9 +2,7 @@ import { utf8ByteLength } from "@earendil-works/chord/output"
 import type { ToolExecutionResult } from "@earendil-works/pi-durable"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-
-/** Maximum UTF-8 bytes and line count allowed in model-facing tool text output. */
-export const MODEL_TEXT_LIMITS = { maxBytes: 50 * 1024, maxLines: 2000 } as const
+import { MODEL_TEXT_LIMITS } from "../Protocol/Limits.ts"
 
 const NOTE_BYTES = 512
 
@@ -72,16 +70,19 @@ const boundModelText = (text: string, what: string, saved?: string): string => {
 	const room = MODEL_TEXT_LIMITS.maxBytes - NOTE_BYTES
 	const kept: Array<string> = []
 	let used = 0
-	const inputLines = text.split("\n")
-	for (const line of inputLines.slice(0, MODEL_TEXT_LIMITS.maxLines - 1)) {
+	for (const line of text.split("\n").slice(0, MODEL_TEXT_LIMITS.maxLines - 1)) {
 		const size = utf8ByteLength(line) + 1
 		if (used + size > room) {
+			// Whole lines end the text once they fill half of it; before that the line is cut instead.
+			if (used < room / 2) {
+				kept.push(headWithin(line, room - used))
+			}
 			break
 		}
 		kept.push(line)
 		used += size
 	}
-	const head = kept.length > 0 ? kept.join("\n") : headWithin(inputLines[0] ?? "", room)
+	const head = kept.join("\n")
 	const more = bytes - utf8ByteLength(head)
 	return saved === undefined
 		? `${head}\n[truncated: ${more} bytes more; narrow the request]`

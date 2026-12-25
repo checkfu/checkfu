@@ -92,6 +92,7 @@ export const makeVaultApi = (
 					: ({
 							ok: false,
 							message: answered.refused,
+							no_effect: true,
 							...(answered.reconnect === true ? { reconnect: true as const } : {}),
 						} satisfies ApiAnswer)
 			}

@@ -2,6 +2,7 @@ import { parsePublicHttpsWebhookUrl } from "@checkfu/domain/Webhook"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import type * as HttpBody from "effect/http/HttpBody"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
@@ -10,7 +11,7 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { truncateError } from "./WebhookDeliveryEngine.ts"
-import type { WebhookHttpResult, WebhookHttpSender } from "./WebhookDeliveryEngine.ts"
+import type { WebhookHttpRequest, WebhookHttpResult } from "./WebhookDeliveryEngine.ts"
 import {
 	WEBHOOK_EGRESS_TARGET_HEADER,
 	WEBHOOK_EGRESS_TIMEOUT_HEADER,
@@ -135,14 +136,29 @@ const proxyReport = (
 		return parsed
 	}).pipe(Effect.orElseSucceed(() => malformedReport))
 
+/** A request to a public HTTPS address. A text body is JSON; any other names its own type. */
+type PublicHttpsRequest = Omit<WebhookHttpRequest, "body"> & {
+	readonly body: string | HttpBody.HttpBody
+}
+
+interface PublicHttpsSender {
+	readonly send: (request: PublicHttpsRequest) => Effect.Effect<WebhookHttpResult>
+}
+
+const withBody = (
+	request: HttpClientRequest.HttpClientRequest,
+	body: PublicHttpsRequest["body"],
+): HttpClientRequest.HttpClientRequest =>
+	typeof body === "string"
+		? HttpClientRequest.bodyText(request, body, "application/json; charset=utf-8")
+		: HttpClientRequest.setBody(request, body)
+
 const sendDirectPublicFetch = (
 	client: HttpClient.HttpClient,
-	request: Parameters<WebhookHttpSender["send"]>[0],
+	request: PublicHttpsRequest,
 ): Effect.Effect<WebhookHttpResult> =>
 	Effect.gen(function* () {
-		let httpRequest = HttpClientRequest.post(request.url).pipe(
-			HttpClientRequest.bodyText(request.body, "application/json; charset=utf-8"),
-		)
+		let httpRequest = withBody(HttpClientRequest.post(request.url), request.body)
 		for (const [key, value] of Object.entries(request.headers)) {
 			httpRequest = HttpClientRequest.setHeader(httpRequest, key, value)
 		}
@@ -175,12 +191,10 @@ const sendViaPublicEgress = (
 	client: HttpClient.HttpClient,
 	egressUrl: string,
 	egressToken: Redacted.Redacted<string> | null,
-	request: Parameters<WebhookHttpSender["send"]>[0],
+	request: PublicHttpsRequest,
 ): Effect.Effect<WebhookHttpResult> =>
 	Effect.gen(function* () {
-		let httpRequest = HttpClientRequest.post(egressUrl).pipe(
-			HttpClientRequest.bodyText(request.body, "application/json; charset=utf-8"),
-		)
+		let httpRequest = withBody(HttpClientRequest.post(egressUrl), request.body)
 		for (const [key, value] of Object.entries(request.headers)) {
 			httpRequest = HttpClientRequest.setHeader(httpRequest, key, value)
 		}
@@ -231,7 +245,7 @@ export const makeConfiguredWebhookHttpSender = (
 	client: HttpClient.HttpClient,
 	config: WebhookEgressConfig,
 	options: { readonly requireProxy?: boolean } = {},
-): WebhookHttpSender => ({
+): PublicHttpsSender => ({
 	send: (request) => {
 		if (parsePublicHttpsWebhookUrl(request.url) === null) {
 			return Effect.succeed<WebhookHttpResult>({
@@ -262,7 +276,7 @@ export const makeConfiguredWebhookHttpSender = (
 export const makeDefaultWebhookHttpSender = (
 	config: WebhookEgressConfig,
 	options?: { readonly requireProxy?: boolean },
-): Effect.Effect<WebhookHttpSender> =>
+): Effect.Effect<PublicHttpsSender> =>
 	Effect.map(HttpClient.HttpClient, (client) =>
 		makeConfiguredWebhookHttpSender(client, config, options),
 	).pipe(Effect.provide(FetchHttpClient.layer))

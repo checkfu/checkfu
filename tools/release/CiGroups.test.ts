@@ -60,6 +60,20 @@ const Candidate = Schema.Struct({
 	}),
 })
 
+const CandidateSetup = Schema.Struct({
+	jobs: Schema.Struct({
+		verify: Schema.Struct({
+			steps: Schema.Array(
+				Schema.Struct({
+					with: Schema.optionalKey(
+						Schema.Struct({ "machine-images": Schema.optionalKey(Schema.String) }),
+					),
+				}),
+			),
+		}),
+	}),
+})
+
 const Selected = Schema.fromJsonString(
 	Schema.Array(
 		Schema.Struct({
@@ -105,6 +119,12 @@ it("offers every group when verifying a candidate by hand", () => {
 	const options = workflow("verify-candidate.yml", Candidate).on.workflow_dispatch.inputs.group
 		.options
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
+})
+
+it("asks for the machine images in every candidate Workerd group", () => {
+	const { steps } = workflow("verify-candidate.yml", CandidateSetup).jobs.verify
+	const asked = steps.flatMap((step) => step.with?.["machine-images"] ?? []).join()
+	expect(groupNames.filter(isWorkerd).filter((name) => !asked.includes(`"${name}"`))).toEqual([])
 })
 
 it("gives every candidate Workerd group more time than it gets on main", () => {
