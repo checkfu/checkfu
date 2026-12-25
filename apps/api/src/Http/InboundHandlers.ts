@@ -855,6 +855,47 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							: identityResource(params.channel_id, created)
 					}),
 				)
+				.handle("create_pairing_code", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const created = yield* channels.createPairingCode(
+							params.channel_id,
+							workspace,
+							payload.vault_ids,
+							payload.expires_in_seconds,
+						)
+						if (created === null) {
+							return yield* channelNotFound(params.channel_id)
+						}
+						if (created === "unvouched") {
+							return yield* reject(
+								409,
+								"This channel's platform does not prove who wrote a direct message, so it takes no pairing codes. Link the sender with POST /v1/inbound_channels/{channel_id}/identities.",
+							)
+						}
+						if (created === "sender_vaults") {
+							return yield* reject(
+								409,
+								"This channel gives each sender a vault of their own, so there is nothing to link with a pairing code.",
+							)
+						}
+						if (created === "too_many") {
+							return yield* reject(
+								409,
+								"The channel already has 100 pairing codes nobody has used. Wait for one to expire.",
+							)
+						}
+						return "inactive_vault" in created
+							? yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
+							: {
+									type: "channel_pairing_code" as const,
+									channel_id: params.channel_id,
+									code: created.code,
+									expires_at: DateTime.makeUnsafe(created.expiresAt),
+								}
+					}),
+				)
 				.handle("list_identities", ({ params, query }) =>
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace

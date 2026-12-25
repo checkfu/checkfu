@@ -10003,6 +10003,68 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a channel identity"))
 
+const inboundChannelsPairingCodesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:pairing-codes create",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "create_pairing_code",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsPairingCodesCreateCommand = CommandMake(
+	"create",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Channel ID"),
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsPairingCodesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's events record it as paired. A code works once. Five wrong codes from one sender, or 50 on the channel, stop codes from being read for the rest of the hour. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, Instagram, LINE, Microsoft Teams, Slack, Telegram, Viber and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const issuesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "issues list",
 	apiGroup: "sessions",
@@ -18131,6 +18193,7 @@ export const buildGeneratedResourceCommands = <
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundChannelsPairingCodesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const IssuesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18191,6 +18254,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
+	readonly "inbound-channels:pairing-codes"?: InboundChannelsPairingCodesExtras
 	readonly issues?: IssuesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
@@ -18534,6 +18598,13 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsIdentitiesListCommand,
 				inboundChannelsIdentitiesRetrieveCommand,
 				...(extras?.["inbound-channels:identities"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("inbound-channels:pairing-codes").pipe(
+			CommandWithDescription("Make codes people type to link themselves to vaults"),
+			CommandWithSubcommands([
+				inboundChannelsPairingCodesCreateCommand,
+				...(extras?.["inbound-channels:pairing-codes"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("issues").pipe(

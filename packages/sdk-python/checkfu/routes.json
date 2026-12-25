@@ -260,6 +260,13 @@
 		false,
 		true
 	],
+	"inbound_channels.pairing_codes.create": [
+		"POST",
+		"/v1/inbound_channels/{channel_id}/pairing_codes",
+		"body",
+		false,
+		false
+	],
 	"environments.create": ["POST", "/v1/environments", "body", true, false],
 	"environments.list": ["GET", "/v1/environments", "query", false, true],
 	"environments.import_dockerfile": [

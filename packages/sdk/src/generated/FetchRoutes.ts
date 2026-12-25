@@ -305,6 +305,8 @@ export const inboundChannelsIdentitiesList =
 	"inboundChannels.identities.list GET /v1/inbound_channels/{channel_id}/identities 0 page limit" as SdkFetchRoute<"inboundChannels.identities.list">
 export const inboundChannelsIdentitiesRetrieve =
 	"inboundChannels.identities.retrieve GET /v1/inbound_channels/{channel_id}/identities/{identity_id} 0" as SdkFetchRoute<"inboundChannels.identities.retrieve">
+export const inboundChannelsPairingCodesCreate =
+	"inboundChannels.pairingCodes.create POST /v1/inbound_channels/{channel_id}/pairing_codes 24" as SdkFetchRoute<"inboundChannels.pairingCodes.create">
 export const issuesList =
 	"issues.list GET /v1/issues 0 agent_id agent_version status limit page" as SdkFetchRoute<"issues.list">
 export const issuesRetrieve =

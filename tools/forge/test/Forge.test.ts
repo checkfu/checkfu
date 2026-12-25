@@ -867,6 +867,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
 			},
 			{
+				group: "inbound-channels:pairing-codes",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/inbound_channels/{channel_id}/pairing_codes",
+			},
+			{
 				group: "issues",
 				name: "list",
 				httpMethod: "GET",
