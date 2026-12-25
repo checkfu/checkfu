@@ -7,7 +7,6 @@ export {
 	compareListingPositions,
 	containsListingTime,
 	listingCursor,
-	listingSearchKey,
 	makeListingStoreMemory,
 	mergeListingChange,
 	mergeListingChanges,
@@ -21,5 +20,6 @@ export type {
 	ListingPageRequest,
 	ListingPosition,
 } from "./Listing/ListingStore.ts"
+export { listingSearchKey } from "./Listing/ListingSearchKey.ts"
 export { ARCHIVED, DELETED, LISTED } from "./Listing/ListingStatus.ts"
 export type { ListingStatus } from "./Listing/ListingStatus.ts"

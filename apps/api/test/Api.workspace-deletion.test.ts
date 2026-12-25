@@ -10,6 +10,7 @@ import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
+import { EnvironmentLayerObjects } from "../src/Workspace/EnvironmentLayerObjects.ts"
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
@@ -490,6 +491,68 @@ it(
 				expect(blockedSeal).toBe(true)
 				expect(tested.size).toBe(8)
 				expect(yield* remaining(workspace)).toEqual(PURGED)
+			}),
+		)
+	},
+)
+
+it(
+	"erases the setup layers of a deleted workspace's Environments and of no other",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call, world) =>
+			Effect.gen(function* () {
+				const made = Effect.fnUntraced(function* (name: string, count: number) {
+					const workspace = WorkspaceId.make(
+						idOf((yield* call("POST", "/v1/workspaces", { name })).body),
+					)
+					const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+					const ids = yield* Effect.forEach(Array.from({ length: count }), () =>
+						Effect.map(call("POST", "/v1/environments", { name }, headers), ({ body }) =>
+							idOf(body),
+						),
+					)
+					return { workspace, headers, ids }
+				})
+				const gone = yield* made("Gone", 27)
+				const kept = yield* made("Kept", 1)
+				const [archived, deleted, large] = gone.ids
+				yield* call("POST", `/v1/environments/${archived}/archive`, undefined, gone.headers)
+				yield* call("DELETE", `/v1/environments/${deleted}`, undefined, gone.headers)
+				const others = [`env-layers/${large}0/plan/build.json`, `env-layers/${kept.ids[0]}/plan/x`]
+				const objects = world.layerObjects
+				for (const key of others) {
+					objects.add(key)
+				}
+				for (const id of gone.ids) {
+					objects.add(`env-layers/${id}/plan/base/manifest.json`)
+				}
+				for (let part = 0; part < 1100; part++) {
+					objects.add(`env-layers/${large}/plan/base/part-${part}`)
+				}
+
+				yield* (yield* TenantClient).directory.beginWorkspaceErasure(gone.workspace, false)
+				const layers = yield* EnvironmentLayerObjects
+				let erased = 0
+				const cut = yield* Effect.exit(
+					eraseWorkspace(gone.workspace).pipe(
+						Effect.provideService(EnvironmentLayerObjects, {
+							erase: (id) =>
+								Effect.andThen(
+									layers.erase(id),
+									Effect.suspend(() =>
+										++erased === 26 ? Effect.die(new Error("bucket unavailable")) : Effect.void,
+									),
+								),
+						}),
+					),
+				)
+				expect(Exit.isFailure(cut)).toBe(true)
+				const { directory } = yield* TenantClient
+				expect((yield* directory.getWorkspace(gone.workspace))?.status).toBe("erasing")
+				yield* eraseWorkspace(gone.workspace)
+				expect((yield* directory.getWorkspace(gone.workspace))?.status).toBe("erased")
+				expect([...objects].toSorted()).toEqual(others.toSorted())
 			}),
 		)
 	},

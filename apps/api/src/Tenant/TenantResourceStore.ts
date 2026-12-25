@@ -1244,6 +1244,21 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return getEnvironmentV2(id)
 		})
 
+	/** Every Environment the workspace ever had, deleted ones too: their stored setup layers outlive them. */
+	const pageEnvironmentIds = (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+	): ReadonlyArray<{ readonly id: string; readonly created_at: number }> =>
+		sqlAll(
+			sql,
+			"SELECT id, created_at FROM environments_v2 WHERE workspace_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?",
+			workspaceId,
+			after?.created_at ?? -1,
+			after?.id ?? "",
+			limit,
+		).map((row) => ({ id: rowString(row, "id"), created_at: rowNumber(row, "created_at") }))
+
 	const listEnvironmentsV2 = (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
@@ -2576,6 +2591,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		archiveEnvironmentV2,
 		deleteEnvironmentV2,
 		listEnvironmentsV2,
+		pageEnvironmentIds,
 		// Agents
 		getAgentV2,
 		getAgentVersionV2,

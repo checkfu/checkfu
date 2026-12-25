@@ -157,6 +157,12 @@ export class AutomationRunDriver extends Context.Service<
 	AutomationRunDriverService
 >()("@checkfu/api/Workflow/AutomationRunDriver") {}
 
+/** A run with its details, as one read of its object has them. */
+interface AutomationRunRecord {
+	readonly meta: AutomationRunMeta | null
+	readonly details: AutomationRunDetailsRecord
+}
+
 /** RPC surface exposed by a per-run `AutomationRunDO` Durable Object. */
 export type AutomationRunObjectShape = {
 	readonly initRun: (input: {
@@ -167,6 +173,7 @@ export type AutomationRunObjectShape = {
 		readonly graphJson: string
 	}) => Effect.Effect<AutomationRunMeta>
 	readonly getRun: () => Effect.Effect<AutomationRunMeta | null>
+	readonly getRecord: () => Effect.Effect<AutomationRunRecord>
 	/** Called by the executor while it works on the run, more often than the recovery interval. */
 	readonly keepRunAlive: () => Effect.Effect<void>
 	/**
@@ -533,6 +540,7 @@ export const makeAutomationRunObjectController = (
 				}),
 			),
 		getRun: () => Effect.sync(() => store().getRun()),
+		getRecord: () => Effect.sync(() => ({ meta: store().getRun(), details: store().getDetails() })),
 		keepRunAlive: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(() => syncRecoveryAlarm(nowMs)),
@@ -721,6 +729,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					alarm,
 					initRun: controller.initRun,
 					getRun: controller.getRun,
+					getRecord: controller.getRecord,
 					keepRunAlive: controller.keepRunAlive,
 					armDrive: controller.armDrive,
 					recordStep: controller.recordStep,
