@@ -15,6 +15,6 @@ To limit this:
 - Set `run_budget_micro_usd` on the Automation to limit what one run may spend on models.
 - Create a workspace or Agent budget with `action: "block"` to limit the total. Without one, nothing limits the total.
 
-An Automation does not start from its own work. A chain of Automations still ends after three runs. A step that runs again and finds its File or version already saved starts nothing. During the upgrade, some of these events can start no Automation.
+An Automation does not start from its own work. This also covers what a helper Automation saves for it. A chain of Automations still ends after three runs. A step that runs again and finds its File or version already saved starts nothing. During the upgrade, some of these events can start no Automation.
 
 Config changes: none.

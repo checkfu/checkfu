@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { FileStore } from "../Files/FileStore.ts"
-import { ResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents, logUnsentEvent } from "../ResourceEvents.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
@@ -217,7 +217,7 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 					occurred_at: created.file.created_at,
 				},
 				{ automation_id: automation, run_id: run },
-			)
+			).pipe(logUnsentEvent)
 		}
 		return { exit: "out", output: { file_id: id } }
 	})

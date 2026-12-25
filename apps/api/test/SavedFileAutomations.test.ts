@@ -510,3 +510,17 @@ it("ends a chain of Automations that each write a File", { timeout: 60_000 }, ()
 		}),
 	),
 )
+
+it("ends a chain of Automations whose shared helper writes a File", { timeout: 60_000 }, () =>
+	inWorld(({ automation, call, producers }) =>
+		Effect.gen(function* () {
+			const helper = yield* automation("Helper", "file.deleted", write)
+			const step = { type: "run", automation_id: helper, then: { out: "end", error: null } }
+			const first = yield* automation("First", "file.created", step)
+			const second = yield* automation("Second", "file.created", step)
+			yield* call("POST", `/v1/automations/${first}/run`)
+			expect(yield* producers(second)).toEqual([helper])
+			expect(yield* producers(first)).toEqual([null])
+		}),
+	),
+)

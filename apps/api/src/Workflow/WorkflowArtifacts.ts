@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
-import { ResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents, logUnsentEvent } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { workflowText } from "./WorkflowFiles.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
@@ -148,7 +148,7 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 				occurred_at: added.artifact.updated_at,
 			},
 			{ automation_id: automation, run_id: run },
-		)
+		).pipe(logUnsentEvent)
 		return {
 			exit: "out",
 			output: { version: added.artifact.version },

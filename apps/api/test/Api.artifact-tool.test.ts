@@ -719,12 +719,15 @@ describe("An artifact the agent saves", () => {
 			}),
 		))
 
-	it("sends the event of a workflow step's File or Artifact version once, however often the step runs", () =>
+	it("sends the event of a workflow step's File or Artifact version once, even when sending fails or the step runs again", () =>
 		withSessions((apiFetch) =>
 			Effect.gen(function* () {
 				const sent: Array<readonly [string, unknown]> = []
+				// The step's File or version is saved by then, so an event that fails must not fail it.
 				const recorded = Effect.provideService(ResourceEvents, (event, origin) =>
-					Effect.sync(() => void sent.push([event.event_type, origin])),
+					Effect.sync(() => void sent.push([event.event_type, origin])).pipe(
+						Effect.andThen(Effect.die(new Error("offline"))),
+					),
 				)
 				const writeFile = yield* makeWorkflowFiles.pipe(recorded)
 				const saveArtifact = yield* makeWorkflowArtifacts.pipe(recorded)
