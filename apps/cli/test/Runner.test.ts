@@ -1,5 +1,8 @@
 import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import type * as Duration from "effect/Duration"
@@ -385,6 +388,7 @@ describe("checkfu runner", () => {
 					"network",
 					"network",
 					"run",
+					"ps",
 					"exec",
 					"ps",
 					"rm",
@@ -489,6 +493,177 @@ describe("checkfu runner", () => {
 					expect(byUser.sesn_b!.length).toBeGreaterThanOrEqual(32)
 				}),
 			),
+	)
+
+	const withFolder = <A, E, R>(use: (folder: string) => Effect.Effect<A, E, R>) =>
+		Effect.acquireUseRelease(
+			Effect.sync(() => realpathSync(mkdtempSync(join(tmpdir(), "checkfu-mount-")))),
+			use,
+			(folder) => Effect.sync(() => rmSync(folder, { recursive: true, force: true })),
+		)
+
+	it.live("gives a session's container the folders named on its command line", () =>
+		withFolder((folder) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					mkdirSync(join(folder, "docs"))
+					const sigint = makeSigintController()
+					const mounts: Array<string> = []
+					const named: Array<unknown> = []
+					let leases = 0
+					const cli = yield* makeTestServer()
+					const outcome = yield* cli.run(
+						[
+							"runner",
+							"--environment",
+							"env_1",
+							"--image",
+							"sandbox:test",
+							"--mount",
+							`${join(folder, "docs")}:docs`,
+						],
+						{
+							env: {
+								CHECKFU_RUNNER_KEY: "ckr_test_key",
+								CHECKFU_BASE_URL: "http://localhost:1337",
+							},
+							sigintController: sigint,
+							spawn: (args) => {
+								if (args.some((arg) => arg.startsWith("checkfu.session="))) {
+									mounts.push(...args.filter((_, at) => args[at - 1] === "--mount"))
+								}
+								return args[0] === "inspect"
+									? {
+											exitCode: 1,
+											stderr: `Error response from daemon: No such container: ${args.at(-1)}`,
+										}
+									: {
+											exitCode: 0,
+											stdout:
+												{ context: "unix:///var/run/docker.sock\n", version: "28.0.1 28.0.1\n" }[
+													args[0] ?? ""
+												] ?? "",
+										}
+							},
+							interceptFetch: async (_next, request) => {
+								const path = new URL(request.url).pathname
+								if (path.endsWith("/work/lease")) {
+									leases += 1
+									named.push(((await request.clone().json()) as { mounts?: unknown }).mounts)
+									if (leases > 1) {
+										await new Promise((resolve) => {
+											setTimeout(resolve, 20)
+										})
+									}
+									return Response.json({
+										type: "work_lease",
+										items: leases === 1 ? [item("work_a", "start")] : [],
+									})
+								}
+								if (path.includes("/result")) {
+									setTimeout(() => sigint.handleSigint(), 0)
+									return Response.json({
+										type: "work_result",
+										item_id: "work_a",
+										result: { exit_code: 0, stdout: "", stderr: "" },
+									})
+								}
+								return Response.json({ type: "work_heartbeat", cancel: [], expired: [] })
+							},
+						},
+					)
+					expect(outcome.exitCode, outcome.stderr).toBe(0)
+					expect(mounts).toEqual([
+						`type=bind,source=${join(folder, "docs")},target=/mnt/host/docs,bind-propagation=rprivate,readonly,bind-recursive=readonly`,
+					])
+					expect(outcome.stderr).toContain(`${join(folder, "docs")} at /mnt/host/docs, read-only`)
+					expect(named[0]).toEqual([{ name: "docs", access: "read_only" }])
+				}),
+			),
+		),
+	)
+
+	it.live("refuses a folder it cannot mount safely, before any machine starts", () =>
+		withFolder((folder) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const config = join(folder, "config")
+					mkdirSync(config)
+					mkdirSync(join(folder, "docs", "inner"), { recursive: true })
+					writeFileSync(join(folder, "file"), "")
+					symlinkSync(homedir(), join(folder, "home-link"))
+					symlinkSync(config, join(folder, "config-link"))
+					symlinkSync(join(folder, "docs", "inner"), join(folder, "inner-link"))
+					const docs = join(folder, "docs")
+					const cli = yield* makeTestServer()
+					const refused = (
+						mounts: ReadonlyArray<string>,
+						socket = "unix:///var/run/docker.sock",
+						versions = "28.0.1 28.0.1",
+					) =>
+						Effect.gen(function* () {
+							const docker: Array<string> = []
+							const outcome = yield* cli.run(
+								[
+									"runner",
+									"--environment",
+									"env_1",
+									"--image",
+									"sandbox:test",
+									...mounts.flatMap((mount) => ["--mount", mount]),
+								],
+								{
+									env: {
+										CHECKFU_RUNNER_KEY: "ckr_test_key",
+										CHECKFU_BASE_URL: "http://localhost:1337",
+										CHECKFU_CONFIG_DIR: config,
+									},
+									spawn: (args) => {
+										docker.push(args[0] ?? "")
+										return { exitCode: 0, stdout: args[0] === "version" ? versions : socket }
+									},
+								},
+							)
+							expect(outcome.exitCode).toBe(2)
+							expect(docker.filter((command) => command !== "version")).toEqual(["context"])
+							return outcome.stderr
+						})
+					for (const [mounts, reason] of [
+						[["docs:docs"], "must be <absolute path>:<name>"],
+						[[docs], "must be <absolute path>:<name>"],
+						[[`${docs}:rw`], "must be <absolute path>:<name>"],
+						[[`${docs}:../docs`], "must be <absolute path>:<name>"],
+						[[`${docs}:a`, `${docs}:a:rw`], "twice"],
+						[[`${docs}-missing:a`], "does not exist"],
+						[[`${join(folder, "file")}:a`], "is not a folder"],
+						[["/:root"], "holds your home folder"],
+						[[`${homedir()}:home`], "holds your home folder"],
+						[[`${dirname(homedir())}:homes:rw`], "holds your home folder"],
+						[[`${folder}:parent`], "saved connection"],
+						[[`${config}:config`], "saved connection"],
+						[[`${join(folder, "home-link")}:home`], "holds your home folder"],
+						[[`${join(folder, "config-link")}:config`], "saved connection"],
+						[[`${docs}:docs:rw`, `${join(docs, "inner")}:inner`], "inside the other"],
+						[[`${join(docs, "inner")}:inner`, `${docs}:docs:rw`], "inside the other"],
+						[[`${docs}:docs:rw`, `${join(folder, "inner-link")}:inner`], "inside the other"],
+						[[`${docs}:a`, `${docs}:b:rw`], "the same folder"],
+					] as const) {
+						expect(yield* refused(mounts)).toContain(reason)
+					}
+					expect(yield* refused([`${docs}:docs`], `unix://${join(docs, "docker.sock")}`)).toContain(
+						"Docker's socket",
+					)
+					expect(yield* refused([`${docs}:docs`], "tcp://10.0.0.1:2375")).toContain(
+						"needs a Docker that runs on this machine",
+					)
+					for (const versions of ["24.0.7 28.0.1", "28.0.1 24.0.7"]) {
+						expect(yield* refused([`${docs}:docs`], undefined, versions)).toContain(
+							"needs Docker 25 or newer; this one is 24.0.7",
+						)
+					}
+				}),
+			),
+		),
 	)
 
 	it.live("refuses to start without a runner key", () =>

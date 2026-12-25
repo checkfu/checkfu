@@ -18,6 +18,9 @@ export type ByteKind = "file" | "artifact"
 
 const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`
 
+/** Alarm job that deletes a file at the end of its lifetime; its id is the kind, a colon and the file's. */
+export const FILE_EXPIRY_JOB_KIND = "file_expiry"
+
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
 
@@ -883,6 +886,14 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.internal ? 1 : 0,
 				input.id,
 			)
+			if (expiresAt !== null) {
+				saveAlarmJob(sql, {
+					jobId: `${FILE_EXPIRY_JOB_KIND}:${input.id}`,
+					kind: FILE_EXPIRY_JOB_KIND,
+					dueAt: expiresAt,
+					policy: "retry",
+				})
+			}
 			const file = getFile(input.id)
 			if (file === null) {
 				throw new Error(`Failed to read created file ${input.id}`)
@@ -943,11 +954,16 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly order?: "asc" | "desc"
 		readonly cursor?: string
 		readonly limit?: number
+		readonly now_ms?: number
 	}): TenantFilePage => {
 		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
 		const order = options.order ?? "asc"
-		const conditions = ["workspace_id = ?", "status = 'ready'"]
-		const params: Array<string | number | null> = [options.workspace_id]
+		const conditions = [
+			"workspace_id = ?",
+			"status = 'ready'",
+			"(expires_at IS NULL OR expires_at > ?)",
+		]
+		const params: Array<string | number | null> = [options.workspace_id, options.now_ms ?? now()]
 		if (options.include_internal !== true) {
 			conditions.push("internal = 0")
 		}
@@ -995,13 +1011,16 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 	}
 
-	const listExpiredFiles = (nowMs?: number, limit = 100): ReadonlyArray<TenantFileRecord> =>
-		sqlAll(
-			sql,
-			"SELECT * FROM files_v2 WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY expires_at ASC LIMIT ?",
-			nowMs ?? now(),
-			limit,
-		).map(decodeFileRow)
+	/** The file that a due expiry job deletes, or deleted on an earlier try; null when it was deleted before that. */
+	const expireFile = (jobId: string, nowMs: number): TenantFileRecord | null => {
+		const file = getFile(jobId.slice(`${FILE_EXPIRY_JOB_KIND}:`.length))
+		if (file === null || file.expires_at === null) {
+			return null
+		}
+		return file.status === "deleted" && file.updated_at < file.expires_at
+			? null
+			: deleteFile(file.id, nowMs)
+	}
 
 	// ─── Environments ────────────────────────────────────────────────────────
 
@@ -2712,7 +2731,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		beginRecordErasure,
 		eraseWorkspaceBytePage,
 		listFiles,
-		listExpiredFiles,
+		expireFile,
 		// Environments
 		getEnvironmentV2,
 		createEnvironmentV2,

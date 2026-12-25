@@ -14,6 +14,7 @@ export type ProviderFailureType =
 	| "model_stream_idle"
 	| "billing_error"
 	| "model_authentication_error"
+	| "harness_unavailable"
 
 export interface ProviderFailure {
 	readonly error_type: ProviderFailureType
@@ -148,6 +149,7 @@ const FAILURE_TYPES: ReadonlySet<string> = new Set<ProviderFailureType>([
 	"model_stream_idle",
 	"billing_error",
 	"model_authentication_error",
+	"harness_unavailable",
 ])
 
 /** Milliseconds a `Retry-After` header asks for: delay seconds or an HTTP date. */

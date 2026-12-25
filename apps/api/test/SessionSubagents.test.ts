@@ -1,9 +1,11 @@
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import type { RepoStub } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -16,6 +18,7 @@ import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
+import { readTurnTrace } from "../src/Session/TurnTrace.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const PARENT = "sess_subagentparent"
@@ -71,6 +74,7 @@ const startSubagent = async (
 		}
 		const forked: Array<{ readonly sourceCommitId: string; readonly newRefName: string }> = []
 		const opened: Array<OpenSessionInput> = []
+		const sent: Array<Parameters<SessionRunnerService["sendUserMessage"]>[0]> = []
 		const repo: Partial<RepoStub> = {
 			forkRef: (input) => {
 				forked.push(input)
@@ -84,8 +88,7 @@ const startSubagent = async (
 				id === PARENT || spend === undefined
 					? stores.forSession(id)
 					: ({
-							getSnapshot: () =>
-								Effect.succeed({ state: { spend: { settledMicroUsd: spend.childSpent } } }),
+							getSettledSpend: () => Effect.succeed(spend.childSpent),
 						} as never),
 		}
 		const reply = await Effect.runPromise(
@@ -102,13 +105,27 @@ const startSubagent = async (
 							opened.push(input)
 							return Effect.succeed({}) as never
 						},
-						sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+						sendUserMessage: (input) => {
+							sent.push(input)
+							return Effect.succeed({ status: "ok" }) as never
+						},
 					}),
 					Layer.mock(RepoClient, { forLineage: () => repo as RepoStub }),
 				]),
 			),
 		)
-		return { reply, forked, opened }
+		await store.appendEvent({
+			eventId: "evt_call",
+			turn: 1,
+			type: "agent.tool_use",
+			payload: { tool_use_id: "tu_1_0", name: "subagent_start" },
+		})
+		const trace = await Effect.runPromise(
+			Digest.Digest.use((digest) =>
+				readTurnTrace(digest, stores.forSession(PARENT), PARENT, 1),
+			).pipe(Effect.provide(Digest.layerWebCrypto)),
+		)
+		return { reply, forked, opened, sent, trace }
 	} finally {
 		close()
 	}
@@ -257,6 +274,17 @@ describe("subagent_start", () => {
 		expect(unlimited.opened[0]?.model_spend_limit_micro_usd).toBeUndefined()
 	})
 
+	it("puts the child's turn under its own call in the parent's trace", async () => {
+		const { sent, trace } = await startSubagent([])
+		const call = trace?.resourceSpans[0]?.scopeSpans[0]?.spans.find(
+			({ name }) => name === "execute_tool subagent_start",
+		)
+		expect(call).toBeDefined()
+		expect(sent.map(({ traceparent }) => traceparent)).toEqual([
+			`00-${call?.traceId}-${call?.spanId}-01`,
+		])
+	})
+
 	it("says the child starts with an empty workspace when the parent has saved none", async () => {
 		const { reply, forked } = await startSubagent([])
 		expect(forked).toEqual([])
@@ -358,7 +386,7 @@ describe("subagent_start", () => {
 })
 
 describe("a session with a model spend limit", () => {
-	it("counts what its subagent sessions settled against its own limit", async () => {
+	it("counts what its subagent sessions settled against its own limit, reading only their spend", async () => {
 		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
 		const tenants = makeTenantClientMemory()
 		const repos = makeRepoClientMemory()
@@ -366,13 +394,29 @@ describe("a session with a model spend limit", () => {
 			tenants: tenants.service,
 			repos: repos.service,
 		})
+		const childId = SessionId.make("sess_subagentchild")
+		const updatingId = SessionId.make("sess_subagentupdating")
+		const snapshotReads: Array<string> = []
+		const forSession: typeof memory.service.forSession = (id) => {
+			const stub = memory.service.forSession(id)
+			return {
+				...stub,
+				getSnapshot: () => {
+					snapshotReads.push(id)
+					return stub.getSnapshot()
+				},
+				...(id === updatingId
+					? { getSettledSpend: () => Effect.die(new ObjectUpdating({ method: "getSettledSpend" })) }
+					: {}),
+			}
+		}
 		const answers = await Effect.runPromise(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				const services = yield* Layer.buildWithScope(
 					SessionRunnerLive.pipe(
 						Layer.provide([
-							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(SessionClient, { ...memory.service, forSession }),
 							Layer.succeed(RepoClient, repos.service),
 							Layer.succeed(TenantClient, tenants.service),
 							SessionEventBusLive,
@@ -400,12 +444,15 @@ describe("a session with a model spend limit", () => {
 						vault_ids: [],
 					})
 				const parentId = SessionId.make(PARENT)
-				const childId = SessionId.make("sess_subagentchild")
 				yield* open(parentId, 20_000)
 				yield* open(childId, 20_000)
+				yield* open(updatingId, 20_000)
 				const parent = memory.storeFor(parentId)
 				parent.applyAction({ type: "start_turn", runId: "run_1" })
 				parent.recordSubagentSession(childId, 1)
+				parent.recordSubagentSession(updatingId, 1)
+				// Recorded before it is opened, as a start that stopped halfway leaves it.
+				parent.recordSubagentSession("sess_subagentunopened", 1)
 				const begin = (requestId: string) =>
 					runner.beginModelUsage({
 						session_id: parentId,
@@ -416,11 +463,17 @@ describe("a session with a model spend limit", () => {
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
+				const spend = (id: SessionId, costMicroUsd: number) => {
+					const child = memory.storeFor(id)
+					child.applyAction({ type: "start_turn", runId: `run_${id}` })
+					child.applyAction({ type: "model_started" })
+					child.applyAction({ type: "model_settled", costMicroUsd })
+				}
+				spend(childId, 12_000)
+				snapshotReads.length = 0
 				const before = yield* begin("req_before")
-				const child = memory.storeFor(childId)
-				child.applyAction({ type: "start_turn", runId: "run_child" })
-				child.applyAction({ type: "model_started" })
-				child.applyAction({ type: "model_settled", costMicroUsd: 20_000 })
+				expect(new Set(snapshotReads)).toEqual(new Set([parentId, updatingId]))
+				spend(updatingId, 8000)
 				const after = yield* begin("req_after")
 				return { before, after }
 			}),

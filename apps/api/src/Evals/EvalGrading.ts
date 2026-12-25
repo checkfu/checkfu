@@ -78,17 +78,20 @@ const gradeText = (grader: TextGrader, evalCase: EvalCase, text: string): EvalGr
 
 /**
  * Grades a settled run: a run that did not complete fails, and a completed one passes when every grader does.
- * Later when a model or a script could not answer now.
+ * Later when a model or a script could not answer now; the graders after it are not asked. `answered` holds
+ * the grades an earlier try was given, and `keep` is told of each one a model or a script adds.
  */
 export const gradeRun = (
 	graders: ReadonlyArray<EvalGrader>,
 	evalCase: EvalCase,
 	run: SessionRunResource,
 	judges: EvalJudges,
-): Effect.Effect<
-	| { readonly _tag: "Graded"; readonly grades: ReadonlyArray<EvalGrade> }
-	| { readonly _tag: "Later" }
-> => {
+	answered: ReadonlyArray<EvalGrade>,
+	keep: (answered: ReadonlyArray<EvalGrade>) => Effect.Effect<unknown>,
+): Effect.Effect<{
+	readonly _tag: "Graded" | "Later"
+	readonly grades: ReadonlyArray<EvalGrade>
+}> => {
 	if (run.status !== "completed") {
 		return Effect.succeed({
 			_tag: "Graded",
@@ -100,29 +103,35 @@ export const gradeRun = (
 		expected: evalCase.expected ?? null,
 		reply: run.text ?? "",
 	}
-	return Effect.map(
-		Effect.forEach(graders, (grader): Effect.Effect<Judged> => {
-			switch (grader.type) {
-				case "rubric":
-					return judges.rubric(grader, reply)
-				case "code":
-					return judges.code(grader, reply)
-				case "json_schema":
-					return judges.json(grader, reply)
-				default:
-					return Effect.succeed({
-						_tag: "Graded",
-						grade: gradeText(grader, evalCase, reply.reply),
-					})
+	const judge = (grader: EvalGrader): Effect.Effect<Judged> => {
+		switch (grader.type) {
+			case "rubric":
+				return judges.rubric(grader, reply)
+			case "code":
+				return judges.code(grader, reply)
+			case "json_schema":
+				return judges.json(grader, reply)
+			default:
+				return Effect.succeed({
+					_tag: "Graded",
+					grade: gradeText(grader, evalCase, reply.reply),
+				})
+		}
+	}
+	return Effect.gen(function* () {
+		const grades = answered.slice()
+		for (const grader of graders.slice(answered.length)) {
+			const judged = yield* judge(grader)
+			if (judged._tag === "Later") {
+				return { _tag: "Later" as const, grades }
 			}
-		}),
-		(judged) => {
-			const grades = judged.flatMap((one) => (one._tag === "Graded" ? [one.grade] : []))
-			return grades.length === judged.length
-				? { _tag: "Graded" as const, grades }
-				: { _tag: "Later" as const }
-		},
-	)
+			grades.push(judged.grade)
+			if (grades.length < graders.length && (grader.type === "rubric" || grader.type === "code")) {
+				yield* keep(grades.slice())
+			}
+		}
+		return { _tag: "Graded" as const, grades }
+	})
 }
 
 /** Where one case of an eval run stands: its run and grades when it started, or why it could not. */

@@ -17,6 +17,9 @@ export const SESSION_STATE_IGNORE = {
 } as const
 export const SESSION_OUTPUTS_PATH = "/mnt/session/outputs"
 
+/** Where a self-hosted machine has a folder its runner was started with. */
+export const hostFolderPath = (name: string): string => `/mnt/host/${name}`
+
 export const DEFAULT_GIT_IDENTITY = {
 	GIT_AUTHOR_NAME: "Checkfu",
 	GIT_AUTHOR_EMAIL: "agent@checkfu.com",

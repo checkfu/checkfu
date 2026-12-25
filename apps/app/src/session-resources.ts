@@ -27,6 +27,7 @@ export type ResourceDraft =
 			readonly artifactId: string
 			readonly version: string
 			readonly mountPath: string
+			readonly access?: "read_write"
 	  }
 	| { readonly type: "skill"; readonly artifactId: string; readonly version: string }
 	| { readonly type: "file"; readonly fileId: string; readonly mountPath: string }
@@ -182,7 +183,7 @@ export const resourceBody = (
 			return {
 				type: draft.type,
 				artifact_id: draft.artifactId.trim(),
-				...versionOf(draft.version),
+				...(draft.access === undefined ? versionOf(draft.version) : { access: draft.access }),
 				...(draft.mountPath === "" ? {} : { mount_path: draft.mountPath }),
 			}
 		case "skill":
@@ -246,7 +247,9 @@ export const sessionResourceInput = (resource: SessionResourceItem): ResourceBod
 			return {
 				type: resource.type,
 				artifact_id: resource.artifact_id,
-				version: resource.version,
+				...(resource.access === undefined
+					? { version: resource.version }
+					: { access: resource.access }),
 				mount_path: relativeMount(resource.mount_path, ARTIFACT_MOUNT_ROOT),
 			}
 		case "skill":

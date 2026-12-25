@@ -21,6 +21,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
+import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { importDockerfile } from "../Workspace/DockerfileImport.ts"
@@ -130,6 +131,7 @@ const buildable = (config: EnvironmentConfig) =>
 export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
+		const runners = yield* RunnerWork
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const browser = yield* browserEnabled
@@ -329,6 +331,19 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
 					const resource = yield* environment(params.environment_id, "read")
+					if (resource.config.type === "self_hosted") {
+						return yield* runners.runner(resource.id).pipe(
+							Effect.map((runner) => ({
+								...resource,
+								runner:
+									runner === null
+										? null
+										: { mounts: runner.mounts, seen_at: recordedAt(runner.seenAt) },
+							})),
+							// The environment itself was read; a runner that cannot be asked about is left out.
+							Effect.catchTag("HarnessCallFailed", () => Effect.succeed(resource)),
+						)
+					}
 					if (build === undefined || !buildable(resource.config)) {
 						return resource
 					}

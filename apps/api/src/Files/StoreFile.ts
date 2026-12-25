@@ -1,14 +1,12 @@
 import type { FileId } from "@checkfu/domain/File"
 import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import type * as Stream from "effect/Stream"
+import { makeResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { FileStore } from "./FileStore.ts"
 import type { FileStoreError, StoredBytes } from "./FileStore.ts"
 
@@ -78,10 +76,7 @@ export interface FileCommit {
 export const makeCommitFile = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* FileStore
-	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-	const automationExecutor = Option.getOrUndefined(
-		yield* Effect.serviceOption(AutomationRunExecutor),
-	)
+	const publishEvent = yield* makeResourceEvents
 
 	const releaseReservation = (workspaceId: WorkspaceId, id: FileId, reserved: number) =>
 		Effect.gen(function* () {
@@ -101,22 +96,26 @@ export const makeCommitFile = Effect.gen(function* () {
 		const { id, origin, reservation, bytes } = file
 		const workspaceId = file.workspace_id
 		const tenant = tenants.forTenant(workspaceId)
-		const created = yield* tenant
-			.createFile({
-				id,
-				workspace_id: workspaceId,
-				reservation,
-				filename: file.filename,
-				content_type: file.content_type,
-				size: bytes.size,
-				sha256: bytes.sha256,
-				origin_session_id: origin?.session_id ?? "",
-				origin_turn: origin?.turn ?? 0,
-				origin_path: origin?.path ?? "",
-				expires_in_seconds: file.expires_in_seconds,
-				internal: file.internal,
-			})
-			.pipe(Effect.onError(() => releaseReservation(workspaceId, id, reservation)))
+		// A cut after the create leaves a record that a retry finds complete, so its row comes first.
+		const created = yield* tenants.directory.registerFileDirectory(id, workspaceId).pipe(
+			Effect.andThen(
+				tenant.createFile({
+					id,
+					workspace_id: workspaceId,
+					reservation,
+					filename: file.filename,
+					content_type: file.content_type,
+					size: bytes.size,
+					sha256: bytes.sha256,
+					origin_session_id: origin?.session_id ?? "",
+					origin_turn: origin?.turn ?? 0,
+					origin_path: origin?.path ?? "",
+					expires_in_seconds: file.expires_in_seconds,
+					internal: file.internal,
+				}),
+			),
+			Effect.onError(() => releaseReservation(workspaceId, id, reservation)),
+		)
 		if (created.status === "reservation_lapsed") {
 			return busy
 		}
@@ -125,33 +124,19 @@ export const makeCommitFile = Effect.gen(function* () {
 			return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
 		}
 		if (created.status === "created") {
-			yield* tenants.directory.registerFileDirectory(id, workspaceId)
 			if (!created.file.internal) {
 				yield* tenant.recordListingRows([fileCreatedListingRow(created.file)], [])
-				const eventId = `evt_file_${id}_${created.file.created_at}`
-				if (webhookEvents !== undefined) {
-					yield* webhookEvents
-						.publish({
-							event_id: eventId,
-							event_type: "file.created",
-							resource_type: "file",
-							resource_id: id,
-							workspace_id: workspaceId,
-							occurred_at: created.file.created_at,
-						})
-						.pipe(Effect.ignore)
-				}
-				if (automationExecutor !== undefined) {
-					yield* automationExecutor.dispatchPlatformEvent({
-						workspaceId,
-						eventId,
-						eventType: "file.created",
-						resourceId: id,
-						resourceType: "file",
-						occurredAt: created.file.created_at,
-						...(origin === null ? {} : { originSessionId: origin.session_id }),
-					})
-				}
+				yield* publishEvent(
+					{
+						event_id: `evt_file_${id}_${created.file.created_at}`,
+						event_type: "file.created",
+						resource_type: "file",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: created.file.created_at,
+					},
+					origin?.session_id,
+				)
 			}
 		}
 		return null

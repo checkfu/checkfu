@@ -19,6 +19,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Stream from "effect/Stream"
 import type { PreviewPacket } from "@checkfu/pi/session-protocol"
 import type * as Effect from "effect/Effect"
+import type { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import type { SessionHostCalls } from "./SessionHostCalls.ts"
 import type { McpListOutcome, VaultMcpRemote } from "@checkfu/pi/mcp"
 
@@ -80,6 +81,7 @@ export type SessionHostShape = {
 			vaultId: string,
 			direction: CustodyRewrapDirection,
 		) => Effect.Effect<CustodyRewrapResult>
+		readonly rewrapTraceHeaders: TraceTransport["Service"]["rewrapTraceHeaders"]
 		readonly relayWorkspaceEgress: (sessionId: string, request: Request) => Effect.Effect<Response>
 		readonly rewrapWorkspaceTokens: (
 			sessionId: string,

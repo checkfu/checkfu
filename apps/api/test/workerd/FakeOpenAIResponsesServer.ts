@@ -122,6 +122,19 @@ const extractToolNames = (tools: unknown): ReadonlyArray<string> =>
 		? tools.flatMap((tool) => (isRecord(tool) && typeof tool.name === "string" ? [tool.name] : []))
 		: []
 
+/** Newer models take their tools in `additional_tools` input items instead of the top-level list. */
+const extractOfferedToolNames = (body: JsonObject): ReadonlyArray<string> => {
+	const input: ReadonlyArray<unknown> = Array.isArray(body.input) ? body.input : []
+	return [
+		...new Set([
+			...extractToolNames(body.tools),
+			...input.flatMap((item) =>
+				isRecord(item) && item.type === "additional_tools" ? extractToolNames(item.tools) : [],
+			),
+		]),
+	]
+}
+
 const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> => {
 	if (!Array.isArray(input)) {
 		return []
@@ -563,7 +576,7 @@ export const startFakeOpenAIResponsesServer = async (
 				userTexts,
 				assistantTexts,
 				lastUserText: userTexts.at(-1) ?? "",
-				toolNames: extractToolNames(body.tools),
+				toolNames: extractOfferedToolNames(body),
 				toolOutputs: extractToolOutputsAfterLastUser(body.input),
 				aborted: () => aborted,
 				waitAborted,

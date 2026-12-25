@@ -27,10 +27,10 @@ export {
 	McpServerError,
 } from "../Harness/TurnContract.ts"
 export { APPROVAL_AUTHORIZATION_CHANGED, ToolAuthorization } from "../Protocol/ToolAuthorization.ts"
-export {
-	McpCatalogEntry,
-	durableSessionMcp,
-	makeSessionMcp,
-	vaultsOver,
+export { McpCatalogEntry, makeSessionMcp, vaultsOver } from "../Pi/PiMcpSession.ts"
+export type {
+	DurableSessionMcp,
+	SessionKv,
+	SessionVaults,
+	VaultMcpRemote,
 } from "../Pi/PiMcpSession.ts"
-export type { SessionKv, SessionVaults, VaultMcpRemote } from "../Pi/PiMcpSession.ts"

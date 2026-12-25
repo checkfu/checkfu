@@ -17,6 +17,8 @@ import {
 	evaluateAgainstBase,
 	evaluateWorkerBudget,
 	loadWorkerBaselines,
+	CHUNK_CYCLE_HELP,
+	chunksInImportCycles,
 	measureBundle,
 	toWorkerBaselineMetric,
 } from "./BundleBudget.ts"
@@ -52,6 +54,7 @@ import {
 	piSessionHelpers,
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
+import { TEST_MODEL, TEST_MODEL_PRICE, testModelCost } from "./TestModel.ts"
 
 const startedSubagent = (output: string | undefined) =>
 	/Started subagent ([A-Za-z0-9_]+)/u.exec(output ?? "")?.[1] ?? ""
@@ -475,7 +478,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			source: "workerd-test",
 			refreshed_at: "2026-12-19T00:00:00.000Z",
 			prices: {
-				openai: { "gpt-4o-mini": { input: 5, output: 11, cache_read: 1, cache_write: 2 } },
+				openai: { [TEST_MODEL]: { input: 5, output: 11, cache_read: 1, cache_write: 2 } },
 			},
 		}
 		const stored = await localR2(
@@ -544,7 +547,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			})
 			.toEqual([
 				["turn 1", 1],
-				["chat gpt-4o-mini", 1],
+				[`chat ${TEST_MODEL}`, 1],
 			])
 		const [turn, model] = await spans()
 		expect(model?.parentSpanId).toBe(turn?.spanId)
@@ -619,7 +622,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			const name = "review_note"
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Note reviewer",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				tools: [
 					{
 						type: "custom",
@@ -759,7 +762,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			const prompt = "Refund order 42."
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Refund desk",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				tools: [
 					{
 						type: "custom",
@@ -829,7 +832,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Adder",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				replies_only: true,
 			})
 			fakeOpenAI.setHandler((request) => {
@@ -940,7 +943,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Trial adder",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			fakeOpenAI.setHandler((request) => {
 				if (request.lastUserText.startsWith("Refund")) {
@@ -1053,7 +1056,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Labeler",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				replies_only: true,
 			})
 			fakeOpenAI.setHandler((request) => ({
@@ -1137,7 +1140,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Brief replier",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				replies_only: true,
 			})
 			fakeOpenAI.setHandler((request) => ({
@@ -1204,7 +1207,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Flaky desk",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			fakeOpenAI.setHandler((request) =>
 				request.lastUserText.startsWith("Fail")
@@ -1304,7 +1307,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Source reviewer",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				tools: [
 					{
 						type: "custom",
@@ -1350,7 +1353,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				expect(first.body).toMatchObject({
 					requests_started: 1,
 					requests_settled: 1,
-					known_cost_micro_usd: 6,
+					known_cost_micro_usd: testModelCost(12, 6),
 				})
 				const unrelated = await createSession()
 				try {
@@ -1380,7 +1383,7 @@ describe("PiSession real Durable Object under workerd", () => {
 					requests_settled: 2,
 					unpriced_requests: 0,
 					unreported_usage_requests: 0,
-					known_cost_micro_usd: 14,
+					known_cost_micro_usd: testModelCost(12, 6) + testModelCost(21, 7),
 					recorded_usage: { input_tokens: 33, output_tokens: 13 },
 				})
 				const requests = await apiJson<{
@@ -1403,14 +1406,14 @@ describe("PiSession real Durable Object under workerd", () => {
 				)(readFileSync(join(REPO_ROOT, "package.json"), "utf8"))
 				const pricing = {
 					source: `${piPackage}@${workspaces.catalog[piPackage]}`,
-					per_million_tokens: { input: 0.15, output: 0.6 },
+					per_million_tokens: TEST_MODEL_PRICE,
 				}
 				expect(requests.body.data).toHaveLength(1)
 				expect(requests.body.data[0]).toMatchObject({
 					turn: 1,
 					status: "settled",
 					pricing,
-					cost: { type: "catalog_estimate", micro_usd: 6 },
+					cost: { type: "catalog_estimate", micro_usd: testModelCost(12, 6) },
 				})
 				const cursor = requests.body.next_page
 				if (cursor === null) {
@@ -1430,7 +1433,7 @@ describe("PiSession real Durable Object under workerd", () => {
 					turn: 1,
 					status: "settled",
 					pricing,
-					cost: { type: "catalog_estimate", micro_usd: 8 },
+					cost: { type: "catalog_estimate", micro_usd: testModelCost(21, 7) },
 				})
 				expect(next.body.data[0]?.id).not.toBe(requests.body.data[0]?.id)
 				expect(
@@ -1448,7 +1451,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("finishes an automation run whose tool would wait in a user-started session", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Receipt reporter",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [
 				{
 					type: "custom",
@@ -1526,7 +1529,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("waits for the application to answer a custom tool when the automation asks it to", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Waiting reporter",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [
 				{
 					type: "custom",
@@ -1599,7 +1602,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("pauses on a browser handoff until the person says they are done, and never asks for the browser tool", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Browser operator",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [{ type: "browser_toolset" }],
 		})
 		const seen: Array<ReadonlyArray<string>> = []
@@ -1663,7 +1666,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		try {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Approved reporter",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [{ type: "url", name: "docs", url: mcp.url }],
 			})
 			fakeOpenAI.setHandler((request) => {
@@ -1733,7 +1736,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("isolates pending custom tools across parallel sessions, including archived and repeated answers", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Parallel receipts",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [
 				{
 					type: "custom",
@@ -1865,7 +1868,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("replays a keyed session admission after its agent is archived", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Keyed session agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 		})
 		const title = "Keyed session"
 		const path = "/v1/sessions"
@@ -2230,10 +2233,9 @@ describe("PiSession real Durable Object under workerd", () => {
 			const allViolations: Array<string> = []
 			// Alchemy names the directory after the Worker ID and the entry after its source file.
 			for (const { name: worker, entry } of WORKER_BUNDLE_SPECS) {
-				const measured = await measureBundle(
-					join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
-					entry,
-				)
+				const bundle = join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`)
+				expect(chunksInImportCycles(bundle), `${worker}: ${CHUNK_CYCLE_HELP}`).toEqual([])
+				const measured = await measureBundle(bundle, entry)
 				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
 				if (worker === "ApiWorker") {
 					expect(measured.eagerBytes, describeEager(worker, measured)).toBeLessThanOrEqual(
@@ -2453,7 +2455,7 @@ describe("PiSession real Durable Object under workerd", () => {
 
 		const turn1Request = fakeOpenAI.requests[startCount]
 		expect(turn1Request?.authorization).toBe(`Bearer ${TEST_OPENAI_KEY}`)
-		expect(turn1Request?.model).toBe("gpt-4o-mini")
+		expect(turn1Request?.model).toBe(TEST_MODEL)
 		expect(
 			turn1Request?.messages.some(
 				(m) =>
@@ -2509,7 +2511,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			tags: ["acceptance"],
 		},
 		async () => {
-			const config = { name: "Replies only", model: "gpt-4o-mini", tools: [] }
+			const config = { name: "Replies only", model: TEST_MODEL, tools: [] }
 			const agent = await createResource<{
 				readonly id: string
 				readonly version: number
@@ -2950,7 +2952,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("starts two subagent sessions, reads one, messages the other, and waits for both", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Subagent sessions agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			system: "You follow scripted test instructions concisely.",
 			subagents: { max_concurrent: 2 },
 		})
@@ -3120,14 +3122,13 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[6]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
 	}, 240_000)
 
-	it("starts a turn when a process the agent left running ends", async () => {
+	it.each([
+		{ name: "process_start", arguments: { command: "sleep 5; exit 3", wake_on_exit: true } },
+		{ name: "bash", arguments: { command: "sleep 8; exit 3", wait_seconds: 2 } },
+	])("starts a turn when a process left by $name ends", { timeout: 240_000 }, async (left) => {
 		fakeOpenAI.setHandler((req) =>
 			req.lastUserText === "Run the build." && req.toolOutputs.length === 0
-				? {
-						kind: "tool_call",
-						name: "process_start",
-						arguments: { command: "sleep 5; exit 3", wake_on_exit: true },
-					}
+				? { kind: "tool_call", ...left }
 				: { kind: "reply", text: `Heard: ${req.lastUserText}` },
 		)
 		const session = await createSession()
@@ -3141,7 +3142,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(events.findLast((e) => e.type === "agent.message")?.content?.[0]?.text).toContain(
 			`Background process ${id} exited with code 3.`,
 		)
-	}, 240_000)
+	})
 
 	it("records the machine time of a run's verify step, an API call and a process left running", async () => {
 		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "Ready." }))
@@ -4053,6 +4054,95 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await storedMemories(store.id)).toEqual({ "/notes": "Now the directory is a file." })
 	}, 120_000)
 
+	const startAutomation = async (
+		body: Readonly<Record<string, Schema.Json>>,
+		input: Schema.JsonObject,
+	) => {
+		const automation = await createResource<{ readonly id: string }>("/v1/automations", {
+			agent: agentId,
+			environment_id: environmentId,
+			...body,
+		})
+		const queued = await apiJson<{ readonly id: string }>(
+			`/v1/automations/${automation.id}/run_with_input`,
+			{ method: "POST", body: { input } },
+		)
+		expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+		return queued.body.id
+	}
+
+	it("stops a run's Sessions once together they have spent its budget, also after the run has ended", async () => {
+		// 20,000 input tokens of gpt-4o-mini cost 3,000 millionths of a dollar.
+		const COST = 3000
+		fakeOpenAI.setHandler((request) =>
+			request.lastUserText.startsWith("Classify")
+				? { kind: "reply", text: "Done.", inputTokens: 20_000, outputTokens: 0 }
+				: request.lastUserText === "Look twice." && request.toolOutputs.length === 0
+					? { kind: "tool_call", name: "ls", arguments: {} }
+					: { kind: "reply", text: `Echo: ${request.lastUserText}` },
+		)
+		try {
+			const run = await startAutomation(
+				{
+					name: "Classify within a budget",
+					start: "classify",
+					run_budget_micro_usd: 5 * COST,
+					nodes: {
+						classify: {
+							type: "batch",
+							items: "{{trigger.body.items}}",
+							prompt: "Classify {{trigger.item}}.",
+							concurrency: 3,
+							then: { out: "done", error: null },
+						},
+						done: { type: "end", result: "{{nodes.classify.output.done}}" },
+					},
+				},
+				{ items: Array.from({ length: 20 }, (_, index) => `item ${index}`) },
+			)
+			await pollResourceReady<{ readonly status: string }>(
+				`/v1/automation_runs/${run}`,
+				({ status }) => status !== "queued" && status !== "running",
+				180_000,
+			)
+			const items = `/v1/automation_runs/${run}/steps/classify/batch_items`
+			const { body } = await apiJson<BatchItemPage>(`${items}?limit=20`)
+			expect(body.summary.started).toBe(20)
+			expect(body.summary.done).toBeGreaterThanOrEqual(5)
+			expect(body.summary.done).toBeLessThanOrEqual(7)
+			expect(body.data.at(-1)).toMatchObject({
+				index: 19,
+				session_id: null,
+				error: { type: "budget_reached" },
+			})
+
+			const single = await startAutomation(
+				{
+					name: "One agent within a budget",
+					initial_events: [userMessage("Look twice.")],
+					run_budget_micro_usd: 1,
+				},
+				{},
+			)
+			const ended = await pollResourceReady<{
+				readonly status: string
+				readonly session_id: string
+			}>(`/v1/automation_runs/${single}`, ({ status }) => status === "succeeded", 60_000)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(ended.session_id)).findLast(
+							(event) => event.type === "session.status_idle",
+						)?.stop_reason?.type,
+					{ timeout: 60_000 },
+				)
+				.toBe("budget_reached")
+			expect(await replyAfterTurn(ended.session_id, "Go on.", 2)).toBe("Echo: Go on.")
+		} finally {
+			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
+		}
+	}, 420_000)
+
 	it("spreads a batch over Sessions a few at a time, and across a Worker restart sends each item's message once", async () => {
 		let running = 0
 		let most = 0
@@ -4080,7 +4170,7 @@ describe("PiSession real Durable Object under workerd", () => {
 						items: "{{trigger.body.tickets}}",
 						prompt: "File ticket {{trigger.item}} as number {{trigger.index}}.",
 						concurrency: 3,
-						item_spend_limit_micro_usd: 25_000,
+						item_spend_limit_micro_usd: 100_000,
 						then: { out: "done", error: null },
 					},
 					done: {
@@ -4187,7 +4277,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			expect(most).toBeLessThanOrEqual(3)
 			expect((await apiJson(`/v1/sessions/${prefix}_12`)).status).toBe(404)
 			expect(await apiJson(`/v1/sessions/${prefix}_0`)).toMatchObject({
-				body: { model_spend_limit_micro_usd: 25_000 },
+				body: { model_spend_limit_micro_usd: 100_000 },
 			})
 		} finally {
 			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
