@@ -12,14 +12,16 @@ export const makeNodeDoSql = (db: DatabaseSync): DoSql => ({
 		statement.run(...values)
 		return []
 	},
+	// As a Durable Object's transactionSync: one savepoint name nests, since SQLite takes the newest.
 	transaction: (run) => {
-		db.exec("BEGIN")
+		db.exec("SAVEPOINT do_transaction")
 		try {
 			const result = run()
-			db.exec("COMMIT")
+			db.exec("RELEASE do_transaction")
 			return result
 		} catch (error) {
-			db.exec("ROLLBACK")
+			db.exec("ROLLBACK TO do_transaction")
+			db.exec("RELEASE do_transaction")
 			throw error
 		}
 	},

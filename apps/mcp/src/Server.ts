@@ -264,23 +264,38 @@ const executeInOrder = (
 ): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 	Effect.gen(function* () {
 		const results: Array<Schema.JsonObject> = []
+		let characters = 0
 		for (const [index, call] of calls.entries()) {
 			const outcome = yield* Effect.result(
 				executeOneCall(client, call, readOnly, calls.length > 1 ? index : undefined),
 			)
-			if (Result.isFailure(outcome)) {
-				if (calls.length === 1) {
-					return yield* Effect.fail(outcome.failure)
+			if (Result.isSuccess(outcome)) {
+				characters += JSON.stringify(outcome.success).length
+				if (results.length === 0 || characters <= MAX_TOOL_RESULT_CHARACTERS) {
+					results.push(outcome.success)
+					continue
 				}
-				const answer: Schema.JsonObject = {
-					...outcome.failure,
-					results,
-					failed_call: { index, method: call.method, path: call.path },
-					not_run: calls.slice(index + 1).map(({ method, path }) => ({ method, path })),
-				}
-				return yield* Effect.fail(answer)
 			}
-			results.push(outcome.success)
+			const failure = Result.isFailure(outcome)
+				? outcome.failure
+				: toolError(
+						readOnly ? "invalid_request_error" : "response_too_large",
+						`The results of calls[0] to calls[${index}] together exceed the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${
+							readOnly
+								? `Run calls[${index}] and the calls after it in another batch.`
+								: `The API accepted calls[${index}]: read the resource to see its result, and do not send that call again. Run the calls after it in another batch.`
+						}`,
+					)
+			if (calls.length === 1) {
+				return yield* Effect.fail(failure)
+			}
+			const answer: Schema.JsonObject = {
+				...failure,
+				results,
+				failed_call: { index, method: call.method, path: call.path },
+				not_run: calls.slice(index + 1).map(({ method, path }) => ({ method, path })),
+			}
+			return yield* Effect.fail(answer)
 		}
 		return { results }
 	})

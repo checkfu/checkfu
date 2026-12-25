@@ -1921,6 +1921,24 @@ describe("checkfu destroy", () => {
 		}),
 	)
 
+	it.live("says how to finish a destroy that stopped, and keeps its record for the next run", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const files = virtualFiles({ ...liveCheckout, [CONFIG_FILE]: savedLive })
+			const result = yield* cli.run(["destroy", "--yes", "--stage", "live"], {
+				env,
+				files,
+				spawn: fakeAlchemy([], { deployExitCode: 1 }),
+			})
+			expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+			expect(result.errorMessage).toContain(
+				`Destroy did not finish, so part of the "live" deployment may remain. Run \`${COMMAND} destroy --stage live\` again to remove the rest.`,
+			)
+			expect(files[CONFIG_FILE]).toBe(savedLive)
+			expect(files[recordFile("live")]).toBe(record("live"))
+		}),
+	)
+
 	it.live("resumes local destroy cleanup without contacting the provider", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()

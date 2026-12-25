@@ -329,6 +329,7 @@ const Task = UiSchema.TaggedEnum({
 	Idle: {},
 	Form: { budget: Schema.NullOr(Budget), draft: Draft, stops: Schema.NullOr(Stops) },
 	Archive: { id: Schema.String },
+	Resume: { id: Schema.String },
 })
 const Message = UiSchema.TaggedEnum({
 	ClickedMore: {},
@@ -338,11 +339,11 @@ const Message = UiSchema.TaggedEnum({
 	ClickedEdit: { budget: Budget },
 	ClickedArchive: { id: Schema.String },
 	ClickedPause: { id: Schema.String },
-	ClickedResume: { id: Schema.String },
+	ClickedResume: { budget: Budget },
 	ChangedDraft: { change: DraftChange },
 	Closed: {},
 	Submitted: {},
-	ConfirmedArchive: {},
+	Confirmed: {},
 	Previewed: { write: Write, stops: Schema.NullOr(Stops) },
 	Saved: { write: Write },
 	FailedSave: { write: Write, message: Schema.String },
@@ -438,9 +439,11 @@ class ReloadBudgets extends Command.Service<ReloadBudgets>()("dashboard/ReloadBu
 const focusTrigger = (task: typeof Task.Type) =>
 	task._tag === "Archive"
 		? HtmlCommand.focus(ArchiveTrigger.at(task.id), ignoreFocusResult)
-		: task._tag === "Form" && task.budget !== null
-			? HtmlCommand.focus(EditTrigger.at(task.budget.id), ignoreFocusResult)
-			: HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
+		: task._tag === "Resume"
+			? HtmlCommand.focus(PauseTrigger.at(task.id), ignoreFocusResult)
+			: task._tag === "Form" && task.budget !== null
+				? HtmlCommand.focus(EditTrigger.at(task.budget.id), ignoreFocusResult)
+				: HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
 
 /** Returns the focus after a write, since its button could not hold it while it was disabled. */
 const focusAfter = (write: typeof Write.Type) => {
@@ -536,12 +539,14 @@ export const Budgets = Html.component({
 					: $.evolve({ saving: true, error: null }).run(
 							SaveBudget.make({ write: Write.Pause({ id }) }),
 						),
-			ClickedResume: ($, { id }) =>
+			ClickedResume: ($, { budget: { id, action, spent, limit } }) =>
 				$.model.saving
 					? $.model
-					: $.evolve({ saving: true, error: null }).run(
-							SaveBudget.make({ write: Write.Resume({ id }) }),
-						),
+					: action === "block" && spent >= limit
+						? $.evolve({ task: Task.Resume({ id }), error: null })
+						: $.evolve({ saving: true, error: null }).run(
+								SaveBudget.make({ write: Write.Resume({ id }) }),
+							),
 			ChangedDraft: ($, { change }) => {
 				const { task, saving } = $.model
 				return task._tag !== "Form" || saving
@@ -584,21 +589,24 @@ export const Budgets = Html.component({
 							saving: false,
 						}).run(HtmlCommand.focus(CancelButton, ignoreFocusResult))
 			},
-			ConfirmedArchive: ($) => {
+			Confirmed: ($) => {
 				const { task, saving } = $.model
-				return task._tag !== "Archive" || saving
+				return saving || (task._tag !== "Archive" && task._tag !== "Resume")
 					? $.model
 					: $.evolve({ saving: true, error: null }).run(
-							SaveBudget.make({ write: Write.Archive({ id: task.id }) }),
+							SaveBudget.make({
+								write:
+									task._tag === "Archive"
+										? Write.Archive({ id: task.id })
+										: Write.Resume({ id: task.id }),
+							}),
 						)
 			},
 			Saved: ($, { write }) =>
 				$.evolve({ task: Task.Idle(), saving: false }).run(focusAfter(write)),
 			FailedSave: ($, { write, message }) => {
 				const failed = $.evolve({ saving: false, error: message })
-				return write._tag === "Pause" || write._tag === "Resume"
-					? failed.run(focusAfter(write))
-					: failed
+				return $.model.task._tag === "Idle" ? failed.run(focusAfter(write)) : failed
 			},
 		},
 		view: (h, { task, saving, error }) => {
@@ -832,16 +840,23 @@ export const Budgets = Html.component({
 							empty:
 								"No budgets. Nothing limits what this workspace uses, apart from limits set on a session or a run.",
 							rowDetail: ({ id, name }) =>
-								task._tag === "Archive" && task.id === id
+								(task._tag === "Archive" || task._tag === "Resume") && task.id === id
 									? {
 											hidden: false,
 											content: ConfirmAction<Message>(h, {
-												id: "archive-budget",
-												label: "Archive budget",
-												description: `Archive “${name}”? It stops counting and no longer limits anything. Archiving is permanent.`,
+												id: "confirm-budget",
+												...(task._tag === "Archive"
+													? {
+															label: "Archive budget",
+															description: `Archive “${name}”? It stops counting and no longer limits anything. Archiving is permanent.`,
+														}
+													: {
+															label: "Resume and stop requests",
+															description: `Resume “${name}”? Its limit is already reached, so new model requests stop at once.`,
+														}),
 												...(error === null ? {} : { status: error }),
 												pending: saving,
-												confirm: Message.ConfirmedArchive(),
+												confirm: Message.Confirmed(),
 												cancel: Message.Closed(),
 											}),
 										}
@@ -938,7 +953,7 @@ export const Budgets = Html.component({
 												.on(
 													"click",
 													state === "paused"
-														? Message.ClickedResume({ id })
+														? Message.ClickedResume({ budget })
 														: Message.ClickedPause({ id }),
 												)
 												.children(pause),

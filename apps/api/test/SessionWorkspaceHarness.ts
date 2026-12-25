@@ -17,6 +17,7 @@ import { ApiWorker } from "../src/Api.ts"
 import { ConnectionLive } from "../src/Connection/Connection.do.ts"
 import { CustodyCipher, plaintextCustodyCipher } from "../src/Connection/CustodyCipher.ts"
 import { Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import type { SqlRow } from "../src/Sqlite/SqlStorage.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../src/Workspace/SessionWorkspace.do.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -279,17 +280,7 @@ export const makeWorkspaceHarness = (
 						: [],
 				),
 		},
-		transactionSync: <A>(fn: () => A): A => {
-			db.exec("BEGIN")
-			try {
-				const out = fn()
-				db.exec("COMMIT")
-				return out
-			} catch (error) {
-				db.exec("ROLLBACK")
-				throw error
-			}
-		},
+		transactionSync: makeNodeDoSql(db).transaction,
 		transaction: async <A>(fn: (txn: unknown) => Promise<A>): Promise<A> =>
 			fn({ ...storage, rollback: () => undefined }),
 		getAlarm: async () => null,

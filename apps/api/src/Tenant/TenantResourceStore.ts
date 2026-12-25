@@ -1200,6 +1200,19 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, environment: updated }
 		})
 
+	/** A claim whose Automation is archived, or was never listed, blocks nothing. */
+	const findLiveAutomationUsing = (kind: "agent" | "environment", id: string) => {
+		const row = sqlOne(
+			sql,
+			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id AND listing.status = 0 WHERE refs.resource_kind = ? AND refs.resource_id = ? ORDER BY refs.automation_id ASC LIMIT 1",
+			kind,
+			id,
+		)
+		return row === undefined
+			? undefined
+			: { status: "in_use" as const, automation_id: rowString(row, "automation_id") }
+	}
+
 	const archiveEnvironmentV2 = (input: {
 		readonly id: string
 		readonly expected_version?: number | null
@@ -1220,15 +1233,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing.status === "archived") {
 				return { status: "ok" as const, environment: existing }
 			}
-			if (input.expected_version !== undefined && input.expected_version !== null) {
-				const refRow = sqlOne(
-					sql,
-					"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'environment' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-					input.id,
-				)
-				if (refRow !== undefined) {
-					return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
-				}
+			const inUse = findLiveAutomationUsing("environment", input.id)
+			if (inUse !== undefined) {
+				return inUse
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
@@ -1253,13 +1260,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing.status === "deleted") {
 				return existing
 			}
-			const refRow = sqlOne(
-				sql,
-				"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'environment' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-				id,
-			)
-			if (refRow !== undefined) {
-				return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
+			const inUse = findLiveAutomationUsing("environment", id)
+			if (inUse !== undefined) {
+				return inUse
 			}
 			const ts = nowMs ?? now()
 			sql.exec("UPDATE environments_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)
@@ -1622,15 +1625,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing.status === "archived") {
 				return { status: "ok" as const, agent: existing }
 			}
-			if (input.expected_version !== undefined && input.expected_version !== null) {
-				const refRow = sqlOne(
-					sql,
-					"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'agent' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-					input.id,
-				)
-				if (refRow !== undefined) {
-					return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
-				}
+			const inUse = findLiveAutomationUsing("agent", input.id)
+			if (inUse !== undefined) {
+				return inUse
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(

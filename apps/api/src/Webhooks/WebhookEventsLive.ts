@@ -89,6 +89,13 @@ export const PreloadedWebhookFirstPage = Context.Reference<
 	defaultValue: () => undefined,
 })
 
+/** Receives the first page a publication used, which a second event of the same moment can be given as `PreloadedWebhookFirstPage`. */
+export const WebhookFirstPageUsed = Context.Reference<
+	((page: PreloadedWebhookFirstPageValue) => void) | undefined
+>("@checkfu/api/WebhookFirstPageUsed", {
+	defaultValue: () => undefined,
+})
+
 export type ReadWebhookFanoutPage = (
 	workspaceId: WorkspaceId,
 	page: { readonly take: number; readonly after: string | undefined },
@@ -328,6 +335,8 @@ export const makeWebhookEventsLive = (
 									take: pageSize,
 									after: undefined,
 								})
+					const used = yield* WebhookFirstPageUsed
+					used?.({ workspaceId, pageSize, page: firstPage })
 					if (firstPage.entries.length === 0) {
 						return
 					}

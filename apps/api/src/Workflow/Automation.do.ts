@@ -2,7 +2,7 @@ import {
 	REVISION_JOB,
 	createAutomation,
 	publishRevision,
-	reconcileRevision,
+	repairRevision,
 	PlatformDriver,
 	PlatformPage,
 	patchAutomationDetails,
@@ -374,10 +374,8 @@ export const AutomationDOLive = AutomationDO.make(
 							{
 								platform: (job) =>
 									Effect.runPromiseWith(context)(deliverPage(decodePlatformPage(job.payloadJson))),
-								[REVISION_JOB]: () =>
-									Effect.runPromiseWith(context)(
-										store().serializeRevision(Effect.asVoid(reconcileRevision(store(), tenants))),
-									),
+								[REVISION_JOB]: (job) =>
+									Effect.runPromiseWith(context)(repairRevision(store(), tenants, job)),
 								[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
 								[SCHEDULE_JOB]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
 								[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
