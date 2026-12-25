@@ -1,7 +1,7 @@
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "@checkfu/sdk/IdempotencyKey"
 import { MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { createHash } from "node:crypto"
-import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { AUTH_EXIT_CODE, RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { readdir, symlink, unlink, writeFile } from "node:fs/promises"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
@@ -240,6 +240,46 @@ describe("CLI files", () => {
 				expect(download.exitCode, download.stderr).toBe(0)
 				const back = yield* fs.readFile(target)
 				expect(createHash("sha256").update(back).digest("hex")).toBe(uploaded.sha256)
+			}),
+		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	)
+
+	it.live("asks once for a part the API refuses, and reports the refusal", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const root = yield* fs.makeTempDirectoryScoped()
+				const source = path.join(root, "large.bin")
+				yield* fs.writeFile(source, new Uint8Array(MAX_MULTIPART_FILE_BYTES + 5))
+				const cli = yield* makeTestServer()
+				const requests: Array<string> = []
+				const result = yield* cli.run(["files", "upload", source], {
+					fileSystem: NodeFileSystem.layer,
+					interceptFetch: (next, request) => {
+						const url = new URL(request.url)
+						requests.push(`${request.method} ${url.pathname.replace(/file_[^/]+/u, "{id}")}`)
+						return url.pathname.endsWith("/parts/2")
+							? Promise.resolve(
+									Response.json(
+										{
+											type: "error",
+											error: { type: "permission_error", message: "This key cannot write files." },
+											request_id: "req_refused_part",
+										},
+										{ status: 403 },
+									),
+								)
+							: next(request)
+					},
+				})
+				expect(result.exitCode, result.stderr).toBe(AUTH_EXIT_CODE)
+				expect(result.stdout).toBe("")
+				expect(requests).toEqual([
+					"POST /v1/files/uploads",
+					"PUT /v1/files/{id}/parts/1",
+					"PUT /v1/files/{id}/parts/2",
+				])
 			}),
 		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)

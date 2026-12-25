@@ -134,8 +134,9 @@ jobs:
           python3 -m venv "$tmpdir/venv"
           py="$tmpdir/venv/bin/python"
           test -x "$py"
-          "$py" -m pip install "$tmpdir/sdk"
+          "$py" -m pip install "$tmpdir/sdk" mypy==2.5.0
           "$py" -I -m unittest discover -s packages/sdk-python/tests
+          "$py" -m mypy --strict packages/sdk-python/tests/typed_usage.py
           CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts
       # New image tags are published only after merge. Exercise the same build context locally.
       - name: Build unpublished runner image for the installed package test

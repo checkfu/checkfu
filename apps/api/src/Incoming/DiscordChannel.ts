@@ -57,8 +57,6 @@ const TOKEN_MARGIN_MS = 60 * 1000
 const userAgent = { host_url: "https://github.com/checkfu/checkfu", host_version: "1" }
 const decoder = new TextDecoder("utf-8", { fatal: true })
 
-/** How long a Discord turn may run before its reply is dropped; past the token's life it goes by the bot. */
-export const DISCORD_REPLY_MS = 60 * 60 * 1000
 export const discordMaxReplyCharacters = channels.discord.channel.maxReplyCharacters
 
 export type DiscordInteraction =

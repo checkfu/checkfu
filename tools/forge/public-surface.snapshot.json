@@ -2720,16 +2720,16 @@
 				],
 				"responses": {
 					"200": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"206": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"304": {
 						"contentTypes": [],
@@ -2986,16 +2986,16 @@
 				],
 				"responses": {
 					"200": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"206": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"304": {
 						"contentTypes": [],
@@ -5704,16 +5704,16 @@
 				],
 				"responses": {
 					"200": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"206": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"304": {
 						"contentTypes": [],
@@ -5777,16 +5777,16 @@
 				],
 				"responses": {
 					"200": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"206": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"304": {
 						"contentTypes": [],
@@ -7419,7 +7419,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "7a3c2ad334dd99915368765cb0f670da3908a719cb2834d4d374bd9dfa658b72"
+						"schemaHash": "348171b30ba201d5fc098031664952f5946805168fd48184cffe5cf70becfd10"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7477,12 +7477,13 @@
 							"pricing",
 							"provider",
 							"replaced_by",
+							"retires_on",
 							"type",
 							"unusable_reason",
 							"usable"
 						],
 						"requiredFields": ["id", "type"],
-						"schemaHash": "84ab918844b78782945297cd60bf9f88017bb32c63556dd2ce84ca1955f4d669"
+						"schemaHash": "9dde425785e1d45bdecbd3777a642b89ac63565c2564db0124ddbbfa99ee8a72"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9532,16 +9533,16 @@
 				],
 				"responses": {
 					"200": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"206": {
-						"contentTypes": ["application/octet-stream"],
+						"contentTypes": ["*/*"],
 						"fields": [],
 						"requiredFields": [],
-						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+						"schemaHash": "5fd91062f96543c9e1f6b72738d5a8377678e321504088aeee92d07a11ece392"
 					},
 					"304": {
 						"contentTypes": [],
@@ -14297,6 +14298,14 @@
 						"contentTypes": ["application/json"],
 						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
 					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
 					"429": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
@@ -14803,6 +14812,10 @@
 						"contentTypes": ["application/json"],
 						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
 					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
 					"429": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
@@ -14861,6 +14874,10 @@
 						"contentTypes": ["application/json"],
 						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
 					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
 					"429": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
@@ -14918,6 +14935,10 @@
 					"413": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -18389,7 +18410,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "89261692a7cdbd3fae74d5f4bf480a330784f2070f553f6c758f1f5e465c6e9c"
+					"schemaHash": "49e5398d61f69430f6e3429cde3cb47cb8efc014d8d28c0e3b76550790396cff"
 				},
 				"responses": {
 					"200": {
@@ -23007,7 +23028,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "184931680c38aef8738cbb36231f81b601d1779c45fe178b5b9f10b67e951e8c"
+				"schemaHash": "8cc1694b0ee754d2be736cb70afa56ad18c52368a7e8e7a98e375123d596147d"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -23093,7 +23114,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "baa5e029aeb268b568f0a5e870d94746d67819aa8887a7e86480d7cb839b70dc"
+				"schemaHash": "9ec5d04483970b3bd1edee11bc2418c26eaaf8469dc99430608aec0ce7a5f16d"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23561,9 +23582,9 @@
 				"schemaHash": "63dd0b4779637c4a49066473b622b053ea45c4d9db33f6b69e37fe29efcae5b6"
 			},
 			"user.interrupt": {
-				"fields": ["created_at", "id", "processed_at", "seq", "type"],
+				"fields": ["actor", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "02f80908f3604e7bdb9031f526dc22490804b0983fab5720d905d0e11520a786"
+				"schemaHash": "81f233ae76843e07fc65471803f952eeaa767fcdb387b4ac4303109267cece0d"
 			},
 			"user.message": {
 				"fields": [
@@ -23630,9 +23651,9 @@
 				"schemaHash": "3f7a4f8bff1f77f9c6574614dccec6c496874eedd6eed669c7bec306fed78848"
 			},
 			"user.interrupt": {
-				"fields": ["id", "type"],
+				"fields": ["actor", "id", "type"],
 				"required": ["type"],
-				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
+				"schemaHash": "27a2a80e9a493e75603b8b7c8b1101f7daa151956787834ce8df6aa22197758b"
 			},
 			"user.message": {
 				"fields": [

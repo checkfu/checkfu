@@ -705,17 +705,27 @@ describe("Files API", () => {
 		)
 	})
 
-	it("takes the content type from the query, then the filename, then a default", () =>
+	it("takes the content type from the query, then the header, then the filename, then a default", () =>
 		withFiles(({ upload }) =>
 			Effect.gen(function* () {
-				const typeOf = (query: string) =>
+				const typeOf = (query: string, header = "application/octet-stream") =>
 					Effect.map(
-						Effect.flatMap(upload(query, bytesOf(4)), json<FileBody>),
+						Effect.flatMap(upload(query, bytesOf(4), { "content-type": header }), json<FileBody>),
 						(file) => file.content_type,
 					)
 				expect(yield* typeOf("filename=notes.md")).toBe("text/markdown")
 				expect(yield* typeOf("filename=notes.md&content_type=text%2Fplain")).toBe("text/plain")
 				expect(yield* typeOf("filename=data")).toBe("application/octet-stream")
+				expect(yield* typeOf("filename=data", "text/csv; charset=utf-8")).toBe(
+					"text/csv; charset=utf-8",
+				)
+				expect(yield* typeOf("filename=notes.md", "text/plain")).toBe("text/plain")
+				expect(yield* typeOf("filename=data&content_type=text%2Fplain", "text/csv")).toBe(
+					"text/plain",
+				)
+				for (const untyped of ["application/x-www-form-urlencoded", "not a type"]) {
+					expect(yield* typeOf("filename=notes.md", untyped), untyped).toBe("text/markdown")
+				}
 			}),
 		))
 

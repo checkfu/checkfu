@@ -450,6 +450,13 @@
 		false,
 		false
 	],
+	"sessions.workspace.download": [
+		"GET",
+		"/v1/sessions/{session_id}/workspace/files/raw",
+		"bytes",
+		false,
+		true
+	],
 	"sessions.workspace.search": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/search",
@@ -753,10 +760,18 @@
 		false,
 		true
 	],
+	"artifacts.versions.download": [
+		"GET",
+		"/v1/artifacts/{artifact_id}/versions/{version}/content",
+		"bytes",
+		false,
+		true
+	],
 	"files.create_link": ["POST", "/v1/files/{file_id}/links", "body", false, false],
 	"files.list": ["GET", "/v1/files", "query", false, true],
 	"files.retrieve": ["GET", "/v1/files/{file_id}", "query", false, true],
 	"files.delete": ["DELETE", "/v1/files/{file_id}", "query", false, true],
+	"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true],
 	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, false],
 	"files.retrieve_upload": ["GET", "/v1/files/{file_id}/upload", "query", false, true],
 	"files.complete_upload": ["POST", "/v1/files/{file_id}/complete", "body", false, true],

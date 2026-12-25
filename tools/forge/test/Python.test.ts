@@ -24,7 +24,8 @@ it("derives Python idempotency support and retry safety from the operation", () 
 			delete: { ...operation, "x-forge-method-name": "reset", "x-checkfu-idempotent": false },
 		},
 	}
-	expect(JSON.parse(pythonClient(JSON.stringify({ paths })).content)).toEqual({
+	const [table] = pythonClient(JSON.stringify({ paths }))
+	expect(JSON.parse(table.content)).toEqual({
 		"items.create": ["POST", "/items", "body", true, false],
 		"items.list": ["GET", "/items", "query", false, true],
 		"items.run": ["POST", "/run", "query", true, false],
@@ -35,10 +36,38 @@ it("derives Python idempotency support and retry safety from the operation", () 
 	})
 })
 
+it("types a Python method from its path, body, query and result", () => {
+	const paths = {
+		"/groups/{group_id}/items": {
+			get: {
+				summary: "List items",
+				"x-forge-group-name": "groups.items",
+				"x-forge-method-name": "list",
+				parameters: [
+					{ in: "path", name: "group_id" },
+					{ in: "query", name: "limit" },
+				],
+				responses: {},
+			},
+		},
+		"/v1/files/{file_id}/content": { get: { summary: "Download a file", responses: {} } },
+	}
+	const [table, types] = pythonClient(JSON.stringify({ paths }))
+	expect(JSON.parse(table.content)).toMatchObject({
+		"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true],
+	})
+	expect(types.content).toContain("    items: GroupsItems[Result, Stream, Content]\n")
+	expect(types.content).toContain(
+		"    def list(self, group_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:\n",
+	)
+	expect(types.content).toContain("    def download(self, file_id: str | int, /) -> Content:\n")
+})
+
 it("keeps installed route capabilities aligned with the published API", () => {
 	const spec = readFileSync(new URL("../../../openapi.json", import.meta.url), "utf8")
-	const file = pythonClient(spec)
-	expect(
-		JSON.parse(readFileSync(new URL("../../../" + file.relativePath, import.meta.url), "utf8")),
-	).toEqual(JSON.parse(file.content))
+	const [table, types] = pythonClient(spec)
+	const installed = (path: string) =>
+		readFileSync(new URL("../../../" + path, import.meta.url), "utf8")
+	expect(JSON.parse(installed(table.relativePath))).toEqual(JSON.parse(table.content))
+	expect(installed(types.relativePath)).toBe(types.content)
 })
