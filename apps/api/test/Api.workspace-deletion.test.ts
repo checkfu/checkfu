@@ -1164,7 +1164,7 @@ const ERASED_RECORDS = {
 	run: undefined,
 }
 
-/** What v0.0.9 did to delete a workspace, and the row it left: the mark came with a later release. */
+/** What v0.0.9 does to delete a workspace, also when its last page meets an upgraded directory. */
 const deleteAsV009 = (
 	of: Effect.Success<ReturnType<typeof populate>>,
 	world: ReturnType<typeof makePiDurableTestLayer>,
@@ -1183,10 +1183,6 @@ const deleteAsV009 = (
 			.dbFor(of.workspace)
 			.exec("DELETE FROM usage_ledger; DELETE FROM audit_records; DELETE FROM audit_chain_head")
 		yield* directory.completeWorkspaceErasure(of.workspace)
-		world.tenantClient
-			.dbFor(DEFAULT_WORKSPACE_ID)
-			.prepare("UPDATE workspaces SET records_erased = 0 WHERE id = ?")
-			.run(of.workspace)
 		expect(yield* records(of)).toMatchObject({ agent: "A", store: "Notes", automation: "W" })
 	})
 

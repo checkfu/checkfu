@@ -223,7 +223,7 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 	}
 	yield* tenant.eraseWorkspaceRecords(workspaceId)
 	yield* lifecycleBoundary("workspace_delete.directory", workspaceId)
-	yield* tenants.directory.completeWorkspaceErasure(workspaceId)
+	yield* tenants.directory.completeWorkspaceErasure(workspaceId, { recordsErased: true })
 	return null
 })
 

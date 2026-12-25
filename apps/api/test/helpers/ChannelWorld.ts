@@ -127,7 +127,6 @@ const objectHost = Effect.gen(function* () {
 export const inWorld = async (
 	body: (world: {
 		readonly host: Effect.Success<typeof objectHost>
-		readonly tenantClient: ReturnType<typeof makePiDurableTestLayer>["tenantClient"]
 		readonly channels: NonNullable<typeof InboundChannels.Service>
 		readonly replies: Array<string>
 		readonly checks: { before: Effect.Effect<void> }
@@ -153,7 +152,7 @@ export const inWorld = async (
 	/** The model keys and provider addresses that workspaces save. */
 	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
-	const { layer, closeAll, tenantClient } = makePiDurableTestLayer(async (model) =>
+	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, platform.says(), 1, 1),
 	)
 	const replies: Array<string> = []
@@ -230,7 +229,6 @@ export const inWorld = async (
 				)
 				yield* body({
 					host,
-					tenantClient,
 					channels,
 					replies,
 					checks,
