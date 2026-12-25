@@ -815,6 +815,7 @@ export type DomainSessionEvent = {
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly steered_event_id?: unknown
+	readonly requeued_event_id?: unknown
 	readonly name?: unknown
 	readonly tool_kind?: unknown
 	readonly input?: unknown
@@ -968,6 +969,14 @@ export const serializeSessionEvent = (
 				...base,
 				type,
 				steered_event_id: typeof event.steered_event_id === "string" ? event.steered_event_id : "",
+				turn: typeof event.turn === "number" ? event.turn : 1,
+			}
+		case "user.message_requeued":
+			return {
+				...base,
+				type,
+				requeued_event_id:
+					typeof event.requeued_event_id === "string" ? event.requeued_event_id : "",
 				turn: typeof event.turn === "number" ? event.turn : 1,
 			}
 		case "agent.message":
@@ -1202,6 +1211,14 @@ const storedEventOf = (
 				steered_event_id:
 					typeof parsed.steered_event_id === "string" ? parsed.steered_event_id : "",
 				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+			}
+		case "user.message_requeued":
+			return {
+				...base,
+				type,
+				requeued_event_id:
+					typeof parsed.requeued_event_id === "string" ? parsed.requeued_event_id : "",
+				turn: typeof parsed.turn === "number" ? parsed.turn : row.turn + 1,
 			}
 		case "user.tool_confirmation": {
 			const rawToolUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""

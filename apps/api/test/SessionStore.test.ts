@@ -740,6 +740,16 @@ describe("SessionDO SQLite store", () => {
 			expect(store.getRunForEvent("steer_b")?.turn).toBe(2)
 			expect(store.getRunForEvent("steer_c")?.turn).toBe(3)
 			expect(store.getRunForEvent("steer_d")?.turn).toBe(3)
+			expect(
+				store
+					.listEvents()
+					.data.filter(({ type }) => type === "user.message_requeued")
+					.map(({ payloadJson }) => JSON.parse(payloadJson) as unknown),
+			).toEqual([
+				{ type: "user.message_requeued", requeued_event_id: "steer_a", turn: 2 },
+				{ type: "user.message_requeued", requeued_event_id: "steer_c", turn: 3 },
+				{ type: "user.message_requeued", requeued_event_id: "steer_d", turn: 3 },
+			])
 
 			expect(store.drainPendingInputs({ runId: "run_3" })).toMatchObject({ claimed: true, turn: 3 })
 			expect(store.listPendingInputs()).toEqual([])
@@ -1454,6 +1464,8 @@ it("queues a late steer behind the messages already waiting, in a turn of its ow
 			["b", 2],
 			["late", 3],
 			["later", 4],
+			["late_requeued_1", 1],
+			["later_requeued_1", 1],
 		])
 	} finally {
 		close()

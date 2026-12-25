@@ -8346,7 +8346,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "682a60e0f3637a5b7e23cade74ce02fffdc994277ffda92e03eb9c70aa6188c2"
+						"schemaHash": "ebd7927158f70c2c1fd80896833cb4fcdfd4a2994056c951c32347fa1577ccdf"
 					}
 				],
 				"responses": {
@@ -23334,6 +23334,7 @@
 					"reason",
 					"rejected",
 					"removed_resources",
+					"requeued_event_id",
 					"result",
 					"seq",
 					"start_event_id",
@@ -23379,6 +23380,7 @@
 					"processed_at",
 					"reason",
 					"removed_resources",
+					"requeued_event_id",
 					"result",
 					"seq",
 					"steered_event_id",
@@ -23393,7 +23395,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "64cf3d5e00e875b8a7916e7ebabfb36d3ad3ebc4c83b55283d475325ed6972f7"
+				"schemaHash": "06266198e406abd997e9ba126a0cae881aa61cfcda866796c4ffdc525299f18e"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23921,6 +23923,19 @@
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
 				"schemaHash": "f38d2ce549a6dd1ecdd0bfa279a7870b9e566c6d05337a27bb4c244bbc766852"
+			},
+			"user.message_requeued": {
+				"fields": ["created_at", "id", "processed_at", "requeued_event_id", "seq", "turn", "type"],
+				"required": [
+					"created_at",
+					"id",
+					"processed_at",
+					"requeued_event_id",
+					"seq",
+					"turn",
+					"type"
+				],
+				"schemaHash": "6847fb9b080e26c5dc6b099f60e70e452a75beb6ba69075e515806290db630e7"
 			},
 			"user.message_steered": {
 				"fields": ["created_at", "id", "processed_at", "seq", "steered_event_id", "turn", "type"],
@@ -24769,6 +24784,7 @@
 					"UserInterruptSessionEvent",
 					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
+					"UserMessageRequeuedSessionEvent",
 					"UserMessageSessionEvent",
 					"UserMessageSteeredSessionEvent",
 					"UserToolConfirmationEventReceipt",
@@ -25338,6 +25354,7 @@
 					"UserInterruptSessionEvent",
 					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
+					"UserMessageRequeuedSessionEvent",
 					"UserMessageSessionEvent",
 					"UserMessageSteeredSessionEvent",
 					"UserToolConfirmationEventReceipt",
