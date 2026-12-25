@@ -680,7 +680,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			[],
 		)
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
-		recordRunListing(...row).pipe(Effect.ignore)
+		recordRunListing(...row).pipe(Effect.ignoreCause)
 
 	const makeOutputStorage = (
 		workspaceId: WorkspaceId,
@@ -1074,7 +1074,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			yield* sessionRunner
 				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
-				.pipe(Effect.ignore)
+				.pipe(Effect.ignoreCause)
 			return {
 				exit: "error" as const,
 				session_id: sessionId,
@@ -3583,7 +3583,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				positionJson: JSON.stringify({
 					...settledPos,
 					active_wait: null,
-					pending_join: null,
+					// names the children the settlement of a cancelled run still has to stop
+					pending_join: publicStatus === "cancelled" ? (pos.pending_join ?? null) : null,
 					active_session: null,
 					active_batch: null,
 					public_status: publicStatus,
@@ -3700,6 +3701,29 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					automation_id: run.automationId,
 				})
 			}
+			if (publicStatus === "cancelled") {
+				yield* cancelChildren(run.runId)
+			}
+		})
+
+	// Tries every child before it fails, so that one out of reach leaves no other running. The run
+	// object's alarm then settles the run again.
+	const cancelChildren = (runId: string): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const details = yield* automations.forRun(runId).getDetails()
+			const { branch_ids, pending_join: join } = parseRunPosition(details.position_json)
+			const childIds = new Set(branch_ids)
+			if (join?.kind === "parallel") {
+				for (const branch of join.branches) {
+					if (branch.kind !== "reused" && branch.run_id !== undefined) {
+						childIds.add(branch.run_id)
+					}
+				}
+			} else if (join !== undefined && join !== null) {
+				childIds.add(join.child_run_id)
+			}
+			const exits = yield* Effect.forEach(childIds, (id) => Effect.exit(requestCancel(id)))
+			yield* Exit.asVoidAll(exits)
 		})
 
 	const settleRun: AutomationRunExecutorService["settleRun"] = ({ runId, settlement }) =>
@@ -4767,18 +4791,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					{ discard: true },
 				)
 			}
-			const childIds = new Set<string>(pos.branch_ids ?? [])
-			if (pos.pending_join !== undefined && pos.pending_join !== null) {
-				if (pos.pending_join.kind === "child" || pos.pending_join.kind === "each_child") {
-					childIds.add(pos.pending_join.child_run_id)
-				} else {
-					for (const branch of pos.pending_join.branches) {
-						if (branch.kind !== "reused" && branch.run_id !== undefined) {
-							childIds.add(branch.run_id)
-						}
-					}
-				}
-			}
 			const fiber = activeRunFibers.get(runId)
 			if (fiber !== undefined) {
 				activeRunFibers.delete(runId)
@@ -4788,27 +4800,22 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return { cancelled: false }
 			}
-			const cancelled = yield* settleRunOutcome(
-				{
-					runId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					trigger,
-					createdAt: meta.createdAt,
-					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
-				},
-				"cancelled",
-				"cancelled",
-				{ public_status: "cancelled" },
-				null,
-			)
-			if (!cancelled) {
-				return { cancelled: false }
+			return {
+				cancelled: yield* settleRunOutcome(
+					{
+						runId,
+						automationId: AutomationId.make(meta.automationId),
+						workspaceId: WorkspaceId.make(meta.tenantId),
+						trigger,
+						createdAt: meta.createdAt,
+						isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+					},
+					"cancelled",
+					"cancelled",
+					{ public_status: "cancelled" },
+					null,
+				),
 			}
-			for (const childId of childIds) {
-				yield* requestCancel(childId).pipe(Effect.ignore)
-			}
-			return { cancelled: true }
 		})
 
 	const findFailedInlineLeaf = (
