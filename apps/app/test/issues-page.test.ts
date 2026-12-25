@@ -73,6 +73,7 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 	await waitFor(() => {
 		expect(asked).toContain("?agent_id=agnt_support&agent_version=2")
 	})
+	await waitFor(() => expect(document.activeElement?.textContent).toBe("All issues"))
 
 	const filtered = await page.findByRole("table", { name: "Issues" })
 	await click(
@@ -87,6 +88,17 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 			name: "Reopen model_overloaded_error in version 2",
 		}),
 	).toBeDefined()
+	await waitFor(() => expect(document.activeElement?.textContent).toBe("Add note"))
+
+	await click(page.getByRole("link", { name: "Resolved" }))
+	await waitFor(() => expect(page.location().url).toContain("status=resolved"))
+	await click(
+		await page.findByRole("button", { name: "Reopen model_overloaded_error in version 2" }),
+	)
+	await waitFor(() => expect(document.activeElement?.textContent).toBe("Resolved"))
+	await click(page.getByRole("link", { name: "Clear filters" }))
+	await waitFor(() => expect(page.location().url).toBe("/issues"))
+	await waitFor(() => expect(document.activeElement?.textContent).toBe("All issues"))
 })
 
 const openEditor = async (initial: string | null = null) => {
@@ -157,6 +169,7 @@ it("keeps a refused draft across a concurrent status change and requires a fresh
 	await page.findByText("Try again later")
 	expect(updates).toEqual([{ status: "ignored", resolution_note: "Rechecked" }])
 	expect(note().value).toBe("Rechecked")
+	expect(document.activeElement).toBe(note())
 	refuse(false)
 	await refresh("resolved", "Another operator checked")
 	await page.findByText(/Another operator checked/)

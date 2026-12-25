@@ -44,6 +44,7 @@ it.skipIf(!required && !chrome)(
 			senders: { type: "listed", ids: [sender] },
 			agent_id: "agt_channel",
 			environment_id: "env_channel",
+			agent_updates: "follow",
 			bot_user_id: account,
 		}
 		let writes = 0

@@ -252,14 +252,16 @@ const agentsChangeExperimentCommand = CommandMake(
 			FlagOptional,
 		),
 		confirmation: FlagString("confirmation").pipe(
-			FlagWithDescription("Current confirmation token from reading this experiment"),
+			FlagWithDescription(
+				"The confirmation token from the last answer about this experiment: a read, or the change before",
+			),
 			FlagOptional,
 		),
 	},
 	(flags) => invokeGeneratedOperation(agentsChangeExperimentCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion. (accepts flags and/or JSON/YAML on stdin)",
+		"Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

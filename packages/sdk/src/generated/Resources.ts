@@ -2558,7 +2558,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion. */
+	/** Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. */
 	changeExperiment(
 		agentId: PathParam<"agents", "changeExperiment", "agent_id">,
 		params: RequestBody<"agents", "changeExperiment">,

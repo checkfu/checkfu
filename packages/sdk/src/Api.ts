@@ -8195,6 +8195,15 @@ const experimentView = Schema.Struct({
 	baseline: experimentArm,
 	candidate: experimentArm,
 })
+const experimentChanged = Schema.Struct({
+	id: Schema.String,
+	experiment: Schema.optionalKey(
+		experimentView.annotate({
+			description:
+				"The experiment after this change, with the confirmation token the next change takes. It is missing when the API key has no `agents:read` scope, when another change came right after this one, when the experiment could not be read back, and on older servers: the change is saved all the same, so read the experiment before the next one.",
+		}),
+	),
+})
 const experimentCommand = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("plan").annotate({ description: "Experiment action" }),
@@ -8207,7 +8216,8 @@ const experimentCommand = Schema.Union([
 			description: "Experiment action",
 		}),
 		confirmation: Schema.String.annotate({
-			description: "Current confirmation token from reading this experiment",
+			description:
+				"The confirmation token from the last answer about this experiment: a read, or the change before",
 		}),
 	}),
 ])
@@ -8335,13 +8345,13 @@ const Agents = HttpApiGroup.make("agents")
 		HttpApiEndpoint.post("changeExperiment", "/v1/agents/:agent_id/experiment", {
 			params: agentParams,
 			payload: experimentCommand,
-			success: Schema.Struct({ id: Schema.String }),
+			success: experimentChanged,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Plan or change an agent experiment")
 			.annotate(
 				OpenApi.Description,
-				"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion.",
+				"Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",

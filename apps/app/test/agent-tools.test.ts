@@ -3,6 +3,7 @@ import * as codec from "@checkfu/authoring/document"
 import { connectors } from "@checkfu/integrations/connectors"
 import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/AgentInput"
 import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
+import type { FetchResult } from "@checkfu/sdk/fetch"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { waitFor, within } from "@testing-library/dom"
@@ -434,6 +435,7 @@ describe("agent revision navigation", () => {
 		beforeRevisionRead?: (version: string) => Promise<void>,
 		keys: ReadonlyArray<object> = [],
 		workspace?: WorkspaceModels,
+		model?: FetchResult<"models.retrieve">,
 	) => {
 		let current = initialAgent
 		vi.stubGlobal(
@@ -510,8 +512,18 @@ describe("agent revision navigation", () => {
 						body: { error: { type: "not_found_error", message: "Agent revision not found." } },
 					}
 				}
-				default:
-					throw new Error(`Unexpected request ${path}`)
+				default: {
+					const [, asked] = url.pathname.split("/v1/models/")
+					if (asked === undefined) {
+						throw new Error(`Unexpected request ${path}`)
+					}
+					return model === undefined || decodeURIComponent(asked) !== model.id
+						? {
+								status: 404,
+								body: { error: { type: "not_found_error", message: "Model not found." } },
+							}
+						: { body: model }
+				}
 			}
 		})
 		const view = await mountRoute(initialPath)
@@ -664,6 +676,59 @@ describe("agent revision navigation", () => {
 		const own = await openRoute(agentPath)
 		await own.findByLabelText("Runtime", undefined, routeRenderWait)
 		expect(own.container.textContent).not.toContain("New sessions run on")
+	})
+
+	it("says when an agent's model retires and what to use instead, and nothing for a model without a day", async () => {
+		const openWith = (model: FetchResult<"models.retrieve">) =>
+			openRoute(
+				agentPath,
+				{ ...agent, model: { id: model.id } },
+				[],
+				undefined,
+				[],
+				undefined,
+				model,
+			)
+		const day = (iso: string) =>
+			new Date(iso).toLocaleDateString(undefined, { timeZone: "UTC", dateStyle: "long" })
+		const dated = {
+			type: "model" as const,
+			id: "gpt-5.4",
+			usable: true,
+			unusable_reason: null,
+			retires_on: "2027-03-14",
+			replaced_by: "gpt-6",
+		}
+
+		const retiring = await openWith(dated)
+		await retiring.findByText(
+			`Retires on ${day("2027-03-14")}. Use gpt-6 instead.`,
+			undefined,
+			routeRenderWait,
+		)
+		await retiring.unmount()
+
+		const gone = await openWith({ ...dated, usable: false, unusable_reason: "model_retired" })
+		await gone.findByText(
+			`Retired on ${day("2027-03-14")}. No session can run on it. Use gpt-6 instead.`,
+			undefined,
+			routeRenderWait,
+		)
+		await gone.unmount()
+
+		const follows = { ...agent, model: { id: "workspace-default" } }
+		const models = { default_model: { id: dated.id }, default_fast_model: null }
+		const behind = await openRoute(agentPath, follows, [], undefined, [], models, dated)
+		await behind.findByText(
+			`Retires on ${day("2027-03-14")}. Use gpt-6 instead.`,
+			undefined,
+			routeRenderWait,
+		)
+		await behind.unmount()
+
+		const kept = await openWith({ type: "model", id: "gpt-6", usable: true, unusable_reason: null })
+		await kept.findByText("gpt-6", undefined, routeRenderWait)
+		expect(kept.container.textContent).not.toMatch(/retire[sd] on/iu)
 	})
 
 	it("says built-in tools are on with their defaults for an agent with no tools entry", async () => {
