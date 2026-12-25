@@ -4,7 +4,6 @@ import type { SessionTransportOptions } from "./SessionSocket.ts"
 import {
 	APIConnectionError,
 	APIUserAbortError,
-	BadRequestError,
 	CheckfuError,
 	PaginationCursorCycleError,
 } from "./ErrorClasses.ts"
@@ -37,7 +36,7 @@ import type {
 	ResponseReader,
 	SentResponse,
 } from "./PromiseTransport.ts"
-import { snapshotHeaders, validatePathSegment } from "./TransportCore.ts"
+import { invalidRequest, snapshotHeaders, validatePathSegment } from "./TransportCore.ts"
 import type { HeaderMap, RetrySafety } from "./TransportCore.ts"
 
 export type { PromiseRequestOptions, PromiseSdkRuntime }
@@ -234,6 +233,30 @@ const completedEventRead = () => ({ value: undefined, done: true as const })
 
 const eventStreamAborted = () => new APIUserAbortError({ message: "Event stream was aborted." })
 
+const readableFrom = <T, Chunk>(
+	source: AsyncIterable<T>,
+	encode: (value: T) => Chunk,
+): ReadableStream<Chunk> => {
+	const iterator = source[Symbol.asyncIterator]()
+	return new ReadableStream<Chunk>({
+		async pull(streamController) {
+			try {
+				const step = await iterator.next()
+				if (step.done) {
+					streamController.close()
+					return
+				}
+				streamController.enqueue(encode(step.value))
+			} catch (error) {
+				streamController.error(error)
+			}
+		},
+		async cancel() {
+			await iterator.return?.()
+		},
+	})
+}
+
 export class EventStream<T> implements AsyncIterable<T> {
 	readonly controller: AbortController
 	readonly #nextItem: () => Promise<IteratorResult<T, undefined>>
@@ -401,45 +424,11 @@ export class EventStream<T> implements AsyncIterable<T> {
 
 	toReadableStream(): ReadableStream<Uint8Array> {
 		const encoder = new TextEncoder()
-		const iterator = this[Symbol.asyncIterator]()
-		return new ReadableStream<Uint8Array>({
-			async pull(streamController) {
-				try {
-					const step = await iterator.next()
-					if (step.done) {
-						streamController.close()
-						return
-					}
-					streamController.enqueue(encoder.encode(`${JSON.stringify(step.value)}\n`))
-				} catch (error) {
-					streamController.error(error)
-				}
-			},
-			async cancel() {
-				await iterator.return?.()
-			},
-		})
+		return readableFrom(this, (event) => encoder.encode(`${JSON.stringify(event)}\n`))
 	}
 
 	toEventReadableStream(): ReadableStream<T> {
-		const iterator = this[Symbol.asyncIterator]()
-		return new ReadableStream<T>({
-			async pull(streamController) {
-				try {
-					const step = await iterator.next()
-					if (step.done) {
-						streamController.close()
-						return
-					}
-					streamController.enqueue(step.value)
-				} catch (error) {
-					streamController.error(error)
-				}
-			},
-			async cancel() {
-				await iterator.return?.()
-			},
-		})
+		return readableFrom(this, (event) => event)
 	}
 }
 
@@ -697,9 +686,6 @@ export const snapshotRequestOptions = <Options extends PromiseRequestOptions>(
 		timeout: frozenTimeout,
 	}
 }
-
-const invalidRequest = (message: string) =>
-	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
 
 /** The operation a generated resource method calls. */
 export interface OperationSpec {
