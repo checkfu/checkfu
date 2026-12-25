@@ -50,6 +50,38 @@ Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib
 
 The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
+## Local tools
+
+`client.run_with_local_tools(session_id, prompt, tools)` sends a prompt, follows its turn to the end and answers the agent's [custom tool](/concepts/tools) calls with functions of your program. The agent declares each tool; `tools` maps its name to a function that takes the call's input.
+
+```python
+from checkfu import Checkfu
+
+def lookup_order(order):
+    return {"id": order["id"], "status": "shipped"}
+
+with Checkfu() as client:
+    agent = client.agents.create(body={
+        "name": "Support",
+        "model": "openai/gpt-6-luna",
+        "tools": [{
+            "type": "custom",
+            "name": "lookup_order",
+            "description": "Look up an order by its ID.",
+            "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+        }],
+    })
+    session = client.sessions.create(body={"agent": agent["id"]})
+    result = client.run_with_local_tools(session["id"], "Where is order 1042?", {"lookup_order": lookup_order})
+    print(result.stop_reason, result.text)
+```
+
+The result also has `tool_runs`, each call with its output. A function returns text or anything JSON can hold, and what it returns past 16,384 characters is cut. An exception it raises is sent to the agent as the call's error. On `AsyncCheckfu` a function may be `async`; `Checkfu` refuses one with a `TypeError`.
+
+When the turn waits for something no function answers, such as an approval, the call returns with the stop reason `requires_action` and the waiting calls in `pending_ids`. Answer them with `client.sessions.events.send`, then read the rest of the turn from the event stream. If your program stops while a function runs, that call stays unanswered.
+
+If another client answers a call first, its answer counts and the turn goes on; the TypeScript SDK's `runWithLocalTools` throws there. A message that gets no turn, because it was taken back or waited an hour for a running slot, raises a `RuntimeError`.
+
 ## Files
 
 `client.files.upload(data, filename="report.pdf")` sends bytes and returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes` or another buffer, not an open file. `client.files.download(file_id)` returns the bytes. Both keep the whole file in memory.
@@ -61,10 +93,10 @@ Two more calls return the bytes of what an agent made:
 
 ## Retries
 
-A call that is safe to repeat is sent up to two more times when the connection fails or the server answers `408`, `429` or `5xx`: any read, a write that takes an `idempotency_key=`, and a write the API marks safe to repeat, which is most `PUT` and `DELETE` calls and a few others such as archiving. The last value of each route in the route table says which. When you pass no key, the client makes one for the call and repeats it, so the server makes one change. Pass your own to repeat the call from another process. The client waits as long as `Retry-After` says, up to 60 seconds, or half a second doubling each time. Set `max_retries=` on the client to change the count, `0` to turn it off. Any other write is sent again only when the server did not take it: no connection was made, or the API itself answered `429`. After any other failure of such a write, the error carries a note that says to check whether the change was made. An event stream has its own limit: it raises after five reconnects in a row that bring nothing new.
+A call that is safe to repeat is sent up to two more times when the connection fails or the server answers `408`, `429` or `5xx`: any read, a write that takes an `idempotency_key=`, and a write the API marks safe to repeat, which is most `PUT` and `DELETE` calls and a few others such as archiving. The last value of each route in the route table says which. When you pass no key, the client makes one for the call and repeats it, so the server makes one change. Pass your own to repeat the call from another process. The client waits as long as `Retry-After` says, up to 60 seconds, or about half a second, doubling each time up to 8 seconds. Set `max_retries=` on the client to change the count, `0` to turn it off. Any other write is sent again only when the server did not take it: no connection was made, or the API itself answered `429`. When such a write fails with no answer, a `408` or a `5xx`, the server may have made the change, and the error carries a note that says to check before sending it again. An event stream has its own limit: it raises after five reconnects in a row that bring nothing new.
 
 ## Errors and webhooks
 
-HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `retry_after`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`. The server's message is in `error.body["error"]["message"]`; it may quote what you sent, so the text leaves it out unless it only says which field is wrong and what it takes. A connection that fails raises an `httpx.TransportError`, such as `httpx.ConnectError` or `httpx.ReadTimeout`. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
+HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `retry_after`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`, unless that is `invalid_request_error`. The server's message is in `error.body["error"]["message"]`; it may quote what you sent, so the text leaves it out unless it only says which field is wrong and what it takes. A connection that fails raises an `httpx.TransportError`, such as `httpx.ConnectError` or `httpx.ReadTimeout`. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
 
 Call `checkfu.verify_webhook(raw_bytes, headers, signing_secret)` before processing a delivery. Pass the original body bytes. The function checks the signature and a five-minute timestamp window, then returns the decoded event. An invalid signature or timestamp raises `WebhookVerificationError`. Deduplicate by event ID before taking action.

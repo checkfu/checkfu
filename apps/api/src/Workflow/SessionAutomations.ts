@@ -494,6 +494,11 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				if (created.kind === "erasing") {
 					return yield* refused("The follow-up workspace is no longer available.")
 				}
+				if (created.kind === "unavailable") {
+					return yield* refused(
+						"An Agent or Environment that the follow-up names is no longer available.",
+					)
+				}
 
 				if (custody !== null) {
 					const confirmed = yield* custody.confirm({

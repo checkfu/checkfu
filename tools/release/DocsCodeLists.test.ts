@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { ChannelEvent } from "@checkfu/sdk/Api"
 import { AUTOMATION_PLATFORM_EVENTS } from "@checkfu/sdk/AutomationTriggers"
 import { AutomationComparison, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { PACKAGE_REGISTRY_HOSTS } from "../../packages/authoring/src/EnvironmentSetup.ts"
 
@@ -26,11 +27,14 @@ it("lists every webhook event type in the Webhooks page's event table, and no ot
 })
 
 it("lists every metric the Workers write in the metrics page's table, and no other", () => {
-	// alarm_job_failed is written by the Durable Objects' alarm runner, a kernel file whose pull
-	// requests cannot change this page, so it is named here and not read from there.
+	// alarm_job_failed and database_pressure are written by the Durable Objects' alarm runner and
+	// their database sampler, kernel files whose pull requests cannot change this page, so they are
+	// named here by hand and not read from there. A new metric written in a kernel file needs a
+	// line here and a row on the page.
 	const written = [
 		...captures(read("apps/api/src/Metrics.ts"), /\brecord\(\s*"([a-z_]+)"/gu),
 		"alarm_job_failed",
+		"database_pressure",
 	].sort(alphabetical)
 	const table =
 		read("apps/docs/self-hosting/metrics.mdx").split("\n| Metric ")[1]?.split("\n\n")[0] ?? ""
@@ -114,12 +118,87 @@ it("lists the platform events that start an Automation as the API takes them", (
 	)
 })
 
-it("gives every reason a channel event can carry a row on the Channels page, and no other", () => {
-	const listed = rowsUnder(
-		"apps/docs/concepts/channels.mdx",
-		"## Update, test, and inspect events",
-	).flatMap((row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu))
-	expect(listed.sort(alphabetical)).toEqual(
-		[...ChannelEvent.fields.reason.schema.literals].sort(alphabetical),
+it("gives every reason a channel event can carry a row on the Channels page", () => {
+	// ChannelEvent is in a kernel file, whose pull requests cannot change this page. So this runs one
+	// way, and every change has an order that passes: a new reason gets its row first, and a removed
+	// one loses its row afterwards.
+	const listed = new Set(
+		rowsUnder("apps/docs/concepts/channels.mdx", "## Update, test, and inspect events").flatMap(
+			(row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu),
+		),
 	)
+	expect(listed.size).toBeGreaterThan(0)
+	expect(
+		ChannelEvent.fields.reason.schema.literals.filter((reason) => !listed.has(reason)),
+	).toEqual([])
+})
+
+const SchemaNode = Schema.Struct({
+	$ref: Schema.optionalKey(Schema.String),
+	anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+	items: Schema.optionalKey(Schema.Json),
+	properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+	enum: Schema.optionalKey(Schema.Array(Schema.Json)),
+})
+
+it("names only events that exist, and only fields they have, in the rows of the events reference", () => {
+	// One way on purpose: the schemas come from a kernel file, whose pull requests cannot change
+	// this page. A field is added to the API first and to its row afterwards.
+	const { schemas } = Schema.decodeSync(
+		Schema.fromJsonString(
+			Schema.Struct({
+				components: Schema.Struct({ schemas: Schema.Record(Schema.String, Schema.Json) }),
+			}),
+		),
+	)(read("openapi.json")).components
+	const node = Schema.decodeUnknownSync(SchemaNode)
+	const resolved = (value: Schema.Json | undefined): typeof SchemaNode.Type => {
+		const found = node(value)
+		return found.$ref === undefined ? found : resolved(schemas[found.$ref.split("/").at(-1) ?? ""])
+	}
+	const fields = new Map<string, Set<string>>()
+	const collect = (value: Schema.Json | undefined): void => {
+		const schema = resolved(value)
+		if (schema.anyOf !== undefined) {
+			for (const variant of schema.anyOf) {
+				collect(variant)
+			}
+			return
+		}
+		const properties = schema.properties
+		const type = properties?.["type"]
+		if (properties === undefined || type === undefined) {
+			return
+		}
+		for (const name of resolved(type).enum ?? []) {
+			if (typeof name === "string") {
+				const known = fields.get(name) ?? new Set<string>()
+				for (const field of Object.keys(properties)) {
+					known.add(field)
+				}
+				fields.set(name, known)
+			}
+		}
+	}
+	collect(schemas["SessionEvent"])
+	collect(resolved(resolved(schemas["SendSessionEventsBody"]).properties?.["events"]).items)
+	expect(fields.get("user.interrupt")?.has("actor")).toBe(true)
+	expect(fields.get("session.status_idle")?.has("stop_reason")).toBe(true)
+
+	const rows = read("apps/docs/reference/events.mdx")
+		.split("\n")
+		.flatMap((line) => {
+			const [, first = "", second = ""] = line.split("|")
+			const type = /^`((?:user|system|agent|session|span)\.[a-z_]+)`$/u.exec(first.trim())?.[1]
+			return type === undefined ? [] : [{ type, named: captures(second, /`([a-z_]+)`/gu) }]
+		})
+	expect(rows.length).toBeGreaterThan(20)
+	expect(
+		rows.flatMap(({ type, named }) => {
+			const known = fields.get(type)
+			return known === undefined
+				? [`${type} is no event`]
+				: named.filter((field) => !known.has(field)).map((field) => `${type} has no ${field}`)
+		}),
+	).toEqual([])
 })

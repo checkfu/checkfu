@@ -33,6 +33,7 @@ import { conversationChannel, InboundChannels } from "../Incoming/InboundChannel
 import type {
 	ChannelCreateRefusal,
 	ChannelIdentity,
+	ChannelRecord,
 	ChannelReply,
 } from "../Incoming/InboundChannels.ts"
 import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
@@ -403,7 +404,8 @@ const channelService = Effect.gen(function* () {
 const channelNotFound = (id: typeof InboundChannelId.Type) =>
 	reject(404, `Incoming channel ${id} not found.`, { resource_id: id })
 
-const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => {
+const presentChannel = (channel: ChannelRecord, origin: string | undefined): InboundChannel => {
+	const { refused_agent_update: refused, agent_updates = "keep", ...stored } = channel
 	const receiverUrl =
 		channel.receiver_url ?? (origin === undefined ? undefined : new URL(channel.path, origin).href)
 	// A channel whose subscription the server keeps reports it in resource_state instead.
@@ -428,7 +430,16 @@ const presentChannel = (channel: InboundChannel, origin: string | undefined): In
 			? null
 			: steps(registration.status, receiverUrl)
 	return {
-		...channel,
+		...stored,
+		agent_updates,
+		...(refused === undefined
+			? {}
+			: {
+					refused_agent_update: {
+						...refused,
+						refused_at: DateTime.makeUnsafe(refused.refused_at),
+					},
+				}),
 		...(receiverUrl === undefined ? {} : { receiver_url: receiverUrl }),
 		...(registration === undefined ? {} : { registration }),
 		setup:
@@ -503,7 +514,7 @@ const createRefusal = (
 }
 
 /** The steps left for a pending channel, whose app is made from its manifest. */
-const pendingSteps = (channel: InboundChannel, receiverUrl: string) => [
+const pendingSteps = (channel: ChannelRecord, receiverUrl: string) => [
 	receiverUrl.startsWith("https:")
 		? `Create the app from setup.manifest: open create_url, or paste body into a new app's manifest. Its request URLs are already ${receiverUrl}.`
 		: `The app needs a public HTTPS receiver URL, and ${receiverUrl} is not one. Read this channel through the deployment's public HTTPS address to get its app manifest.`,
@@ -541,7 +552,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 				})
 			/** The channel as answered, with an app manifest in its setup when its vendor takes one. */
 			const present = Effect.fnUntraced(function* (
-				channel: InboundChannel,
+				channel: ChannelRecord,
 				origin: string | undefined,
 				workspace: WorkspaceId,
 				names?: Effect.Success<ReturnType<typeof agentNames>>,
@@ -582,8 +593,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							reply_signing_secret,
 							verification_token,
 							credential,
-							...rest
+							...given
 						} = payload
+						const rest = { ...given, agent_updates: given.agent_updates ?? ("follow" as const) }
 						if (rest.sender_vaults !== undefined && rest.senders?.type === "linked") {
 							return yield* reject(
 								400,

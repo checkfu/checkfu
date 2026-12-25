@@ -21,7 +21,8 @@ const packageFile = (from: string, value: string): string => {
 
 /**
  * The paths from the repository root that strings in the file `from` stand for, when `exists` holds:
- * an import, a relative path or a path from the root. A path put together from pieces is not seen.
+ * an import, a relative path or a path from the root. A glob stands for the folder it starts in. A
+ * path put together from pieces is not seen.
  */
 export const pathsFrom = (
 	from: string,
@@ -29,11 +30,13 @@ export const pathsFrom = (
 	exists: (path: string) => boolean,
 ): ReadonlyArray<string> =>
 	[...values].flatMap((value) => {
+		const [start = "", ...glob] = value.split("*")
+		const named = glob.length === 0 ? value : start.slice(0, start.lastIndexOf("/") + 1)
 		const path = relative(
 			REPO_ROOT,
-			value.startsWith("@checkfu/")
-				? packageFile(from, value)
-				: resolve(REPO_ROOT, value.startsWith(".") ? dirname(from) : "", value),
+			named.startsWith("@checkfu/")
+				? packageFile(from, named)
+				: resolve(REPO_ROOT, named.startsWith(".") ? dirname(from) : "", named),
 		)
 		return exists(path) ? [path] : []
 	})

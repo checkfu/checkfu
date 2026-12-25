@@ -173,6 +173,24 @@ import type {
 
 const RUNNING_SLOT_POLL = Duration.seconds(1)
 
+const SETTLEMENT_EVENTS = [
+	"agent.message",
+	"session.error",
+	"session.status_idle",
+	"session.status_terminated",
+]
+
+const priorItemsOf = (join: Extract<StoredPendingJoin, { readonly kind: "each_child" }>) =>
+	join.prior_items.map((item) =>
+		item.ok
+			? Result.succeed({ output: item.output })
+			: Result.fail({
+					error_type: item.error_type,
+					message: item.message,
+					unrecoverable: item.unrecoverable,
+				}),
+	)
+
 /** The outcome of a batch item whose reply was checked against the step's output schema. */
 const checkedBatchItem = (sessionId: string, graded: TurnOutput | undefined): RunBatchItemState => {
 	const failed = (errorType: string, message: string): RunBatchItemState => ({
@@ -892,39 +910,82 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			params.config.reuseKey === ""
 				? undefined
 				: params.config.reuseKey
-		const sessionId =
-			sessionKey === undefined
-				? params.candidateSessionId
-				: (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
-						sessions.forSession(id).slot(),
-					).pipe(Effect.orDie)).id
+		let sessionId = params.candidateSessionId
+		if (sessionKey !== undefined) {
+			// The key moves on once its Session is archived or deleted, so the run keeps the one it took
+			// for this step: a drive that takes the step up again asks that Session.
+			const runStub = automations.forRun(params.runId)
+			const position = parseRunPosition((yield* runStub.getDetails()).position_json)
+			const kept = position.keyed_session
+			if (kept?.step === params.candidateSessionId) {
+				sessionId = SessionId.make(kept.session_id)
+			} else {
+				sessionId = (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
+					sessions.forSession(id).slot(),
+				).pipe(Effect.orDie)).id
+				yield* runStub.patchDetails({
+					position_json: JSON.stringify({
+						...position,
+						keyed_session: { step: params.candidateSessionId, session_id: sessionId },
+					} satisfies StoredRunPosition),
+				})
+			}
+		}
 		// A Session reused by key spends for several runs, so no one run's budget holds it.
 		const budgetedRun =
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
-		if (sessionKey !== undefined) {
-			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
-			if (existing !== null && existing.status !== "terminated") {
-				const sent = yield* whenRunningSlotFrees(
-					sessionRunner.sendUserMessage({
-						session_id: sessionId,
-						workspace_id: params.workspaceId,
-						automationId: params.automationId,
-						text: rendered.text,
-					}),
-					(result) => result.status === "concurrency_limited",
-					slotTimeoutSeconds,
-				)
-				if (sent.status === "concurrency_limited") {
-					return runningLimitReached(sent.limit)
-				}
-				if (sent.status === "ok") {
+		// The same for every drive of the step, so the Session keeps one message.
+		const eventId = `workflow-message/${params.candidateSessionId}`
+		const sendToKeyed = Effect.fnUntraced(function* () {
+			const sent = yield* whenRunningSlotFrees(
+				sessionRunner.sendUserMessage({
+					session_id: sessionId,
+					workspace_id: params.workspaceId,
+					automationId: params.automationId,
+					text: rendered.text,
+					event_id: eventId,
+				}),
+				(result) => result.status === "concurrency_limited",
+				slotTimeoutSeconds,
+			)
+			switch (sent.status) {
+				case "ok":
 					return {
 						opened: true as const,
 						session_id: sessionId,
 						turn: sent.turn,
 						agent: { id: agentId, version: agentVersion },
 					}
-				}
+				case "concurrency_limited":
+					return runningLimitReached(sent.limit)
+				case "workspace_paused":
+					return {
+						opened: false as const,
+						error_type: ERROR_CODES.workspacePaused,
+						message: "The workspace is paused and is not starting new work.",
+						unrecoverable: false,
+					}
+				case "queue_full":
+					return {
+						opened: false as const,
+						error_type: ERROR_CODES.sessionQueueFull,
+						message: "The reused session has too many waiting messages.",
+						unrecoverable: false,
+					}
+				case "not_found":
+				case "terminated":
+					return {
+						opened: false as const,
+						error_type: RESOURCE_UNAVAILABLE,
+						message: "The reused session was archived or deleted before it got the message.",
+						unrecoverable: false,
+					}
+			}
+		})
+		if (sessionKey !== undefined) {
+			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+			if (existing !== null && existing.turn > 0) {
+				return yield* sendToKeyed()
 			}
 		}
 
@@ -965,13 +1026,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					session_id: sessionId,
 					workspace_id: params.workspaceId,
 					automationId: params.automationId,
-					messages:
-						incomingEvent === undefined
-							? [{ text: rendered.text }]
-							: [
-									{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent },
-									{ text: rendered.text },
-								],
+					messages: [
+						...(incomingEvent === undefined
+							? []
+							: [{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent }]),
+						{ text: rendered.text, ...(sessionKey === undefined ? {} : { event_id: eventId }) },
+					],
 					...(params.itemOutputSchema === undefined
 						? {}
 						: { output: { schema: params.itemOutputSchema, retries: 1 } }),
@@ -981,6 +1041,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			)
 			if (sent.concurrency_limited !== undefined) {
 				return runningLimitReached(sent.concurrency_limited.limit)
+			}
+			// Its first turn has started already: by an earlier drive of this step, or by another run.
+			if (sessionKey !== undefined && !sent.started) {
+				return yield* sendToKeyed()
 			}
 			return {
 				opened: true as const,
@@ -1044,6 +1108,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 
 		// Direct SessionRunner open when no custom session_inputs are needed
+		if ((yield* sessionRunner.getSession(sessionId, params.workspaceId)) !== null) {
+			return yield* startFirstTurn()
+		}
 		const tenant = tenants.forTenant(params.workspaceId)
 		const agentHead = yield* tenant.getAgentV2(agentId)
 		if (
@@ -1086,34 +1153,44 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		if (sessionInputs !== undefined && defaultInputs !== undefined) {
 			return yield* openWithInputs(sessionInputs, defaultInputs)
 		}
-		yield* sessionRunner.openSession({
-			session_id: sessionId,
-			workspace_id: params.workspaceId,
-			agent_id: agentId,
-			agent_version: agentVersion,
-			environment_id: environmentId,
-			harness: agentVer?.harness ?? agentHead.harness,
-			model: agentVer?.model_id ?? agentHead.model_id,
-			agent_default_model_spend_limit_micro_usd: (agentVer ?? agentHead)
-				.default_model_spend_limit_micro_usd,
-			...(params.itemSpendLimit === undefined
-				? {}
-				: { model_spend_limit_micro_usd: params.itemSpendLimit }),
-			title: params.automationName,
-			metadata_json: "{}",
-			resources: [],
-			mcp_server_credentials: [],
-			machine_credentials: [],
-			vault_ids: [],
-			...(sessionKey === undefined ? {} : { key: sessionKey }),
-			automation_run: {
-				automation_id: params.automationId,
-				run_id: params.rootRunId,
-				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
-				node: params.nodeId,
-			},
-			...budgetedRun,
-		})
+		const opened = yield* sessionRunner
+			.openSession({
+				session_id: sessionId,
+				workspace_id: params.workspaceId,
+				agent_id: agentId,
+				agent_version: agentVersion,
+				environment_id: environmentId,
+				harness: agentVer?.harness ?? agentHead.harness,
+				model: agentVer?.model_id ?? agentHead.model_id,
+				agent_default_model_spend_limit_micro_usd: (agentVer ?? agentHead)
+					.default_model_spend_limit_micro_usd,
+				...(params.itemSpendLimit === undefined
+					? {}
+					: { model_spend_limit_micro_usd: params.itemSpendLimit }),
+				title: params.automationName,
+				metadata_json: "{}",
+				resources: [],
+				mcp_server_credentials: [],
+				machine_credentials: [],
+				vault_ids: [],
+				...(sessionKey === undefined ? {} : { key: sessionKey }),
+				automation_run: {
+					automation_id: params.automationId,
+					run_id: params.rootRunId,
+					...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
+					node: params.nodeId,
+				},
+				...budgetedRun,
+			})
+			.pipe(Effect.result)
+		if (Result.isFailure(opened)) {
+			return {
+				opened: false as const,
+				error_type: RESOURCE_UNAVAILABLE,
+				message: opened.failure.message,
+				unrecoverable: true,
+			}
+		}
 		return yield* startFirstTurn()
 	})
 
@@ -1148,7 +1225,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 			}
 		}
-		const page = yield* sessions.forSession(sessionId).listEvents({ order: "desc", limit: 32 })
+		const page = yield* sessions.forSession(sessionId).listEvents({
+			order: "desc",
+			turn,
+			types: SETTLEMENT_EVENTS,
+			limit: 32,
+		})
+		// A session object still on the previous release lists every turn.
 		const turnEvents = page.data.filter((ev) => ev.turn === turn)
 		const agentMsg = turnEvents.find((ev) => ev.type === "agent.message")
 		const output =
@@ -1285,7 +1368,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
 				>
 			>
-			readonly currentResult: Result.Result<
+			readonly currentResult?: Result.Result<
 				{ readonly output: Schema.Json },
 				{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
 			>
@@ -1320,9 +1403,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const startNowMs = yield* Clock.currentTimeMillis
 			const existingDetails = params.runDetails ?? (yield* runStub.getDetails())
 			const existingPos = parseRunPosition(existingDetails.position_json)
+			const resumedFrom =
+				params.resumedWait ??
+				params.resumedChild ??
+				params.resumedEachChild ??
+				params.resumedParallel
+			// Another drive has taken this wait's result already.
 			if (
-				params.resumedWait !== undefined &&
-				existingPos.active_wait?.wait_id !== params.resumedWait.waitId
+				resumedFrom !== undefined &&
+				(existingPos.active_wait ?? existingPos.pending_join)?.wait_id !== resumedFrom.waitId
 			) {
 				return
 			}
@@ -1884,7 +1973,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							return {
 								itemIndex: params.resumedEachChild.itemIndex,
 								priorItems: params.resumedEachChild.priorItems,
-								currentResult: params.resumedEachChild.currentResult,
+								...(params.resumedEachChild.currentResult === undefined
+									? {}
+									: { currentResult: params.resumedEachChild.currentResult }),
 							}
 						}
 						return undefined
@@ -1936,21 +2027,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								error: completed.error?.message ?? null,
 							} as const
 							// what the run parked on stays in its position until the step it became is recorded
-							const wait =
-								params.resumedWait ??
-								params.resumedChild ??
-								params.resumedEachChild ??
-								params.resumedParallel
 							const consuming =
-								wait !== undefined &&
-								wait.node === completed.node &&
-								wait.visit === (completed.visit ?? 1)
+								resumedFrom !== undefined &&
+								resumedFrom.node === completed.node &&
+								resumedFrom.visit === (completed.visit ?? 1)
 							let checkpoint: RunDetailsPatch | undefined
 							if (consuming) {
 								const current = yield* runStub.getDetails()
 								const pos = parseRunPosition(current.position_json)
 								if (
-									(pos.active_wait ?? pos.pending_join)?.wait_id !== wait.waitId ||
+									(pos.active_wait ?? pos.pending_join)?.wait_id !== resumedFrom.waitId ||
 									current.cancel_requested
 								) {
 									return yield* Effect.interrupt
@@ -3365,7 +3451,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 
 			if (outcome.kind === "agent") {
-				const lastNodeId = outcome.steps.at(-1)?.node ?? graph.start
+				const lastNodeId = recordedSteps.at(-1)?.node ?? graph.start
 				const rawNode = graph.nodes[lastNodeId]
 				const agentNode = rawNode?.type === "agent" ? rawNode : undefined
 				const opened = yield* openAgentSession({
@@ -3380,7 +3466,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					trigger: params.trigger,
 					nodeId: lastNodeId,
 					node: agentNode,
-					steps: [...(hydratedInheritedSteps ?? []), ...recordedSteps],
+					steps: [...(hydratedInheritedSteps ?? []), ...(yield* hydrateSteps(recordedSteps))],
 					candidateSessionId: SessionId.make(params.trigger.session_id),
 					budgeted,
 				})
@@ -3940,15 +4026,26 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
-			if (config.status === "archived") {
-				return { status: "archived" as const }
-			}
+			const scheduledAt = input.scheduled_at
+			const slotId =
+				scheduledAt === undefined
+					? (input.slot_id ?? null)
+					: deterministicScheduleSlotId(input.automation_id, scheduledAt)
 			const allowPaused = input.trigger_type === "manual" || input.trigger_type === "replay"
-			if (config.status === "paused" && !allowPaused) {
-				return { status: "paused" as const }
-			}
-			if (yield* tenants.workspacePaused(input.workspace_id)) {
-				return { status: "workspace_paused" as const }
+			const refusal =
+				config.status === "archived"
+					? { status: "archived" as const }
+					: config.status === "paused" && !allowPaused
+						? { status: "paused" as const }
+						: (yield* tenants.workspacePaused(input.workspace_id))
+							? { status: "workspace_paused" as const }
+							: undefined
+			if (refusal !== undefined) {
+				// A copy of an event that has its run is answered with it, whatever was stopped since.
+				const held = slotId === null ? null : yield* autoStub.runOfSlot(slotId)
+				return held !== null && (yield* automations.forRun(held).getRun()) !== null
+					? { status: "duplicate" as const, run_id: held }
+					: refusal
 			}
 			const saved = yield* autoStub.getDetails()
 			const pin = saved.agent_profile
@@ -3964,7 +4061,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return { status: "duplicate" as const, run_id: input.run_id }
 				}
 			}
-			const scheduledAt = input.scheduled_at
 			const attempt =
 				input.trigger_type === "platform" && input.slot_id !== null && input.slot_id !== undefined
 					? (input.platformAttempt ?? (yield* nextUuid()))
@@ -3972,10 +4068,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const request = {
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
-				slotId:
-					scheduledAt === undefined
-						? (input.slot_id ?? null)
-						: deterministicScheduleSlotId(input.automation_id, scheduledAt),
+				slotId,
 				...(allowPaused ? { allowPaused: true } : {}),
 			}
 			const admit = autoStub.admitRun(request)
@@ -4245,21 +4338,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const fireMcpEvent: AutomationRunExecutorService["fireMcpEvent"] = (input) =>
 		Effect.gen(function* () {
 			const autoStub = automations.forAutomation(input.automation_id)
-			const config = yield* autoStub.getConfig()
-			if (
-				config === null ||
-				config.tenantId !== input.workspace_id ||
-				config.status === "archived"
-			) {
-				return { status: "not_found" as const }
-			}
-			if (config.status === "paused") {
-				return { status: "conflict" as const }
-			}
-			const existingFirings = yield* autoStub.listMcpEventFirings(input.subscription_id, 500)
-			const duplicate = existingFirings.find((f) => f.firing_id === input.receipt_id)
-			if (duplicate !== undefined) {
-				return { status: "fired" as const, run_id: duplicate.run_id }
+			// The firing outlives the slot, which is kept for 30 days.
+			const run_id = (yield* autoStub.getMcpEventFiring(input.receipt_id))?.run_id ?? null
+			if (run_id !== null) {
+				return { status: "fired" as const, run_id }
 			}
 			const started = yield* startEventRun(
 				startRunInternal({
@@ -4439,15 +4521,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				const currentResult = Result.isSuccess(currentChildRes)
 					? Result.succeed({ output: currentChildRes.success })
 					: Result.fail(currentChildRes.failure)
-				const priorItems = pendingJoin.prior_items.map((item) =>
-					item.ok
-						? Result.succeed({ output: item.output })
-						: Result.fail({
-								error_type: item.error_type,
-								message: item.message,
-								unrecoverable: item.unrecoverable,
-							}),
-				)
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4468,7 +4541,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						visit: pendingJoin.visit,
 						startedAt: pendingJoin.started_at,
 						itemIndex: pendingJoin.item_index,
-						priorItems,
+						priorItems: priorItemsOf(pendingJoin),
 						currentResult,
 					},
 				}).pipe(
@@ -4795,6 +4868,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			) {
 				return undefined
 			}
+			const join = position.pending_join
 			const params: ExecuteGraphRunParams = {
 				runId,
 				rootRunId: trigger.root_run_id ?? runId,
@@ -4810,6 +4884,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(progress.inherited_steps === undefined
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),
+				...(join?.kind === "each_child" && join.node === node
+					? {
+							resumedEachChild: {
+								waitId: join.wait_id,
+								node: join.node,
+								visit: join.visit,
+								startedAt: join.started_at,
+								itemIndex: join.item_index,
+								priorItems: priorItemsOf(join),
+							},
+						}
+					: {}),
 			}
 			return { params, details }
 		})

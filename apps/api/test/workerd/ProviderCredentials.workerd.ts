@@ -234,6 +234,12 @@ const includesBudgetWrite = (contains: (prompt: string) => boolean) =>
 	AGENT_HARNESSES.some(
 		(harness) => contains(budgetWritePrompt(harness)) && !contains(budgetContinuePrompt(harness)),
 	)
+const carried = {
+	file: "/mnt/session/outputs/berth.txt",
+	code: "GUAVA-3",
+	save: "Save the berth code.",
+	read: "What is in the berth file?",
+}
 const delegatePrompt = "Ask the reader to check the note on the saved provider."
 const delegatedTask = "Check the note and report what it says."
 const delegate = {
@@ -821,6 +827,21 @@ describe("Agent model credentials through public clients", () => {
 					callId: budgetWrite.id,
 					arguments: budgetWrite.input,
 				}
+			}
+			const [toolOutput] = request.toolOutputs
+			if (request.lastUserText === carried.save) {
+				return toolOutput === undefined
+					? {
+							kind: "tool_call",
+							name: "write",
+							arguments: { path: carried.file, content: carried.code },
+						}
+					: { kind: "reply", text: "Saved." }
+			}
+			if (request.lastUserText === carried.read) {
+				return toolOutput === undefined
+					? { kind: "tool_call", name: "read", arguments: { path: carried.file } }
+					: { kind: "reply", text: `The file says: ${toolOutput}` }
 			}
 			return { kind: "reply", text: `Echo: ${request.lastUserText}` }
 		})
@@ -1752,6 +1773,65 @@ describe("Agent model credentials through public clients", () => {
 			expect(calls).toHaveLength(successfulCalls)
 			expect(responses).toHaveLength(successfulResponses)
 			expect(messageCalls).toHaveLength(successfulMessages)
+		},
+	)
+
+	it(
+		"runs a first turn on the model chosen before it, and gives the next model chosen what was said and saved",
+		{ timeout: 150_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			if (!worker || !environmentId || !provider) {
+				throw new Error("The harness model credential fixture did not start")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const { id } = await saveProviderCredential(api, {
+				provider: "openai",
+				key: "harness-vault-test-model-change",
+				display_name: "Model change credential",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "model-change",
+				model: { id: TEST_MODEL, provider_credential_id: id },
+			})
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const path = `/v1/sessions/${session.id}`
+			const select = (model: string) =>
+				api.apiJson(`${path}/runtime`, {
+					method: "POST",
+					body: { model },
+					signal,
+				})
+			const requestsBefore = provider.requests.length
+
+			expect(await select(OTHER_TEST_MODEL)).toMatchObject({
+				status: 200,
+				body: { runtime: { model: { id: OTHER_TEST_MODEL } } },
+			})
+			expect(await api.replyAfterTurn(session.id, carried.save, 1)).toBe("Saved.")
+			expect(await select(TEST_MODEL)).toMatchObject({
+				status: 200,
+				body: { runtime: { model: { id: TEST_MODEL } } },
+			})
+			expect(await api.replyAfterTurn(session.id, carried.read, 2)).toContain(carried.code)
+
+			const requests = provider.requests.slice(requestsBefore)
+			expect(requests.map(({ model }) => model)).toEqual([
+				OTHER_TEST_MODEL,
+				OTHER_TEST_MODEL,
+				TEST_MODEL,
+				TEST_MODEL,
+			])
+			expect(requests[2]?.userTexts).toEqual([carried.save, carried.read])
+			expect(requests[2]?.assistantTexts).toEqual(["Saved."])
+			expect(requests[3]?.toolOutputs.join("")).toContain(carried.code)
 		},
 	)
 

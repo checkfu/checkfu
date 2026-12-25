@@ -1,15 +1,22 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
 import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
-import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
-import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
+import { FileStore, FileStoreError, fileContentKey, filePrefix } from "../../src/Files/FileStore.ts"
+import { makeStoreFile } from "../../src/Files/StoreFile.ts"
+import {
+	FileObjects,
+	ArtifactObjects,
+	bindBytePurge,
+	bindFileExpired,
+} from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
 import { storageScope, placedStub, placement } from "../../src/Placement.ts"
 import { rowString, sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
 import type { DoSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { FileId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -32,7 +39,7 @@ import { SessionClient, SessionClientLive } from "../../src/Session/SessionClien
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { decodeSessionExtendedContext } from "../../src/Session/SessionSnapshotCodec.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
-import { TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive, TenantBytePurge, TenantFileExpired } from "../../src/Tenant/Tenant.do.ts"
 import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
@@ -64,14 +71,86 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 	"OutboxCrashWorker",
 ) {}
 
-const FileObjectsLayer = FileObjectsLive.pipe(
-	Layer.provide(Layer.succeed(FileExpiredDriver, () => Effect.void)),
-)
-const PurgeLive = Layer.effect(
-	TenantBytePurge,
+const announcedPrefix = (fileId: string) => `announced/${fileId}/`
+
+/** Keeps each deletion time announced for a file, so a test can count them after a restart. */
+const FileExpiredRecorded = Layer.effect(
+	FileExpiredDriver,
 	Effect.gen(function* () {
-		return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
+		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+		const runtime = yield* Cloudflare.Worker
+		return (fileId: string, _workspaceId: WorkspaceId, deletedAt: number) =>
+			bucket
+				.put(`${announcedPrefix(fileId)}${deletedAt}`, "x")
+				.pipe(Effect.orDie, Effect.asVoid, Effect.provideService(RuntimeContext, runtime))
 	}),
+)
+const uploadOnePart = (files: FileStore["Service"], id: string) =>
+	Effect.gen(function* () {
+		const bytes = new TextEncoder().encode("joined")
+		yield* files.beginParts(id, 1, {
+			workspace_id: WORKSPACE_ID,
+			filename: "parts.txt",
+			content_type: "text/plain",
+			size: bytes.byteLength,
+			part_size: 8 * 1024 * 1024,
+			expires_in_seconds: 0,
+			started_at: yield* Clock.currentTimeMillis,
+		})
+		yield* files.putPart(id, 1, Stream.succeed(bytes))
+	}).pipe(Effect.orDie)
+
+const SLOW_JOIN_ID = "file_slow_join"
+const SLOW_JOIN_BEGUN = `begun/${SLOW_JOIN_ID}`
+
+/** The bucket, except that joining one file's parts takes a second and ending its upload does not stop that. */
+const SlowJoinBucket = Layer.effect(
+	Cloudflare.R2.ReadWriteBucket,
+	Effect.gen(function* () {
+		const bind = yield* Effect.service(Cloudflare.R2.ReadWriteBucket)
+		const joining = new Set<string>()
+		return (resource: Cloudflare.R2.Bucket) =>
+			Effect.map(bind(resource), (bucket): Cloudflare.R2.ReadWriteBucketClient => ({
+				...bucket,
+				resumeMultipartUpload: (key, uploadId) =>
+					Effect.gen(function* () {
+						const multipart = yield* bucket.resumeMultipartUpload(key, uploadId)
+						if (!key.includes(SLOW_JOIN_ID)) {
+							return multipart
+						}
+						const runtime = yield* RuntimeContext
+						return {
+							...multipart,
+							abort: () => (joining.has(uploadId) ? Effect.void : multipart.abort()),
+							complete: (parts: Array<Cloudflare.R2.UploadedPart>) =>
+								Effect.gen(function* () {
+									joining.add(uploadId)
+									yield* Effect.orDie(bucket.put(SLOW_JOIN_BEGUN, "x"))
+									yield* Effect.sleep("1 second")
+									return yield* multipart.complete(parts)
+								}).pipe(Effect.provideService(RuntimeContext, runtime)),
+						}
+					}),
+			}))
+	}),
+)
+const FileObjectsLayer = FileObjectsLive.pipe(
+	Layer.provide(FileExpiredRecorded),
+	Layer.provide(SlowJoinBucket),
+)
+const ByteOwnersLive = Layer.merge(
+	Layer.effect(
+		TenantBytePurge,
+		Effect.gen(function* () {
+			return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
+		}),
+	),
+	Layer.effect(
+		TenantFileExpired,
+		Effect.gen(function* () {
+			return yield* bindFileExpired(yield* FileObjects)
+		}),
+	),
 ).pipe(
 	Layer.provide([FileObjectsLayer, ArtifactObjectsLive]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
@@ -80,7 +159,7 @@ const FileStoreLayer = FileStoreR2.pipe(
 	Layer.provide(FileObjectsLayer),
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
-const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
+const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, ByteOwnersLive]))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
 
 const RepoDoLayer = RepoLineageDOLive.pipe(
@@ -533,6 +612,7 @@ export default OutboxCrashWorker.make(
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
 		const files = yield* FileStore
+		const storeFile = yield* makeStoreFile
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -553,26 +633,106 @@ export default OutboxCrashWorker.make(
 					return HttpServerResponse.jsonUnsafe(yield* probe.runs())
 				}
 
-				if (url.pathname === "/parts/join") {
-					const bytes = new TextEncoder().encode("joined")
-					yield* Effect.orDie(
-						files.beginParts("file_parts", 1, {
-							workspace_id: WORKSPACE_ID,
-							filename: "parts.txt",
-							content_type: "text/plain",
-							size: bytes.byteLength,
-							part_size: 8 * 1024 * 1024,
-							expires_in_seconds: 0,
-							started_at: yield* Clock.currentTimeMillis,
-						}),
+				if (url.pathname === "/parts/purge") {
+					yield* uploadOnePart(files, SLOW_JOIN_ID)
+					yield* Effect.all(
+						[
+							Effect.exit(files.joinParts(SLOW_JOIN_ID)),
+							bucket
+								.head(SLOW_JOIN_BEGUN)
+								.pipe(
+									Effect.delay("20 millis"),
+									Effect.repeat({ until: (begun) => begun !== null }),
+									Effect.andThen(files.purge(SLOW_JOIN_ID)),
+									Effect.orDie,
+								),
+						],
+						{ concurrency: "unbounded" },
 					)
-					yield* Effect.orDie(files.putPart("file_parts", 1, Stream.succeed(bytes)))
+					const scope = yield* Effect.orDie(storageScope)
+					const left = yield* bucket.head(fileContentKey(scope, SLOW_JOIN_ID))
+					return HttpServerResponse.jsonUnsafe({ kept: left !== null })
+				}
+
+				if (url.pathname === "/parts/join") {
+					yield* uploadOnePart(files, "file_parts")
 					const join = files.joinParts("file_parts").pipe(
 						Effect.map((joined) => (joined._tag === "Joined" ? joined.bytes : joined._tag)),
 						Effect.catch((error) => Effect.succeed(String(error.cause))),
 					)
 					const together = yield* Effect.all([join, join], { concurrency: "unbounded" })
 					return HttpServerResponse.jsonUnsafe([...together, yield* join])
+				}
+
+				if (url.pathname === "/stream" && request.method === "POST") {
+					const id = FileId.make(url.searchParams.get("id") ?? "")
+					const sent = request.stream.pipe(
+						Stream.mapError((cause) => new FileStoreError({ cause })),
+					)
+					const outcome = yield* storeFile({
+						id,
+						workspace_id: FORK_WORKSPACE_ID,
+						filename: "large.bin",
+						content_type: "application/octet-stream",
+						origin: null,
+						size: Number(url.searchParams.get("declared")),
+						body: url.searchParams.has("cut")
+							? Stream.concat(
+									sent,
+									Stream.fail(new FileStoreError({ cause: "The sender went away." })),
+								)
+							: sent,
+					}).pipe(
+						Effect.map((result) =>
+							result._tag === "Stored"
+								? { _tag: result._tag, size: result.state.size, sha256: result.state.sha256 }
+								: result,
+						),
+						Effect.orElseSucceed(() => ({ _tag: "Failed" })),
+					)
+					const scope = yield* Effect.orDie(storageScope)
+					const { objects } = yield* bucket.list({ prefix: filePrefix(scope, id) })
+					return HttpServerResponse.jsonUnsafe({
+						outcome,
+						stored: objects.map(({ size }) => size),
+					})
+				}
+
+				if (url.pathname === "/lifetime") {
+					const id = url.searchParams.get("id") ?? ""
+					const tenant = tenants.forTenant(WORKSPACE_ID)
+					if (request.method === "POST") {
+						const reserved = yield* tenant.reserveFile({ id, workspace_id: WORKSPACE_ID })
+						if (reserved.status !== "reserved") {
+							return HttpServerResponse.empty({ status: 409 })
+						}
+						const bytes = new TextEncoder().encode("kept for a while")
+						const stored = yield* Effect.orDie(
+							files.put(id, reserved.reservation, Stream.succeed(bytes), bytes.byteLength),
+						)
+						yield* tenant.createFile({
+							id,
+							workspace_id: WORKSPACE_ID,
+							reservation: reserved.reservation,
+							filename: "notes.txt",
+							content_type: "text/plain",
+							...stored,
+							origin_session_id: "",
+							origin_turn: 0,
+							origin_path: "",
+							expires_in_seconds: Number(url.searchParams.get("seconds")),
+							internal: false,
+						})
+					}
+					const file = yield* tenant.getFile(id)
+					const scope = yield* Effect.orDie(storageScope)
+					const object = yield* bucket.get(fileContentKey(scope, id))
+					const announced = yield* bucket.list({ prefix: announcedPrefix(id) })
+					return HttpServerResponse.jsonUnsafe({
+						status: file?.status ?? null,
+						stored: object !== null,
+						announced: announced.objects.length,
+					})
 				}
 
 				if (url.pathname.startsWith("/bytes/")) {
@@ -838,22 +998,24 @@ export default OutboxCrashWorker.make(
 				}
 
 				if (url.pathname === "/fork/setup" && request.method === "POST") {
-					yield* runner.openSession({
-						session_id: FORK_SRC_ID,
-						workspace_id: FORK_WORKSPACE_ID,
-						agent_id: "agnt_fork_1",
-						agent_version: 1,
-						environment_id: "env_fork_1",
-						harness: "pi",
-						agent_default_model_spend_limit_micro_usd: null,
-						model: "openai/gpt-5.4-mini",
-						title: "Workerd Fork Source",
-						metadata_json: "{}",
-						resources: [],
-						mcp_server_credentials: [],
-						machine_credentials: [],
-						vault_ids: [],
-					})
+					yield* runner
+						.openSession({
+							session_id: FORK_SRC_ID,
+							workspace_id: FORK_WORKSPACE_ID,
+							agent_id: "agnt_fork_1",
+							agent_version: 1,
+							environment_id: "env_fork_1",
+							harness: "pi",
+							agent_default_model_spend_limit_micro_usd: null,
+							model: "openai/gpt-5.4-mini",
+							title: "Workerd Fork Source",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+						.pipe(Effect.orDie)
 					const srcStub = sessions.forSession(FORK_SRC_ID)
 					const srcMeta = yield* srcStub.getMeta()
 					const repoStub = repos.forLineage(srcMeta.lineageId)

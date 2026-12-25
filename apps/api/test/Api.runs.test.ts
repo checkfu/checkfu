@@ -234,6 +234,57 @@ describe("Stateless runs", () => {
 		}
 	})
 
+	it("gives the first request the kept answer when a repeat finished before it read its run", async () => {
+		let overtake: (() => Promise<void>) | undefined
+		let calls = 0
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model) => {
+				calls += 1
+				return makeAssistantReply(model, null, "done", 1, 1)
+			},
+			{
+				wrapSessionClient: (client) => ({
+					...client,
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							getRunForEvent: (eventId) =>
+								Effect.suspend(() => {
+									const repeat = overtake
+									overtake = undefined
+									return repeat === undefined
+										? stub.getRunForEvent(eventId)
+										: Effect.andThen(Effect.promise(repeat), stub.getRunForEvent(eventId))
+								}),
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
+					const body = { agent: yield* startAgent(apiFetch), prompt: "Now", timeout_ms: 10_000 }
+					const run = post<Answer>(apiFetch, "/v1/runs", body, "overtaken")
+					let repeated: { readonly status: number; readonly body: Answer } | undefined
+					overtake = async () => {
+						repeated = await runPromise(run)
+					}
+					const first = yield* run
+					expect(first).toMatchObject({ status: 200, body: { status: "completed", text: "done" } })
+					expect(repeated).toEqual(first)
+					expect(yield* run).toEqual(first)
+					expect(calls).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("stops a run at its timeout and gives a repeat the same answer", async () => {
 		let calls = 0
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, _context, signal) => {
@@ -273,15 +324,31 @@ describe("Stateless runs", () => {
 		let calls = 0
 		const { layer, closeAll } = makePiDurableTestLayer((model) => {
 			calls += 1
-			return Promise.resolve(makeAssistantReply(model, null, "x".repeat(140_000), 1, 1))
+			return Promise.resolve(makeAssistantReply(model, null, "done", 1, 1))
 		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler
+					const tenants = yield* TenantClient
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (id) => {
+								const tenant = tenants.forTenant(id)
+								return {
+									...tenant,
+									keepRunAnswer: (input) =>
+										tenant.keepRunAnswer({
+											...input,
+											answer_json: input.answer_json + " ".repeat(140_000),
+										}),
+								}
+							},
+						}),
+					)
 					const body = { agent: yield* startAgent(apiFetch), prompt: "Long", timeout_ms: 10_000 }
 					const first = yield* post<Answer>(apiFetch, "/v1/runs", body, "long")
-					expect([first.status, first.body.text?.length]).toEqual([200, 140_000])
+					expect([first.status, first.body.text]).toEqual([200, "done"])
 					expect(yield* post(apiFetch, "/v1/runs", body, "long")).toMatchObject({
 						status: 409,
 						body: { error: { message: expect.stringContaining("too large to keep") } },

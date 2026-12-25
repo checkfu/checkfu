@@ -895,6 +895,93 @@ describe("sending a message from a session's page", () => {
 			await page.unmount()
 		}
 	})
+	it("hands a waiting message to the running turn, and offers it only for one the turn can read", async () => {
+		const input = (
+			id: string,
+			text: string,
+			more: { readonly queue_reason: string; readonly content?: ReadonlyArray<unknown> },
+		) => ({
+			type: "session_input",
+			id,
+			turn: 2,
+			queued_at: AT,
+			content: [{ type: "text", text }],
+			scheduled_for: null,
+			queue_position: null,
+			...more,
+		})
+		const queue = [
+			input("evt_3", "Use the blue one.", { queue_reason: "running_turn" }),
+			input("evt_4", "Held.", { queue_reason: "held" }),
+			input("evt_5", "Look.", {
+				queue_reason: "running_turn",
+				content: [
+					{ type: "text", text: "Look." },
+					{ type: "image", source: { type: "file", file_id: "file_1" } },
+				],
+			}),
+		]
+		let refusal: string | undefined = "The turn is another person's."
+		const page = await open(
+			[
+				{
+					...envelope(3),
+					processed_at: null,
+					type: "user.message",
+					content: [{ type: "text", text: "Use the blue one." }],
+				},
+				{ ...envelope(2), type: "session.status_running", turn: 1 },
+				{ ...envelope(1), type: "user.message", content: [{ type: "text", text: "File it." }] },
+			],
+			undefined,
+			{
+				reply: ({ method, path }) => {
+					if (!path.includes("/inputs")) {
+						return undefined
+					}
+					if (method === "POST") {
+						if (refusal !== undefined) {
+							const body = { error: { type: "conflict_error", message: refusal } }
+							refusal = undefined
+							return { status: 409, body }
+						}
+						queue.splice(0, 1)
+						return { body: { type: "session_input_steered", id: "evt_3", turn: 1 } }
+					}
+					return { body: { data: queue, next_page: null } }
+				},
+			},
+		)
+		try {
+			const waiting = () =>
+				within(page.container).findByRole("region", { name: "Waiting messages" })
+			await within(page.container).findByText("Held.")
+			const sendNow = { name: /^Send now: / }
+			expect(
+				within(await waiting())
+					.getAllByRole("button", sendNow)
+					.map((shown) => shown.getAttribute("aria-label")),
+			).toEqual(["Send now: Use the blue one."])
+			const send = within(await waiting()).getByRole("button", sendNow)
+			send.focus()
+			send.click()
+			await waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"))
+			await within(page.container).findByText("The turn is another person's.")
+			within(await waiting())
+				.getByRole("button", sendNow)
+				.click()
+			await waitFor(async () => {
+				expect(within(await waiting()).queryByRole("button", sendNow)).toBeNull()
+			})
+			expect(
+				page.requests
+					.filter(({ method, path }) => method === "POST" && path.includes("/inputs"))
+					.map(({ path }) => path),
+			).toEqual(Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_3/steer`))
+		} finally {
+			await page.unmount()
+		}
+	})
 	it("asks for no waiting messages when a turn has taken every message", async () => {
 		const page = await open(settled)
 		try {

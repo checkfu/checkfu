@@ -44,7 +44,7 @@ import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { SessionId } from "@checkfu/domain/Session"
+import { Harness, SessionId } from "@checkfu/domain/Session"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -4336,6 +4336,155 @@ it(
 	),
 )
 
+interface FollowedChannel {
+	readonly agent_updates: string
+	readonly refused_agent_update?: {
+		readonly session_id: string
+		readonly agent_version: number
+		readonly message: string
+	}
+}
+
+const followedChannel = (
+	api: (method: string, path: string, body?: unknown) => Effect.Effect<Response>,
+	channelId: string,
+) => {
+	const read = <A>(method: string, path: string, body?: unknown) =>
+		Effect.flatMap(api(method, path, body), (response) =>
+			Effect.promise(async () => {
+				const answer: unknown = await response.json()
+				expect(response.ok, JSON.stringify(answer)).toBe(true)
+				return answer as A
+			}),
+		)
+	const path = `/v1/inbound_channels/${channelId}`
+	return {
+		read,
+		channel: read<FollowedChannel>("GET", path),
+		change: (body: unknown) => read<FollowedChannel>("POST", path, body),
+		publish: (agentId: string, body: unknown) =>
+			read<{ readonly version: number }>("POST", `/v1/agents/${agentId}`, body),
+		version: (sessionId: string) =>
+			Effect.map(
+				read<{ readonly agent: { readonly version: number } }>("GET", `/v1/sessions/${sessionId}`),
+				({ agent }) => agent.version,
+			),
+		moves: (sessionId: string) =>
+			Effect.map(
+				read<{
+					readonly data: ReadonlyArray<{
+						readonly type: string
+						readonly from_version?: number
+						readonly to_version?: number
+					}>
+				}>("GET", `/v1/sessions/${sessionId}/events?limit=100`),
+				({ data }) =>
+					data
+						.filter(({ type }) => type === "session.agent_updated")
+						.map(({ from_version, to_version }) => [from_version, to_version]),
+			),
+	}
+}
+
+it(
+	"moves an open conversation to its agent's published version before the next message, unless the channel keeps versions",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, sessions, settle, replies }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const { read, channel, change, publish, version, moves } = followedChannel(api, binding.id)
+			expect((yield* channel).agent_updates).toBe("follow")
+			const { agent_id: agentId } = yield* read<{ readonly agent_id: string }>(
+				"GET",
+				`/v1/inbound_channels/${binding.id}`,
+			)
+
+			yield* post(binding.path, yield* signedNumberText("wamid.b25l", "One"))
+			yield* settle(1)
+			const [session = ""] = yield* sessions(binding.id)
+			expect(yield* version(session)).toBe(1)
+
+			yield* publish(agentId, { system: "Answer in German." })
+			expect(yield* version(session)).toBe(1)
+			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
+			yield* settle(2)
+			expect(yield* sessions(binding.id)).toEqual([session])
+			expect(yield* version(session)).toBe(2)
+			expect(yield* moves(session)).toEqual([[1, 2]])
+			const replay = yield* read<{ readonly agent: { readonly version: number } }>(
+				"POST",
+				`/v1/sessions/${session}/replay`,
+				{ turn: 1 },
+			)
+			expect(replay.agent.version).toBe(1)
+
+			expect((yield* change({ agent_updates: "keep" })).agent_updates).toBe("keep")
+			yield* publish(agentId, { system: "Answer in French." })
+			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
+			yield* settle(3)
+			expect(yield* version(session)).toBe(2)
+
+			expect((yield* change({ agent_updates: "follow" })).agent_updates).toBe("follow")
+			yield* post(binding.path, yield* signedNumberText("wamid.Zm91cg==", "Four"))
+			yield* settle(4)
+			expect(yield* version(session)).toBe(3)
+			expect(yield* moves(session)).toEqual([
+				[1, 2],
+				[2, 3],
+			])
+			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Four`)
+			expect(yield* channel).not.toHaveProperty("refused_agent_update")
+		}),
+	),
+)
+
+it(
+	"answers on the old version when a conversation cannot move, says why once, and moves it with the next version",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, sessions, settle, replies }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const { read, channel, publish, version, moves } = followedChannel(api, binding.id)
+			const { agent_id: agentId } = yield* read<{ readonly agent_id: string }>(
+				"GET",
+				`/v1/inbound_channels/${binding.id}`,
+			)
+			yield* post(binding.path, yield* signedNumberText("wamid.b25l", "One"))
+			yield* settle(1)
+			const [session = ""] = yield* sessions(binding.id)
+
+			const store = yield* read<{ readonly id: string }>("POST", "/v1/memory_stores", {
+				name: "Gone",
+			})
+			yield* publish(agentId, {
+				memory_stores: [{ type: "memory_store", memory_store_id: store.id }],
+			})
+			yield* read("POST", `/v1/memory_stores/${store.id}/archive`, {})
+			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
+			yield* settle(2)
+			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Two`)
+			expect(yield* version(session)).toBe(1)
+			const refused = (yield* channel).refused_agent_update
+			expect(refused).toMatchObject({ session_id: session, agent_version: 2 })
+			expect(refused?.message).toContain("cannot run on version 2 of its Agent")
+			expect(yield* read("GET", `/v1/sessions/${session}`)).not.toHaveProperty(
+				"refused_agent_version",
+			)
+
+			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
+			yield* settle(3)
+			expect((yield* channel).refused_agent_update).toEqual(refused)
+
+			yield* publish(agentId, { memory_stores: [] })
+			yield* post(binding.path, yield* signedNumberText("wamid.Zm91cg==", "Four"))
+			yield* settle(4)
+			expect(yield* version(session)).toBe(3)
+			expect(yield* moves(session)).toEqual([[1, 3]])
+			expect(yield* channel).not.toHaveProperty("refused_agent_update")
+		}),
+	),
+)
+
 const textAccount = `AC${"0".repeat(32)}`
 const textMessage = (index: number) => `SM${String(index).padStart(32, "0")}`
 
@@ -5138,6 +5287,8 @@ const approvalFixture =
 			readonly deleteWorkspace: Effect.Effect<void>
 			readonly expire: (session: string) => Effect.Effect<void>
 			readonly interrupt: (session: string) => Effect.Effect<number>
+			/** Stops the first turn of a session once its "Hold" message waits for the model, as a lost runtime does: nobody asked for it. */
+			readonly drop: (session: Effect.Effect<string>) => Effect.Effect<void>
 		}) => Effect.Effect<void>,
 		options: {
 			/** The session object ignores the turn filter, as an earlier release does. */
@@ -5152,9 +5303,21 @@ const approvalFixture =
 		const prompts: Array<Prompt> = []
 		const updates: Array<{ space: string; message: string; text: string }> = []
 		const replies: Array<{ space: string; text: string }> = []
+		let holding = false
 		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model, context) => {
+			async (model, context, signal) => {
 				const text = extractLastUserText(context)
+				if (text.startsWith("Hold")) {
+					holding = true
+					await new Promise<void>((resolve) => {
+						if (signal?.aborted === true) {
+							resolve()
+							return
+						}
+						signal?.addEventListener("abort", () => resolve(), { once: true })
+					})
+					return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
+				}
 				const start = context.messages.findLastIndex((message) => message.role === "user")
 				const results = context.messages
 					.slice(start + 1)
@@ -5207,6 +5370,7 @@ const approvalFixture =
 				Effect.gen(function* () {
 					const host = yield* callbackHost
 					const runner = yield* SessionRunner
+					const harness = yield* Harness
 					const context = yield* Layer.build(
 						InboundChannelsLive.pipe(
 							Layer.provide([
@@ -5337,6 +5501,17 @@ const approvalFixture =
 									((await response.json()) as { data: ReadonlyArray<SessionEventView> }).data,
 							),
 						)
+					// The channel's jobs run only here, so everything that waits for one waits through this.
+					const until = (done: () => boolean) =>
+						Effect.asVoid(
+							host.fire.pipe(
+								Effect.repeat({
+									times: 60,
+									schedule: Schedule.spaced("150 millis"),
+									until: done,
+								}),
+							),
+						)
 					yield* run({
 						prompts,
 						updates,
@@ -5367,16 +5542,7 @@ const approvalFixture =
 										body: await response.json(),
 									})),
 							),
-						until: (done) =>
-							Effect.asVoid(
-								host.fire.pipe(
-									Effect.repeat({
-										times: 60,
-										schedule: Schedule.spaced("150 millis"),
-										until: done,
-									}),
-								),
-							),
+						until,
 						session: (sender) =>
 							Effect.gen(function* () {
 								const listed = yield* api(
@@ -5410,6 +5576,13 @@ const approvalFixture =
 								}),
 								(response) => response.status,
 							),
+						drop: (session) =>
+							Effect.gen(function* () {
+								yield* until(() => holding)
+								expect(holding).toBe(true)
+								const session_id = SessionId.make(yield* session)
+								yield* Effect.orDie(harness.interrupt({ session_id, turn: 1 }))
+							}),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -5544,6 +5717,32 @@ it(
 					text: "I stopped before I could finish that request. You can ask again.",
 				},
 			])
+			yield* send(654_321, "Hello")
+			yield* until(() => replies.length === 2)
+			expect(replies[1]).toEqual({ space: "654321", text: "Reply to Hello" })
+		}),
+	),
+)
+
+it(
+	"says it stopped when a turn was stopped without anyone interrupting it, and answers the next message",
+	{ timeout: 90_000 },
+	approvalFixture(({ replies, send, session, drop, events, until }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Hold this")
+			yield* drop(session(654_321))
+			yield* until(() => replies.length === 1)
+			expect(replies).toEqual([
+				{
+					space: "654321",
+					text: "I stopped before I could finish that request. You can ask again.",
+				},
+			])
+			// A turn a person interrupts is listed as end_turn; this one is not.
+			const listed = yield* events(yield* session(654_321))
+			expect(listed.findLast(({ type }) => type === "session.status_idle")).toMatchObject({
+				stop_reason: { type: "interrupted" },
+			})
 			yield* send(654_321, "Hello")
 			yield* until(() => replies.length === 2)
 			expect(replies[1]).toEqual({ space: "654321", text: "Reply to Hello" })
@@ -6756,7 +6955,7 @@ it(
 					},
 				})
 			const nameless = yield* signed(privately("1750000000.000004", "Who am I?", "U HUMAN"))
-			expect(yield* json(nameless)).toEqual({ status: "accepted" })
+			expect(yield* json(nameless)).toEqual({ status: "ignored" })
 			expect(yield* ask(privately("1750000000.000005", "It is me", "UHUMAN"))).toMatchObject({
 				text: "Reply to It is me",
 			})

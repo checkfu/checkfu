@@ -277,12 +277,22 @@ describe("A session's outputs", () => {
 				)
 				const eventFor = (turn: number) =>
 					`session.outputs_recorded evt_session_outputs_${session.id}_${turn}`
+				// The save does not wait for the send, so the deliveries are read until they are there.
+				const deliveredTo = (count: number) =>
+					Effect.gen(function* () {
+						let seen = yield* delivered
+						for (let tries = 0; seen.length < count && tries < 400; tries += 1) {
+							yield* Effect.sleep("5 millis")
+							seen = yield* delivered
+						}
+						return seen
+					})
 				yield* replyAndSave(session.id, ["Write it."], 1)
+				expect(yield* deliveredTo(1)).toEqual([eventFor(1)])
 				// A turn saved again is not announced again.
 				yield* saveOutputs({ session_id: SessionId.make(session.id), turn: 1 })
-				expect(yield* delivered).toEqual([eventFor(1)])
 				yield* replyAndSave(session.id, ["Again."], 2)
-				expect(yield* delivered).toEqual([eventFor(1), eventFor(2)])
+				expect(yield* deliveredTo(2)).toEqual([eventFor(1), eventFor(2)])
 			}),
 		))
 

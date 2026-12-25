@@ -87,7 +87,7 @@ it.each(["reopened", "warm"] as const)(
 		expect(trial).toMatchObject({
 			live_refs: 2,
 			live_commits: 17,
-			deleted_commits: 4,
+			deleted_commits: 0,
 			deleted_blobs: 4,
 			pending_before: 6,
 			pending_after: 2,

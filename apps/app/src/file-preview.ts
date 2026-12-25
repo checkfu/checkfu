@@ -1,5 +1,6 @@
 import { IMAGE_BYTES, previewKind } from "./file-preview-kind.ts"
 import type { PreviewFile } from "./file-preview-kind.ts"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export { previewKind } from "./file-preview-kind.ts"
 export type { PreviewFile } from "./file-preview-kind.ts"
@@ -86,7 +87,7 @@ export async function loadFilePreview(
 		throw new Error("Download this file to open it.")
 	}
 	const limit = kind === "image" ? IMAGE_BYTES : TEXT_BYTES
-	const response = await fetch(`/v1/files/${encodeURIComponent(file.id)}/content`, {
+	const response = await dashboardFetch(`/v1/files/${encodeURIComponent(file.id)}/content`, {
 		signal,
 		headers: file.size === 0 ? {} : { range: `bytes=0-${limit}` },
 	})

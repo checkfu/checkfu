@@ -9,6 +9,7 @@ export const LAST_WAKE = `This is turn ${MAX_PROCESS_WAKES} in a row that a proc
 
 /** Who takes the result of a turn when it ends, so that nobody would read what a later turn says. */
 export const ResultTaker = Schema.Literals(["automation", "parent"])
+/** One of the takers `ResultTaker` lists. */
 export type ResultTaker = typeof ResultTaker.Type
 
 const decodeWake = Schema.decodeUnknownOption(

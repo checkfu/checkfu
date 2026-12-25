@@ -39,6 +39,8 @@ checkfu memory-stores:memories create --memory-store-id "$MEMORY_STORE_ID" --pat
 
 The Agent sees each mounted store's `name` and `description` in its prompt, so make the description concrete.
 
+Two paths are refused with `409`: one that would be both a memory and a folder of memories, such as `/users` beside `/users/ada.md`, and `/.checkfu` or anything under it, which the store keeps for itself.
+
 ## Optimistic updates (compare-and-swap)
 
 Because multiple Sessions and API callers can write concurrently, pass `precondition` with the last `content_sha256` you read:
@@ -157,11 +159,11 @@ nodes:
       error: null
 ```
 
-An idle Session of any Agent in the workspace starts the second one. The step still reads only the Agent it names, so a run started by another Agent's Session ends without a model call. In a busy workspace the nightly file starts fewer runs.
+An idle Session of any Agent in the workspace starts the second one. The step still reads only the Agent it names, so a run started by another Agent's Session ends without a model call when the named Agent has nothing new. In a busy workspace the nightly file starts fewer runs.
 
 Save either file under `automations/` and run [`checkfu apply`](/guides/agents-as-code). To update the notes at once, start a run of the Automation yourself: `checkfu automations run --automation-id <id>`.
 
-If you or the Agent edit the notes while a run works on them, both edits are merged. When they cannot be, the step leaves by `conflict` and writes nothing, and the next run reads the same messages again. To review the notes with a second Agent before they are saved, use [Write nightly lessons](/guides/write-nightly-lessons) instead.
+If you or the Agent edit the notes while a run works on them, both edits are merged, by lines where that works and by the model where it does not. The step leaves by `conflict` only if the notes change again while that merge is saved, or the versions are too large for the model to merge. What the run had already saved stays, and the next run reads the rest of the messages again. To review the notes with a second Agent before they are saved, use [Write nightly lessons](/guides/write-nightly-lessons) instead.
 
 ## Manage stores
 

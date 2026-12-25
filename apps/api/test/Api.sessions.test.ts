@@ -3028,6 +3028,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								type: "user.message",
 								turn: 1,
 								queued: false,
+								queue_reason: null,
+								queue_position: null,
 								scheduled_for: null,
 								content: [{ type: "text", text: "msg-a1" }],
 							},
@@ -3141,6 +3143,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								type: "user.message",
 								turn: 1,
 								queued: false,
+								queue_reason: null,
+								queue_position: null,
 								scheduled_for: null,
 								content: [{ type: "text", text: "msg-b1" }],
 							},
@@ -4237,6 +4241,28 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					processed_at: "2026-01-01T00:00:00.000Z",
 					steered_event_id: `sevt_${sessionId}_input_y`,
 					turn: 3,
+				},
+			},
+			{
+				event: {
+					_tag: "session.agent_updated",
+					from_version: 1,
+					to_version: 2,
+					removed_resources: [
+						{ type: "skill", id: "sesrsc_1", artifact_id: "art_1", version: 3, name: "review" },
+					],
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_29`,
+					seq: 29,
+					type: "session.agent_updated",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					from_version: 1,
+					to_version: 2,
+					removed_resources: [
+						{ type: "skill", id: "sesrsc_1", artifact_id: "art_1", version: 3, name: "review" },
+					],
 				},
 			},
 		]

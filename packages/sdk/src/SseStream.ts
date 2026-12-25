@@ -74,6 +74,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"session.status_idle": ["stop_reason", "turn", "stop_details"],
 	"session.error": ["error"],
 	"session.model_fallback": ["from", "to", "error_type"],
+	"session.agent_updated": ["from_version", "to_version", "removed_resources"],
 	"session.status_queued": ["turn", "reason", "position"],
 	"session.status_terminated": [],
 	"session.archived": [],

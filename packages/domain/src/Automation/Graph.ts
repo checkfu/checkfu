@@ -1610,7 +1610,8 @@ export interface AutomationEffects<R> {
 		| {
 				readonly itemIndex: number
 				readonly priorItems: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
-				readonly currentResult: Result.Result<EachItemResult, WorkflowActionFailure>
+				/** Absent when the item it stopped at has not ended. */
+				readonly currentResult?: Result.Result<EachItemResult, WorkflowActionFailure>
 		  }
 		| undefined
 	readonly inlineBranch?: (branch: InlineWorkflowBranch) => WorkflowBranchJoin<R>
@@ -2013,7 +2014,7 @@ const runEach = <R>(
 						continue
 					}
 				}
-				if (resumed !== undefined && index === resumed.itemIndex) {
+				if (resumed?.currentResult !== undefined && index === resumed.itemIndex) {
 					collected.push(resumed.currentResult)
 					continue
 				}
@@ -2497,7 +2498,7 @@ export const walkGraph = <R>(
 		const targetOf = (step: AutomationRunStep): string | null | undefined => {
 			const node = graph.nodes[step.node]
 			if (step.exit === null) {
-				return node?.type === "end" ? null : undefined
+				return node?.type === "end" || node?.type === "agent" ? null : undefined
 			}
 			if (node === undefined || !("then" in node)) {
 				return null
@@ -2549,6 +2550,9 @@ export const walkGraph = <R>(
 				return { kind: "completed", steps, ...(result === undefined ? {} : { result }) }
 			}
 			if (node?.type === "agent") {
+				if (step.exit === null) {
+					return { kind: "agent", steps }
+				}
 				if (step.exit === "done") {
 					const text =
 						step.output !== undefined && isRecord(step.output) ? step.output["text"] : undefined
@@ -2639,12 +2643,17 @@ export const walkGraph = <R>(
 					const resumedAt = effects.resumeStepStartedAt?.(id, visit)
 					if (resumedAt !== undefined) {
 						startedAt = resumedAt
-						yield* append({
-							node: id,
-							type: node.type,
-							exit: "error",
-							error: { type: WORKFLOW_DEADLINE.error_type, message: WORKFLOW_DEADLINE.message },
-						})
+						// A drive cut here comes back to this step, out of time again, not to its error exit.
+						yield* append(
+							{
+								node: id,
+								type: node.type,
+								exit: "error",
+								error: { type: WORKFLOW_DEADLINE.error_type, message: WORKFLOW_DEADLINE.message },
+							},
+							undefined,
+							id,
+						)
 					}
 					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
 				}

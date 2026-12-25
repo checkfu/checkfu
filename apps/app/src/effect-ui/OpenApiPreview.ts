@@ -2,6 +2,7 @@ import { OpenApiPreview } from "@checkfu/api/OpenApi/Preview"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 
 export const OpenApiSourceKind = Schema.Literals(["json", "url"])
 export const OpenApiSourceFields = Schema.Struct({
@@ -76,7 +77,7 @@ const loadPreview = async (
 	if (new TextEncoder().encode(body).byteLength > MAX_OPENAPI_DOCUMENT_BYTES + 16 * 1024) {
 		throw new Error("Use an OpenAPI document no larger than 4 MiB.")
 	}
-	const response = await fetch("/dashboard/openapi-preview", {
+	const response = await dashboardFetch("/dashboard/openapi-preview", {
 		method: "POST",
 		body,
 		headers: { "content-type": "application/json" },

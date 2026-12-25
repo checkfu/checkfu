@@ -97,6 +97,7 @@ it.effect(
 			receipt = { id: space, is_group: false }
 			expect(yield* channel.reply(bound, "linq", address, "Hello", "reply")).toEqual({
 				status: "sent",
+				messageId: "reply-fixture",
 			})
 			expect(captured.splice(0)).toEqual([`GET ${read}`, `POST ${reply}`])
 			rotateAfterRead = true
@@ -167,6 +168,7 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 		expect(yield* channel.active(bound)).toBe("active")
 		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toEqual({
 			status: "sent",
+			messageId: "1750000000.000001",
 		})
 		expect(captured.map((request) => request.url)).toEqual([
 			"https://slack.com/api/auth.test",
@@ -494,15 +496,14 @@ it.effect(
 			).toEqual({ status: "refused" })
 			expect(sent.splice(0)).toEqual([read])
 			author = viewer
-			expect(yield* channel.reply(bound, source, address, "Hello", "own", viewer)).toEqual({
-				status: "sent",
-			})
+			const accepted = { status: "sent", messageId: "accepted-reply" }
+			expect(yield* channel.reply(bound, source, address, "Hello", "own", viewer)).toEqual(accepted)
 			expect(sent.splice(0)).toEqual([read, reply])
 			for (const status of [201, 202]) {
 				replyStatus = status
 				expect(
 					yield* channel.reply(bound, source, address, "Hello", String(status), viewer),
-				).toEqual({ status: "sent" })
+				).toEqual(accepted)
 				expect(sent.splice(0)).toEqual([read, reply])
 			}
 			replyHasReceipt = false
@@ -571,7 +572,7 @@ it.effect(
 			for (const attempt of ["attempt-1", "attempt-2"]) {
 				expect(
 					yield* channel.reply(bound, keyed, address, "Hello", attempt, viewer, undefined, key),
-				).toEqual({ status: "sent" })
+				).toEqual(accepted)
 			}
 			expect(replyKeys).toEqual([key, key])
 			expect(sent.splice(0)).toEqual([read, reply, read, reply])
@@ -629,12 +630,14 @@ it("reads what creating a channel takes from the rules the create path follows",
 		create_without_credential: false,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 	})
 	expect(channelCreation("discord")).toMatchObject({
 		inputs: [],
 		credential: "bot_token",
 		registration: "automatic",
 		typing: false,
+		pairing_codes: false,
 	})
 	expect(channelCreation("line")).toMatchObject({
 		inputs: ["signing_secret"],
@@ -649,6 +652,7 @@ it("reads what creating a channel takes from the rules the create path follows",
 		create_without_credential: true,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 	})
 	expect(channelCreation("facebook-messenger")?.inputs).toEqual([
 		"signing_secret",

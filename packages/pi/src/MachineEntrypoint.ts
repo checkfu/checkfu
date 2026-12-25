@@ -9,6 +9,12 @@ export const WORKSPACE_AGENT_DIRECTORY = "/run/checkfu-workspace-agent"
 export const MACHINE_TOKEN_PATH = `${WORKSPACE_AGENT_DIRECTORY}/storage-token`
 
 /**
+ * Set by a self-hosted runner to an id of its own for each container. An image made from a used
+ * container holds that machine's name; the id keeps the new machine from reading it as its own.
+ */
+export const MACHINE_ID_ENV = "CHECKFU_MACHINE_ID"
+
+/**
  * Run as root: makes the agent's control directory, owned by its UID and closed to everyone else.
  * The runtime mounts its own tmpfs over /run when a machine starts, so a directory the image made
  * there is gone and nothing else makes it. The agent runs as its own UID and cannot make it in

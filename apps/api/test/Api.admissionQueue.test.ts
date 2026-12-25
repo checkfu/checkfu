@@ -458,7 +458,8 @@ it.each(["the message was taken back", "the session was deleted"] as const)(
 				expect((yield* Fiber.join(waiting)).status).toBe(404)
 				model.release("one")
 				yield* waitFor(call, first, "idle", 1)
-				yield* tick(hosted, [first])
+				// A session with no message left gives its place up when it next looks at the queue.
+				yield* tick(hosted, why === "the session was deleted" ? [first] : [first, second])
 				const next = yield* call("POST", `/v1/sessions/${third}/events`, {
 					events: [message("three")],
 				})

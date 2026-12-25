@@ -4,7 +4,7 @@ import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { MessageImage } from "@checkfu/domain/Session"
+import type { MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
 import {
 	channelActionLimits,
 	channelActionRequest,
@@ -48,8 +48,14 @@ import {
 	CreateChannelIdentity,
 	InboundChannel as InboundChannelSchema,
 	MAX_CHANNEL_SENDER_VAULTS,
+	RequestId,
+	statusOf,
 } from "@checkfu/sdk/Api"
-import type { CreateInboundChannel, InboundChannel, UpdateInboundChannel } from "@checkfu/sdk/Api"
+import type {
+	CreateInboundChannel,
+	InboundChannel as InboundChannelResource,
+	UpdateInboundChannel,
+} from "@checkfu/sdk/Api"
 import {
 	MAX_MESSAGE_IMAGES,
 	MAX_VAULT_DISPLAY_NAME_LENGTH,
@@ -81,13 +87,17 @@ import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Reso
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
+import { toApiError } from "../Http/HttpHelpers.ts"
+import { makeSessionConfiguration } from "../Http/SessionConfiguration.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import { interruptedByUser } from "../Session/SessionRunStatus.ts"
 import type { SessionEventRow } from "../Session/SessionStore.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
@@ -156,6 +166,17 @@ import { readBearer } from "../Connection/TokenResponse.ts"
 import type { Bearer } from "../Connection/TokenResponse.ts"
 import { slackMentionAdmission } from "./SlackMention.ts"
 
+/** A channel as its object stores it: one without agent_updates leaves open conversations on their agent version. */
+export type ChannelRecord = Omit<
+	InboundChannelResource,
+	"agent_updates" | "refused_agent_update"
+> & {
+	readonly agent_updates?: InboundChannelResource["agent_updates"]
+	readonly refused_agent_update?: Omit<
+		NonNullable<InboundChannelResource["refused_agent_update"]>,
+		"refused_at"
+	> & { readonly refused_at: number }
+}
 type PendingInput = Omit<
 	CreateInboundChannel,
 	"signing_secret" | "verification_token" | "reply_signing_secret" | "credential"
@@ -170,7 +191,7 @@ type ChannelInput = PendingInput & {
 	readonly learns_application?: true
 }
 /** A bound channel always knows the bot its credential answers for. */
-type BoundChannel = InboundChannel & { readonly bot_user_id: string }
+type BoundChannel = ChannelRecord & { readonly bot_user_id: string }
 /** Why creating or finishing a channel was refused. */
 export type ChannelCreateRefusal =
 	| "invalid_credential"
@@ -218,13 +239,13 @@ interface Service {
 		input: PendingInput,
 		workspace: WorkspaceId,
 		connectOrigin?: string,
-	) => Effect.Effect<InboundChannel | null>
+	) => Effect.Effect<ChannelRecord | null>
 	readonly receiveResource: (
 		id: string,
 		url: string,
 		bytes: Uint8Array,
 	) => Effect.Effect<ChannelReply>
-	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
+	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<ChannelRecord | null>
 	readonly update: (
 		id: string,
 		workspace: WorkspaceId,
@@ -428,14 +449,14 @@ interface ChannelEventPage {
 
 /** A channel created without its credential, until update finishes it or it expires. */
 interface PendingChannel {
-	readonly channel: InboundChannel
+	readonly channel: ChannelRecord
 	readonly workspaceId: WorkspaceId
 	readonly input: PendingInput
 	readonly expiresAt: number
 }
 
 type ChannelUpdate =
-	| InboundChannel
+	| ChannelRecord
 	| "invalid_target"
 	| "invalid_senders"
 	| "invalid_finish"
@@ -466,7 +487,7 @@ export interface ChannelIdentity {
 }
 
 interface ChannelPage {
-	readonly data: ReadonlyArray<InboundChannel>
+	readonly data: ReadonlyArray<ChannelRecord>
 	readonly next: string | null
 }
 
@@ -779,7 +800,7 @@ const pendingRefused: ChannelReply = {
 	body: { error: "The channel is pending. Finish it with its credential and signing secret." },
 }
 
-function formAddress(channel: Pick<InboundChannel, "identity_id" | "recipient">) {
+function formAddress(channel: Pick<ChannelRecord, "identity_id" | "recipient">) {
 	return channel.identity_id === undefined || channel.recipient === undefined
 		? null
 		: { account: channel.identity_id, recipient: channel.recipient }
@@ -817,17 +838,28 @@ const channelSource = (binding: Binding) =>
 
 const boundedId = (value: string) => value.length > 0 && value.length <= 512
 
-type SenderSettings = Pick<ChannelInput, "senders" | "sender_vaults" | "connection_requests">
+/** What update can change on a bound channel, beside its target. */
+type ChannelPolicy = Pick<
+	ChannelInput,
+	"senders" | "sender_vaults" | "connection_requests" | "agent_updates"
+>
 
-const channelSenders = ({ senders, sender_vaults, connection_requests }: SenderSettings) => ({
+const channelPolicy = ({
+	senders,
+	sender_vaults,
+	connection_requests,
+	agent_updates,
+}: ChannelPolicy) => ({
 	...(senders === undefined ? {} : { senders }),
 	...(sender_vaults === undefined ? {} : { sender_vaults }),
 	...(connection_requests === undefined ? {} : { connection_requests }),
+	...(agent_updates === undefined ? {} : { agent_updates }),
 })
 
-/** The channel's settings for its senders after a change; null when two of them exclude each other. */
-const changedSenders = (current: SenderSettings, patch: ChannelPatch) => {
+/** The channel's policy after a change; null when its settings for senders exclude each other. */
+const changedPolicy = (current: ChannelPolicy, patch: ChannelPatch) => {
 	const senders = patch.senders ?? current.senders
+	const updates = patch.agent_updates ?? current.agent_updates
 	const vaults = patch.sender_vaults === undefined ? current.sender_vaults : patch.sender_vaults
 	const requests =
 		patch.connection_requests === undefined
@@ -835,15 +867,16 @@ const changedSenders = (current: SenderSettings, patch: ChannelPatch) => {
 			: patch.connection_requests
 	return vaults && senders?.type === "linked"
 		? null
-		: channelSenders({
+		: channelPolicy({
 				...(senders === undefined ? {} : { senders }),
 				...(vaults ? { sender_vaults: vaults } : {}),
 				...(requests ? { connection_requests: requests } : {}),
+				...(updates === undefined ? {} : { agent_updates: updates }),
 			})
 }
 
-const withoutSenders = <A extends SenderSettings>(of: A) =>
-	Struct.omit(of, ["senders", "sender_vaults", "connection_requests"])
+const withoutPolicy = <A extends ChannelPolicy>(of: A) =>
+	Struct.omit(of, ["senders", "sender_vaults", "connection_requests", "agent_updates"])
 
 function deliveryRoute(
 	channel: BoundChannel,
@@ -995,6 +1028,8 @@ const channelObject = Effect.gen(function* () {
 	const subscription = yield* InboundSubscription
 	const pendingWindow = yield* PendingChannelWindow
 	const auditStore = yield* AuditStore
+	const providerCredentials = yield* ProviderCredentialRegistry
+	const { moveToVersion } = yield* makeSessionConfiguration
 
 	/** The audit helpers look their services up when they run, and write nothing where one is missing. */
 	const audited = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -1004,6 +1039,25 @@ const channelObject = Effect.gen(function* () {
 			Effect.provideService(Digest.Digest, digest),
 			Effect.provideService(SecureRandom.SecureRandom, random),
 		)
+
+	/** Moves a conversation's session to a version of its agent, or says why it cannot run there. */
+	const moveSession = (session: SessionViewSnapshot, version: number) => {
+		const requestId = `channel_${session.id}_${version}`
+		return audited(moveToVersion(session, version, {}, { patch: {}, context: {} })).pipe(
+			Effect.catch((error) =>
+				Effect.gen(function* () {
+					const mapped = toApiError(error, RequestId.make(requestId))
+					if (statusOf(mapped) < 500) {
+						return { type: "refused" as const, message: mapped.error.message }
+					}
+					yield* Effect.logWarning("A channel's session could not be moved now", error)
+					return { type: "unavailable" as const }
+				}),
+			),
+			Effect.provideService(ProviderCredentialRegistry, providerCredentials),
+			Effect.annotateLogs("request_id", requestId),
+		)
+	}
 
 	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
 	const registerWebhook = Effect.fnUntraced(function* (
@@ -1121,7 +1175,9 @@ const channelObject = Effect.gen(function* () {
 						settled =
 							stopType === "requires_action"
 								? "requires_action"
-								: stopType === "end_turn" || stopType === "interrupted"
+								: // A person who interrupts a turn expects no answer. A turn the runtime dropped gets one.
+									stopType === "end_turn" ||
+									  (stopType === "interrupted" && interruptedByUser(event.payloadJson))
 									? "silent"
 									: "stopped"
 						pendingReply = undefined
@@ -1216,6 +1272,8 @@ const channelObject = Effect.gen(function* () {
 		unregisterWebhook,
 		pendingWindow,
 		audited,
+		moveSession,
+		sessionClient,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -1241,6 +1299,8 @@ const channelObject = Effect.gen(function* () {
 				unregisterWebhook,
 				pendingWindow,
 				audited,
+				moveSession,
+				sessionClient,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -1675,7 +1735,7 @@ const channelObject = Effect.gen(function* () {
 						...(conversation === undefined ? {} : { channel_conversation_id: conversation }),
 					},
 				}
-				const opened = yield* sessionRunner
+				return yield* sessionRunner
 					.openSession({
 						session_id: session,
 						workspace_id: owned.workspaceId,
@@ -1699,8 +1759,18 @@ const channelObject = Effect.gen(function* () {
 							? {}
 							: { connect_vault: connectVault }),
 					})
-					.pipe(Effect.option)
-				return Option.isSome(opened) ? session : ("retry" as const)
+					.pipe(
+						Effect.as(session),
+						Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+							Effect.as(
+								Effect.logWarning("The channel's session did not open", {
+									channel_id: owned.channel.id,
+									message,
+								}),
+								null,
+							),
+						),
+					)
 			})
 
 			const replyRoute = (owned: Binding) => {
@@ -2605,6 +2675,65 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
+			/**
+			 * Moves the conversation's idle session to its agent's current version where the channel follows it. The
+			 * message goes on whatever happens here: a session that cannot move answers on the version it has.
+			 */
+			const followAgent = Effect.fnUntraced(function* (owned: Binding, sessionId: SessionId) {
+				if (owned.channel.agent_updates !== "follow") {
+					return
+				}
+				const session = yield* sessionRunner.getSession(sessionId, owned.workspaceId)
+				if (session === null || session.status !== "idle" || session.requires_action) {
+					return
+				}
+				const agent = yield* tenants.forTenant(owned.workspaceId).getAgentV2(owned.channel.agent_id)
+				if (
+					agent === null ||
+					agent.status !== "active" ||
+					agent.version <= Math.max(session.agent_version, session.refused_agent_version ?? 0)
+				) {
+					return
+				}
+				const outcome = yield* moveSession(session, agent.version)
+				if (outcome.type !== "refused" && outcome.type !== "moved") {
+					return
+				}
+				const refused =
+					outcome.type === "moved"
+						? undefined
+						: {
+								session_id: sessionId,
+								agent_version: agent.version,
+								message: outcome.message,
+								refused_at: yield* Clock.currentTimeMillis,
+							}
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* binding
+						if (
+							current?.channel.agent_id !== owned.channel.agent_id ||
+							(refused === undefined &&
+								current.channel.refused_agent_update?.session_id !== sessionId)
+						) {
+							return
+						}
+						yield* storage.put(BINDING, {
+							...current,
+							channel: {
+								...Struct.omit(current.channel, ["refused_agent_update"]),
+								...(refused === undefined ? {} : { refused_agent_update: refused }),
+							},
+						} satisfies Binding)
+					}),
+				)
+				if (refused !== undefined) {
+					yield* sessionClient
+						.forSession(sessionId)
+						.patchSettings({}, { refused_agent_version: refused.agent_version })
+				}
+			})
+
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
 			): Effect.fn.Return<Admitted | "retry" | DeliveryFailure | null> {
@@ -2666,6 +2795,13 @@ const channelObject = Effect.gen(function* () {
 				}
 				if (session === null) {
 					return "session_unavailable"
+				}
+				if (holder === null) {
+					yield* followAgent(owned, session).pipe(
+						Effect.catchDefect((defect) =>
+							Effect.logWarning("A channel's session kept its Agent version", defect),
+						),
+					)
 				}
 				let image = job.image ?? null
 				if (job.file !== undefined && job.image === undefined) {
@@ -3103,7 +3239,7 @@ const channelObject = Effect.gen(function* () {
 							return null
 						}
 						const phase = approved ? "registered" : "uncertain"
-						const channel = { ...owned.channel, resource_state: phase } satisfies InboundChannel
+						const channel = { ...owned.channel, resource_state: phase } satisfies ChannelRecord
 						yield* storage.put(BINDING, {
 							...owned,
 							channel,
@@ -3399,7 +3535,7 @@ const channelObject = Effect.gen(function* () {
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					...channelSenders(input),
+					...channelPolicy(input),
 					bot_user_id: identity.identity,
 					path,
 					resource_state: "pending",
@@ -3493,7 +3629,7 @@ const channelObject = Effect.gen(function* () {
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
 					space: input.space,
-					...channelSenders(input),
+					...channelPolicy(input),
 					...(input.settings === undefined ? {} : { settings: input.settings }),
 					bot_user_id: botUser,
 					path: `/v1/incoming/${id}`,
@@ -3575,7 +3711,7 @@ const channelObject = Effect.gen(function* () {
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
 					space: application.id,
-					...channelSenders(input),
+					...channelPolicy(input),
 					bot_user_id: application.botUser,
 					path: `/v1/incoming/${id}`,
 				}
@@ -3823,7 +3959,7 @@ const channelObject = Effect.gen(function* () {
 					environment_id: input.environment_id,
 					...proof.coordinates,
 					...(sharedThread === undefined ? {} : { space: sharedThread }),
-					...channelSenders(input),
+					...channelPolicy(input),
 					...(form === null
 						? {}
 						: {
@@ -4683,13 +4819,13 @@ const channelObject = Effect.gen(function* () {
 					return null
 				}
 				const expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(pendingWindow)
-				const channel: InboundChannel = {
+				const channel: ChannelRecord = {
 					credential: null,
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					...channelSenders(input),
+					...channelPolicy(input),
 					path: `/v1/incoming/${id}`,
 					registration: {
 						status: "pending",
@@ -4739,26 +4875,26 @@ const channelObject = Effect.gen(function* () {
 				if (finishing && (credential === undefined || signing_secret === undefined)) {
 					return "invalid_finish"
 				}
-				const senders = changedSenders(pending.channel, patch)
-				if (senders === null) {
+				const policy = changedPolicy(pending.channel, patch)
+				if (policy === null) {
 					return "invalid_senders"
 				}
 				const input: PendingInput = {
-					...withoutSenders(pending.input),
+					...withoutPolicy(pending.input),
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
-					...senders,
+					...policy,
 				}
 				if (credential === undefined || signing_secret === undefined) {
 					if ((yield* target(input, workspace)) === null) {
 						return "invalid_target"
 					}
-					const channel: InboundChannel = {
-						...withoutSenders(pending.channel),
+					const channel: ChannelRecord = {
+						...withoutPolicy(pending.channel),
 						credential: null,
 						agent_id: input.agent_id,
 						environment_id: input.environment_id,
-						...senders,
+						...policy,
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
@@ -4819,16 +4955,16 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return "not_pending"
 				}
-				const senders = changedSenders(owned.channel, patch)
-				if (senders === null) {
+				const policy = changedPolicy(owned.channel, patch)
+				if (policy === null) {
 					return "invalid_senders"
 				}
 				const channel: BoundChannel = {
-					...withoutSenders(owned.channel),
+					...Struct.omit(withoutPolicy(owned.channel), ["refused_agent_update"]),
 					credential: owned.credential,
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
-					...senders,
+					...policy,
 				}
 				if (
 					(channel.agent_id !== owned.channel.agent_id ||
@@ -4845,15 +4981,20 @@ const channelObject = Effect.gen(function* () {
 						}
 						const { connectOrigin, ...rest } = current
 						const linksFrom = connectOrigin ?? patch.api_origin ?? current.apiOrigin
+						const refused = current.channel.refused_agent_update
+						const updated: BoundChannel =
+							refused === undefined || channel.agent_id !== current.channel.agent_id
+								? channel
+								: { ...channel, refused_agent_update: refused }
 						yield* storage.put(BINDING, {
 							...rest,
-							channel,
+							channel: updated,
 							...(patch.api_origin === undefined ? {} : { apiOrigin: patch.api_origin }),
 							...(channel.connection_requests === undefined || linksFrom === undefined
 								? {}
 								: { connectOrigin: linksFrom }),
 						} satisfies Binding)
-						return channel
+						return updated
 					}),
 				)
 			})
@@ -5225,7 +5366,7 @@ export const InboundChannelsLive = Layer.effect(
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		const get = (id: string, workspace: WorkspaceId) =>
-			callPlacedObject<InboundChannel | null>(objects, id, "get", workspace)
+			callPlacedObject<ChannelRecord | null>(objects, id, "get", workspace)
 		const withdraw = (id: string, workspace: WorkspaceId) =>
 			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
@@ -5263,7 +5404,7 @@ export const InboundChannelsLive = Layer.effect(
 			),
 			createPending: Effect.fnUntraced(function* (id, input, workspace, connectOrigin) {
 				yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
-				const created = yield* callPlacedObject<InboundChannel | null>(
+				const created = yield* callPlacedObject<ChannelRecord | null>(
 					objects,
 					id,
 					"createPending",
@@ -5288,7 +5429,7 @@ export const InboundChannelsLive = Layer.effect(
 				const data = yield* Effect.forEach(
 					page,
 					Effect.fnUntraced(function* (id) {
-						const channel = yield* callPlacedObject<InboundChannel | "revoked" | null>(
+						const channel = yield* callPlacedObject<ChannelRecord | "revoked" | null>(
 							objects,
 							id,
 							"get",

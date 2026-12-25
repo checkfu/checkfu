@@ -37,12 +37,8 @@ const program = Effect.gen(function* () {
 		system: "You are concise and helpful.",
 	})
 
-	const env = yield* client.environments.create({ name: "default" })
-
-	const session = yield* client.sessions.create({
-		agent: agent.id,
-		environment_id: env.id,
-	})
+	// Without environment_id the session uses the workspace's default environment.
+	const session = yield* client.sessions.create({ agent: agent.id })
 
 	yield* client.sessions.events.send(session.id, {
 		events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -98,8 +94,7 @@ import Checkfu from "@checkfu/sdk"
 const client = new Checkfu()
 
 const agent = await client.agents.create({ name: "Assistant", model: "your-model-id" })
-const env = await client.environments.create({ name: "default" })
-const session = await client.sessions.create({ agent: agent.id, environment_id: env.id })
+const session = await client.sessions.create({ agent: agent.id })
 
 await client.sessions.events.send(session.id, {
 	events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -232,7 +227,7 @@ If a batch exceeds the byte limit, combine adjacent text blocks using `blocks.ma
 
 The Promise client defaults to SSE. Use `client.sessions.events.stream(id, { after }, { transport: "websocket" })` to switch to a WebSocket. This requires a runtime with a global WebSocket and an endpoint that accepts upgrades. Custom fetch hooks still apply to ordinary HTTP requests. The socket sends the bearer credential, workspace, version and last event ID in its opening message. Use a secure origin outside local development.
 
-Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over the same connection. It reads the latest cursor and submits the initial prompt over HTTP. For side effects that must survive a restart, use `resumeToolCalls` with a durable store. Capture the latest channel with the stream option `onToolChannel(channel)` and pass it as `channel` to `resumeToolCalls`. It checks the committed pause over HTTP and submits recorded results over the socket. If an acknowledgment is lost, resume again with the same store and the new channel.
+Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over the same connection. It reads the latest cursor and submits the initial prompt over HTTP. If the socket drops while a tool runs, that tool's answer is sent over HTTP. For side effects that must survive a restart, use `resumeToolCalls` with a durable store. Capture the latest channel with the stream option `onToolChannel(channel)` and pass it as `channel` to `resumeToolCalls`. It checks the committed pause over HTTP and submits recorded results over the socket. If an acknowledgment is lost, resume again with the same store and the new channel.
 
 ## Reconnecting event streams
 

@@ -2912,40 +2912,40 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. */
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "messageAgent">>, CheckfuSdkError>
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "messageAgent">, CheckfuSdkError>
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "messageAgent">
 		| WithResponse<EndpointSuccess<"sessions", "messageAgent">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "messageAgent", { agent_id: agentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("agents.message", options), () =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.agents.message",
-							"pre-commit-only",
-							options,
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
 							() =>
 								this.#runtime.raw.sessions.messageAgent({
 									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
 									payload: requestPayload("sessions", "messageAgent", params),
 									responseMode: "decoded-and-response",
 								}),
@@ -9584,7 +9584,7 @@ export class EffectInboundChannelsResource {
 		})
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEvents(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">> | undefined,
@@ -9631,7 +9631,7 @@ export class EffectInboundChannelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEventsPages(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
@@ -9652,7 +9652,7 @@ export class EffectInboundChannelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEventsStream(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
@@ -12032,7 +12032,7 @@ export class EffectSessionsEventsResource {
 		})
 	}
 
-	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
+	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. */
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
 		params: RequestBody<"sessions", "sendEvents">,
@@ -13908,7 +13908,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
 		params: RequestBody<"sessions", "createToken"> | undefined,
@@ -14392,7 +14392,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. */
+	/** Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. */
 	update(
 		sessionId: PathParam<"sessions", "update", "session_id">,
 		params: RequestBody<"sessions", "update">,

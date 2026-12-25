@@ -121,6 +121,8 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
+				moveAgentVersion: w1("moveAgentVersion", c.moveAgentVersion),
+				agentVersionAt: w1("agentVersionAt", c.agentVersionAt),
 				steerPendingInput: w2("steerPendingInput", c.steerPendingInput),
 				listScheduledInputs: w0("listScheduledInputs", c.listScheduledInputs),
 				scheduleUserMessage: w1("scheduleUserMessage", c.scheduleUserMessage),
@@ -175,6 +177,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
 				getDetails: w0("getDetails", c.getDetails),
 				patchDetails: w1("patchDetails", c.patchDetails),
+				patchSettings: w2("patchSettings", c.patchSettings),
 				selectRuntime: w1("selectRuntime", c.selectRuntime),
 				changeMount: w1("changeMount", c.changeMount),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
@@ -426,6 +429,8 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"submitUserInput",
 							"listPendingInputs",
 							"cancelPendingInput",
+							"moveAgentVersion",
+							"agentVersionAt",
 							"listScheduledInputs",
 							"scheduleUserMessage",
 							"wakeForProcess",
@@ -526,6 +531,11 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					const unset = yield* Effect.flip(
+						runner.openSession({ ...makeOpenSessionInput(sessionId), model: "workspace-fast" }),
+					)
+					expect(unset.message).toContain("no default_fast_model")
+					expect(yield* controller.getSnapshot()).toBeNull()
 					yield* runner.openSession({
 						...makeOpenSessionInput(sessionId),
 						ends: { archive_at: archiveAt, delete_at: deleteAt },
@@ -2770,7 +2780,7 @@ describe("Messages scheduled for later", () => {
 		}
 	})
 
-	it("lets word of an ended process wait for a paused turn, and refuses its model calls over the spend limit", async () => {
+	it("lets word of an ended process wait for a paused turn, and ends the turn it starts over the spend limit before the agent runs", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_960_000_000
 		const tenantMem = makeTenantClientMemory(() => clockMs)
@@ -2869,6 +2879,11 @@ describe("Messages scheduled for later", () => {
 					yield* settled(3)
 					yield* ended("fourth", 3)
 					yield* settled(4)
+					expect(yield* controller.getState()).toMatchObject({
+						status: "idle",
+						turn: 4,
+						lastStopReason: "budget_reached",
+					})
 
 					// Between turns an interrupt takes back what waits and silences what still runs.
 					yield* controller.wakeForProcess({ input_id: "fifth", turn: 4, text: "fifth ended." })
@@ -2877,13 +2892,8 @@ describe("Messages scheduled for later", () => {
 					expect(yield* controller.listScheduledInputs()).toEqual([])
 					yield* ended("sixth", 4)
 					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
-					expect(heard).toEqual(["build", "first ended.", "build again", "fourth ended."])
-					expect(answers).toEqual([
-						{ allowed: true },
-						{ allowed: true },
-						{ allowed: true },
-						{ allowed: false, reason: "budget_reached" },
-					])
+					expect(heard).toEqual(["build", "first ended.", "build again"])
+					expect(answers).toEqual([{ allowed: true }, { allowed: true }, { allowed: true }])
 				}).pipe(Effect.scoped),
 			)
 		} finally {

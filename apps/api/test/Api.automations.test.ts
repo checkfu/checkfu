@@ -12,6 +12,7 @@ import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
 import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { PlatformPage, PlatformDriver } from "../src/Workflow/PlatformDispatch.ts"
+import { ARCHIVED } from "@checkfu/domain/Listing"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
@@ -74,6 +75,7 @@ import {
 	sendRequest,
 	waitForSession,
 } from "./helpers/ApiHarness.ts"
+import { archiveUsedAgent } from "./helpers/ArchiveUsedAgent.ts"
 
 type ApiFetch = Effect.Effect<
 	HttpServerResponse.HttpServerResponse,
@@ -3928,6 +3930,88 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("refuses to delete an environment while a live automation uses it, and deletes it after", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const defaults = yield* prerequisites(apiFetch)
+			const node = yield* prerequisites(apiFetch)
+			const { body: automation } = yield* call<AutomationBody>(
+				apiFetch,
+				"POST",
+				"/v1/automations",
+				{
+					name: "Two environments",
+					agent: defaults.agentId,
+					environment_id: defaults.environmentId,
+					initial_events: message("Write the report."),
+					start: "worker",
+					nodes: {
+						worker: {
+							type: "agent",
+							agent: { type: "agent", id: node.agentId, version: 1 },
+							environment_id: node.environmentId,
+						},
+					},
+				},
+			)
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			const ids = [defaults.environmentId, node.environmentId]
+			for (const id of ids) {
+				const refused = yield* call<ErrorBody>(apiFetch, "DELETE", `/v1/environments/${id}`)
+				expect([refused.status, refused.body.error]).toEqual([
+					409,
+					{
+						type: "conflict_error",
+						message: `Automation ${automation.id} still references this resource.`,
+						code: "automation_dependency_in_use",
+						automation_id: automation.id,
+					},
+				])
+				expect(yield* tenant.deleteEnvironmentV2(id)).toEqual({
+					status: "in_use",
+					automation_id: automation.id,
+				})
+				expect((yield* call(apiFetch, "GET", `/v1/environments/${id}`)).status).toBe(200)
+			}
+			yield* call(apiFetch, "POST", `/v1/automations/${automation.id}/archive`)
+			for (const id of ids) {
+				expect((yield* call(apiFetch, "DELETE", `/v1/environments/${id}`)).status).toBe(200)
+			}
+		}),
+	))
+
+it("archives an agent and environment after a create that wrote no automation", () =>
+	run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const cut = yield* call(apiFetch, "POST", "/v1/automations", {
+					name: "Cut",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Report."),
+				})
+				expect(cut.status).toBe(500)
+				for (const target of [`agents/${agentId}`, `environments/${environmentId}`]) {
+					const archived = yield* call(apiFetch, "POST", `/v1/${target}/archive?version=1`)
+					expect(archived.status).toBe(200)
+				}
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => ({
+					...client.forAutomation(id),
+					create: () => Effect.die(new Error("Automation object offline")),
+				}),
+			}),
+		},
+	))
+
 it(
 	"dispatches bounded platform pages and skips unrelated automations after backfill",
 	{ timeout: 60_000 },
@@ -5974,7 +6058,7 @@ it("returns the same rerun receipt after an edit removes the original start node
 		}),
 	))
 
-it("prevents versioned archive of an agent or environment used only by a workflow node", () =>
+it("refuses to archive an agent or environment used only by a workflow node, with or without a version", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const defaults = yield* prerequisites(apiFetch)
@@ -5994,8 +6078,13 @@ it("prevents versioned archive of an agent or environment used only by a workflo
 				},
 			})
 			expect(created.status).toBe(201)
-			for (const target of [`agents/${node.agentId}`, `environments/${node.environmentId}`]) {
-				const result = yield* call<ErrorBody>(apiFetch, "POST", `/v1/${target}/archive?version=1`)
+			for (const archive of [
+				`agents/${node.agentId}/archive?version=1`,
+				`agents/${node.agentId}/archive`,
+				`environments/${node.environmentId}/archive?version=1`,
+				`environments/${node.environmentId}/archive`,
+			]) {
+				const result = yield* call<ErrorBody>(apiFetch, "POST", `/v1/${archive}`)
 				expect(result.status).toBe(409)
 				expect(result.body.error).toEqual({
 					type: "conflict_error",
@@ -6016,6 +6105,140 @@ it("prevents versioned archive of an agent or environment used only by a workflo
 			})
 		}),
 	))
+
+it("archives an agent and environment claimed only by an archived automation", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			const claimed = yield* tenant.claimAutomationResourceRefs({
+				automation_id: "auto_archived",
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				agent_ids: [agentId],
+				environment_ids: [environmentId],
+			})
+			expect(claimed.status).toBe("ok")
+			yield* tenant.recordListingRows(
+				[
+					makeAutomationListingRow({
+						id: "auto_archived",
+						name: "Archived",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						created_at: 0,
+						revision: 1,
+						agent_id: agentId,
+						status: ARCHIVED,
+					}),
+				],
+				[],
+			)
+			for (const target of [`agents/${agentId}`, `environments/${environmentId}`]) {
+				expect((yield* call(apiFetch, "POST", `/v1/${target}/archive`)).status).toBe(200)
+			}
+		}),
+	))
+
+it("frees an agent and environment claimed by automations that were never saved", () => {
+	const asked: Array<string> = []
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const deleted = yield* prerequisites(apiFetch)
+				const unclaimed = yield* prerequisites(apiFetch)
+				const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+				for (const automation_id of ["auto_unsaved_a", "auto_unsaved_b"]) {
+					yield* tenant.claimAutomationResourceRefs({
+						automation_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [agentId],
+						environment_ids: [environmentId],
+					})
+				}
+				yield* tenant.claimAutomationResourceRefs({
+					automation_id: "auto_unsaved_c",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_ids: [],
+					environment_ids: [deleted.environmentId],
+				})
+				for (const [method, path] of [
+					["POST", `/v1/agents/${unclaimed.agentId}/archive`],
+					["POST", `/v1/environments/${unclaimed.environmentId}/archive`],
+				] as const) {
+					expect((yield* call(apiFetch, method, path)).status).toBe(200)
+				}
+				expect(asked).toEqual([])
+				for (const [method, path] of [
+					["POST", `/v1/agents/${agentId}/archive`],
+					["POST", `/v1/environments/${environmentId}/archive`],
+					["DELETE", `/v1/environments/${deleted.environmentId}`],
+				] as const) {
+					expect((yield* call(apiFetch, method, path)).status).toBe(200)
+				}
+				expect(asked).toEqual(["auto_unsaved_a", "auto_unsaved_b", "auto_unsaved_c"])
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => {
+					const automation = client.forAutomation(id)
+					return {
+						...automation,
+						releaseUnsavedClaim: (input) =>
+							Effect.suspend(() => {
+								asked.push(id)
+								return automation.releaseUnsavedClaim(input)
+							}),
+					}
+				},
+			}),
+		},
+	)
+})
+
+it.each([
+	["fails", Effect.die(new Error("Automation object offline"))],
+	["is late", Effect.never],
+] as const)(
+	"keeps an archive refused when the claiming automation's answer %s",
+	{ timeout: 20_000 },
+	(_, answer) =>
+		run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId } = yield* prerequisites(apiFetch)
+					yield* (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID).claimAutomationResourceRefs({
+						automation_id: "auto_silent",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [agentId],
+						environment_ids: [],
+					})
+					const refused = yield* call<ErrorBody>(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+					expect(refused.status).toBe(409)
+					expect(refused.body.error).toMatchObject({
+						code: "automation_dependency_in_use",
+						automation_id: "auto_silent",
+					})
+				}),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				wrapAutomationClient: (client) => ({
+					...client,
+					forAutomation: (id) => ({
+						...client.forAutomation(id),
+						releaseUnsavedClaim: () => answer,
+					}),
+				}),
+			},
+		),
+)
 
 interface TokenBudget {
 	readonly id: string
@@ -7037,16 +7260,22 @@ describe("Automations API", () => {
 					const staleArchive = yield* call<ErrorBody>(apiFetch, "POST", `${path}/archive?version=2`)
 					expect(staleArchive.status).toBe(409)
 					expect(staleArchive.body.error).not.toHaveProperty("automation_id")
-					const refused = yield* call<ErrorBody>(apiFetch, "POST", `${path}/archive?version=1`)
-					expect(refused.status).toBe(409)
-					expect(refused.body.error).toEqual({
-						type: "conflict_error",
-						message: `Automation ${id} still references this resource.`,
-						code: "automation_dependency_in_use",
-						automation_id: id,
-					})
+					for (const archive of [`${path}/archive?version=1`, `${path}/archive`]) {
+						const refused = yield* call<ErrorBody>(apiFetch, "POST", archive)
+						expect(refused.status).toBe(409)
+						expect(refused.body.error).toEqual({
+							type: "conflict_error",
+							message: `Automation ${id} still references this resource.`,
+							code: "automation_dependency_in_use",
+							automation_id: id,
+						})
+					}
 					const live = yield* call<{ archived_at: string | null }>(apiFetch, "GET", path)
 					expect(live.body.archived_at).toBeNull()
+				}
+				expect((yield* call(apiFetch, "POST", `${url}/archive`)).status).toBe(200)
+				for (const path of [`/v1/agents/${agent}`, `/v1/environments/${environment}`]) {
+					expect((yield* call(apiFetch, "POST", `${path}/archive`)).status).toBe(200)
 				}
 			}),
 		))
@@ -8818,7 +9047,7 @@ describe("Automations API", () => {
 					schedule: weekdayMornings,
 				})
 				const id = created.body.id
-				yield* call(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+				yield* archiveUsedAgent(agentId, [id])
 				const queued = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
 
 				const runs = yield* settledRuns(apiFetch, id, 1)
@@ -9053,7 +9282,10 @@ describe("Automations API", () => {
 				)
 				expect(unusableUpdate.status).toBe(400)
 				expect(unusableUpdate.body.error).toEqual(unusable.body.error)
-				yield* call(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+				yield* archiveUsedAgent(
+					agentId,
+					[afterCorrection, unkeyed, unkeyedAgain, first].map(({ body: { id } }) => id),
+				)
 				const retried = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", body, key)
 				expect(retried.status).toBe(201)
 				expect(retried.body.id).toBe(first.body.id)

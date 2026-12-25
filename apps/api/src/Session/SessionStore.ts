@@ -5,7 +5,12 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
-import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
+import type {
+	BudgetStop,
+	ModelUsage,
+	SessionRemovedResource,
+	StopReason,
+} from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
@@ -13,7 +18,6 @@ import {
 	submittedSessionEventId,
 	addModelUsage,
 	HARNESS_UNAVAILABLE,
-	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
 import type { RunBudgetReport } from "../Workflow/AutomationStore.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
@@ -40,6 +44,7 @@ import {
 	contextAfterReply,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
+	decodeSessionResourcesJson,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
@@ -293,7 +298,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 )
 
 /** A stored idle webhook, which the object sends as soon as the ending is committed. */
-export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
 
@@ -451,6 +456,40 @@ export type PendingInputCancellation =
 	| { readonly type: "taken_back"; readonly mark: SessionEventRow }
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
+
+/**
+ * The settings of the extended context that a request changes; null takes one away. The object writes the rest of
+ * the context as its turns run, so a request never sends the context back whole.
+ */
+export interface SessionContextChange {
+	readonly mcp_server_credentials?: SessionExtendedContext["mcp_server_credentials"]
+	readonly model_spend_limit_micro_usd?: number | null
+	readonly workspace_model?: NonNullable<SessionExtendedContext["workspace_model"]> | null
+	readonly refused_agent_version?: number
+}
+
+/** The stored details a request changes beside the extended context. */
+export type SessionSettingsPatch = Omit<Partial<SessionDetailsRecord>, "system_context_json">
+
+/** A change of a Session to another version of its Agent, worked out from the resources it had. */
+export interface AgentVersionMove {
+	readonly from: number
+	readonly to: number
+	readonly harness: string
+	readonly model: string
+	/** The JSON of the resources the move was worked out from. */
+	readonly from_resources: string
+	readonly removed_resources: ReadonlyArray<SessionRemovedResource>
+	readonly patch: SessionSettingsPatch
+	readonly context: SessionContextChange
+}
+
+/** `busy` while a turn runs or waits for an answer, `superseded` when another move or a change of the resources came first. */
+export type AgentVersionMoveResult =
+	| { readonly type: "moved"; readonly event: SessionEventRow }
+	| { readonly type: "busy" }
+	| { readonly type: "ended" }
+	| { readonly type: "superseded" }
 
 /** What a Session did with a request for another model: took it, or why it did not. */
 export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
@@ -1083,18 +1122,20 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
+/** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
+const LEFT_TURN =
+	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled'))"
+
+/**
+ * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
+ * Turn 1 is the exception while no turn has it, because a session's setup belongs to it.
+ */
+const nextTurn = (lastTurn: number, left: SqlRow | undefined): number =>
+	lastTurn === 0 || left === undefined
+		? lastTurn + 1
+		: Math.max(lastTurn, rowNullableNumber(left, "left_turn") ?? 0) + 1
+
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
-/** The highest turn number after a turn that a message left when it was handed to that turn; one row, null when none did. */
-const HANDED_OVER_TURN =
-	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message_steered')"
-
-/** The turn number after the last one. One that a handed-over message left is not given again: its caller holds it as a run id. */
-const nextTurn = (lastTurn: number, handedOver: SqlRow | undefined): number =>
-	Math.max(
-		lastTurn,
-		(handedOver === undefined ? null : rowNullableNumber(handedOver, "handed_over")) ?? 0,
-	) + 1
-
 export const makeSessionStore = (
 	sql: DoSql,
 	options?: {
@@ -1122,18 +1163,21 @@ export const makeSessionStore = (
 		}
 	}
 
-	const readSessionIdsOrNull = (): {
-		readonly sessionId: string
-		readonly tenantId: string
-	} | null => {
+	// The two never change while the session's row exists.
+	let sessionIds: { readonly sessionId: string; readonly tenantId: string } | null = null
+	const readSessionIdsOrNull = (): typeof sessionIds => {
+		if (sessionIds !== null) {
+			return sessionIds
+		}
 		const row = sqlOne(sql, "SELECT session_id, tenant_id FROM session_meta WHERE id = 1")
 		if (row === undefined) {
 			return null
 		}
-		return {
+		sessionIds = {
 			sessionId: rowString(row, "session_id"),
 			tenantId: rowString(row, "tenant_id"),
 		}
+		return sessionIds
 	}
 
 	const readSessionIds = (): { readonly sessionId: string; readonly tenantId: string } => {
@@ -1404,7 +1448,7 @@ export const makeSessionStore = (
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
-			`SELECT h.turn AS handed_over, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${HANDED_OVER_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
+			`SELECT h.turn AS left_turn, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
 			currentTurn,
 		)
 		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
@@ -1936,6 +1980,90 @@ export const makeSessionStore = (
 			await bestEffortDeleteSpillover(options?.spillover, [cancelled.spilloverKey])
 		}
 		return { type: "taken_back", mark: cancelled.row }
+	}
+
+	const patchSettingsInTx = (patch: SessionSettingsPatch, change: SessionContextChange): void => {
+		const {
+			mcp_server_credentials,
+			model_spend_limit_micro_usd,
+			workspace_model,
+			refused_agent_version,
+		} = change
+		runtimeStore.patchDetails({
+			...patch,
+			system_context_json: JSON.stringify({
+				...decodeSessionExtendedContext(runtimeStore.getDetails().system_context_json),
+				...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
+				...(model_spend_limit_micro_usd === undefined
+					? {}
+					: { model_spend_limit_micro_usd: model_spend_limit_micro_usd ?? undefined }),
+				...(workspace_model === undefined ? {} : { workspace_model: workspace_model ?? undefined }),
+				...(refused_agent_version === undefined ? {} : { refused_agent_version }),
+			}),
+		})
+	}
+
+	const patchSettings = (patch: SessionSettingsPatch, change: SessionContextChange): void =>
+		sql.transaction(() => patchSettingsInTx(patch, change))
+
+	const moveAgentVersion = (move: AgentVersionMove): AgentVersionMoveResult =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return { type: "ended" }
+			}
+			const { meta, state, details } = snapshot
+			if (details.archived || details.deleted || state.status === "terminated") {
+				return { type: "ended" }
+			}
+			if (state.status !== "idle" || state.pendingActionCallIds.length > 0) {
+				return { type: "busy" }
+			}
+			if (
+				meta.agentVersion !== move.from ||
+				JSON.stringify(decodeSessionResourcesJson(details.resources_json)) !== move.from_resources
+			) {
+				return { type: "superseded" }
+			}
+			sql.exec(
+				"UPDATE session_meta SET agent_version = ?, harness = ?, model = ?, updated_at = ? WHERE id = 1",
+				move.to,
+				move.harness,
+				move.model,
+				now(),
+			)
+			patchSettingsInTx(move.patch, move.context)
+			const payload = {
+				type: "session.agent_updated",
+				from_version: move.from,
+				to_version: move.to,
+				removed_resources: move.removed_resources,
+			}
+			const payloadJson = JSON.stringify(payload)
+			return {
+				type: "moved",
+				event: insertEvent(
+					{
+						eventId: submittedSessionEventId(meta.sessionId, `agent-updated:${getLatestSeq() + 1}`),
+						turn: state.turn,
+						type: payload.type,
+						payload,
+					},
+					payloadJson,
+					textEncoder.encode(payloadJson).byteLength,
+					null,
+				),
+			}
+		})
+
+	/** The agent version in force at an event: the one the next move left, or the session's own when none followed. */
+	const agentVersionAt = (seq: number): number => {
+		const next = sqlOne(
+			sql,
+			"SELECT json_extract(payload_json, '$.from_version') AS version FROM events WHERE seq > ? AND type = 'session.agent_updated' ORDER BY seq ASC LIMIT 1",
+			seq,
+		)
+		return next === undefined ? getMeta().agentVersion : rowNumber(next, "version")
 	}
 
 	const recordSubagentSession = (sessionId: string, turn: number): void => {
@@ -3341,8 +3469,10 @@ FROM session_meta WHERE id=1`,
 		if (row === undefined) {
 			return null
 		}
+		const meta = decodeMeta(row)
+		sessionIds = { sessionId: meta.sessionId, tenantId: meta.tenantId }
 		return {
-			meta: decodeMeta(row),
+			meta,
 			...(rowNumber(row, "unpriced_acks") === 0
 				? {}
 				: { unpricedAcks: rowNumber(row, "unpriced_acks") }),
@@ -3676,7 +3806,12 @@ FROM session_meta WHERE id=1`,
 				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
 			}
 			const replied = ending.type === "replied" ? ending : undefined
-			const failed = ending.type === "failed" && spendStop === null ? ending : undefined
+			const failed =
+				ending.type === "failed" &&
+				spendStop === null &&
+				!(interrupted && ending.error.type === HARNESS_UNAVAILABLE)
+					? ending
+					: undefined
 			const stopReason: StopReason = {
 				type:
 					spendStop ??
@@ -3784,29 +3919,35 @@ FROM session_meta WHERE id=1`,
 					return null
 				}
 				applyActionInTx(
-					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "error" },
+					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "interrupted" },
 					atMs,
 				)
 			}
 			const cancelledIds = cancelPendingCalls(turn)
-			const failure =
-				cause === "recovery_strike"
-					? {
-							type: "recovery_exhausted",
-							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
-						}
-					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
+			const failed = cause === "recovery_strike" && !stopped
+			const interrupted = !failed && !stopped
 			const closed = closeSegmentInTx(
 				snapshot,
 				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
 					usage: EMPTY_MODEL_USAGE,
 					isError: !stopped,
-					...(stopped ? {} : { error: { ...failure, retry: "exhausted" } }),
+					...(failed
+						? {
+								error: {
+									type: "recovery_exhausted",
+									message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
+									retry: "exhausted",
+								},
+							}
+						: {}),
 					status: {
 						type: "idle",
 						payload: {
-							stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
+							stop_reason: {
+								type: stopped ? "budget_reached" : failed ? "retries_exhausted" : "interrupted",
+							},
+							...(interrupted ? { interrupted_by_user: true } : {}),
 							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 						},
 					},
@@ -3988,7 +4129,7 @@ FROM session_meta WHERE id=1`,
 					// One statement reads both, because every turn starts here.
 					const rows = sqlAll(
 						sql,
-						`SELECT p.seq, p.payload_json, h.turn AS handed_over FROM ${HANDED_OVER_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
+						`SELECT p.seq, p.payload_json, h.turn AS left_turn FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
 						before.turn,
 					)
 					const priorRows = rows.filter((row) => rowNullableNumber(row, "seq") !== null)
@@ -4205,6 +4346,7 @@ FROM session_meta WHERE id=1`,
 		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
 		sql.exec("DELETE FROM subagent_sessions")
 		sql.exec("DELETE FROM session_meta")
+		sessionIds = null
 	}
 
 	const eraseSessionData = (): void => {
@@ -4387,10 +4529,10 @@ FROM session_meta WHERE id=1`,
 	const putSessionOutputs = (input: Parameters<typeof runtimeStore.putSessionOutputs>[0]) =>
 		sql.transaction(() => {
 			const record = runtimeStore.putSessionOutputs(input)
-			const meta = getMeta()
+			const ids = readSessionIds()
 			const webhook = {
-				sessionId: meta.sessionId,
-				workspaceId: meta.tenantId,
+				sessionId: ids.sessionId,
+				workspaceId: ids.tenantId,
 				turn: record.turn,
 				occurred_at: record.saved_at,
 			}
@@ -4428,6 +4570,9 @@ FROM session_meta WHERE id=1`,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		moveAgentVersion,
+		patchSettings,
+		agentVersionAt,
 		steerPendingInput,
 		recordSubagentSession,
 		listSubagentSessions,

@@ -52,6 +52,10 @@ import type {
 	SubagentSessionRow,
 	SessionPendingInputPayload,
 	ScheduleUserMessageResult,
+	AgentVersionMove,
+	AgentVersionMoveResult,
+	SessionContextChange,
+	SessionSettingsPatch,
 	PendingInputCancellation,
 	RuntimeSelection,
 	ScheduledInputRow,
@@ -88,6 +92,7 @@ interface RunnerSendInitialMessagesInput {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly actor?: string
+		readonly event_id?: string
 		readonly traceparent?: string
 	}>
 	readonly output?: TurnOutputContract
@@ -324,6 +329,10 @@ export type SessionObjectShape = {
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	/** Removes a message still waiting behind the running turn or scheduled for later. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
+	/** Moves the session to another version of its agent, once no turn runs or waits for an answer, and publishes the event. */
+	readonly moveAgentVersion: (move: AgentVersionMove) => Effect.Effect<AgentVersionMoveResult>
+	/** The agent version in force at an event of the session's log. */
+	readonly agentVersionAt: (seq: number) => Effect.Effect<number>
 	/** Moves a waiting message to the running turn that was handed it; null when either is over. */
 	readonly steerPendingInput: (
 		inputId: string,
@@ -430,6 +439,11 @@ export type SessionObjectShape = {
 	readonly patchDetails: (
 		patch: Partial<SessionDetailsRecord>,
 	) => Effect.Effect<SessionDetailsRecord>
+	/** Stores settings a request changed, with those of the extended context merged into it as it is now. */
+	readonly patchSettings: (
+		patch: SessionSettingsPatch,
+		context: SessionContextChange,
+	) => Effect.Effect<void>
 	readonly selectRuntime: (
 		next: Pick<SessionRuntime, "harness" | "model">,
 	) => Effect.Effect<RuntimeSelection>
@@ -562,7 +576,10 @@ export type SessionObjectShape = {
 	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
-	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>
+	/** The opened session, or why none opens. */
+	readonly runnerOpenSession: (
+		input: OpenSessionInput,
+	) => Effect.Effect<SessionSnapshot | { readonly refused: string }>
 	readonly runnerSendInitialMessages: (
 		input: RunnerSendInitialMessagesInput,
 	) => Effect.Effect<RunnerSendInitialMessagesResult>

@@ -75,6 +75,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as References from "effect/References"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -105,7 +106,7 @@ import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLi
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
-import { workspaceModelFor } from "../Workspaces/WorkspaceModels.ts"
+import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
@@ -240,6 +241,14 @@ interface ForkSessionInput {
 	readonly at_seq?: number
 	readonly title?: string | null
 	readonly metadata_json?: string
+	/** The agent version in force at `at_seq` with its workspace model and mounts, when the source has moved to another since. */
+	readonly agent?: {
+		readonly version: number
+		readonly harness: string
+		readonly model: string
+		readonly workspace_model?: NonNullable<OpenSessionInput["workspace_model"]>
+		readonly resources: OpenSessionInput["resources"]
+	}
 	/** What the fork runs, whole. Without it the fork runs what its source does. */
 	readonly configuration?: {
 		readonly overrides_json: string
@@ -261,6 +270,7 @@ export type ForkSessionResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "conflict" }
 	| { readonly status: "past_last_event"; readonly latest_seq: number }
+	| { readonly status: "workspace_model_unset"; readonly message: string }
 
 /** What an accepted message waits for before its turn starts. */
 type MessageQueue =
@@ -269,7 +279,9 @@ type MessageQueue =
 
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
-	readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
+	readonly openSession: (
+		input: OpenSessionInput,
+	) => Effect.Effect<SessionViewSnapshot, WorkspaceModelUnset>
 	readonly getSession: (
 		sessionId: string,
 		workspaceId?: WorkspaceId,
@@ -294,6 +306,8 @@ export interface SessionRunnerService {
 			readonly images?: ReadonlyArray<MessageImage>
 			readonly incoming_event?: unknown
 			readonly actor?: string
+			/** The same in every try; a later `sendUserMessage` with it finds this message. */
+			readonly event_id?: string
 			readonly traceparent?: string
 		}>
 		/** The JSON Schema the first turn's reply must match. */
@@ -951,6 +965,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const { getSession: readSnapshot, getQueuedMessages, finishDeletion } = sessionReads(sessions)
 
+	/** Never yields: a turn that closes on another fiber writes the context too, and must not land between the read and the write. */
 	const updateExtendedContext = (
 		sessionId: string,
 		update: (current: SessionExtendedContext) => SessionExtendedContext,
@@ -961,7 +976,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const next = update(decodeSessionExtendedContext(details.system_context_json))
 			yield* stub.patchDetails({ system_context_json: JSON.stringify(next) })
 			return next
-		})
+		}).pipe(Effect.provideService(References.PreventSchedulerYield, true))
 
 	const cancelPendingConfirmations = (stub: ReturnType<typeof sessions.forSession>, turn: number) =>
 		Effect.gen(function* () {
@@ -986,6 +1001,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (previous !== undefined) {
 				yield* Fiber.interrupt(previous).pipe(Effect.ignore)
 			}
+			yield* Effect.logWarning("Turn ended without its agent runtime, which could not be reached", {
+				sessionId,
+				turn,
+			})
 			const holder: TurnFiberHolder = { fiber: undefined }
 			const attempt = Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
@@ -1040,7 +1059,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					const stopped = (yield* stub.getState()).lastStopReason === "budget_reached"
-					return { type: stopped ? ("budget_reached" as const) : ("retries_exhausted" as const) }
+					return { type: stopped ? ("budget_reached" as const) : ("interrupted" as const) }
 				}),
 			)
 			if (abandoned === null) {
@@ -1141,12 +1160,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 						!details.interrupted
 					const requestId = `${segmentKey(sessionId, turn, segment)}:req:${segment}`
 
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						turn_usage: segment === 1 ? EMPTY_MODEL_USAGE : cur.turn_usage,
-						preview: { ...EMPTY_PREVIEW_STATE, request_id: requestId },
-					}))
 					yield* stub.patchDetails({
+						system_context_json: JSON.stringify({
+							...ext,
+							turn_usage: segment === 1 ? EMPTY_MODEL_USAGE : ext.turn_usage,
+							preview: { ...EMPTY_PREVIEW_STATE, request_id: requestId },
+						}),
 						open_model_request_id: requestId,
 						model_requests_started: Math.max(details.model_requests_started + 1, segment),
 					})
@@ -1170,7 +1189,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						runId: state.activeRunId,
 						isFreshDispatch,
 					}
-				}),
+					// The details are written from the read above, so no other fiber may run between the two.
+				}).pipe(Effect.provideService(References.PreventSchedulerYield, true)),
 			)
 			if (setup === null) {
 				return
@@ -1900,7 +1920,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return true
 		})
 
-	const openSession = (given: OpenSessionInput): Effect.Effect<SessionViewSnapshot> =>
+	const openSession: SessionRunnerService["openSession"] = (given) =>
 		Effect.gen(function* () {
 			const inherited =
 				given.model_spend_limit_micro_usd ?? given.agent_default_model_spend_limit_micro_usd
@@ -1911,7 +1931,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const workspaceModel =
 				input.workspace_model ??
-				(yield* workspaceModelFor(tenants, input.workspace_id, input.model))
+				(yield* workspaceModelToOpen(tenants, input.workspace_id, input.model))
 			const unattended =
 				input.unattended !== undefined
 					? input.unattended
@@ -2079,8 +2099,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const turn = transition.state.turn
 					const batch: Array<QueuedTurnMessage> = []
 					for (const [idx, msg] of input.messages.entries()) {
-						const eventId = submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
-						yield* appendAndPublish(input.session_id, {
+						const eventId =
+							msg.event_id ?? submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
+						const event = yield* appendAndPublish(input.session_id, {
 							...(input.automationId === undefined ? {} : { automationId: input.automationId }),
 							eventId,
 							turn,
@@ -2096,6 +2117,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 								...(msg.traceparent === undefined ? {} : { traceparent: msg.traceparent }),
 							},
 						})
+						if (msg.event_id !== undefined) {
+							yield* stub.claimIdempotency({
+								key_hash: `runner:evt:${msg.event_id}`,
+								fingerprint: msg.event_id,
+								result_json: JSON.stringify({ event, turn, started: true }),
+							})
+						}
 						batch.push({
 							text: msg.text,
 							images: msg.images ?? [],
@@ -3485,7 +3513,7 @@ const executeForkSession = (
 		readonly sessions: SessionClientService
 		readonly repos: RepoClientService | undefined
 		readonly turns: Pick<TurnExecutorService, "forkConversation"> | undefined
-		readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
+		readonly openSession: SessionRunnerService["openSession"]
 	},
 	input: ForkSessionInput,
 ): Effect.Effect<ForkSessionResult> =>
@@ -3545,6 +3573,15 @@ const executeForkSession = (
 		}
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
+		const agent: NonNullable<ForkSessionInput["agent"]> = input.agent ?? {
+			version: sourceMeta.agentVersion,
+			harness: sourceMeta.harness,
+			model: sourceMeta.model,
+			...(sourceExt.workspace_model === undefined
+				? {}
+				: { workspace_model: sourceExt.workspace_model }),
+			resources: decodeSessionResourcesJson(sourceDetails.resources_json),
+		}
 		const sourceRuntime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
 		const runtime =
 			sourceRuntime === undefined || input.configuration?.model === undefined
@@ -3573,10 +3610,10 @@ const executeForkSession = (
 					sessionId: input.new_session_id,
 					tenantId: input.workspace_id,
 					agentId: sourceMeta.agentId,
-					agentVersion: sourceMeta.agentVersion,
+					agentVersion: agent.version,
 					environmentId: sourceMeta.environmentId,
-					harness: sourceMeta.harness,
-					model: sourceMeta.model,
+					harness: agent.harness,
+					model: agent.model,
 					lineageId: firstPage.lineageId,
 					refName: forkRefName,
 					parentSessionId: input.source_session_id,
@@ -3655,10 +3692,10 @@ const executeForkSession = (
 				session_id: input.new_session_id,
 				workspace_id: input.workspace_id,
 				agent_id: sourceMeta.agentId,
-				agent_version: sourceMeta.agentVersion,
+				agent_version: agent.version,
 				environment_id: sourceMeta.environmentId,
-				harness: sourceMeta.harness,
-				model: sourceMeta.model,
+				harness: agent.harness,
+				model: agent.model,
 				// A fork has its source's limit or the one it was given, below, and takes no default.
 				agent_default_model_spend_limit_micro_usd: null,
 				title: input.title === undefined ? sourceDetails.title : input.title,
@@ -3667,17 +3704,12 @@ const executeForkSession = (
 					input.configuration === undefined
 						? sourceDetails.overrides_json
 						: input.configuration.overrides_json,
-				resources: mountsForCopy(
-					decodeSessionResourcesJson(sourceDetails.resources_json),
-					keptTurn,
-				),
+				resources: mountsForCopy(agent.resources, keptTurn),
 				mcp_server_credentials:
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
-				...(sourceExt.workspace_model === undefined
-					? {}
-					: { workspace_model: sourceExt.workspace_model }),
+				...(agent.workspace_model === undefined ? {} : { workspace_model: agent.workspace_model }),
 				...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 				lineage_id: firstPage.lineageId,
 				ref_name: forkRefName,
@@ -3693,7 +3725,12 @@ const executeForkSession = (
 				...(input.idempotency === undefined ? {} : { idempotency: input.idempotency }),
 			})
 			return { status: "ok" as const, session: opened }
-		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))
+		}).pipe(
+			Effect.onError(() => rollbackUnpublishedFork()),
+			Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+				Effect.succeed({ status: "workspace_model_unset" as const, message }),
+			),
+		)
 	})
 
 const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
@@ -3711,8 +3748,10 @@ export const makeSessionRunnerRemote = (
 	turns?: Pick<TurnExecutorService, "forkConversation" | "changeContext">,
 ): SessionRunnerService => {
 	const openSession: SessionRunnerService["openSession"] = (input) =>
-		Effect.map(sessions.forSession(input.session_id).runnerOpenSession(input), (snap) =>
-			buildSessionViewSnapshot(snap.meta, snap.state, snap.details),
+		Effect.flatMap(sessions.forSession(input.session_id).runnerOpenSession(input), (opened) =>
+			"refused" in opened
+				? Effect.fail(new WorkspaceModelUnset({ message: opened.refused }))
+				: Effect.succeed(buildSessionViewSnapshot(opened.meta, opened.state, opened.details)),
 		)
 
 	return {

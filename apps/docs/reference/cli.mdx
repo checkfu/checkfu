@@ -18,7 +18,7 @@ Run `checkfu <command> --help` for full flag help, or `checkfu deploy` to [deplo
 
 ## Connect to a deployment
 
-`checkfu deploy` saves a connection for the deployed stage automatically. For an existing deployment, run `checkfu --base-url "$CHECKFU_BASE_URL" login` (reads `CHECKFU_API_KEY` or prompts, verifies it, and saves both). For [browser approval](/reference/mcp), add `--browser "$DASHBOARD_ORIGIN"` to the login command. `checkfu logout` revokes a saved browser grant and removes the saved connection.
+`checkfu deploy` saves a connection for the deployed stage automatically. For an existing deployment, run `checkfu --base-url "$CHECKFU_BASE_URL" login` (reads `CHECKFU_API_KEY` or prompts, verifies it, and saves both). For [browser approval](/reference/mcp), add `--browser "$DASHBOARD_ORIGIN"` to the login command. `checkfu logout` revokes a saved browser grant and removes the saved connection. When the dashboard does not confirm the revoke, `checkfu logout` still removes the saved connection, exits with code 2, and says where in the dashboard to end the access.
 
 - **Config directory:** Resolved in order from `CHECKFU_CONFIG_DIR`, `$XDG_CONFIG_HOME/checkfu`, `$APPDATA/checkfu`, `$HOME/.config/checkfu`, or `$USERPROFILE/.config/checkfu`.
 - **Base URL:** Resolved in order from `--base-url`, `CHECKFU_BASE_URL`, the saved connection, or `http://localhost:1337`.
@@ -77,7 +77,7 @@ The timeout includes submitting the prompt and waiting for a reply. Exit code `7
 | `/interrupt`, or Ctrl-C while a turn runs | Send `user.interrupt`.                                           |
 | `/exit`, `/quit`, or second Ctrl-C        | Disconnect.                                                      |
 
-`ID` is the event ID printed with the waiting call. Leave it out when only one call waits; the CLI asks for it when several wait, or when the waiting call changed since your last line. Arguments over 2,000 characters are cut on screen, and `/allow` refuses such a call until `/show` has printed all of it. When the log holds only part of the arguments, `/allow` always refuses. These commands work only in a terminal with the default output: piped lines are always sent as messages.
+`ID` is the event ID printed with the waiting call. Leave it out when only one call waits; the CLI asks for it when several wait, or when the waiting call changed since your last line. Arguments over 2,000 characters are cut on screen, and `/allow` refuses such a call until `/show` has printed all of it. When the log holds only part of the arguments, `/allow` always refuses. `/allow`, `/deny`, `/answer` and `/show` work only in a terminal with the default output: a piped line that starts with one of them is sent as a message. `/interrupt`, `/exit` and `/quit` also work in piped input.
 
 A typed or pasted line can be as long as a message, and the arrow keys edit it. Each line of a pasted text is sent as its own message; to send several lines as one, use `checkfu sessions:events send`.
 

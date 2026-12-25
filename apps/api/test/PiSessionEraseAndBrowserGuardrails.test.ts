@@ -240,6 +240,7 @@ vi.mock("@checkfu/pi/mcp", async (importOriginal) => {
 	return {
 		...actual,
 		makeSessionMcp: () => ({
+			servers: () => [],
 			publish: () => false,
 			discover: async () => undefined,
 			undiscovered: () => false,
@@ -439,7 +440,18 @@ describe("PiSession.do.ts eraseConversation delegation", () => {
 					system: null,
 					text: "warm session resources",
 					tools: JSON.stringify([{ type: "browser_toolset" }]),
-					mcp: { servers: [], networking: { type: "unrestricted" } },
+					mcp: {
+						servers: [
+							{
+								name: "docs",
+								url: "https://mcp.example.com/rpc",
+								vault_id: null,
+								credential_id: null,
+								catalog: false,
+							},
+						],
+						networking: { type: "unrestricted" },
+					},
 					networking: { type: "unrestricted" },
 				}),
 			)

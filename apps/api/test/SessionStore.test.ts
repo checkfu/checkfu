@@ -1416,7 +1416,11 @@ const waitingStore = (parentSessionId: string | null = null) => {
 		model: "provider/model",
 		parentSessionId,
 	})
-	const send = (inputId: string, actor: string, more: { readonly steeredTurn?: number } = {}) =>
+	const send = (
+		inputId: string,
+		actor: string,
+		more: { readonly steeredTurn?: number; readonly awaitingAdmission?: boolean } = {},
+	) =>
 		store.submitUserInput({
 			runId: `run_${inputId}`,
 			inputId,
@@ -1475,6 +1479,52 @@ it("gives no message the turn number a message left when it was handed to the ru
 		expect(store.drainPendingInputs({ runId: "run_b" })).toMatchObject({ claimed: true, turn: 3 })
 		expect(store.getRun(2)).toBeNull()
 		expect(store.getRunForEvent("a")).toMatchObject({ turn: 1 })
+	} finally {
+		close()
+	}
+})
+
+it("gives no message the turn number of a message that was taken back", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "bob")
+		expect(await store.cancelPendingInput("a")).toMatchObject({ type: "taken_back" })
+		await send("b", "bob")
+		expect(waiting()).toEqual([["b", 3]])
+		expect(await store.cancelPendingInput("b")).toMatchObject({ type: "taken_back" })
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(await send("next", "alice")).toMatchObject({ status: "started", turn: 4 })
+		expect(store.getRun(2)).toBeNull()
+		expect(store.getRun(3)).toBeNull()
+	} finally {
+		close()
+	}
+})
+
+it("still begins a session at turn 1 after its first message was taken back before it ran", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("never", "alice", { awaitingAdmission: true })
+		expect(waiting()).toEqual([["never", 1]])
+		expect(await store.cancelPendingInput("never")).toMatchObject({ type: "taken_back" })
+		expect(await send("one", "bob")).toMatchObject({ status: "started", turn: 1 })
+	} finally {
+		close()
+	}
+})
+
+it("gives a taken-back number to nobody while an earlier message still waits for the session's first turn", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("first", "alice", { awaitingAdmission: true })
+		await send("a", "bob", { awaitingAdmission: true })
+		expect(await store.cancelPendingInput("a")).toMatchObject({ type: "taken_back" })
+		await send("b", "bob", { awaitingAdmission: true })
+		expect(waiting()).toEqual([
+			["first", 1],
+			["b", 3],
+		])
 	} finally {
 		close()
 	}

@@ -209,6 +209,47 @@ describe("Session resources", () => {
 		}
 	})
 
+	it("stores the token a keyed create could not store when the create is repeated, for its repository only", async () => {
+		const { layer, closeAll, repositoryTokens, unreachable } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const base = yield* createAgentAndEnvironment(apiFetch)
+					const create = (repository: string, token: string) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: AUTH_HEADERS,
+							body: {
+								...base,
+								key: "repo-thread",
+								resources: [
+									{
+										type: "github_repository",
+										url: `https://github.com/acme/${repository}`,
+										authorization_token: token,
+									},
+								],
+							},
+						})
+					unreachable.add("*")
+					expect((yield* create("api", TOKEN)).status).toBe(503)
+					unreachable.delete("*")
+					expect((yield* create("web", "ghp_of_another_repository")).status).toBe(201)
+					expect(repositoryTokens.size).toBe(0)
+					expect((yield* create("api", TOKEN)).status).toBe(201)
+					expect((yield* create("api", "ghp_sent_later")).status).toBe(201)
+					expect([...repositoryTokens.values()]).toEqual([TOKEN])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("gives a retried create the same resources, and stores its token only where none is stored", async () => {
 		const { layer, closeAll, repositoryTokens, unreachable, tokenDeliveries } =
 			makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))

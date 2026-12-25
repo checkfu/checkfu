@@ -63,6 +63,18 @@ export {
 } from "./AutomationPolling.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
+import {
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
+	WorkspaceModel as WorkspaceModelSchema,
+} from "./WorkspaceModel.ts"
+export {
+	ConcreteModelId,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
+	isWorkspaceModelAlias,
+} from "./WorkspaceModel.ts"
+export type { WorkspaceModelAlias } from "./WorkspaceModel.ts"
 export { SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import { credentialHost } from "./CredentialTargetUrl.ts"
@@ -249,27 +261,7 @@ export const AgentModelWithCredential = Schema.Struct({
 })
 export type AgentModelWithCredential = typeof AgentModelWithCredential.Type
 
-export const WORKSPACE_DEFAULT_MODEL = "workspace-default"
-export const WORKSPACE_FAST_MODEL = "workspace-fast"
-export type WorkspaceModelAlias = typeof WORKSPACE_DEFAULT_MODEL | typeof WORKSPACE_FAST_MODEL
-
-/** Whether an agent's model id names its workspace's model instead of a model. */
-export const isWorkspaceModelAlias = (modelId: string): modelId is WorkspaceModelAlias =>
-	modelId === WORKSPACE_DEFAULT_MODEL || modelId === WORKSPACE_FAST_MODEL
-
-/** The ID of a model itself, never the name of a workspace's setting. */
-export const ConcreteModelId = NonEmptyString.annotate({
-	description: "Model ID, as an agent names one.",
-})
-	.check(Schema.makeFilter((id: string) => !isWorkspaceModelAlias(id) || "Name a model."))
-	.pipe(Schema.brand("ConcreteModelId"))
-
-export const WorkspaceModel = Schema.Struct({
-	id: ConcreteModelId,
-	provider_credential_id: Schema.NullOr(Schema.String).annotate({
-		description: "The saved credential the model runs on. Null uses deployment credentials.",
-	}),
-})
+export const WorkspaceModel = WorkspaceModelSchema
 export type WorkspaceModel = typeof WorkspaceModel.Type
 
 export const MAX_MCP_SERVER_URL_LENGTH = 2048
@@ -1550,7 +1542,12 @@ export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
 /** A folder of a runner's machine that its sessions see. */
 export const RunnerMount = Schema.Struct({
-	name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u)).annotate({
+	name: Schema.String.check(
+		Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u, {
+			expected:
+				"a folder name of 1 to 64 characters: a-z, 0-9, _ or -, starting with a letter or digit",
+		}),
+	).annotate({
 		description: "The folder is at /mnt/host/<name> in the machine",
 	}),
 	access: MemoryAccess,
@@ -1979,6 +1976,30 @@ export const MachineTime = Schema.Struct({
 	),
 })
 
+/** A Skill or memory store a session lost when it moved to another version of its Agent. */
+export const SessionRemovedResource = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("skill"),
+		id: ResourceId,
+		artifact_id: ResourceId,
+		version: PositiveInt,
+		name: Schema.String,
+	}).annotate({ title: "SessionRemovedSkill" }),
+	Schema.Struct({
+		type: Schema.Literal("memory_store"),
+		id: ResourceId,
+		memory_store_id: ResourceId,
+		access: MemoryAccess,
+		name: Schema.String,
+	}).annotate({ title: "SessionRemovedMemoryStore" }),
+])
+export type SessionRemovedResource = typeof SessionRemovedResource.Type
+
+export const SessionRemovedResources = Schema.Array(SessionRemovedResource).annotate({
+	description:
+		"The Skills and memory stores that left the session because the old Agent version lists them and the new one does not. One the session was given itself is among them when it is the same Skill version, or the same store with the same access and instructions. Moving back to the old version mounts them again. A memory store keeps its files.",
+})
+
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
@@ -2147,6 +2168,15 @@ export const SessionEventFields = {
 		error_type: Schema.String.annotate({
 			description: "What the provider answered, such as model_overloaded_error.",
 		}),
+	},
+	"session.agent_updated": {
+		from_version: PositiveInt.annotate({
+			description: "The Agent version the session's turns ran on until now.",
+		}),
+		to_version: PositiveInt.annotate({
+			description: "The Agent version the session's later turns run on.",
+		}),
+		removed_resources: SessionRemovedResources,
 	},
 	"session.status_queued": {
 		turn: PositiveInt.annotate({ description: "The turn the message starts once a slot frees." }),

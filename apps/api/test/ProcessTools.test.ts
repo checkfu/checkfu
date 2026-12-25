@@ -74,8 +74,66 @@ describe("background process tools", () => {
 			options,
 			new AbortController().signal,
 		)
-		expect(textOf(result)).toContain("printed a matching line: listening on 8080")
+		expect(textOf(result)).toContain(
+			"printed a matching line: listening on 8080\nRead or watch on from offset 40.\n",
+		)
 		expect(offsets).toEqual(["0", "8", "22"])
+	})
+
+	it("refuses a pattern that is not a JavaScript regular expression, before it reads any output", async () => {
+		const run: MachineScript = () => Promise.reject(new Error("No output is read."))
+		for (const pattern of ["[[:digit:]]+", String.raw`ready\-to`]) {
+			const refused = await runProcessTool(
+				"process_watch",
+				{ process_id: "p0123456789ab", pattern },
+				run,
+				options,
+				new AbortController().signal,
+			)
+			expect(refused.isError).toBe(true)
+			expect(textOf(refused)).toContain(`${pattern} is not a valid JavaScript regular expression`)
+		}
+	})
+
+	it("cuts long output between characters, so the reads together are what was printed", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const id = "p000000000005"
+		try {
+			await startProcess(
+				machine.run,
+				{
+					id,
+					cwd: machine.workspace,
+					command: String.raw`printf xx; yes € | head -n 40000 | tr -d '\n'`,
+					startedBy: "agent",
+					maxSeconds: 0,
+				},
+				signal,
+			)
+			await expect
+				.poll(async () => (await listProcesses(machine.run, signal)).map(({ state }) => state))
+				.toEqual(["exited 0"])
+			let read = ""
+			let offset = 0
+			for (let part = 0; part < 3; part += 1) {
+				const answer = textOf(
+					await runProcessTool(
+						"process_read",
+						{ process_id: id, offset },
+						machine.run,
+						options,
+						signal,
+					),
+				)
+				read += answer.slice(answer.indexOf("\n") + 1)
+				offset = Number(/read from offset (\d+) next/u.exec(answer)?.[1])
+			}
+			expect(offset).toBe(120_002)
+			expect(read === `xx${"€".repeat(40_000)}`).toBe(true)
+		} finally {
+			machine.remove()
+		}
 	})
 
 	it("says the process ended when it exits before a line matches", async () => {

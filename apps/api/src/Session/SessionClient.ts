@@ -65,6 +65,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
 			cancelPendingInput: (inputId) =>
 				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
+			moveAgentVersion: (move) => call("moveAgentVersion", (s) => s.moveAgentVersion(move)),
+			agentVersionAt: (seq) => call("agentVersionAt", (s) => s.agentVersionAt(seq)),
 			steerPendingInput: (inputId, turn) =>
 				call("steerPendingInput", (s) => s.steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
@@ -120,6 +122,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
 			getDetails: () => call("getDetails", (s) => s.getDetails()),
 			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+			patchSettings: (patch, context) =>
+				call("patchSettings", (s) => s.patchSettings(patch, context)),
 			selectRuntime: (next) => call("selectRuntime", (s) => s.selectRuntime(next)),
 			changeMount: (change) => call("changeMount", (s) => s.changeMount(change)),
 			putToolConfirmation: (input) =>
@@ -219,6 +223,8 @@ export const makeSessionClientFromStores = (
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
+			moveAgentVersion: (move) => Effect.sync(() => s().moveAgentVersion(move)),
+			agentVersionAt: (seq) => Effect.sync(() => s().agentVersionAt(seq)),
 			steerPendingInput: (inputId, turn) => Effect.sync(() => s().steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => Effect.sync(() => s().listScheduledInputs()),
 			// Without the object's alarm a scheduled message here is held and listed, never sent.
@@ -280,6 +286,7 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => s().applyAction({ type: "tenant_budget_stop" })),
 			getDetails: () => Effect.sync(() => s().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
+			patchSettings: (patch, context) => Effect.sync(() => s().patchSettings(patch, context)),
 			selectRuntime: (next) => Effect.sync(() => s().selectRuntime(next)),
 			changeMount: (change) => Effect.sync(() => s().changeMount(change)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),

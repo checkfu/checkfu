@@ -22,7 +22,7 @@ const retiring = (retiresOn: string): ModelRetirement => ({
 	retiresOn,
 })
 
-it("tells each workspace which agents name a model that retires in 30 or 7 days, once per notice", async () => {
+it("tells each workspace which agents run on a model that retires in 30 or 7 days, once per notice", async () => {
 	const published: Array<WebhookEventPublication> = []
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "Done.", 1, 1),
@@ -59,6 +59,12 @@ it("tells each workspace which agents name a model that retires in 30 or 7 days,
 					id: "claude-opus-5-5",
 					fallbacks: [{ id: "claude-sonnet-5" }],
 				})
+				yield* call("POST", "/v1/workspaces/ws_default", {
+					default_model: { id: "claude-sonnet-5" },
+					default_fast_model: { id: "claude-opus-5-5" },
+				})
+				const byWorkspace = yield* agent("By workspace", "workspace-default")
+				yield* agent("Fast", "workspace-fast")
 				yield* agent("Other", "claude-opus-5-5")
 				const archived = yield* agent("Archived", "claude-sonnet-5")
 				yield* call("POST", `/v1/agents/${archived.id}/archive`)
@@ -94,6 +100,12 @@ it("tells each workspace which agents name a model that retires in 30 or 7 days,
 							retires_on,
 							replaced_by: "claude-sonnet-5-5",
 						},
+						{
+							id: byWorkspace.id,
+							model: "claude-sonnet-5",
+							retires_on,
+							replaced_by: "claude-sonnet-5-5",
+						},
 					].toSorted((a, b) => a.id.localeCompare(b.id)),
 				)
 
@@ -104,7 +116,7 @@ it("tells each workspace which agents name a model that retires in 30 or 7 days,
 					readonly data: ReadonlyArray<{ readonly event_id: string }>
 				}>("GET", `/v1/webhooks/${hook.id}/deliveries`)
 				expect(deliveries.data.map(({ event_id }) => event_id).toSorted()).toEqual(
-					[named.id, backup.id]
+					[named.id, backup.id, byWorkspace.id]
 						.flatMap((id) =>
 							[30, 7].map((days) => `evt_model_retiring_${id}_anthropic_claude-sonnet-5_${days}`),
 						)
