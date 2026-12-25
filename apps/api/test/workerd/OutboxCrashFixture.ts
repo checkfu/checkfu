@@ -30,6 +30,7 @@ import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
 import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
 import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
+import { ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import {
 	SessionDO,
 	SessionDOLive,
@@ -169,6 +170,7 @@ const RepoDoLayer = RepoLineageDOLive.pipe(
 const RepoLocalRuntimeLive = RepoClientLocalLive.pipe(Layer.provideMerge(RepoDoLayer))
 
 const SessionDoLayer = SessionDOLive.pipe(
+	Layer.provide(ResourceEventsNoop),
 	Layer.provide(TenantLocalRuntimeLive),
 	Layer.provide(RepoLocalRuntimeLive),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
@@ -1152,6 +1154,7 @@ export default OutboxCrashWorker.make(
 			SessionLocalRuntimeLive,
 			RepoLocalRuntimeLive,
 			FileStoreLayer,
+			ResourceEventsNoop,
 			Cloudflare.R2.ReadWriteBucketBinding,
 		]),
 	),

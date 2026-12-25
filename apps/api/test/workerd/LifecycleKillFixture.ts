@@ -15,6 +15,7 @@ import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
 import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
 import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
+import { ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
@@ -131,7 +132,7 @@ const SessionDoLayer = SessionDOLive.pipe(
 	Layer.provide(TenantLocalRuntimeLive),
 	Layer.provide(RepoLocalRuntimeLive),
 	Layer.provide(ReportingWorkspaces),
-	Layer.provide(ReportingWebhooks),
+	Layer.provide([ReportingWebhooks, ResourceEventsNoop]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 	Layer.provide(PlacedObjectHost),
 )

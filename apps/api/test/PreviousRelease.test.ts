@@ -13,6 +13,7 @@ import { AutomationClient, AutomationClientLive } from "../src/Workflow/Automati
 import type { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import type { PlatformPage } from "../src/Workflow/PlatformDispatch.ts"
 import {
 	commitAutomationUserState,
 	readAutomationStats,
@@ -80,7 +81,7 @@ const liveAutomations = (
 	const automationObject = (id: string) => {
 		const object = memory.service.forAutomation(id)
 		return lagging().automations !== true
-			? { ...object, dispatchPlatform: () => Effect.void }
+			? { ...object, dispatchPlatform: () => Effect.void, dispatchProduced: () => Effect.void }
 			: {
 					...object,
 					admitRun: (input: Parameters<typeof object.admitRun>[0]) =>
@@ -91,6 +92,7 @@ const liveAutomations = (
 						"archive",
 						"changeDraft",
 						"dispatchPlatform",
+						"dispatchProduced",
 						"forgetRunInput",
 						"getRecord",
 						"pauseAfterRun",
@@ -639,3 +641,53 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		)
 	})
 })
+
+it("keeps an event that names its turn or run from a dispatcher without the guard for it", () =>
+	Effect.gen(function* () {
+		const dispatched: Array<string> = []
+		const objects = Layer.mergeAll(
+			Layer.succeed(Context.Service<unknown, unknown>("AutomationDO"), {
+				getByName: () => ({
+					dispatchPlatform: (page: PlatformPage) =>
+						Effect.sync(() => {
+							dispatched.push(page.event.eventId)
+						}),
+					...lacking(["dispatchProduced"]),
+				}),
+			}),
+			Layer.succeed(Context.Service<unknown, unknown>("AutomationRunDO"), {}),
+			Layer.succeed(Cloudflare.Worker.Self, answers({})),
+		)
+		const client = Context.get(
+			yield* Layer.build(
+				AutomationClientLive.pipe(
+					Layer.provide(answers<Layer.Layer<Layer.Services<typeof AutomationClientLive>>>(objects)),
+				),
+			),
+			AutomationClient,
+		)
+		const send = (eventId: string, origin: Partial<PlatformPage["event"]>) =>
+			Effect.exit(
+				client.dispatchPlatform?.({
+					event: {
+						workspaceId: DEFAULT_WORKSPACE_ID,
+						eventId,
+						eventType: "file.created",
+						resourceId: "file_1",
+						resourceType: "file",
+						occurredAt: 1,
+						...origin,
+					},
+					attempt: "1",
+					after: "",
+				}) ?? Effect.void,
+			)
+		expect((yield* send("uploaded", {}))._tag).toBe("Success")
+		expect((yield* send("of-turn", { originSessionId: "sess_1", originTurn: 1 }))._tag).toBe(
+			"Failure",
+		)
+		expect(
+			(yield* send("of-run", { automationId: "auto_1", originRunId: "arun_auto_1_1" }))._tag,
+		).toBe("Failure")
+		expect(dispatched).toEqual(["uploaded"])
+	}).pipe(Effect.scoped, Effect.runPromise))

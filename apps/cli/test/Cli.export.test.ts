@@ -689,7 +689,7 @@ describe("checkfu export (KIR-876)", () => {
 						unchanged,
 					)
 
-					expect(actions(yield* apply("checkfu-lock.second.json", "--yes"))).toEqual([
+					expect(actions(yield* apply("checkfu-lock.second.json", "--yes", "--force"))).toEqual([
 						"create ./agents/keeper.yaml",
 						"create ./memory_stores/notes.yaml",
 					])

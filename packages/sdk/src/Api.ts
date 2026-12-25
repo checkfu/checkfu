@@ -1639,7 +1639,7 @@ const SessionAgentReference = Schema.Union([
 
 const AutomationAgentReference = AgentReference.annotate({
 	description:
-		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
+		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
 })
 
 const MessageInput = Schema.Array(InputBlock)
@@ -2272,6 +2272,12 @@ export const ListRunIndexResponse = Schema.Struct({
 		Schema.Array(RunIndexGroup).annotate({
 			description:
 				"Runs per group_by value, most runs first, at most 100. Present only when group_by is set.",
+		}),
+	),
+	groups_truncated: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them.",
 		}),
 	),
 })
@@ -3289,7 +3295,7 @@ export const CreateBatchRunBody = Schema.Struct({
 	),
 	agent: AutomationAgentReference.annotate({
 		description:
-			'The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile.',
+			'The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type "agent", id, and a version or profile.',
 	}),
 	environment_id: ResourceId.annotate({ description: "The Environment of each item's Session." }),
 	prompt: AutomationBatchNode.fields.prompt,
@@ -3409,7 +3415,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	agent: Schema.optionalKey(
 		Schema.NullOr(AgentReference).annotate({
 			description:
-				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it.',
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type "agent", id, and version. Send null to clear it.',
 		}),
 	),
 	environment_id: Schema.optionalKey(
@@ -8590,7 +8596,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Update an agent")
 			.annotate(
 				OpenApi.Description,
-				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -10512,7 +10518,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
+				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11276,7 +11282,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Pause an automation")
 			.annotate(
 				OpenApi.Description,
-				"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+				"Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",

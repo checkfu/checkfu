@@ -10,8 +10,8 @@ import * as Path from "effect/Path"
 import type * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import { parse, stringify } from "yaml"
-import { USAGE_EXIT_CODE } from "../src/Errors.ts"
-import { makeTestServer } from "./helpers/CliHarness.ts"
+import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 
 const testServer = makeTestServer().pipe(
 	Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"),
@@ -268,7 +268,7 @@ it("finishes a budget create whose answer was lost without making a second one",
 		}),
 	))
 
-it("names what a first apply would create a second time, and still applies", () =>
+it("refuses to create a second one of the same name when the lock file is missing", () =>
 	provided(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
@@ -283,58 +283,121 @@ it("names what a first apply would create a second time, and still applies", () 
 				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
 			})
 			yield* write("agents/old.yaml", { name: "Old", model: "fixture-model" })
-			const server = onServer(yield* testServer)
+			const cli = yield* testServer
+			const server = onServer(cli)
 			const apply = (...flags: Array<string>) =>
 				server.run("apply", "--lock-file", lock, ...flags, root)
 			const first = yield* apply("--yes")
 			expect(first.exitCode, first.stderr).toBe(0)
-			expect(first.stderr).not.toContain("already exists")
 			const created = JSON.parse(first.stdout) as ReadonlyArray<Row>
 			const old = created.find(({ file }) => file === "./agents/old.yaml")?.id ?? ""
 			yield* server.read(["agents", "archive", "--agent-id", old])
-
-			const tracked = yield* apply("--dry-run", "--force")
-			expect(tracked.stderr).toBe("")
+			expect((yield* apply("--dry-run", "--force")).stderr).toBe("")
 
 			yield* fs.remove(lock)
 			const preview = yield* apply("--dry-run")
 			expect(preview.exitCode, preview.stderr).toBe(0)
-			const [advice, ...found] = preview.stderr.trimEnd().split("\n").toReversed()
-			expect(found.map((line) => line.replace(/"[^"]*"/u, "NAME")).toSorted()).toEqual(
-				created
-					.filter(({ id }) => id !== old)
-					.map(({ file, id }) => `${file}: NAME already exists as ${id}.`)
-					.toSorted(),
-			)
-			expect(preview.stderr).toContain('"https://hooks.example.com/checkfu" already exists as wh')
-			expect(advice).toContain("There is no checkfu-lock.json")
-			expect(advice).toContain("checkfu export <new folder>")
+			const planned = JSON.parse(preview.stdout) as ReadonlyArray<Row>
 			expect(
-				new Set((JSON.parse(preview.stdout) as ReadonlyArray<Row>).map((r) => r.action)),
-			).toEqual(new Set(["create"]))
+				Object.fromEntries(
+					planned.map(({ file, action, reason }) => [
+						file,
+						[action, reason?.replace(/"[^"]*"/u, "NAME")],
+					]),
+				),
+			).toEqual(
+				Object.fromEntries(
+					created.map(({ file, id }) => [
+						file,
+						id === old ? ["create", undefined] : ["blocked", `NAME already exists as ${id}.`],
+					]),
+				),
+			)
+			expect(planned.find(({ file }) => file === "./webhooks/alerts.yaml")?.reason).toContain(
+				'"https://hooks.example.com/checkfu" already exists',
+			)
 
-			const second = yield* apply("--yes")
-			expect(second.exitCode, second.stderr).toBe(0)
-			expect(second.stderr).toContain('./agents/triage.yaml: "Triage" already exists as ')
+			const refused = yield* apply("--yes")
+			expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+			for (const text of [refused.stderr, preview.stderr]) {
+				expect(text).toContain("There is no checkfu-lock.json")
+				expect(text).toContain("export <new folder>")
+				expect(text).toContain("--force")
+			}
+			expect(refused.stderr).toContain('./agents/triage.yaml: "Triage" already exists as ')
+			expect(yield* fs.exists(lock)).toBe(false)
+			expect(yield* server.webhooks).toHaveLength(1)
+
+			const workspace = yield* server.read<{ readonly id: string }>([
+				"workspaces",
+				"create",
+				"--name",
+				"second",
+			])
+			const elsewhere = yield* cli.run(
+				["apply", "--lock-file", `${root}/checkfu-lock.second.json`, "--yes", root],
+				{
+					fileSystem: NodeFileSystem.layer,
+					env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_WORKSPACE: workspace.id },
+				},
+			)
+			expect(elsewhere.exitCode, elsewhere.stderr).toBe(0)
+			expect(elsewhere.stderr).not.toContain("already exists")
+
+			const forced = yield* apply("--yes", "--force")
+			expect(forced.exitCode, forced.stderr).toBe(0)
+			expect(
+				forced.stderr.split("\n").filter((line) => line.includes("beside existing ones")),
+			).toEqual([
+				`With --force and no checkfu-lock.json, apply creates ${created.length - 1} resources beside existing ones of the same name.`,
+			])
 			expect(yield* server.webhooks).toHaveLength(2)
+			expect((yield* apply("--yes", "--force")).stderr).not.toContain("beside existing ones")
 		}),
 	))
 
-it("applies although the existing resources cannot be listed", () =>
+it("stops a first apply when it cannot tell what already exists, unless the key may not read it", () =>
 	provided(
 		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
 			const { root, write, lock } = yield* project
 			yield* write("agents/triage.yaml", { name: "Triage", model: "fixture-model" })
 			const cli = yield* testServer
-			const result = yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
-				fileSystem: NodeFileSystem.layer,
-				interceptFetch: (next, request) =>
-					request.method === "GET" && new URL(request.url).pathname === "/v1/agents"
-						? Promise.resolve(new Response("", { status: 503 }))
-						: next(request),
-			})
-			expect(result.exitCode, result.stderr).toBe(0)
-			expect(result.stderr).toContain("Could not check agents for the same names: ")
-			expect(result.stderr).not.toContain("There is no checkfu-lock.json")
+			const apply = (answer: () => Response) =>
+				Effect.gen(function* () {
+					let writes = 0
+					const result = yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
+						fileSystem: NodeFileSystem.layer,
+						interceptFetch: (next, request) => {
+							writes += request.method === "GET" ? 0 : 1
+							return request.method === "GET" && new URL(request.url).pathname === "/v1/agents"
+								? Promise.resolve(answer())
+								: next(request)
+						},
+					})
+					return { ...result, writes }
+				})
+			for (const status of [429, 503]) {
+				const stopped = yield* apply(() => new Response("", { status }))
+				expect(stopped.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(stopped.stderr).toContain(
+					"Nothing was applied, because apply could not check agents",
+				)
+				expect(stopped.writes).toBe(0)
+				expect(yield* fs.exists(lock)).toBe(false)
+			}
+			const unread = yield* apply(() =>
+				Response.json(
+					{
+						type: "error",
+						error: { type: "permission_error", message: "This call needs the agents:read scope." },
+						request_id: "req_1",
+					},
+					{ status: 403 },
+				),
+			)
+			expect(unread.exitCode, unread.stderr).toBe(0)
+			expect(unread.stderr).toContain("Could not check agents for the same names: ")
+			expect(unread.writes).toBe(1)
 		}),
 	))

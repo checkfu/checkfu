@@ -2659,6 +2659,71 @@ describe("PiSession real Durable Object under workerd", () => {
 		})
 	}, 60_000)
 
+	it("starts Automations when a session saves an output, and none from its own output", async () => {
+		const copy = "Copy the saved report."
+		fakeOpenAI.setHandler(({ lastUserText, toolOutputs }) =>
+			toolOutputs.length > 0
+				? { kind: "reply", text: "Saved." }
+				: {
+						kind: "tool_call",
+						name: "write",
+						arguments: {
+							path: `/mnt/session/outputs/${lastUserText === copy ? "copy" : "report"}.txt`,
+							content: "report",
+						},
+					},
+		)
+		interface Run {
+			readonly status: string
+			readonly result?: string
+		}
+		const runsOf = async (id: string) =>
+			(await apiJson<{ readonly data: ReadonlyArray<Run> }>(`/v1/automations/${id}/runs`)).body.data
+		const automation = async (name: string, nodes: Schema.JsonObject) => {
+			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				body: {
+					name,
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: [userMessage(copy)],
+					platform_triggers: [{ event: "file.created" }],
+					start: "first",
+					nodes,
+				},
+			})
+			expect(created.status, JSON.stringify(created.body)).toBe(201)
+			return created.body.id
+		}
+		const end = { type: "end", result: "{{trigger.body.resource.id}}" }
+		const copier = await automation("Copy reports", {
+			first: { type: "agent", then: { done: "done", needs_action: null, error: null } },
+			done: end,
+		})
+		const observer = await automation("Observe files", { first: end })
+		try {
+			const session = await createSession()
+			await replyAfterTurn(session.id, "Write the report.", 1)
+			const report = (await outputsAt(session.id, 1)).files[0]?.id
+			expect(report).toBeDefined()
+			await expect
+				.poll(
+					async () =>
+						(await runsOf(observer)).filter(({ status }) => status === "succeeded").length,
+					{ timeout: 60_000 },
+				)
+				.toBe(2)
+			expect((await runsOf(observer)).filter(({ result }) => result === report)).toHaveLength(1)
+			await expect
+				.poll(() => runsOf(copier), { timeout: 60_000 })
+				.toEqual([expect.objectContaining({ status: "succeeded", result: report })])
+		} finally {
+			for (const id of [copier, observer]) {
+				await apiJson(`/v1/automations/${id}/archive`, { method: "POST" })
+			}
+		}
+	}, 120_000)
+
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const [output] = req.toolOutputs

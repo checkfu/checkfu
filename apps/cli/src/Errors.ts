@@ -164,6 +164,26 @@ const unexplainedStatus = (method: string, status: number, ownKey: boolean): Cli
 	)
 }
 
+/** The cause of a request that the server left without any answer for as long as the CLI waits. */
+export class NoAnswer extends Data.TaggedError("NoAnswer")<{ readonly waited: string }> {}
+
+const isNoAnswerCause = (cause: unknown): cause is NoAnswer => Predicate.isTagged(cause, "NoAnswer")
+
+export const isNoAnswer = (error: unknown): boolean =>
+	HttpClientError.isHttpClientError(error) && isNoAnswerCause(error.reason.cause)
+
+/** What to say when a request got no answer. `safeToRepeat` leaves out the warning about a write. */
+export const unansweredMessage = (
+	{ cause, methodAndUrl, request }: HttpClientError.TransportError,
+	safeToRepeat: boolean,
+): string => {
+	if (!isNoAnswerCause(cause)) {
+		return connectionFailureMessage(cause, methodAndUrl, safeToRepeat)
+	}
+	const mayBeDone = !safeToRepeat && request.method !== "GET" && request.method !== "HEAD"
+	return `The server did not answer within ${cause.waited} (${methodAndUrl}). Check the address and your network.${mayBeDone ? ` ${MAY_BE_DONE}` : ""}`
+}
+
 /** Turns a failed request into the CLI's failure. `ownKey` says that the user gave the write its Idempotency-Key. */
 export const formatClientError = (
 	error:
@@ -183,7 +203,7 @@ export const formatClientError = (
 		const reason = error.reason
 		if (reason._tag === "TransportError") {
 			return new CliFailure({
-				message: `${connectionFailureMessage(reason.cause, reason.methodAndUrl, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
+				message: `${unansweredMessage(reason, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
 				exitCode: RETRY_EXIT_CODE,
 				server: "address",
 			})

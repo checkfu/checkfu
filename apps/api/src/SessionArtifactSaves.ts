@@ -34,7 +34,7 @@ import {
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
 import { reject } from "./Http/HttpHelpers.ts"
-import { makeResourceEvents } from "./ResourceEvents.ts"
+import { ResourceEvents } from "./ResourceEvents.ts"
 import { ResourceInputError } from "./ResourceInputError.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
@@ -134,7 +134,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const { build, loadFiles, copyIn, stage, releaseUnfinished } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
-	const publishEvent = yield* makeResourceEvents
+	const publishEvent = yield* ResourceEvents
 
 	const workspaceOf = (sessionId: string): Effect.Effect<WorkspaceId> =>
 		Effect.gen(function* () {
@@ -220,6 +220,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 		artifact: TenantArtifactRecord,
 		at: number,
 		sessionId: SessionId,
+		turn: number,
 	) =>
 		Effect.gen(function* () {
 			const workspaceId = WorkspaceId.make(artifact.workspace_id)
@@ -235,7 +236,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					workspace_id: workspaceId,
 					occurred_at: at,
 				},
-				sessionId,
+				{ session_id: sessionId, turn },
 			)
 		})
 
@@ -413,6 +414,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							added.artifact,
 							added.artifact.updated_at,
 							sessionId,
+							turn,
 						)
 						return yield* saved(added.artifact.version, true)
 					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))
@@ -631,6 +633,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 								added.artifact,
 								added.artifact.updated_at,
 								sessionId,
+								turn,
 							)
 							return saved(added.artifact.version, true)
 						}
@@ -687,6 +690,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							created.artifact,
 							created.artifact.created_at,
 							sessionId,
+							turn,
 						)
 						return saved(created.artifact.version, true)
 					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))
