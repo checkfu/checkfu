@@ -22,6 +22,7 @@ import { SetupChoice, SetupDraft } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
 import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	form: {
@@ -360,7 +361,7 @@ export const SessionResourceSetup = Html.component({
 						description: "Your draft is still here. Sign in again to continue setup.",
 					},
 					onEmit: { Authenticated: () => Message.Authenticated() },
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					fallback: (result) => loadingPart(h, result, "sign-in"),
 				})
 			}
 			if (addingCredential) {

@@ -38,6 +38,7 @@ import { SessionKey } from "../effect-ui/SessionCache.ts"
 import { signInSearch } from "../return-to.ts"
 import { capturesOutputs } from "../session-capture.ts"
 import { sessionPath } from "../session-navigation.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 	import("./AutomationRunFiles.ts").then((module) => module.AutomationRunFiles),
@@ -856,7 +857,7 @@ export const AutomationRun = Html.component({
 												steps: run.steps,
 											},
 											onEmit: { Open: ({ href }) => Message.Link({ href }) },
-											fallback: () => h.p.attr("role", "status").children("Loading run path…"),
+											fallback: (result) => loadingPart(h, result, "run path"),
 										}),
 								run.status !== "started" || run.session_id === null
 									? null
@@ -867,7 +868,7 @@ export const AutomationRun = Html.component({
 												runHref: runHref(run.run),
 												expectCapture: capturesOutputs(run.first_turn?.stop_reason),
 											},
-											fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
+											fallback: (result) => loadingPart(h, result, "saved files"),
 										}),
 							),
 			)

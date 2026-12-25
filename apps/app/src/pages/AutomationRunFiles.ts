@@ -19,6 +19,7 @@ import {
 	SessionOutputsChanged,
 } from "../effect-ui/SessionData.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SessionOutput = Component.lazy("SessionOutput", () =>
 	import("./SessionOutput.ts").then((module) => module.SessionOutput),
@@ -139,7 +140,7 @@ export const AutomationRunFiles = Html.component({
 										heading: null,
 										showHistory: isStep,
 									},
-									fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
+									fallback: (result) => loadingPart(h, result, "saved files"),
 								}),
 							),
 				)

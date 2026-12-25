@@ -15,6 +15,7 @@ import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { SavedFilesChanged } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AttachmentRecovery } from "./attachment-recovery.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SignIn = Component.lazy("FileUploadSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -240,7 +241,7 @@ export const WorkspaceFileUpload = Html.component({
 							description: "Your file is still selected. Sign in to retry the upload.",
 						},
 						onEmit: () => Message.Authenticated(),
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 					h.div.children(
 						Button(h, { size: "sm", variant: "ghost" })

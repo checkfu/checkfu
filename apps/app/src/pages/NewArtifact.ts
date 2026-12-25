@@ -23,6 +23,7 @@ import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 import { WorkspaceSavedFiles } from "./WorkspaceSavedFiles.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	page: { display: "flex", flexDirection: "column", gap: space.xl },
@@ -220,7 +221,7 @@ export const NewArtifact = Html.component({
 								: "Your Artifact draft is still here. Sign in again to retry creation.",
 					},
 					onEmit: { Authenticated: () => Message.Authenticated() },
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					fallback: (result) => loadingPart(h, result, "sign-in"),
 				})
 			}
 			const link = (href: string, label: string) =>

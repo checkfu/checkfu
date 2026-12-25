@@ -1,3 +1,4 @@
+import { getCloudflareAiGatewayCatalogEntry } from "./CatalogIndex.ts"
 import type { BuiltinProviderId } from "./Providers.ts"
 
 /** A model whose provider named the day it stops serving it, and the catalog model of the same tier to move to. */
@@ -127,6 +128,26 @@ export const modelRetirement = (
 	return found === undefined || provider === null
 		? found
 		: { ...found, replacedBy: `${provider}/${found.replacedBy}` }
+}
+
+const GATEWAY_PREFIX = "cloudflare-ai-gateway/"
+
+/**
+ * The retirement a new agent is refused with: the model's own, or, for a model the gateway no longer lists, the one
+ * its vendor published. Sessions already on such a gateway model go on, because the gateway names no day of its own.
+ */
+export const modelRetirementForNewAgents = (
+	requestedModelId: string,
+	listed: ReadonlyArray<ModelRetirement> = MODEL_RETIREMENTS,
+): ModelRetirement | undefined => {
+	if (!requestedModelId.startsWith(GATEWAY_PREFIX)) {
+		return modelRetirement(requestedModelId, listed)
+	}
+	const routed = requestedModelId.slice(GATEWAY_PREFIX.length)
+	const found = modelRetirement(routed, listed)
+	return found === undefined || getCloudflareAiGatewayCatalogEntry(found.model) !== undefined
+		? undefined
+		: { ...found, replacedBy: `${GATEWAY_PREFIX}${found.replacedBy}` }
 }
 
 /** The sentence a refusal and a failed run give for a retired model. */

@@ -711,3 +711,6 @@ export const commitAutomationUserState = (
 
 export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<number> =>
 	Effect.map(stub.replaceState({ values: {} }), ({ revision }) => revision)
+
+/** The id of the run an inline branch of a `parallel` step is stored under. */
+export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
