@@ -15,6 +15,10 @@ export interface GeneratedToolDescriptor {
 	readonly method: HttpMethod.HttpMethod
 	readonly path: string
 	readonly readOnly: boolean
+	/** The TypeScript type of the query parameters the operation takes. */
+	readonly query?: string
+	/** The TypeScript type of the JSON body the operation takes. */
+	readonly body?: string
 	readonly idempotencyKey?: "required" | "optional"
 	readonly idempotent: boolean
 	readonly destructive: boolean
@@ -114,12 +118,12 @@ export const toolError = (type: string, message: string) => ({
 })
 
 export const noUsableReply = (
-	readOnly: boolean,
+	repeatable: boolean,
 	hasRetryKey: boolean,
 	accepted: boolean,
 	index?: number,
 ) => {
-	if (readOnly) {
+	if (repeatable) {
 		return toolError(
 			"service_unavailable",
 			"The Checkfu API did not return a usable response. Retrying is safe.",

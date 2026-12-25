@@ -4,19 +4,24 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
-import { API_WORKER_ID, COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
+import {
+	API_WORKER_ID,
+	BUILD_OUTPUT,
+	COMPATIBILITY_DATE,
+	LEAN_CODE_UPDATE_STRATEGY,
+} from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { turnTelemetryWorkerEnv } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDO, TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
-import { TenantWorker } from "./TenantWorkerDef.ts"
+import { TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
+import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 
 export { TenantWorker }
 
 /** Deployment properties for the lean `TenantWorker` hosting `TenantDO`. */
 export const TENANT_WORKER_PROPS = {
 	main: import.meta.url,
-	build: { output: { comments: { legal: true, annotation: false } } },
+	build: { output: { ...BUILD_OUTPUT, comments: { legal: true, annotation: false } } },
 	workersDev: false,
 	compatibility: {
 		date: COMPATIBILITY_DATE,

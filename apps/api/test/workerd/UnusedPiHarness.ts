@@ -47,6 +47,7 @@ export const unusedPiHarnessRoutes = {
 	gradeJsonReply: unavailable,
 	importOpenApi: unavailable,
 	sealTraceHeaders: unavailable,
+	rewrapTraceHeaders: unavailable,
 	sendTrace: unavailable,
 	machineStatus: unavailable,
 	environmentBuild: unavailable,
