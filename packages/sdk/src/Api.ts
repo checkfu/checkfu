@@ -8200,7 +8200,7 @@ const experimentChanged = Schema.Struct({
 	experiment: Schema.optionalKey(
 		experimentView.annotate({
 			description:
-				"The experiment after this change, with the confirmation token the next change takes. Older servers omit it.",
+				"The experiment after this change, with the confirmation token the next change takes. It is missing when the API key has no `agents:read` scope, when another change came right after this one, when the experiment could not be read back, and on older servers: the change is saved all the same, so read the experiment before the next one.",
 		}),
 	),
 })
