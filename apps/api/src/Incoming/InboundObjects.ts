@@ -218,6 +218,7 @@ type SubscriptionRenewalJob = {
 type NotificationJob = { readonly id: string; readonly attempt: string }
 type NotificationState = {
 	readonly attempt: string
+	/** The alarm's progress: one more for each notification and each page that moved the cursor. */
 	readonly wake: number
 	readonly cursor: string | null
 	readonly notBefore: number
@@ -881,8 +882,10 @@ const inboundObject = Effect.gen(function* () {
 								const saved = yield* storage.get<NotificationState>(notificationKey(job.id))
 								if (saved !== undefined) {
 									const now = yield* Clock.currentTimeMillis
+									// Without progress the alarm waits twice as long before each further page.
 									const next = {
 										...saved,
+										wake: saved.wake + Number(page.cursor !== saved.cursor),
 										cursor: page.cursor,
 										notBefore: now + NOTIFICATION_PAGE_INTERVAL_MS,
 									}
