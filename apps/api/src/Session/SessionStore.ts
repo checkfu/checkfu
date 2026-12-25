@@ -290,6 +290,8 @@ const EvalSettlementOutboxPayload = Schema.Struct({
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	evalRunId: Schema.String,
+	/** The messages that waited their hour for a running slot and were dropped, so no run settled. */
+	dropped: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 /** Decodes a stored settlement of an eval run's case. */
 export const decodeEvalSettlementOutboxPayload = Schema.decodeUnknownSync(
@@ -2067,8 +2069,25 @@ export const makeSessionStore = (
 					clearRunSettings(left)
 				}
 			}
+			const { sessionId, tenantId } = readSessionIds()
+			const evalRunId = sqlOne(
+				sql,
+				"SELECT json_extract(metadata_json, '$.eval_run_id') AS id FROM session_details WHERE id = 1 AND json_valid(metadata_json)",
+			)?.["id"]
+			if (typeof evalRunId === "string") {
+				enqueueOutbox(
+					"eval_settlement",
+					{
+						workspaceId: tenantId,
+						sessionId,
+						evalRunId,
+						dropped: late.map(({ inputId }) => inputId),
+					} satisfies typeof EvalSettlementOutboxPayload.Type,
+					nowMs,
+				)
+			}
 			return markInputInTx(
-				submittedSessionEventId(readSessionIds().sessionId, `admission-timeout:${first.inputId}`),
+				submittedSessionEventId(sessionId, `admission-timeout:${first.inputId}`),
 				turn,
 				{
 					type: "session.error",

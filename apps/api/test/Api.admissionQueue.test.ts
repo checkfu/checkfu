@@ -1002,3 +1002,128 @@ it(
 		)
 	},
 )
+
+const EvalRunView = Schema.Struct({
+	id: Schema.String,
+	status: Schema.String,
+	created_at: Schema.String,
+	completed_at: Schema.NullOr(Schema.String),
+	results: Schema.Array(
+		Schema.Struct({
+			session_id: Schema.String,
+			run_status: Schema.NullOr(Schema.String),
+			passed: Schema.NullOr(Schema.Boolean),
+			grades: Schema.Array(
+				Schema.Struct({ type: Schema.String, reason: Schema.NullOr(Schema.String) }),
+			),
+		}),
+	),
+})
+
+const evalRunOf = (body: unknown) => Schema.decodeUnknownSync(EvalRunView)(body)
+
+it.each(["first", "last", "alone"] as const)(
+	"completes an eval run with nobody reading it when a case dropped from the queue ends %s",
+	{ timeout: 60_000 },
+	async (ends) => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [other = ""] = yield* setUp(call, 1, 1)
+				if (ends === "alone") {
+					yield* ask(call, other, "other")
+					yield* waitFor(call, other, "running", 1)
+					yield* wake(hosted, other)
+				}
+				const agent = idOf(
+					(yield* call("POST", "/v1/agents", { name: "Answer", model: "gpt-4o-mini" })).body,
+				)
+				const set = idOf(
+					(yield* call("POST", "/v1/eval_sets", {
+						name: "Waiting",
+						cases: ["a", "b"].map((id) => ({ id, input: id, expected: "ok" })),
+						graders: [{ type: "exact_match" }],
+					})).body,
+				)
+				const hook = idOf(
+					(yield* call("POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/evals",
+						event_types: ["eval_run.completed"],
+					})).body,
+				)
+				const announced = Effect.map(call("GET", `/v1/webhooks/${hook}/deliveries`), ({ body }) =>
+					Schema.decodeUnknownSync(
+						Schema.Struct({ data: Schema.Array(Schema.Struct({ event_id: Schema.String })) }),
+					)(body).data.map(({ event_id }) => event_id),
+				)
+				const run = evalRunOf(
+					(yield* call("POST", "/v1/eval_runs", { eval_set_id: set, agent_id: agent })).body,
+				)
+				const sessions = run.results.map(({ session_id }) => session_id)
+				const queued: Array<string> = []
+				for (const id of sessions) {
+					if ((yield* waitingIds(call, id)).length > 0) {
+						queued.push(id)
+					}
+				}
+				expect(queued).toHaveLength(ends === "alone" ? 2 : 1)
+				const started = sessions.filter((id) => !queued.includes(id))
+				for (const id of started) {
+					yield* waitFor(call, id, "running", 1)
+					yield* wake(hosted, id)
+				}
+				const answer = Effect.gen(function* () {
+					model.releaseAll()
+					for (const id of started) {
+						yield* waitFor(call, id, "idle", 1)
+						yield* wake(hosted, id)
+					}
+				})
+				const drop = Effect.gen(function* () {
+					advance(61)
+					for (const id of queued) {
+						yield* wake(hosted, id)
+						expect(yield* timeouts(call, id)).toHaveLength(1)
+						yield* wake(hosted, id)
+					}
+				})
+				if (ends === "last") {
+					yield* answer
+					expect(yield* announced).toEqual([])
+					yield* drop
+				} else {
+					yield* drop
+					if (ends === "first") {
+						expect(yield* announced).toEqual([])
+						yield* answer
+					}
+				}
+				yield* announced.pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("20 millis"),
+						times: 100,
+						until: (events) => events.length > 0,
+					}),
+				)
+				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+
+				const read = evalRunOf((yield* call("GET", `/v1/eval_runs/${run.id}`)).body)
+				expect(read.status).toBe("completed")
+				expect(
+					Date.parse(read.completed_at ?? "") - Date.parse(read.created_at),
+				).toBeGreaterThanOrEqual(ADMISSION_WAIT_MS)
+				for (const result of read.results) {
+					expect(result).toMatchObject(
+						queued.includes(result.session_id)
+							? {
+									run_status: null,
+									passed: false,
+									grades: [{ type: "run", reason: expect.stringContaining("waited too long") }],
+								}
+							: { run_status: "completed", passed: true },
+					)
+				}
+				expect(model.asked.filter((text) => text !== "other")).toHaveLength(started.length)
+			}),
+		)
+	},
+)

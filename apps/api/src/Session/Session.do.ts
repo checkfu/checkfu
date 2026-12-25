@@ -2222,6 +2222,7 @@ export const makeSessionObjectController = (
 			Effect.promise(async () => {
 				const error = store().dropLateInputs(nowMs)
 				if (error !== null) {
+					await scheduleOutboxFlush(nowMs, "immediate")
 					await publishEventIfBus(store().getMeta().sessionId, error)
 				}
 				return store().admissionExpiresAt() !== null
