@@ -176,7 +176,7 @@ const usageModelId = (provider: string, model: string): string =>
 	provider === "" || model.startsWith(`${provider}/`) ? model : `${provider}/${model}`
 
 /** How long a deletion waits for the cost of a model call it cut before it records the call without a price. */
-export const CUT_CALL_WAIT_MS = 15 * 60_000
+const CUT_CALL_WAIT_MS = 15 * 60_000
 
 /** Strict zero-default payload schema for `usage_settlement` rows in `SessionDO.tenant_outbox`. */
 export const SessionUsageSettlementOutboxPayload = Schema.Struct({
