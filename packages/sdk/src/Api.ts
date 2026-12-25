@@ -5156,6 +5156,14 @@ export const UserMessageSteeredSessionEvent = wireSessionEvent(
 	description:
 		"A queued user.message was handed to the running turn, which reads it before its next model call. The message no longer waits for a turn of its own.",
 })
+/** Wire schema for a `user.message_requeued` session event. */
+export const UserMessageRequeuedSessionEvent = wireSessionEvent(
+	"user.message_requeued",
+	SessionEventFields["user.message_requeued"],
+).annotate({
+	description:
+		"A user.message that was handed to the running turn came too late for that turn's answer, or the turn ended without one. The message waits for a later turn. It comes before the ending turn's session.status_idle.",
+})
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
 	...SessionEventFields["user.tool_confirmation"],
@@ -5333,6 +5341,7 @@ export const SessionEvent = Schema.Union([
 	UserInterruptSessionEvent,
 	UserMessageCancelledSessionEvent,
 	UserMessageSteeredSessionEvent,
+	UserMessageRequeuedSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,

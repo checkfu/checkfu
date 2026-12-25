@@ -24050,6 +24050,7 @@
 									"user.interrupt",
 									"user.message_cancelled",
 									"user.message_steered",
+									"user.message_requeued",
 									"user.tool_confirmation",
 									"user.custom_tool_result",
 									"session.status_running",
@@ -53055,6 +53056,9 @@
 						"$ref": "#/components/schemas/UserMessageSteeredSessionEvent"
 					},
 					{
+						"$ref": "#/components/schemas/UserMessageRequeuedSessionEvent"
+					},
+					{
 						"$ref": "#/components/schemas/UserToolConfirmationSessionEvent"
 					},
 					{
@@ -70838,6 +70842,59 @@
 				},
 				"required": ["type", "id", "processed_at", "turn", "queued", "content"],
 				"additionalProperties": false
+			},
+			"UserMessageRequeuedSessionEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["user.message_requeued"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"requeued_event_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "The id of the user.message that the ending turn did not answer."
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The later turn the message waits for."
+					}
+				},
+				"required": [
+					"id",
+					"seq",
+					"type",
+					"created_at",
+					"processed_at",
+					"requeued_event_id",
+					"turn"
+				],
+				"additionalProperties": false,
+				"description": "A user.message that was handed to the running turn came too late for that turn's answer, or the turn ended without one. The message waits for a later turn. It comes before the ending turn's session.status_idle."
 			},
 			"UserMessageSessionEvent": {
 				"type": "object",

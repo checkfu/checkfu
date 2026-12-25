@@ -1477,7 +1477,9 @@ export const makeSessionStore = (
 	const settleSteeredInputs = (
 		stopReason: SessionStopReason | null,
 		late: ReadonlyArray<string>,
-	): void => {
+	): ReadonlyArray<SessionEventRow> => {
+		const requeued: Array<SessionEventRow> = []
+		const { turn: endedTurn, status } = getState()
 		const answered = stopReason === "end_turn" || stopReason === "refusal"
 		if (!answered || late.length > 0) {
 			const steered = sqlAll(
@@ -1489,7 +1491,7 @@ export const makeSessionStore = (
 				if (answered && !late.includes(inputId)) {
 					continue
 				}
-				const turn = turnForInput(rowNullableString(row, "actor"), getState().turn)
+				const turn = turnForInput(rowNullableString(row, "actor"), endedTurn)
 				sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
 				sql.exec(
 					"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
@@ -1500,9 +1502,19 @@ export const makeSessionStore = (
 					}),
 					rowNumber(row, "created_at"),
 				)
+				if (status !== "terminated") {
+					requeued.push(
+						markInputInTx(`${inputId}_requeued_${endedTurn}`, endedTurn, {
+							type: "user.message_requeued",
+							requeued_event_id: inputId,
+							turn,
+						}),
+					)
+				}
 			}
 		}
 		sql.exec("DELETE FROM steered_inputs")
+		return requeued
 	}
 
 	interface StoredState {
@@ -1531,7 +1543,7 @@ export const makeSessionStore = (
 		action: SessionAction,
 		atMs?: number,
 		current?: StoredState,
-	): SessionTransitionResult => {
+	): SessionTransitionResult & { readonly requeued: ReadonlyArray<SessionEventRow> } => {
 		const stored = current ?? readStateInTx()
 		const before = stored.state
 		const transition = reduceSession(before, action)
@@ -1558,17 +1570,16 @@ export const makeSessionStore = (
 						: "completed"
 			recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
 		}
-		if (
+		const requeued =
 			before.steered > 0 &&
 			before.status === "running" &&
 			transition.state.status !== "running" &&
 			transition.state.status !== "paused"
-		) {
-			settleSteeredInputs(
-				transition.state.lastStopReason,
-				action.type === "complete_turn" ? (action.lateInputs ?? []) : [],
-			)
-		}
+				? settleSteeredInputs(
+						transition.state.lastStopReason,
+						action.type === "complete_turn" ? (action.lateInputs ?? []) : [],
+					)
+				: []
 		if (action.type === "archive" || transition.state.status === "terminated") {
 			sql.exec("DELETE FROM pending_inputs")
 			sql.exec("DELETE FROM scheduled_inputs")
@@ -1587,7 +1598,7 @@ export const makeSessionStore = (
 				ts,
 			)
 		}
-		return transition
+		return { ...transition, requeued }
 	}
 
 	const applyAction = (action: SessionAction, atMs?: number): SessionTransitionResult =>
@@ -3924,7 +3935,7 @@ FROM session_meta WHERE id=1`,
 							: replied.stopReason),
 			}
 			const cancelledIds = replied === undefined ? cancelPendingCalls(turn) : []
-			const { state: next } = apply(
+			const { state: next, requeued } = apply(
 				terminal
 					? { type: "archive" }
 					: {
@@ -3985,7 +3996,13 @@ FROM session_meta WHERE id=1`,
 				},
 				atMs,
 			)
-			return { type: "ended", stopReason, state: next, ...closed }
+			return {
+				type: "ended",
+				stopReason,
+				state: next,
+				...closed,
+				events: [...requeued, ...closed.events],
+			}
 		})
 
 	const failRunningTurn = (
@@ -4011,19 +4028,17 @@ FROM session_meta WHERE id=1`,
 				return null
 			}
 			const stopped = isStoppedBySpend(state)
-			if (cause === "recovery_strike") {
-				const strike = applyActionInTx({ type: "recovery_strike", atMs }, atMs)
-				if (!strike.failedByRecoveryExhaustion) {
-					return null
-				}
-			} else {
-				if (!details.interrupted && !stopped) {
-					return null
-				}
-				applyActionInTx(
-					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "interrupted" },
-					atMs,
-				)
+			if (cause === "abandon_interrupted_turn" && !details.interrupted && !stopped) {
+				return null
+			}
+			const { failedByRecoveryExhaustion, requeued } = applyActionInTx(
+				cause === "recovery_strike"
+					? { type: "recovery_strike", atMs }
+					: { type: "complete_turn", stopReason: stopped ? "budget_reached" : "interrupted" },
+				atMs,
+			)
+			if (cause === "recovery_strike" && !failedByRecoveryExhaustion) {
+				return null
 			}
 			const cancelledIds = cancelPendingCalls(turn)
 			const failed = cause === "recovery_strike" && !stopped
@@ -4056,7 +4071,7 @@ FROM session_meta WHERE id=1`,
 				},
 				atMs,
 			)
-			return { sessionId: meta.sessionId, events: closed.events }
+			return { sessionId: meta.sessionId, events: [...requeued, ...closed.events] }
 		})
 
 	const submitUserInput = async (
