@@ -123,7 +123,12 @@ const makePrinter = (): Printer => {
 	}
 
 	const print = (input: AST.AST, mode: Mode): string => {
-		const ast = AST.isSuspend(input) ? input.thunk() : input
+		const resolved = AST.isSuspend(input) ? input.thunk() : input
+		// A union that also reads values of a later release is written as its first member, the values that exist.
+		const ast =
+			AST.isUnion(resolved) && resolved.annotations?.["knownFirst"] === true
+				? (resolved.types[0] ?? resolved)
+				: resolved
 		return named(ast, mode) ?? inline(ast, mode)
 	}
 

@@ -39,6 +39,8 @@ checkfu memory-stores:memories create --memory-store-id "$MEMORY_STORE_ID" --pat
 
 The Agent sees each mounted store's `name` and `description` in its prompt, so make the description concrete.
 
+Two paths are refused with `409`: one that would be both a memory and a folder of memories, such as `/users` beside `/users/ada.md`, and `/.checkfu` or anything under it, which the store keeps for itself.
+
 ## Optimistic updates (compare-and-swap)
 
 Because multiple Sessions and API callers can write concurrently, pass `precondition` with the last `content_sha256` you read:

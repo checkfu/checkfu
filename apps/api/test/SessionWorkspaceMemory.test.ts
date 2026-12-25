@@ -244,6 +244,24 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
 	})
 
+	it("say once which memory is left out of them for a name no file system holds", async () => {
+		using session = await sessionWithMemory("sess_memory_left_out")
+		const file = `${"議".repeat(90)}.md`
+		const store = "録".repeat(90)
+		session.store.set(`/${file}`, "kept")
+		session.mounts.push({ name: store, access: "read_only" })
+		const first = await session.bash("true")
+		expect(first).toMatchObject({ isError: false })
+		const said = JSON.stringify(first.content)
+		expect(said).toContain(`${FOLDER}${file}`)
+		expect(said).toContain(`/mnt/memory/${store}"`)
+		expect(said).not.toContain(`/mnt/memory/${store}/`)
+		expect(said).not.toContain("a.md")
+		expect(JSON.stringify((await session.bash("true")).content)).not.toContain(FOLDER)
+		await session.endTurn()
+		expect(session.store.get(`/${file}`)).toBe("kept")
+	})
+
 	it("keep the memories of a store that is no longer mounted", async () => {
 		using session = await sessionWithMemory("sess_memory_unmounted")
 		await session.bash("true")

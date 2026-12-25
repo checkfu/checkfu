@@ -1918,8 +1918,7 @@ export const makeSessionObjectController = (
 					input.agent_id ?? (meta === undefined || meta.agentId === "" ? "unknown" : meta.agentId)
 				const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
 				const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
-				const nowMs = yield* readNow(Clock.currentTimeMillis)
-				const settled = yield* runner.settleModelUsage({
+				return yield* runner.settleModelUsage({
 					session_id: input.session_id,
 					workspace_id: workspaceId,
 					agent_id: agentId,
@@ -1938,9 +1937,7 @@ export const makeSessionObjectController = (
 						snapshot === null
 							? undefined
 							: decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
-					now_ms: nowMs,
 				})
-				return settled
 			}),
 		)
 

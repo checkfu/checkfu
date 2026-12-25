@@ -1,5 +1,6 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 import { isAPIStatusError } from "./ErrorClasses.ts"
+import { ERROR_CODES } from "./ErrorCodes.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 import { generateIdempotencyKey } from "./PromiseTransport.ts"
 
@@ -108,6 +109,7 @@ export interface LocalToolEvent {
 	readonly mcp_server_name?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
+	readonly error?: { readonly type: string }
 }
 
 export type LocalToolOutgoingEvent =
@@ -138,6 +140,7 @@ export interface StreamedSessionEvent {
 	readonly mcp_server_name?: unknown
 	readonly content?: unknown
 	readonly stop_reason?: unknown
+	readonly error?: unknown
 }
 
 export interface LocalToolSessionClient {
@@ -285,6 +288,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const stop = event.stop_reason
 	const stopType =
 		typeof stop === "object" && stop !== null && "type" in stop ? textOf(stop.type) : undefined
+	const { error } = event
+	const errorType =
+		typeof error === "object" && error !== null && "type" in error ? textOf(error.type) : undefined
 	const eventIds =
 		typeof stop === "object" &&
 		stop !== null &&
@@ -316,6 +322,7 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
 		...(serverName === undefined ? {} : { mcp_server_name: serverName }),
 		...(content === undefined ? {} : { content }),
+		...(errorType === undefined ? {} : { error: { type: errorType } }),
 		...(stopType === undefined
 			? {}
 			: {
@@ -492,6 +499,10 @@ export const runWithLocalTools = async (
 					event.cancelled_event_id === receipt.id
 				) {
 					throw new Error("The submitted message was cancelled before its turn started.")
+				}
+				// The queue drops every waiting message of the session at once, and no turn follows.
+				if (event.error?.type === ERROR_CODES.admissionTimeout && activeTurn !== answeringTurn) {
+					throw new Error("The message waited too long for a running slot and was dropped.")
 				}
 				if (
 					event.type === "user.message_steered" &&

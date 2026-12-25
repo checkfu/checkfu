@@ -4459,7 +4459,7 @@ it(
 			yield* publish(agentId, {
 				memory_stores: [{ type: "memory_store", memory_store_id: store.id }],
 			})
-			yield* read("POST", `/v1/memory_stores/${store.id}/archive`, {})
+			yield* read("POST", `/v1/memory_stores/${store.id}/archive`)
 			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
 			yield* settle(2)
 			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Two`)
@@ -5303,12 +5303,12 @@ const approvalFixture =
 		const prompts: Array<Prompt> = []
 		const updates: Array<{ space: string; message: string; text: string }> = []
 		const replies: Array<{ space: string; text: string }> = []
-		const held = Promise.withResolvers<void>()
+		let holding = false
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (model, context, signal) => {
 				const text = extractLastUserText(context)
 				if (text.startsWith("Hold")) {
-					held.resolve()
+					holding = true
 					await new Promise<void>((resolve) => {
 						if (signal?.aborted === true) {
 							resolve()
@@ -5501,6 +5501,17 @@ const approvalFixture =
 									((await response.json()) as { data: ReadonlyArray<SessionEventView> }).data,
 							),
 						)
+					// The channel's jobs run only here, so everything that waits for one waits through this.
+					const until = (done: () => boolean) =>
+						Effect.asVoid(
+							host.fire.pipe(
+								Effect.repeat({
+									times: 60,
+									schedule: Schedule.spaced("150 millis"),
+									until: done,
+								}),
+							),
+						)
 					yield* run({
 						prompts,
 						updates,
@@ -5531,16 +5542,7 @@ const approvalFixture =
 										body: await response.json(),
 									})),
 							),
-						until: (done) =>
-							Effect.asVoid(
-								host.fire.pipe(
-									Effect.repeat({
-										times: 60,
-										schedule: Schedule.spaced("150 millis"),
-										until: done,
-									}),
-								),
-							),
+						until,
 						session: (sender) =>
 							Effect.gen(function* () {
 								const listed = yield* api(
@@ -5576,7 +5578,8 @@ const approvalFixture =
 							),
 						drop: (session) =>
 							Effect.gen(function* () {
-								yield* Effect.promise(() => held.promise)
+								yield* until(() => holding)
+								expect(holding).toBe(true)
 								const session_id = SessionId.make(yield* session)
 								yield* Effect.orDie(harness.interrupt({ session_id, turn: 1 }))
 							}),

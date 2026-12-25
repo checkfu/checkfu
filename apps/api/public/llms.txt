@@ -5,7 +5,7 @@
 ## Set up
 
 - [Setup for a coding agent](/SKILL.md): install the CLI, deploy, check, create an agent, run a first prompt, connect an MCP client
-- [Quickstart](https://docs.checkfu.com/quickstart): deploy, create an agent and an environment, run a first session
+- [Quickstart](https://docs.checkfu.com/quickstart): deploy, create an agent, run a first session
 - [Deploy](https://docs.checkfu.com/self-hosting/deploy): `checkfu deploy`, upgrades and what it creates in your Cloudflare account
 
 ## Build

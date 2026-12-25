@@ -910,47 +910,82 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			params.config.reuseKey === ""
 				? undefined
 				: params.config.reuseKey
-		const sessionId =
-			sessionKey === undefined
-				? params.candidateSessionId
-				: (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
-						sessions.forSession(id).slot(),
-					).pipe(Effect.orDie)).id
+		let sessionId = params.candidateSessionId
+		if (sessionKey !== undefined) {
+			// The key moves on once its Session is archived or deleted, so the run keeps the one it took
+			// for this step: a drive that takes the step up again asks that Session.
+			const runStub = automations.forRun(params.runId)
+			const position = parseRunPosition((yield* runStub.getDetails()).position_json)
+			const kept = position.keyed_session
+			if (kept?.step === params.candidateSessionId) {
+				sessionId = SessionId.make(kept.session_id)
+			} else {
+				sessionId = (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
+					sessions.forSession(id).slot(),
+				).pipe(Effect.orDie)).id
+				yield* runStub.patchDetails({
+					position_json: JSON.stringify({
+						...position,
+						keyed_session: { step: params.candidateSessionId, session_id: sessionId },
+					} satisfies StoredRunPosition),
+				})
+			}
+		}
 		// A Session reused by key spends for several runs, so no one run's budget holds it.
 		const budgetedRun =
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
-		if (sessionKey !== undefined) {
-			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
-			// A step without exits runs once in a run, so a drive cut in it opened this Session.
-			const openedHere =
-				params.node?.then === undefined &&
-				existing?.automation_run?.run_id === params.rootRunId &&
-				existing.automation_run.automation_id === params.automationId &&
-				existing.automation_run.node === params.nodeId
-			if (existing !== null && existing.status !== "terminated" && !openedHere) {
-				const sent = yield* whenRunningSlotFrees(
-					sessionRunner.sendUserMessage({
-						session_id: sessionId,
-						workspace_id: params.workspaceId,
-						automationId: params.automationId,
-						text: rendered.text,
-						// the same for a drive that takes the step up again, so the Session keeps one message
-						event_id: `workflow-message/${params.candidateSessionId}`,
-					}),
-					(result) => result.status === "concurrency_limited",
-					slotTimeoutSeconds,
-				)
-				if (sent.status === "concurrency_limited") {
-					return runningLimitReached(sent.limit)
-				}
-				if (sent.status === "ok") {
+		// The same for every drive of the step, so the Session keeps one message.
+		const eventId = `workflow-message/${params.candidateSessionId}`
+		const sendToKeyed = Effect.fnUntraced(function* () {
+			const sent = yield* whenRunningSlotFrees(
+				sessionRunner.sendUserMessage({
+					session_id: sessionId,
+					workspace_id: params.workspaceId,
+					automationId: params.automationId,
+					text: rendered.text,
+					event_id: eventId,
+				}),
+				(result) => result.status === "concurrency_limited",
+				slotTimeoutSeconds,
+			)
+			switch (sent.status) {
+				case "ok":
 					return {
 						opened: true as const,
 						session_id: sessionId,
 						turn: sent.turn,
 						agent: { id: agentId, version: agentVersion },
 					}
-				}
+				case "concurrency_limited":
+					return runningLimitReached(sent.limit)
+				case "workspace_paused":
+					return {
+						opened: false as const,
+						error_type: ERROR_CODES.workspacePaused,
+						message: "The workspace is paused and is not starting new work.",
+						unrecoverable: false,
+					}
+				case "queue_full":
+					return {
+						opened: false as const,
+						error_type: ERROR_CODES.sessionQueueFull,
+						message: "The reused session has too many waiting messages.",
+						unrecoverable: false,
+					}
+				case "not_found":
+				case "terminated":
+					return {
+						opened: false as const,
+						error_type: RESOURCE_UNAVAILABLE,
+						message: "The reused session was archived or deleted before it got the message.",
+						unrecoverable: false,
+					}
+			}
+		})
+		if (sessionKey !== undefined) {
+			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+			if (existing !== null && existing.turn > 0) {
+				return yield* sendToKeyed()
 			}
 		}
 
@@ -991,13 +1026,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					session_id: sessionId,
 					workspace_id: params.workspaceId,
 					automationId: params.automationId,
-					messages:
-						incomingEvent === undefined
-							? [{ text: rendered.text }]
-							: [
-									{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent },
-									{ text: rendered.text },
-								],
+					messages: [
+						...(incomingEvent === undefined
+							? []
+							: [{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent }]),
+						{ text: rendered.text, ...(sessionKey === undefined ? {} : { event_id: eventId }) },
+					],
 					...(params.itemOutputSchema === undefined
 						? {}
 						: { output: { schema: params.itemOutputSchema, retries: 1 } }),
@@ -1007,6 +1041,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			)
 			if (sent.concurrency_limited !== undefined) {
 				return runningLimitReached(sent.concurrency_limited.limit)
+			}
+			// Its first turn has started already: by an earlier drive of this step, or by another run.
+			if (sessionKey !== undefined && !sent.started) {
+				return yield* sendToKeyed()
 			}
 			return {
 				opened: true as const,

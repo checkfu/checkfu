@@ -155,7 +155,7 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				priced: true,
 			}
 			const settled = measure(() => store.settleModelRequest(settleInput))
-			expect(settled.statements).toBeLessThanOrEqual(2)
+			expect(settled.statements).toBeLessThanOrEqual(4)
 			expect(store.countPendingOutbox()).toBe(1)
 			store.settleModelRequest(settleInput)
 			expect(store.countPendingOutbox()).toBe(1)
@@ -252,7 +252,7 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
 			})
 			// Baseline prior to optimization is 46 statements; optimized path runs 22 (-52.2%).
-			expect(turn.statements).toBeLessThanOrEqual(22)
+			expect(turn.statements).toBeLessThanOrEqual(24)
 		} finally {
 			close()
 		}

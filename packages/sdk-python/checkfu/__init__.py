@@ -399,6 +399,10 @@ def _user_message(text):
     return {"events": [{"type": "user.message", "content": [{"type": "text", "text": text}]}]}
 
 
+def _needs_async(name):
+    return TypeError(f"The function for {name} is async: use AsyncCheckfu, or give a function that is not")
+
+
 class _LocalTurn:
     """Follows the turn that answers one sent message, and says which calls to answer."""
 
@@ -427,7 +431,9 @@ class _LocalTurn:
         if kind in ("session.status_terminated", "session.archived"):
             self._stopped = kind.removeprefix("session.").removeprefix("status_"), ()
         elif self._running != self._turn:
-            pass
+            # The queue drops every waiting message of the session at once, and no turn follows.
+            if kind == "session.error" and event["error"]["type"] == "admission_timeout":
+                raise RuntimeError("The message waited too long for a running slot and was dropped")
         elif kind == "agent.message":
             text = "".join(block["text"] for block in event["content"] if block["type"] == "text")
             self._text = text or self._text
@@ -452,6 +458,8 @@ class _LocalTurn:
 
     def answer(self, call, outcome):
         """The body that sends what a function returned, or the exception it raised."""
+        if inspect.isawaitable(outcome):
+            raise _needs_async(self._calls[call]["name"])
         failed = isinstance(outcome, Exception)
         if failed:
             output = str(outcome) or type(outcome).__name__
@@ -577,6 +585,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         exception it raises is sent to the agent as the call's error. A call without a function here, such as
         one that waits for an approval, ends the wait with the stop reason `requires_action`.
         """
+        for name, tool in tools.items():
+            if inspect.iscoroutinefunction(tool):
+                raise _needs_async(name)
         events = self.sessions.events
         newest = events.list(session_id, params={"limit": 1, "order": "desc"})["data"]
         turn = _LocalTurn(tools, events.send(session_id, body=_user_message(prompt)))

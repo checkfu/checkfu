@@ -5,7 +5,11 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
-import type { ApplicationToolPause, ResumeToolCallsResult } from "@checkfu/sdk"
+import type {
+	ApplicationToolPause,
+	ListSessionEventsResponse,
+	ResumeToolCallsResult,
+} from "@checkfu/sdk"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
@@ -20,7 +24,6 @@ import type {
 	InboundBindingPage,
 	ListAutomationRunsResponse,
 	ListFilesResponse,
-	ListSessionEventsResponse,
 	ListSessionsResponse,
 	RunnerKeyCreated,
 	SendSessionEventsBody,
@@ -425,8 +428,8 @@ export const installCodingClients = async () => {
 								),
 					listMcpResults: (surface: "sdk" | "cli", id: string) =>
 						surface === "sdk"
-							? sdk<typeof ListSessionEventsResponse.Encoded>("listMcpResults", { id })
-							: cli<typeof ListSessionEventsResponse.Encoded>([
+							? sdk<ListSessionEventsResponse>("listMcpResults", { id })
+							: cli<ListSessionEventsResponse>([
 									"sessions:events",
 									"list",
 									"--session-id",
@@ -481,13 +484,8 @@ export const installCodingClients = async () => {
 						]),
 					sessionEvents: (id: string, surface: "cli" | "sdk" = "cli") =>
 						surface === "sdk"
-							? sdk<typeof ListSessionEventsResponse.Encoded>("sessionEvents", { id })
-							: cli<typeof ListSessionEventsResponse.Encoded>([
-									"sessions:events",
-									"list",
-									"--session-id",
-									id,
-								]),
+							? sdk<ListSessionEventsResponse>("sessionEvents", { id })
+							: cli<ListSessionEventsResponse>(["sessions:events", "list", "--session-id", id]),
 					createAgent: async (surface: "sdk" | "cli" | "yaml", body: CreateAgentBody) =>
 						decodeId(
 							await (surface === "sdk"
@@ -797,7 +795,7 @@ export const codingMcpClient = async (
 			)
 			return {
 				sessionEvents: (session_id: string) =>
-					call<typeof ListSessionEventsResponse.Encoded>("sessions_listEvents", {
+					call<ListSessionEventsResponse>("sessions_listEvents", {
 						path: { session_id },
 					}),
 				sendEvents: (session_id: string, body: typeof SendSessionEventsBody.Encoded) =>

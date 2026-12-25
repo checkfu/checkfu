@@ -52,6 +52,7 @@ const workerdGroups = {
 		"HarnessAutomationRecipes",
 		"ScheduleArming",
 		"SessionAgentVersion",
+		"StorageLimits",
 		"WorkerRetirement",
 	]),
 	"harness-connections": workerd(undefined, [
@@ -61,6 +62,7 @@ const workerdGroups = {
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
 		"InboundChannelRestart",
+		"OverlappingTransactions",
 		"SignInExpiry",
 	]),
 	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),

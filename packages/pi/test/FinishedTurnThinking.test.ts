@@ -1,8 +1,19 @@
 import type { AssistantMessage, Context, Tool } from "@earendil-works/pi-ai"
+import { defineExtension, defineTool } from "@earendil-works/pi-durable"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
+import {
+	abortPiDurableTurn,
+	runPiDurableTurn,
+	steerPiDurableTurn,
+} from "../src/Pi/PiDurableEngine.ts"
+import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
+import { endAtLimitExtension } from "../src/Pi/PiRepeatedCalls.ts"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
 import type { ProviderSpec } from "../src/Providers/Types.ts"
+import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
+import { makeScriptedPiModels } from "../src/Testing/PiModels.ts"
 
 const usage = {
 	input: 12,
@@ -164,23 +175,16 @@ describe("the thinking of finished turns", () => {
 		).toEqual({ thoughts: [], calls: ["search", "lookup"] })
 	})
 
-	it("is sent whole for a turn that a message was steered into", async () => {
-		const tools = [tool("read"), tool("lookup")]
-		const steered = (reply: Reply): Turn => [
-			user("Read it."),
-			reply("first", "read"),
-			result("read"),
-			user("Look it up as well."),
-			reply("second", "lookup"),
-			result("lookup"),
-		]
-		expect(await run(...GATEWAY, tools, steered)).toEqual({
-			thoughts: ["first", "second"],
-			calls: ["read", "lookup"],
-		})
+	it("stays out after a reply that failed in a tool loop", async () => {
 		expect(
-			await run(...GATEWAY, tools, (reply) => [...steered(reply), reply("third"), user("Thanks.")]),
-		).toEqual({ thoughts: [], calls: ["read", "lookup"] })
+			await run(...GATEWAY, [tool("search"), tool("read")], (reply) => [
+				user("Look it up."),
+				reply("first", "search"),
+				result("search"),
+				{ ...reply("second"), stopReason: "error", errorMessage: "400" },
+				user("Try again."),
+			]),
+		).toEqual({ thoughts: [], calls: ["search"] })
 	})
 
 	it("goes with its redacted blocks and with a message that held nothing else", async () => {
@@ -251,4 +255,146 @@ describe("the thinking of finished turns", () => {
 			calls: ["read"],
 		})
 	})
+})
+
+const turn = (number: number, text: string) => ({
+	operationId: `turn:${number}`,
+	unpublishedOperationIds: [],
+	turn: number,
+	provider: "openai",
+	modelId: "gpt-4o-mini",
+	system: null,
+	text,
+})
+
+const deferred = () => {
+	let resolve = () => {}
+	const promise = new Promise<void>((done) => {
+		resolve = done
+	})
+	return { promise, resolve: () => resolve() }
+}
+
+type Ending = {
+	readonly steered?: true
+	readonly then?: "stops at a limit" | "fails" | "is interrupted"
+}
+
+/** Runs a turn on the engine that calls a tool and ends as said, and sends the next request on the gateway. */
+const afterToolCall = async ({ steered, then }: Ending) => {
+	const calling = deferred()
+	const release = deferred()
+	let limitReached = false
+	const registry = createCheckfuRegistry()
+	registry.install(endAtLimitExtension(() => limitReached))
+	registry.install(
+		defineExtension({
+			name: "test.read",
+			tools: [
+				defineTool({
+					...tool("read"),
+					replay: "safe",
+					execute: async (_input, _api, { abortSignal }) => {
+						abortSignal?.addEventListener("abort", release.resolve)
+						calling.resolve()
+						await release.promise
+						abortSignal?.throwIfAborted()
+						return { output: [{ type: "text", text: "ok" }] }
+					},
+				}),
+			],
+		}),
+	)
+	const contexts: Array<Turn> = []
+	const models = makeScriptedPiModels(async (model, { messages }) => {
+		contexts.push([...messages])
+		const reply = (
+			thought: string,
+			content: AssistantMessage["content"][number],
+		): AssistantMessage => ({
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: thought, thinkingSignature: `signed ${thought}` },
+				content,
+			],
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage,
+			stopReason: content.type === "toolCall" ? "toolUse" : "stop",
+			timestamp: 2,
+		})
+		if (contexts.length === 1) {
+			return reply("first", { type: "toolCall", id: "call_read", name: "read", arguments: {} })
+		}
+		if (contexts.length === 2 && then === "fails") {
+			throw new Error("400 invalid request")
+		}
+		return reply("second", { type: "text", text: "Done." })
+	})
+	const backend = await createInMemoryPiDurableBackend(models, 1, registry)
+	try {
+		const running = Effect.runPromise(
+			runPiDurableTurn({ ...backend, toolLimitReached: () => limitReached }, turn(1, "Read it.")),
+		)
+		await calling.promise
+		// The engine tells a turn's messages apart by their time in milliseconds.
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 5)
+		})
+		if (steered === true) {
+			await Effect.runPromise(steerPiDurableTurn(backend, "turn:1", "turn:1:steer:a", "And more."))
+		}
+		limitReached = then === "stops at a limit"
+		if (then === "is interrupted") {
+			await Effect.runPromise(abortPiDurableTurn(backend, "turn:1"))
+		} else {
+			release.resolve()
+		}
+		expect(await running).toMatchObject({ ok: then === undefined || then === "stops at a limit" })
+		limitReached = false
+		if (then !== undefined) {
+			await Effect.runPromise(runPiDurableTurn(backend, turn(2, "Go on.")))
+		}
+	} finally {
+		await backend.close()
+	}
+	const tools = [tool(then === "stops at a limit" ? "lookup" : "read")]
+	return send(...GATEWAY, tools, (reply) =>
+		(contexts.at(-1) ?? []).flatMap((message) => {
+			const { api, provider, model } = reply("")
+			if (message.role === "system") {
+				return []
+			}
+			return [message.role === "assistant" ? { ...message, api, provider, model } : message]
+		}),
+	)
+}
+
+describe("the thinking of a turn that called a tool", () => {
+	it("is sent whole when a message was steered into the turn", async () => {
+		const body = await afterToolCall({ steered: true })
+		expect(body).toContain("And more.")
+		expect(body).toContain("signed first")
+	})
+
+	it.each([{}, { steered: true }] as const)(
+		"stays out of the next turn when the turn stopped at a limit and the tools changed (%o)",
+		async (ending) => {
+			const body = await afterToolCall({ ...ending, then: "stops at a limit" })
+			expect(body).toContain("Go on.")
+			expect(body).toContain("call_read")
+			expect(body).not.toContain("signed first")
+		},
+	)
+
+	it.each(["fails", "is interrupted"] as const)(
+		"stays out of the next turn with the whole turn when it %s",
+		async (then) => {
+			const body = await afterToolCall({ then })
+			expect(body).toContain("Go on.")
+			expect(body).not.toContain("call_read")
+			expect(body).not.toContain("signed first")
+		},
+	)
 })

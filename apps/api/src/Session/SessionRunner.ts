@@ -306,6 +306,8 @@ export interface SessionRunnerService {
 			readonly images?: ReadonlyArray<MessageImage>
 			readonly incoming_event?: unknown
 			readonly actor?: string
+			/** The same in every try; a later `sendUserMessage` with it finds this message. */
+			readonly event_id?: string
 			readonly traceparent?: string
 		}>
 		/** The JSON Schema the first turn's reply must match. */
@@ -485,7 +487,6 @@ export interface SessionRunnerService {
 		readonly cached?: CachedTokens
 		readonly record_workspace_budgets?: boolean
 		readonly budget_run_id?: string | undefined
-		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
 }
 
@@ -1159,12 +1160,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 						!details.interrupted
 					const requestId = `${segmentKey(sessionId, turn, segment)}:req:${segment}`
 
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						turn_usage: segment === 1 ? EMPTY_MODEL_USAGE : cur.turn_usage,
-						preview: { ...EMPTY_PREVIEW_STATE, request_id: requestId },
-					}))
 					yield* stub.patchDetails({
+						system_context_json: JSON.stringify({
+							...ext,
+							turn_usage: segment === 1 ? EMPTY_MODEL_USAGE : ext.turn_usage,
+							preview: { ...EMPTY_PREVIEW_STATE, request_id: requestId },
+						}),
 						open_model_request_id: requestId,
 						model_requests_started: Math.max(details.model_requests_started + 1, segment),
 					})
@@ -1188,7 +1189,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						runId: state.activeRunId,
 						isFreshDispatch,
 					}
-				}),
+					// The details are written from the read above, so no other fiber may run between the two.
+				}).pipe(Effect.provideService(References.PreventSchedulerYield, true)),
 			)
 			if (setup === null) {
 				return
@@ -2097,8 +2099,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const turn = transition.state.turn
 					const batch: Array<QueuedTurnMessage> = []
 					for (const [idx, msg] of input.messages.entries()) {
-						const eventId = submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
-						yield* appendAndPublish(input.session_id, {
+						const eventId =
+							msg.event_id ?? submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
+						const event = yield* appendAndPublish(input.session_id, {
 							...(input.automationId === undefined ? {} : { automationId: input.automationId }),
 							eventId,
 							turn,
@@ -2114,6 +2117,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 								...(msg.traceparent === undefined ? {} : { traceparent: msg.traceparent }),
 							},
 						})
+						if (msg.event_id !== undefined) {
+							yield* stub.claimIdempotency({
+								key_hash: `runner:evt:${msg.event_id}`,
+								fingerprint: msg.event_id,
+								result_json: JSON.stringify({ event, turn, started: true }),
+							})
+						}
 						batch.push({
 							text: msg.text,
 							images: msg.images ?? [],
@@ -3358,7 +3368,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
-			const nowMs = input.now_ms ?? (yield* Clock.currentTimeMillis)
 			const settledRequest = yield* stub.settleModelRequest({
 				request_id: input.request_id,
 				status: input.status,
@@ -3378,10 +3387,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					abortRunaway: isStoppedBySpend(yield* stub.getState()),
 				}
 			}
-			const transition = yield* stub.applyAction({
-				type: "model_settled",
-				costMicroUsd: input.priced ? input.cost_micro_usd : null,
-			})
+			const { settledAt, transition } = settledRequest
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
 			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
@@ -3402,7 +3408,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								check_runaway: checkRunaway,
 								priced: input.priced,
 								max_count: MAX_SETTLEMENT_BUDGETS,
-								now_ms: settledRequest.settled_at ?? nowMs,
+								now_ms: settledAt,
 							})
 							.pipe(
 								// The outbox delivers this debit again with the usage row, so a lost call is not lost spend.
