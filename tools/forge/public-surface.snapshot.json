@@ -1736,7 +1736,7 @@
 						"in": "query",
 						"name": "from",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -1766,7 +1766,7 @@
 						"in": "query",
 						"name": "to",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					}
 				],
 				"responses": {
@@ -1999,7 +1999,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["agent_id", "set", "sources", "type"],
 						"requiredFields": ["agent_id", "set", "sources", "type"],
-						"schemaHash": "9ca4d5135dfbc30876835a1a5b8810f15baee02d6c7355584e44deaed6de165a"
+						"schemaHash": "6bf589f419f0e226b5f7b26440b3e6279e0599bfe256e620bc1ab9a157e7d9e4"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3132,7 +3132,7 @@
 						"in": "query",
 						"name": "from",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -3156,7 +3156,7 @@
 						"in": "query",
 						"name": "to",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					}
 				],
 				"responses": {
@@ -3219,7 +3219,7 @@
 						"in": "query",
 						"name": "from",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -3231,7 +3231,7 @@
 						"in": "query",
 						"name": "to",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					}
 				],
 				"responses": {
@@ -3392,25 +3392,25 @@
 						"in": "query",
 						"name": "created_at[gt]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
 						"name": "created_at[gte]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
 						"name": "created_at[lt]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
 						"name": "created_at[lte]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -7944,7 +7944,7 @@
 						"in": "query",
 						"name": "from",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -7992,7 +7992,7 @@
 						"in": "query",
 						"name": "to",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					}
 				],
 				"responses": {
@@ -8296,25 +8296,25 @@
 						"in": "query",
 						"name": "created_at[gt]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
 						"name": "created_at[gte]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
 						"name": "created_at[lt]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
 						"name": "created_at[lte]",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -9678,7 +9678,7 @@
 						"in": "query",
 						"name": "from",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -9708,7 +9708,7 @@
 						"in": "query",
 						"name": "to",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					}
 				],
 				"responses": {
@@ -9780,7 +9780,7 @@
 						"in": "query",
 						"name": "from",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					},
 					{
 						"in": "query",
@@ -9798,7 +9798,7 @@
 						"in": "query",
 						"name": "to",
 						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+						"schemaHash": "15838e19e5836474c1c96d1035e1d1e9b43903517d76d128f36a73a8030a2c2c"
 					}
 				],
 				"responses": {
@@ -10819,7 +10819,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "c4786d51adb2152654ac963fdc9af471117388d8ef8b8fd15410cd34cf1b7ba0"
+					"schemaHash": "342cb8f3fa577989b1e4cd335c63648bdb3761587d659091ed073c8e596180cb"
 				},
 				"responses": {
 					"201": {
@@ -10949,7 +10949,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "c71b6fd9ae3ae85c1199d069853539b1fdd65d262f10187133b3fd0ccd54e573"
+					"schemaHash": "a8dc1f9277558ad94f4a63188cc23911df0846bec7d77be91517191dacc5f85c"
 				},
 				"responses": {
 					"200": {
@@ -11708,7 +11708,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["expires_at", "member_id", "name", "scopes", "workspace_id"],
 					"requiredFields": ["name"],
-					"schemaHash": "8d089d455dc6eb166be700b0ab276c9c18d021c2cdc35a0927094c01b6ac22b1"
+					"schemaHash": "f8cc847a7f57985577da450cad02345f50d3aeba6e79a483934f64568f1bdf7f"
 				},
 				"responses": {
 					"201": {
@@ -11855,7 +11855,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["files", "made_from", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "918a56ed778281c592a3f1146bc718940a12da84e397a56fcbd4a8e2919b94ce"
+					"schemaHash": "4c529b1b2e52578e01886b79b4c31eb8ac8e40b820e69a13d4be09cb335480a7"
 				},
 				"responses": {
 					"201": {
@@ -12528,7 +12528,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "b20ef5903247fb4cd701beab610efb6179af103e5de777cd902c913afe9fbe26"
+					"schemaHash": "8f59e15e8041ff0347000eb5dd4265dd3470cd9e5e6d2393f255e490457ff580"
 				},
 				"responses": {
 					"201": {
@@ -12677,7 +12677,7 @@
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "bd9bc0c0dda5dff39f551cf5ed7ee1c662f6f7a42a6a2884556957f2fedf5496"
+					"schemaHash": "544df7e930cd0a98cf756cef7c01a7818b87488a743c6607ffed61d121d38342"
 				},
 				"responses": {
 					"200": {
@@ -13629,7 +13629,7 @@
 						"window_kind"
 					],
 					"requiredFields": ["hard_limit", "name"],
-					"schemaHash": "84b469700d09ebc7bd1782dd8d41268b14f765bafaf33ab19492d7b712aea281"
+					"schemaHash": "c249506eabbedabfcd8ddbd1002bd2b1fac839931d277317f8e68f3f0aefc607"
 				},
 				"responses": {
 					"201": {
@@ -13737,7 +13737,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["action", "dry_run", "hard_limit", "name", "reason", "soft_limit"],
 					"requiredFields": [],
-					"schemaHash": "ed0ca950574577cef73b1c98757a6b1e990f405708c2aba021ba36172a65b4f5"
+					"schemaHash": "9267c313be50821a6e05249ef42b0a950f571e95b721bfd59a107eb69ece37b3"
 				},
 				"responses": {
 					"200": {
@@ -14343,7 +14343,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "92019da16618c2f0c9fe50730f23f69bd92b361177254fb570355b036690d97d"
+					"schemaHash": "58f97ea7ae6d96daf96c16a026dcdbf1c8566206c98d72f11469c1e43ea02905"
 				},
 				"responses": {
 					"201": {
@@ -14435,7 +14435,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "36d2575654a68ea258fe2576500ffeec2cbe978a23b2345fd5b489663415412c"
+					"schemaHash": "2a2eb2d3d2b3d5426bf16c455f95271d5a674c12b1a54c1c0d9831f360f04cde"
 				},
 				"responses": {
 					"200": {
@@ -15130,7 +15130,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["cases", "graders", "name"],
 					"requiredFields": ["cases", "graders", "name"],
-					"schemaHash": "72a25a9a069ce9d04a1186e93a63d50630d87f41c08cf410f17366529fe39a8c"
+					"schemaHash": "489de03c950f5262151222cfc16fc72b188724ee087aa7c83a41ee02e21e307c"
 				},
 				"responses": {
 					"201": {
@@ -15214,7 +15214,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["cases", "graders", "name"],
 					"requiredFields": [],
-					"schemaHash": "0383feba7a21ba3acafdd66028e9c614d552e50880c29b42223735456221fb78"
+					"schemaHash": "ab63b6a684f6d7326a3878f7bce5ba8554de418ce21c4251d3fd64153f3d30c7"
 				},
 				"responses": {
 					"200": {
@@ -17032,7 +17032,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "8bdd04854d098dd7d85f1425843727abb6fe92cb2d7d85813ffcb4264637ec38"
+					"schemaHash": "03e85d7f55d74e9c3868bb5488f4e2af42cec2a582f807277801bb266b0d967d"
 				},
 				"responses": {
 					"201": {
@@ -17116,7 +17116,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "metadata", "name", "precondition"],
 					"requiredFields": [],
-					"schemaHash": "ba6a8b5c0fc5517aa03fb46112ecdc6eb7d06749e3bc1923cd87d10a1f6f9ee5"
+					"schemaHash": "a37be1995b67ff75573474775bbaa6a26dd060ad99275d8b93c5f4edde31bbe1"
 				},
 				"responses": {
 					"200": {
@@ -17559,7 +17559,7 @@
 						"settings"
 					],
 					"requiredFields": ["client_id", "service"],
-					"schemaHash": "05315a6ed881a58cf42e1f0fd605da6f0683f016f44c3be6d0af2fa0caa0a2d9"
+					"schemaHash": "89cc087825482099adc5f13895e0431981b6b79aee3aa5ca46ac26b6724875fa"
 				},
 				"responses": {
 					"201": {
@@ -17632,7 +17632,7 @@
 						"settings"
 					],
 					"requiredFields": [],
-					"schemaHash": "f1abcae9b7c94c8565755d39bcafbee803aca25c639fa71e128693248370f723"
+					"schemaHash": "4602e17c34bc68fb0155e9c1ba772bf28ccd9fade364de9c70f66da8da68f9b7"
 				},
 				"responses": {
 					"200": {
@@ -17826,7 +17826,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["definition", "display_name", "key", "metadata", "provider"],
 					"requiredFields": ["display_name", "key", "provider"],
-					"schemaHash": "c9d6cc722c20b9b417db6a0dde74d26dc1eec2128e9bbea3a932bfb0c0241778"
+					"schemaHash": "4fe7154cf10e223360a15785f08ff4c35de5b63f677f54c571d529a6b577adf0"
 				},
 				"responses": {
 					"201": {
@@ -17892,7 +17892,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["display_name", "key", "metadata"],
 					"requiredFields": [],
-					"schemaHash": "0a12df550c279028859d088954d528acbeb3858eccae09a577186e759ca8d96a"
+					"schemaHash": "e5287c293a8a51edc9c1b44ebe23d24b59ea41cb7feae7307df17a47273cfab8"
 				},
 				"responses": {
 					"200": {
@@ -18043,7 +18043,7 @@
 						"timeout"
 					],
 					"requiredFields": ["agent", "environment_id", "items", "prompt"],
-					"schemaHash": "ec554711066d01de2c644f8cbba9481aa9565f21c9a3e083b6754f22dce5bbf5"
+					"schemaHash": "5138ddd2519c72e31c8f8550d2469f8b89202bd58ed7cfcda389f3f26545b9e0"
 				},
 				"responses": {
 					"201": {
@@ -19923,7 +19923,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["display_name", "metadata"],
 					"requiredFields": ["display_name"],
-					"schemaHash": "b1da4e1cd56f26da2abbf32a40b0561dec269d99432bec788683c0269008f87d"
+					"schemaHash": "71da28abce6b029d41626d8ae9e8977f73cea429fec25a0bee0a4048771441fb"
 				},
 				"responses": {
 					"201": {
@@ -19989,7 +19989,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["display_name", "metadata", "precondition"],
 					"requiredFields": [],
-					"schemaHash": "bc79768240c7b478eeda989f4827f6e416e8210c7e91c281e2544fdca0834d94"
+					"schemaHash": "af22f66d7293b8e3d819e244abd8f90c0182accc60c11b4397b853e9e9fcc01a"
 				},
 				"responses": {
 					"200": {
@@ -20118,7 +20118,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["credential", "display_name", "metadata", "service", "settings", "token"],
 					"requiredFields": ["credential", "service", "token"],
-					"schemaHash": "be63f29215b274938b416630eb38b2b9de1adbb22753fa85e38167de8bbc31cc"
+					"schemaHash": "fe22588f1b177e878352bc0df326bcbb85a022e1b20e11946c9c0b3dc4ce72cb"
 				},
 				"responses": {
 					"201": {
@@ -20256,7 +20256,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["auth", "display_name", "metadata"],
 					"requiredFields": ["auth"],
-					"schemaHash": "e5291999ed8cfa34b8377528425fe7473f4971885c6dace0ffbe3f5c3e0bd79a"
+					"schemaHash": "8f973d0630d55cd76503009080e9d110adb09283b7a725a879cf93aeabe742b2"
 				},
 				"responses": {
 					"201": {
@@ -20328,7 +20328,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["auth", "display_name", "metadata", "token"],
 					"requiredFields": [],
-					"schemaHash": "a40195653953ba04f3873d3e372df663a8996f4bc3822dc9b24f60278fdb88b5"
+					"schemaHash": "aed94e2e6b8e210987d7af594c5d4ee2dc41b42df8582688b03fcb408ba22c07"
 				},
 				"responses": {
 					"200": {
@@ -21133,7 +21133,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "93d2de0751560a0d567911b6ad281ae01f7900a66efc2c0383e9d3850b73feb8"
+					"schemaHash": "c550c1c8b0b6b4018ae51760e6824287545c09a6bf1fca5dded536016338fbd0"
 				},
 				"responses": {
 					"201": {
@@ -21233,7 +21233,7 @@
 						"name"
 					],
 					"requiredFields": [],
-					"schemaHash": "122356ca3c2504a2140d18655fa4661b1f2201d667b6a9b217d65d8b50d712ee"
+					"schemaHash": "19569fc4f254c00eb7025ef1c6a957056802f62635fc357e3a783a2a965ddc08"
 				},
 				"responses": {
 					"200": {
@@ -21722,7 +21722,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "c4786d51adb2152654ac963fdc9af471117388d8ef8b8fd15410cd34cf1b7ba0"
+					"schemaHash": "342cb8f3fa577989b1e4cd335c63648bdb3761587d659091ed073c8e596180cb"
 				},
 				"responses": {
 					"200": {
@@ -25744,6 +25744,7 @@
 					"GitHubWebhookEvents",
 					"GoPackage",
 					"HandoffTools",
+					"hasNoControlCharacters",
 					"HistoryStoreConfig",
 					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
@@ -27406,6 +27407,7 @@
 					"GitHubWebhookEvents",
 					"GoPackage",
 					"HandoffTools",
+					"hasNoControlCharacters",
 					"HistoryStoreConfig",
 					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
@@ -38143,7 +38145,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "e5e4e8a847aa36ba276281a4decd3edbf17b500a1b49eac455c9386007dfacc5"
+			"schemaHash": "7f31418b65bd0c54d6c42bae829896e1fd0a06b5b4fa7abc9dd43292384f154b"
 		},
 		"automation": {
 			"fields": [
@@ -38187,7 +38189,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "9e5f49788621685270f4ab4fc147e2b6ae56c4ce5f469d9e07471b94deccf1c8"
+			"schemaHash": "3b32c42cd21e9523a5b1f1e7d717a09661f053a39cfeac269b97b864f7d5e407"
 		},
 		"budget": {
 			"fields": [
@@ -38204,7 +38206,7 @@
 			],
 			"required": ["hard_limit", "name"],
 			"defs": [],
-			"schemaHash": "677f63e9a52c828af4eae565e03689b30c75cc23ffe71b8628e2c4c6a694a40e"
+			"schemaHash": "7cf26ef7b7346e6224d77ef4d48b6c5db5c8e3c41e82229daf9da4ee98b3f5ab"
 		},
 		"channel": {
 			"fields": [
@@ -38234,19 +38236,19 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "9891fbd42b2a8f6800c59a8109bc19ddeea78ec310af23fae3090d203640aca4"
+			"schemaHash": "6c1a1ad5f6520674c352d20c3003e0a9ff908c0811fa59ed430f7bb6aa0495b5"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "74c337f1430083a0d04e39ce78de66258603c5d0bd5f522b24e5a6c0fcf17eee"
+			"schemaHash": "915e196b78b9c29b8494819460a01d6d9273f8c4a36f0bf106549d46a70d0538"
 		},
 		"vault": {
 			"fields": ["$schema", "display_name", "metadata", "type"],
 			"required": ["display_name"],
 			"defs": [],
-			"schemaHash": "4dbc60a5f03c61ae7267cbe26e8d436c1c4337caf5f3cdd3f3ca4cc73380443b"
+			"schemaHash": "ab9594430934b69085ca489e3055d5695150a889bd663f4e798d11150aa86fa8"
 		},
 		"webhook": {
 			"fields": ["$schema", "description", "event_types", "filters", "type", "url"],
