@@ -1746,7 +1746,9 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(resourcesFile?.content).toContain('EndpointJsonSuccess<"agents", "list">')
 		const promiseFile = sdkFiles.find((f) => f.path === "FetchBindings.ts")
 		expect(promiseFile?.content).toContain('id: "agents.list"')
-		expect(promiseFile?.content).toContain("listOperation(")
+		expect(promiseFile?.content).toContain(
+			'listOperation<PromiseOperationTypes["agents.list"]["result"]>(',
+		)
 		const routesFile = sdkFiles.find((f) => f.path === "FetchRoutes.ts")?.content ?? ""
 		expect(routesFile).toContain('export const agentsList = "agents.list GET /v1/agents ')
 		expect(routesFile).not.toMatch(/^export const \w+ = [[{]/mu)

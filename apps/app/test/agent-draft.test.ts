@@ -874,7 +874,11 @@ describe("agent drafts with MCP servers and tools", () => {
 				},
 			],
 		}
-		expect(problemsOf(draft).servers.get(0)).toBe("Name each tool you set a permission for.")
+		expect(problemsOf(draft).servers.get(0)).toEqual({
+			field: "rule",
+			rule: 0,
+			message: "Name each tool you set a permission for.",
+		})
 	})
 
 	it("leaves out a server's permissions when they are the API's default", () => {

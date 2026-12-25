@@ -5028,6 +5028,41 @@ it(
 					expect(late.request?.mcp?.servers[0]?.connect).toBeUndefined()
 					expect(late.asked[0]).toMatchObject({ ok: false })
 					expect(yield* identitiesOf(channel)).toHaveLength(2)
+
+					// An update turns both off: who is linked stays linked, and nobody new gets a vault or a link.
+					yield* host.storage.put("sender-vaults", 2)
+					const change = Effect.fnUntraced(function* (settings: unknown) {
+						const response = yield* api("POST", `/v1/inbound_channels/${channel.id}`, settings)
+						return { status: response.status, body: yield* read<object>(response) }
+					})
+					const off = yield* change({ sender_vaults: null, connection_requests: null })
+					expect(off.status).toBe(200)
+					expect(off.body).not.toHaveProperty("sender_vaults")
+					expect(off.body).not.toHaveProperty("connection_requests")
+					expect((yield* speak(channel, person)).session).toMatchObject({
+						id: first.session.id,
+						vault_ids: [vault],
+					})
+					expect(yield* connectOrigin(first.conversation)).toBeNull()
+					const newcomer = "654324"
+					const unlinked = yield* speak(channel, newcomer)
+					expect(unlinked.session.vault_ids).toEqual([shared.id])
+					expect(unlinked.request?.connectionRequests).toBeUndefined()
+					expect(yield* identitiesOf(channel)).toHaveLength(2)
+
+					// Turned on again, someone who wrote before gets a vault and a session that holds it.
+					const on = { sender_vaults: { type: "create" }, connection_requests: { type: "reply" } }
+					expect((yield* change({ ...on, senders: { type: "linked" } })).status).toBe(400)
+					expect(yield* change(on)).toMatchObject({ status: 200, body: on })
+					expect((yield* speak(channel, person)).session.id).toBe(first.session.id)
+					expect(yield* connectOrigin(first.conversation)).toBe("http://localhost")
+					const linked = yield* speak(channel, newcomer)
+					const theirs = (yield* identitiesOf(channel)).find(({ sender }) => sender === newcomer)
+					expect(theirs?.vault_ids).toHaveLength(1)
+					expect(theirs?.vault_ids).not.toEqual([shared.id])
+					expect(linked.session.vault_ids).toEqual(theirs?.vault_ids)
+					expect(linked.session.id).not.toBe(unlinked.session.id)
+					expect(linked.request?.connectionRequests).toBe(true)
 					expect(JSON.stringify([harness.requests, replies])).not.toContain(key)
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
@@ -6064,6 +6099,29 @@ it(
 			expect(
 				(yield* unsigned(JSON.stringify({ challenge: "late", type: "url_verification" }))).status,
 			).toBe(404)
+		}),
+	),
+)
+
+it(
+	"keeps what a pending channel's update turned on when the channel is finished",
+	{ timeout: 90_000 },
+	pendingSlackFixture(({ api, created }) =>
+		Effect.gen(function* () {
+			const change = (body: unknown) =>
+				Effect.flatMap(api("POST", `/v1/inbound_channels/${created.id}`, body), (response) =>
+					Effect.promise(() => response.json() as Promise<object>),
+				)
+			const vaults = { sender_vaults: { type: "create" } }
+			const links = { connection_requests: { type: "reply" } }
+			expect(yield* change({ ...vaults, ...links })).toMatchObject({ ...vaults, ...links })
+			expect(yield* change({ connection_requests: null })).not.toHaveProperty("connection_requests")
+			const finished = yield* change({
+				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+				signing_secret: "slack-pending-signing-secret",
+			})
+			expect(finished).toMatchObject({ registration: { status: "manual" }, ...vaults })
+			expect(finished).not.toHaveProperty("connection_requests")
 		}),
 	),
 )

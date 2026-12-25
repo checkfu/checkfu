@@ -31,7 +31,6 @@ import type {
 	MessageImages,
 	RepositoryToken,
 	SessionResourceId,
-	SessionRuntime,
 	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
@@ -292,7 +291,11 @@ import {
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import { runHandedOff } from "../Session/SessionStore.ts"
-import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
+import type {
+	RuntimeSelection,
+	SessionEventRow,
+	SessionRunRecord,
+} from "../Session/SessionStore.ts"
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
@@ -725,6 +728,11 @@ const serializeSession = (
 })
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
+
+const RUNTIME_REFUSALS: Record<Exclude<RuntimeSelection, "selected" | "terminated">, string> = {
+	running: "cannot change runtime while running.",
+	requires_action: "cannot change runtime while a tool action is unanswered.",
+}
 
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
@@ -3949,37 +3957,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const model = normalizeAgentModel(payload.model)
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
-					if (current.status === "terminated") {
-						return yield* rejectEnded(sessionId, current)
-					}
-					if (current.status === "running") {
-						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
-					}
-					if (current.requires_action) {
-						return yield* reject(
-							409,
-							`Session ${sessionId} cannot change runtime while a tool action is unanswered.`,
-						)
-					}
 					const agent = yield* resolvePinnedAgent(
 						current.agent_id,
 						current.agent_version,
 						workspaceId,
 					)
 					yield* checkRuntime(DEFAULT_AGENT_HARNESS, model.id, agent, workspaceId)
-					if (current.runtime?.model.id === model.id) {
-						return yield* sessionView(current, agent)
-					}
-					const nextRuntime: SessionRuntime = {
+					const selection = yield* sessions.forSession(sessionId).selectRuntime({
 						harness: DEFAULT_AGENT_HARNESS,
 						model,
-						generation: (current.runtime?.generation ?? 0) + 1,
-					}
-					yield* sessions.forSession(sessionId).patchDetails({
-						runtime_json: JSON.stringify(nextRuntime),
 					})
-					const updated = yield* existing(sessionId)
-					return yield* sessionView(updated, agent)
+					if (selection === "terminated") {
+						return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
+					}
+					if (selection !== "selected") {
+						return yield* reject(409, `Session ${sessionId} ${RUNTIME_REFUSALS[selection]}`)
+					}
+					return yield* sessionView(yield* existing(sessionId), agent)
 				}).pipe(handled),
 			)
 			.handle("compact", ({ params, payload }) =>
@@ -4622,9 +4616,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								if (res.status === "terminated") {
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
-								}
-								if (res.status === "not_running") {
-									return yield* reject(409, `Session ${id} is not running.`)
 								}
 								return yield* persistReceipt({
 									type: "user.interrupt" as const,

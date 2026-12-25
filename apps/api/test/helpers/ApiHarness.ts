@@ -358,7 +358,13 @@ export const checkfuWithHarness = <E, R>(
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const harnessLayer = late.capture(
 		harness.pipe(
-			Layer.provide([executor, tenantClient.layer, sessionClient.layer, fileStore.layer]),
+			Layer.provide([
+				executor,
+				tenantClient.layer,
+				sessionClient.layer,
+				fileStore.layer,
+				SessionEventBusLive,
+			]),
 		),
 	)
 	const sessionRunnerLayer = SessionRunnerLive.pipe(
@@ -1316,6 +1322,7 @@ export const makePiDurableTestLayer = (
 				sessionClientLayer,
 				fileStore.layer,
 				WebhookEventsRuntimeLive,
+				SessionEventBusLive,
 			]),
 		),
 	)
