@@ -297,13 +297,13 @@ export const prepareSecretInput = <T>(ast: SchemaAST.AST, body: T): T => {
 	return holds ? withSecrets(ast, body) : body
 }
 
-export type ApiGroupName = keyof (typeof CheckfuApi)["groups"]
-export type ApiEndpointName<G extends ApiGroupName> =
-	keyof (typeof CheckfuApi)["groups"][G]["endpoints"]
-export type ApiEndpoint<
-	G extends ApiGroupName,
-	E extends ApiEndpointName<G>,
-> = (typeof CheckfuApi)["groups"][G]["endpoints"][E]
+type ApiGroups = (typeof CheckfuApi)["groups"]
+// Reading each endpoint through its group again makes a check of the published declarations twice as slow.
+type ApiEndpoints = { readonly [G in keyof ApiGroups]: ApiGroups[G]["endpoints"] }
+
+export type ApiGroupName = keyof ApiGroups
+export type ApiEndpointName<G extends ApiGroupName> = keyof ApiEndpoints[G]
+export type ApiEndpoint<G extends ApiGroupName, E extends ApiEndpointName<G>> = ApiEndpoints[G][E]
 
 export type EndpointProp<Ep, K extends string> = Ep extends { readonly [P in K]: infer V }
 	? V
