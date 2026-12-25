@@ -15,6 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { RunGoalConfig } from "@checkfu/sdk/RunGoal"
 import { parse } from "@cloudflare/forge"
 import type { Json } from "@cloudflare/forge"
 import { describe, expect, it } from "@effect/vitest"
@@ -2265,6 +2266,37 @@ describe("Cloudflare Forge pipeline", () => {
 		} finally {
 			rmSync(repoRoot, { recursive: true, force: true })
 		}
+	})
+
+	it("shows how to write a JSON flag whose objects need a type", () => {
+		const commands =
+			generateCliFiles(parse(exportDeterministicOpenApiJson())).find(
+				(file) => file.path === "Commands.ts",
+			)?.content ?? ""
+		const helpOf = (command: string, flag: string): string => {
+			const spec = commands.slice(commands.indexOf(`cliLabel: "${command}"`))
+			const declared = spec.slice(spec.indexOf(`: FlagString("${flag}").pipe(`))
+			const [, help = '""'] = /FlagWithDescription\(\s*("(?:[^"\\]|\\.)*")/u.exec(declared) ?? []
+			return String(JSON.parse(help))
+		}
+		const shapesIn = (help: string) =>
+			(help.split("Shape, with the required fields: ")[1] ?? "").split(" or ")
+
+		const matchers = shapesIn(helpOf("goals create", "matcher")).map((shape) =>
+			Schema.decodeSync(Schema.fromJsonString(RunGoalConfig.fields.matcher))(shape),
+		)
+		expect(matchers).toEqual([
+			{ type: "event", event_type: "<event_type>" },
+			{ type: "output", path: ["<path>"], value: "<value>" },
+		])
+		expect(shapesIn(helpOf("automations update", "schedule"))).toEqual([
+			'{"type":"cron"}',
+			'{"type":"once","at":"<at>"}',
+		])
+		expect(shapesIn(helpOf("eval-sets create", "graders"))).toContain('[{"type":"exact_match"}]')
+		expect(shapesIn(helpOf("sessions:events send", "event"))).toContain('{"type":"user.interrupt"}')
+		expect(helpOf("automations create", "nodes")).toMatch(/Types: (?:\w+, )*agent(?:, \w+)*$/u)
+		expect(helpOf("agents create", "metadata")).not.toMatch(/Shape|Types:/u)
 	})
 
 	it("repeats every query field a method lists as repeatable", () => {
