@@ -76,9 +76,13 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 			return id === undefined ? undefined : { id }
 		}
 		if (pending.kind === "agent") {
+			if (field === "memory_stores") {
+				const id = pending.dependencies?.attachments?.[target]
+				return id === undefined ? undefined : { id }
+			}
 			return pending.dependencies?.subagents[target]
 		}
-		if (pending.kind !== "automation" || field === "subagent") {
+		if (pending.kind !== "automation" || field === "subagent" || field === "memory_stores") {
 			return undefined
 		}
 		if (field === "node_agent") {
@@ -564,9 +568,11 @@ export const detailedPlan = (plan: ProjectPlan) => [
 							from: before.get(field),
 							to:
 								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
-								(field === "nodes" && deferred.has("node_agent")) ||
+								(field === "nodes" &&
+									(deferred.has("node_agent") || deferred.has("node_resource"))) ||
 								(field === "filters" && deferred.has("filters")) ||
-								(field === "subagents" && deferred.has("subagent"))
+								(field === "subagents" && deferred.has("subagent")) ||
+								(field === "memory_stores" && deferred.has("memory_stores"))
 									? source.document[field]
 									: after.get(field),
 						},

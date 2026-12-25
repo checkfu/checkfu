@@ -15,6 +15,7 @@ export const ChannelMessageArguments = Schema.Struct({
 	files: Schema.optionalKey(
 		Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_CHANNEL_MESSAGE_FILES)),
 	),
+	take_replies: Schema.optionalKey(Schema.Boolean),
 })
 
 const decodeArguments = Schema.decodeUnknownOption(ChannelMessageArguments)
@@ -24,6 +25,7 @@ export const SentChannelMessage = Schema.Union([
 		ok: Schema.Literal(true),
 		id: Schema.String,
 		conversation_id: Schema.String,
+		takes_replies: Schema.optionalKey(Schema.Boolean),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), message: Schema.String }),
 ])
@@ -37,6 +39,7 @@ export const ChannelMessageCalls = {
 			Schema.String,
 			Schema.String,
 			Schema.Array(FileId),
+			Schema.optionalKey(Schema.Boolean),
 		]),
 		result: SentChannelMessage,
 	},
@@ -49,6 +52,7 @@ interface ChannelMessagePorts {
 		conversationId: string,
 		text: string,
 		files: ReadonlyArray<FileId>,
+		takeReplies: boolean,
 	) => Promise<SentChannelMessage>
 }
 
@@ -56,6 +60,11 @@ const told = (text: string, isError: boolean): WorkspaceToolResult => ({
 	content: [{ type: "text", text }],
 	isError,
 })
+
+const repliesNote = (taken: boolean) =>
+	taken
+		? " Replies in its thread come to this session."
+		: " Replies to it do not come to this session. Do not send it again."
 
 export const sendChannelMessage = async (
 	args: unknown,
@@ -91,8 +100,12 @@ export const sendChannelMessage = async (
 		}
 		files.push(FileId.make(saved.file_id))
 	}
-	const sent = await ports.send(decoded.conversation_id ?? "", decoded.text, files)
+	const takeReplies = decoded.take_replies === true
+	const sent = await ports.send(decoded.conversation_id ?? "", decoded.text, files, takeReplies)
 	return sent.ok
-		? told(`Sent message ${sent.id} to conversation ${sent.conversation_id}.`, false)
+		? told(
+				`Sent message ${sent.id} to conversation ${sent.conversation_id}.${takeReplies ? repliesNote(sent.takes_replies === true) : ""}`,
+				false,
+			)
 		: told(sent.message, true)
 }

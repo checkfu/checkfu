@@ -65,7 +65,7 @@ When Checkfu accepts a delivery on `POST /v1/incoming/{binding_id}`, it returns 
 }
 ```
 
-The answer comes back as soon as the run is queued, before the workflow decides whether to start a session. Read the run with `GET /v1/automation_runs/{run_id}`: its `status` says whether a gate skipped it, and its `session_id` is the session it started, or `null`.
+The answer comes back as soon as the run is queued, before the workflow decides whether to start a session. Read the run with `GET /v1/automation_runs/{automation_run_id}`, using the returned `run_id`: its `status` says whether a gate skipped it, and its `session_id` is the session it started, or `null`.
 
 Retrying with the same `webhook-id` (and a fresh timestamp over the same raw bytes) returns the original `run_id` without starting a duplicate run. Reference fields in workflows via `{{trigger.body}}` (for example `{{trigger.body.issue.title}}`).
 

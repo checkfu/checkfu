@@ -32,6 +32,69 @@ interface Body {
 }
 
 describe("Runner work endpoints", () => {
+	it("show the folders the environment's runner was started with", async () => {
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const local = yield* makeLocalRunnerWork
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(RunnerWork, local.service),
+					)
+					const call = (
+						method: string,
+						path: string,
+						headers: Record<string, string>,
+						body?: unknown,
+					) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers,
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: response.status,
+								body: (yield* Effect.promise(() => response.json())) as Body & {
+									readonly runner?: unknown
+								},
+							}
+						})
+					const { id } = (yield* call("POST", "/v1/environments", AUTH_HEADERS, {
+						name: "On-prem",
+						config: { type: "self_hosted" },
+					})).body
+					const path = `/v1/environments/${id}`
+					const { key } = (yield* call("POST", `${path}/runner_key`, AUTH_HEADERS)).body
+					expect((yield* call("GET", path, AUTH_HEADERS)).body.runner).toBeNull()
+					const lease = (mounts: ReadonlyArray<unknown>) =>
+						call(
+							"POST",
+							`${path}/work/lease`,
+							{ authorization: `Bearer ${key}` },
+							{ runner_id: "runner-1", wait_seconds: 0, mounts },
+						)
+					const docs = { name: "docs", access: "read_only" }
+					expect((yield* lease([docs])).status).toBe(200)
+					expect((yield* call("GET", path, AUTH_HEADERS)).body.runner).toEqual({
+						mounts: [docs],
+						seen_at: expect.stringMatching(/^\d{4}-.*Z$/u),
+					})
+					expect((yield* lease([{ ...docs, name: "../docs" }])).status).toBe(400)
+					const listed = (yield* call("GET", "/v1/environments", AUTH_HEADERS)).body as unknown as {
+						readonly data: ReadonlyArray<object>
+					}
+					expect(listed.data.every((environment) => !("runner" in environment))).toBe(true)
+				}).pipe(Effect.scoped, Effect.provide(base.layer)),
+			)
+		} finally {
+			await base.closeAll()
+		}
+	})
+
 	it("serve an environment's work only to that environment's runner key", async () => {
 		const base = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),

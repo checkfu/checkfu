@@ -113,6 +113,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getMeta: w0("getMeta", c.getMeta),
 				getState: w0("getState", c.getState),
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
+				getSettledSpend: w0("getSettledSpend", c.getSettledSpend),
 				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
 				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
@@ -171,6 +172,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
 				getDetails: w0("getDetails", c.getDetails),
 				patchDetails: w1("patchDetails", c.patchDetails),
+				selectRuntime: w1("selectRuntime", c.selectRuntime),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
 				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
 				callToolUrl: w1("callToolUrl", c.callToolUrl),
@@ -412,6 +414,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"getMeta",
 							"getState",
 							"getSnapshot",
+							"getSettledSpend",
 							"getDetails",
 							"patchDetails",
 							"applyAction",
@@ -1431,7 +1434,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						expect(
 							yield* recorded.pipe(
 								Effect.repeat({
-									until: (seen) => seen.parent.length > 0,
+									until: (seen) => seen.parent.length > 0 && seen.evals.length > 0,
 									times: 100,
 									schedule: Schedule.spaced("5 millis"),
 								}),
@@ -1447,73 +1450,6 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			}
 		},
 	)
-
-	it("counts a settled request's cost in the session's spend wherever the object dies", async () => {
-		const settleKilledAt = async (at: number) => {
-			const db = new DatabaseSync(":memory:")
-			const now = () => 1_700_800_000_000
-			const tenantMem = makeTenantClientMemory(now)
-			const repoMem = makeRepoClientMemory(now)
-			const sessionId = SessionId.make("sesn_killed_settle")
-			const killed = killedAtWrite(db, at)
-			const open = (sql: DoSql) =>
-				makeSessionObjectController({
-					sql,
-					alarmPlatform: NOOP_ALARM,
-					now,
-					tenants: tenantMem.service,
-					repos: repoMem.service,
-					harness: makeStubHarness(() => Effect.never),
-				})
-			let object = open(killed.sql)
-			const rpc = makeSimulatedDoRpcClient(() => object)
-			try {
-				return await Effect.runPromise(
-					Effect.gen(function* () {
-						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
-						const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
-						const request = { ...ids, request_id: "req_killed", model: "gpt-4o-mini" }
-						yield* runner.openSession(makeOpenSessionInput(sessionId))
-						yield* runner.sendUserMessage({ ...ids, text: "one" })
-						yield* runner.beginModelUsage({ ...request, provider: "openai", turn: 1 })
-						const settle = Effect.suspend(() =>
-							runner.settleModelUsage({
-								...request,
-								agent_id: "agnt_in_do",
-								status: "settled",
-								input_tokens: 12,
-								output_tokens: 8,
-								total_tokens: 20,
-								cost_micro_usd: 500,
-								priced: true,
-							}),
-						)
-						killed.arm()
-						yield* Effect.exit(settle)
-						const died = killed.disarm()
-						if (died) {
-							object = open(makeNodeDoSql(db))
-							yield* settle
-						}
-						const state = yield* object.getState()
-						return { died, spent: state.spend.settledMicroUsd }
-					}).pipe(Effect.scoped),
-				)
-			} finally {
-				db.close()
-				tenantMem.close()
-				repoMem.close()
-			}
-		}
-		const spent: Array<number> = []
-		for (let at = 1, died = true; died; at += 1) {
-			const run = await settleKilledAt(at)
-			spent.push(run.spent)
-			died = run.died
-		}
-		expect(spent.length).toBeGreaterThan(1)
-		expect(spent).toEqual(spent.map(() => 500))
-	})
 
 	it("answers a confirmation nobody gave by its deadline from the object's alarm and finishes the turn", async () => {
 		const db = new DatabaseSync(":memory:")
@@ -2340,6 +2276,80 @@ describe("Model usage a harness reports to the session's own object", () => {
 		} finally {
 			db.close()
 		}
+	})
+
+	it("counts a request's cost once against the session's own limit wherever the object dies", async () => {
+		const settleKilledAt = async (at: number) => {
+			const db = new DatabaseSync(":memory:")
+			const now = () => 1_700_000_000_000
+			const tenants = makeTenantClientMemory(now).service
+			const repos = makeRepoClientMemory(now).service
+			const open = (sql: DoSql) =>
+				makeSessionObjectController({
+					sql,
+					alarmPlatform: NOOP_ALARM,
+					now,
+					tenants,
+					repos,
+					harness: makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				})
+			const request = { session_id: "sesn_cut_settlement", request_id: "req_cut" }
+			const settle = (controller: SessionObjectShape) =>
+				controller.settleModelUsage({
+					...request,
+					usage_known: true,
+					...emptyTokenCounts,
+					cost: { type: "catalog_estimate", micro_usd: 500 },
+				})
+			const killed = killedAtWrite(db, at)
+			try {
+				const controller = open(killed.sql)
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						yield* controller.init({
+							sessionId: request.session_id,
+							tenantId: WORKSPACE_ID,
+							agentId: "agnt_in_do",
+							agentVersion: 1,
+							environmentId: "env_in_do",
+							harness: "pi",
+							model: "gpt-4o-mini",
+						})
+						yield* controller.applyAction({ type: "set_spend_limit", limitMicroUsd: 100 })
+						yield* controller.applyAction({ type: "start_turn", runId: "run_cut" })
+						yield* controller.beginModelUsage({
+							...request,
+							turn: 1,
+							provider: "openai",
+							model: "gpt-4o-mini",
+							pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
+						})
+					}),
+				)
+				killed.arm()
+				await Effect.runPromiseExit(settle(controller))
+				const died = killed.disarm()
+				const restarted = open(makeNodeDoSql(db))
+				const answer = await Effect.runPromise(settle(restarted))
+				const { spend } = restarted.store.getState()
+				return { died, answer, settled: spend.requestsSettled, cost: spend.settledMicroUsd }
+			} finally {
+				db.close()
+			}
+		}
+		let at = 0
+		let died = true
+		while (died) {
+			at += 1
+			const outcome = await settleKilledAt(at)
+			expect(outcome, `killed at write ${at}`).toMatchObject({
+				answer: { ok: true, abortRunaway: true },
+				settled: 1,
+				cost: 500,
+			})
+			died = outcome.died
+		}
+		expect(at).toBeGreaterThan(1)
 	})
 })
 

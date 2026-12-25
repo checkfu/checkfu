@@ -37,12 +37,9 @@ export const renderTranscript = async (
 								failed: false,
 								disabled: false,
 								error: null,
-								changed: () => Message.Answer(),
-								markedFailed: () => Message.Answer(),
 								selection: [],
 								fields: {},
-								editedField: () => Message.Answer(),
-								picked: () => Message.Answer(),
+								edited: () => Message.Answer(),
 								send: () => Message.Answer(),
 							}
 						: undefined,

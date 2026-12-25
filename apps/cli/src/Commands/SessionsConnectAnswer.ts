@@ -5,7 +5,13 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { CheckfuClient } from "../Client.ts"
 
-export type WaitingCall = Pick<ToolCall, "awaits" | "name" | "server" | "input">
+export type WaitingCall = Pick<ToolCall, "awaits" | "name" | "server" | "input" | "inputTruncated">
+
+/** A printed call, and whether all of its arguments were printed. */
+export interface ShownCall {
+	readonly call: WaitingCall
+	readonly whole: boolean
+}
 
 type SentEvent = Parameters<
 	CheckfuClient["api"]["sessions"]["sendEvents"]
@@ -13,6 +19,7 @@ type SentEvent = Parameters<
 
 export type TypedAnswer =
 	| { readonly _tag: "send"; readonly toolUseId: string; readonly event: SentEvent }
+	| { readonly _tag: "show"; readonly toolUseId: string; readonly call: WaitingCall }
 	| { readonly _tag: "refuse"; readonly reason: string }
 
 const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
@@ -41,7 +48,7 @@ const selectionOf = (question: AskUserInput, text: string): ReadonlyArray<string
 }
 
 /**
- * Reads `/allow`, `/deny` and `/answer`; any other line is `undefined`.
+ * Reads `/allow`, `/deny`, `/answer` and `/show`; any other line is `undefined`.
  *
  * `shown` holds the calls printed since the last typed line, so a command
  * without an id is refused when the waiting call changed while it was typed.
@@ -49,9 +56,10 @@ const selectionOf = (question: AskUserInput, text: string): ReadonlyArray<string
 export const readTypedAnswer = (
 	line: string,
 	waiting: ReadonlySet<string>,
-	shown: ReadonlyMap<string, WaitingCall>,
+	shown: ReadonlyMap<string, ShownCall>,
 ): TypedAnswer | undefined => {
-	const [, command, rest = ""] = /^\/(allow|deny|answer)(?:\s+([\s\S]*))?$/u.exec(line.trim()) ?? []
+	const [, command, rest = ""] =
+		/^\/(allow|deny|answer|show)(?:\s+([\s\S]*))?$/u.exec(line.trim()) ?? []
 	if (command === undefined) {
 		return undefined
 	}
@@ -63,21 +71,25 @@ export const readTypedAnswer = (
 	const [only = ""] = waiting
 	if (!named && (waiting.size > 1 || shown.size !== 1 || !shown.has(only))) {
 		const calls = Array.from(waiting, (id) => {
-			const call = shown.get(id)
+			const call = shown.get(id)?.call
 			return `  /${command} ${id}${call === undefined ? "" : ` (${callLabel(call)})`}`
 		})
 		return refuse(["Name the call to answer:", ...calls].join("\n"))
 	}
 	const toolUseId = named ? first : only
 	const text = named ? rest.slice(first.length).trim() : rest.trim()
-	const call = shown.get(toolUseId)
+	const printed = shown.get(toolUseId)
 	if (!waiting.has(toolUseId)) {
 		return refuse(`${toolUseId} does not wait for an answer.`)
 	}
-	if (call === undefined) {
+	if (printed === undefined) {
 		return refuse(
 			`This connection did not show what ${toolUseId} would do. Read its use event, then answer it with checkfu sessions:events send.`,
 		)
+	}
+	const { call, whole } = printed
+	if (command === "show") {
+		return { _tag: "show", toolUseId, call }
 	}
 	const send = (event: SentEvent): TypedAnswer => ({ _tag: "send", toolUseId, event })
 	if (call.awaits === "confirmation") {
@@ -85,6 +97,16 @@ export const readTypedAnswer = (
 			return refuse(`${toolUseId} waits for /allow or /deny.`)
 		}
 		if (command === "allow") {
+			if (call.inputTruncated) {
+				return refuse(
+					`The log keeps only part of this call's arguments, so it cannot be allowed here. /show ${toolUseId} prints that part, and /deny ${toolUseId} refuses the call.`,
+				)
+			}
+			if (!whole) {
+				return refuse(
+					`Only the start of this call's arguments was shown. Read all of them with /show ${toolUseId}, then type /allow ${toolUseId}.`,
+				)
+			}
 			return text === ""
 				? send({ type: "user.tool_confirmation", tool_use_id: toolUseId, result: "allow" })
 				: refuse("/allow takes only the id of a waiting call.")

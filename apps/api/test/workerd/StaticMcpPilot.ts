@@ -6,6 +6,7 @@ import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { sleep, startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const { values } = parseArgs({
 	options: { "config-out": { type: "string" }, smoke: { type: "boolean" } },
@@ -70,7 +71,7 @@ try {
 			try {
 				const agent = await client.agents.create({
 					name: "Synthetic reading echo",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [{ type: "url", name: "reading", url: upstream.url }],
 					tools: [
 						{
