@@ -72,8 +72,9 @@ export const makeSecretCustody = (
 		}
 		return undefined
 	}
+	const sealed = (): boolean => first("SELECT 1 FROM vault WHERE sealed = 1") !== undefined
 	const gone = (credentialId: string): boolean =>
-		first("SELECT 1 FROM vault WHERE sealed = 1") !== undefined ||
+		sealed() ||
 		first("SELECT 1 FROM tombstones WHERE credential_id = ?", credentialId) !== undefined
 	const held = (credentialId: string): HeldRow => {
 		const raw = first("SELECT secret FROM secrets WHERE credential_id = ?", credentialId)
@@ -151,6 +152,7 @@ export const makeSecretCustody = (
 				sealed: "secret",
 			}),
 		ended: gone,
+		sealed,
 		locked,
 		read,
 	}
