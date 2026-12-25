@@ -308,6 +308,60 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("points to the list of agents when an agent's name is given for its ID", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const named = yield* cli.run(["sessions", "create", "--agent", "Helper"])
+				expect(named.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(named.stderr).toContain("agents list shows the IDs of your agents.")
+				const byId = yield* cli.run(["sessions", "create", "--agent", "agent_nope"])
+				expect(byId.stderr).not.toContain("agents list")
+			}),
+		),
+	)
+	it.live("says where failed runs are when no run has the status failed", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const list = ["automation-runs", "list"]
+				const empty = {
+					interceptFetch: () => Promise.resolve(Response.json({ data: [], next_page: null })),
+				}
+				const failed = yield* cli.run([...list, "--status", "failed"], empty)
+				expect(failed.exitCode).toBe(0)
+				expect(JSON.parse(failed.stdout)).toEqual({ data: [], next_page: null })
+				expect(failed.stderr).toContain("automation-runs list --outcome failed finds it.")
+				for (const flags of [[], ["--status", "queued"], ["--outcome", "failed"]]) {
+					expect((yield* cli.run([...list, ...flags], empty)).stderr).not.toContain("finds it")
+				}
+			}),
+		),
+	)
+	it.live("shows a spend budget in dollars beside the answer in a terminal only", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const create = ["budgets", "create", "--name", "Team", "--hard-limit"]
+				const terminal = { stdoutIsTerminal: true }
+				expect((yield* cli.run([...create, "5000000"], terminal)).stderr).toContain(
+					"Team: $0.00 used of $5.00, warning at $4.00.",
+				)
+				expect((yield* cli.run([...create, "10"], terminal)).stderr).toContain(
+					"used of $0.00001, warning at $0.000008.",
+				)
+				const json = yield* cli.run(["--format", "json", ...create, "5000000"], terminal)
+				expect(JSON.parse(json.stdout)).toMatchObject({ hard_limit: 5_000_000 })
+				for (const quiet of [
+					json,
+					yield* cli.run([...create, "5000000"]),
+					yield* cli.run([...create, "5000", "--metric", "total_tokens"], terminal),
+				]) {
+					expect(quiet.stderr).not.toContain("$")
+				}
+			}),
+		),
+	)
 	it.live("fails on an unknown command also when help is asked for", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

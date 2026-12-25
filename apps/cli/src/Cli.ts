@@ -238,11 +238,16 @@ const groupHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined
 		: undefined
 }
 
-/** How to find the Environment that an automation needs. */
-const environmentHint = (message: string): string | undefined =>
-	message.includes("choose an Environment for this node")
-		? `${COMMAND} environments list shows the IDs of your Environments. Pass one as --environment-id.`
-		: undefined
+/** How to find the ID that an answer of the API misses. */
+const missingIdHint = (message: string): string | undefined => {
+	if (message.includes("choose an Environment for this node")) {
+		return `${COMMAND} environments list shows the IDs of your Environments. Pass one as --environment-id.`
+	}
+	const agent = /\): Agent (.+) not found\./u.exec(message)?.[1]
+	return agent === undefined || agent.startsWith("agent_")
+		? undefined
+		: `An agent is named by its ID here. ${COMMAND} agents list shows the IDs of your agents.`
+}
 
 /** What to type instead of `webhooks deliveries` or `webhooks redeliver`. */
 const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
@@ -365,9 +370,9 @@ export const runCli = (
 					return yield* usageError(error.message)
 				}
 				yield* writeStderrLine(`Error: ${error.message}`)
-				const environment = environmentHint(error.message)
-				if (environment !== undefined) {
-					yield* writeStderrLine(environment)
+				const missingId = missingIdHint(error.message)
+				if (missingId !== undefined) {
+					yield* writeStderrLine(missingId)
 				}
 				const hint = Option.map(yield* Ref.get(yield* ServerInUse), (server) =>
 					serverHint(error, server),
