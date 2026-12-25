@@ -375,7 +375,7 @@ export const dockerMachines = (options: {
 				}
 				proxy.onSessionFound(session, url.slice("HTTP_PROXY=".length))
 				const joined = network?.type === "per_session" ? network.rejoin(session) : Effect.void
-				yield* Effect.uninterruptible(Effect.map(joined, () => settled.add(session)))
+				yield* Effect.map(joined, () => settled.add(session))
 			}).pipe(Effect.ignore)
 
 		const writeAs = (container: string): Effect.Effect<Ran, MachineFailed> =>
