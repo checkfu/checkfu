@@ -300,6 +300,38 @@ it("pauses a budget at once, archives it only after a confirmation, and returns 
 	)
 })
 
+it("asks before it resumes a budget that stops requests at once", async () => {
+	const spent = { status: "paused", hard_limit: 10_000_000, spent_units: 10_000_000 } as const
+	const sent = serve(
+		[
+			budget("bdg_stop", "Stops", { ...spent, action: "block" }),
+			budget("bdg_alert", "Alerts", { ...spent, action: "alert" }),
+			budget("bdg_room", "Has room", { ...spent, action: "block", spent_units: 9_999_999 }),
+		],
+		() => ({ body: budget("bdg_stop", "Stops") }),
+	)
+	const page = await open()
+	const resume = await page.findByRole("button", { name: "Resume Stops" })
+	await click(resume)
+	expect(page.getByText(/new model requests stop at once/u)).toBeTruthy()
+	await click(page.getByRole("button", { name: "Cancel" }))
+	await waitFor(() => expect(document.activeElement).toBe(resume))
+	expect(writes(sent)).toEqual([])
+
+	await click(resume)
+	await click(page.getByRole("button", { name: "Resume and stop requests" }))
+	await waitFor(() => expect(page.queryByText(/new model requests stop at once/u)).toBeNull())
+	await click(page.getByRole("button", { name: "Resume Alerts" }))
+	const room = page.getByRole<HTMLButtonElement>("button", { name: "Resume Has room" })
+	await waitFor(() => expect(room.disabled).toBe(false))
+	await click(room)
+	expect(writes(sent).map(({ path }) => path)).toEqual([
+		"/v1/budgets/bdg_stop/resume",
+		"/v1/budgets/bdg_alert/resume",
+		"/v1/budgets/bdg_room/resume",
+	])
+})
+
 it("reads a limit in the unit a person types and writes it back the same", () => {
 	const cases = [
 		["25.5", "total_spend_micro_usd", 25_500_000],
