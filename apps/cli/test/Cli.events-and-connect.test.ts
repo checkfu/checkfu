@@ -105,6 +105,29 @@ describe("CLI sessions:events and sessions connect", () => {
 		),
 	)
 
+	it.live("offers typed answers only where the calls are shown", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const id = yield* createReadySession(cli)
+				const banner = (...output: ReadonlyArray<string>) =>
+					Effect.map(
+						cli.run([...output, "sessions", "connect", "--session-id", id], {
+							stdinIsTerminal: true,
+							terminalReads: [Effect.succeed("/exit")],
+						}),
+						({ stderr }) => stderr,
+					)
+				expect(yield* banner()).toContain(
+					"Type a message, /allow, /deny, /answer, /show, /interrupt, or /exit.",
+				)
+				expect(yield* banner("--format", "jsonl")).toContain(
+					"Type a message, /interrupt, or /exit.",
+				)
+			}),
+		),
+	)
+
 	for (const kind of ["defect", "failure"] as const) {
 		it.live(`reports a piped stdin ${kind} without waiting for EOF`, () =>
 			Effect.scoped(
