@@ -524,6 +524,52 @@ export const CLOUDFLARE_WORKERS_AI_ROWS: ReadonlyArray<CatalogRow> = [
 	["@cf/zai-org/glm-5.3", 1_048_576, 1_048_576, 4, 292, 1, 6],
 ]
 
+// Models that left the lists above, as they were last described.
+export const DELISTED_OPENROUTER_ROWS: ReadonlyArray<CatalogRow> = [
+	["amazon/nova-premier-v1", 1_000_000, 32_000, 8, 306, -1, 0, 0],
+	["baidu/ernie-5.5-flash-preview:free", 1_024_000, 921_600, 4, 29, 5, 0],
+	["inclusionai/ling-3.0-flash-vl", 131_072, 32_768, 12, 307, -1, 0, 0],
+	["meta/muse-spark-1.2-contributor", 1_048_576, 943_718, 12, 308, 12, 0, 0],
+	["meta/muse-spark-1.3-contributor", 1_048_576, 943_718, 12, 308, 15, 0, 0],
+	["mistralai/devstral-2512", 262_144, 209_715, 0, 309, -1, 0],
+	["mistralai/mistral-large", 128_000, 102_400, 0, 310, -1, 0],
+	["mistralai/mistral-large-2407", 131_072, 104_857, 0, 310, -1, 0],
+	["mistralai/mistral-saba", 32_768, 26_214, 0, 311, -1, 0],
+	["mistralai/mixtral-8x22b-instruct", 65_536, 52_428, 0, 310, -1, 0],
+	["openai/gpt-3.5-turbo-0613", 4095, 3685, 0, 312, -1, 0],
+	["openai/gpt-3.5-turbo-16k", 16_385, 4096, 0, 313, -1, 0],
+	["openai/gpt-4", 8191, 4096, 0, 314, -1, 0],
+	["openai/gpt-5-mini:batch", 400_000, 128_000, 12, 315, 10, 0, 0],
+	["openai/gpt-5-nano:batch", 400_000, 128_000, 12, 316, 10, 0, 0],
+	["openai/gpt-5-pro", 400_000, 128_000, 12, 317, 34, 0, 0],
+	["openai/gpt-5-pro:batch", 400_000, 128_000, 12, 318, 34, 0, 0],
+	["openai/gpt-5:batch", 400_000, 128_000, 12, 160, 10, 0, 0],
+	["openai/o3", 200_000, 100_000, 12, 146, 0, 0, 0],
+	["openai/o3-pro", 200_000, 100_000, 12, 319, 0, 0, 0],
+	["openai/o3:batch", 200_000, 100_000, 12, 320, 0, 0, 0],
+	["particle-ai/particle-1:free", 1_048_576, 943_718, 12, 29, 22, 0, 0],
+	["ricursiveai/ripple-65b-preview", 1_048_576, 131_072, 4, 321, -1, 0],
+	["tencent/hy3", 262_144, 128_000, 4, 322, 14, 0],
+	["tencent/hy4-preview", 1_048_576, 64_000, 4, 323, 14, 0],
+	["z-ai/glm-4.5", 131_072, 98_304, 4, 324, -1, 0],
+	["z-ai/glm-4.5v", 65_536, 16_384, 12, 325, -1, 0, 0],
+	["z-ai/glm-5-turbo", 202_752, 131_072, 4, 293, -1, 0],
+	["~google/gemini-hydrogen-latest", 1_048_576, 943_718, 12, 326, 11, 0, 0],
+]
+
+export const DELISTED_CLOUDFLARE_AI_GATEWAY_ROWS: ReadonlyArray<CatalogRow> = [
+	["claude-sonnet-4-5", 200_000, 64_000, 13, 25, -1, 5, 0],
+	["gpt-4.1-nano", 1_000_000, 32_768, 10, 149, -1, 0, 0],
+	["gpt-5", 128_000, 128_000, 14, 156, 10, 1, 0],
+	["gpt-5-mini", 128_000, 128_000, 14, 327, 10, 1, 0],
+	["gpt-5-nano", 128_000, 128_000, 14, 328, 10, 1, 0],
+	["o3", 200_000, 100_000, 14, 146, 9, 0, 0],
+	["o3-mini", 200_000, 100_000, 6, 329, 9, 0],
+	["o4-mini", 200_000, 100_000, 14, 330, 9, 0, 0],
+]
+
+export const DELISTED_CLOUDFLARE_WORKERS_AI_ROWS: ReadonlyArray<CatalogRow> = []
+
 export const OPENAI_NON_CHAT_IDS: ReadonlyArray<string> = [
 	"gpt-5.4-image-2",
 	"gpt-6-luna-decisions",
