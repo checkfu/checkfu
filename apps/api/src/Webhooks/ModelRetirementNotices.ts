@@ -7,7 +7,9 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { ModelRetirements } from "../Pi/PiCatalog.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantWorkspaceRecord } from "../Tenant/TenantControlPlaneStore.ts"
 import { modelFallbacksField } from "../Tenant/TenantResourceHelpers.ts"
+import { workspaceModelIn } from "../Workspaces/WorkspaceModels.ts"
 
 /** Once a day, at a quiet minute. */
 export const MODEL_RETIREMENT_CRON = "43 4 * * *"
@@ -36,23 +38,24 @@ const dueNotices = (
 	})
 
 const announceInWorkspace = Effect.fnUntraced(function* (
-	workspace: string,
+	workspace: TenantWorkspaceRecord,
 	due: ReadonlyArray<DueNotice>,
 	occurred_at: number,
 ) {
-	const tenant = (yield* TenantClient).forTenant(workspace)
+	const tenant = (yield* TenantClient).forTenant(workspace.id)
 	const webhooks = yield* WebhookEvents
-	const workspace_id = WorkspaceId.make(workspace)
+	const workspace_id = WorkspaceId.make(workspace.id)
 	let cursor: string | null | undefined
 	while (cursor !== null) {
 		const page = yield* tenant.listAgentsV2({
-			workspace_id: workspace,
+			workspace_id: workspace.id,
 			limit: 50,
 			...(cursor === undefined ? {} : { cursor }),
 		})
 		for (const agent of page.data) {
 			const { fallbacks = [] } = modelFallbacksField(agent.model_fallbacks)
-			const named = [agent.model_id, ...fallbacks.map(({ id }) => id)]
+			const model_id = workspaceModelIn(workspace, agent.model_id)?.id ?? agent.model_id
+			const named = [model_id, ...fallbacks.map(({ id }) => id)]
 			for (const model of named) {
 				for (const { retirement, days } of due) {
 					const found = modelRetirement(model, [retirement])
@@ -75,7 +78,7 @@ const announceInWorkspace = Effect.fnUntraced(function* (
 	}
 })
 
-/** Tells each workspace which of its Agents name a model that retires in 30 or 7 days. */
+/** Tells each workspace which of its Agents run on a model that retires in 30 or 7 days, named by the Agent or by the workspace. */
 export const announceModelRetirements = Effect.gen(function* () {
 	const now = yield* Clock.currentTimeMillis
 	const due = dueNotices(yield* ModelRetirements, now)
@@ -92,10 +95,14 @@ export const announceModelRetirements = Effect.gen(function* () {
 		})
 		yield* Effect.forEach(
 			page.data.filter(({ status }) => status === "active"),
-			({ id }) =>
-				announceInWorkspace(id, due, now).pipe(
+			(workspace) =>
+				announceInWorkspace(workspace, due, now).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logError("Model retirements were not announced to a workspace", id, cause),
+						Effect.logError(
+							"Model retirements were not announced to a workspace",
+							workspace.id,
+							cause,
+						),
 					),
 				),
 			{ concurrency: 4, discard: true },
