@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
+import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { ROOT_CONVERSATION_ID, defineExtension, defineTool } from "@earendil-works/pi-durable"
 import type {
@@ -611,8 +612,8 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 			expect(turn.ok).toBe(true)
 			expect(fakeDo.getsFor("stored-providers")).toBe(1)
 			expect(fakeDo.getsFor("agent-tools")).toBe(1)
-			// Pre-existing agent-tools must not have been overwritten by turn 4's "[]".
-			expect(fakeDo.kvStore.get("agent-tools")).toContain("lookup_ticket")
+			// Turn 4 names no tools, so the saved ones give way to its own.
+			expect(fakeDo.kvStore.get("agent-tools")).toBe("[]")
 
 			// Advancing preview segment via recoverTurn updates workspace-execution in KV and cache cleanly.
 			const recoveredSegment = await Effect.runPromise(session.recoverTurn("turn:4", 2))
@@ -1872,6 +1873,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 				codeMode: () => ({ execute: async () => undefined }),
 				usage: { begin: async () => undefined, settle: async () => undefined },
 				createMcp: async () => ({
+					servers: () => [],
 					publish: () => false,
 					discover: async () => undefined,
 					undiscovered: () => false,
@@ -1901,6 +1903,133 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 
 			await Effect.runPromise(session.eraseConversation())
 			expect(disposeSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("runs each turn with the tools and servers that turn names", async () => {
+		const fakeDo = makeTestObjectState("sess_turn_tools")
+		const listing = makeFakeMcpFetch()
+		let pings = 0
+		const mcpFetch: typeof fetch = async (input, init) => {
+			const body = typeof init?.body === "string" ? init.body : "{}"
+			const { id, method } = JSON.parse(body) as { readonly id?: number; readonly method?: string }
+			if (method !== "tools/call") {
+				return listing(input, init)
+			}
+			pings += 1
+			return Response.json({
+				jsonrpc: "2.0",
+				id,
+				result: { content: [{ type: "text", text: "pong" }] },
+			})
+		}
+		const offered: Array<ReadonlyArray<string>> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			offered.push(getCurrentTools(context.messages).map(({ name }) => name))
+			switch (offered.length % 3) {
+				case 1:
+					return makeToolCallReply(model, null, [
+						{ id: "find", name: "tool_search", arguments: { query: "ping" } },
+					])
+				case 2:
+					return makeToolCallReply(model, null, [
+						{ id: "ping", name: "mcp__docs__ping", arguments: {} },
+					])
+				default:
+					return makeAssistantReply(model, null, "done", 4, 2)
+			}
+		})
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: createSessionProviders(models),
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+				createMcp: async (sessionId, admittedTurn, agentTools) => {
+					const unused = async () => ({ ok: false, kind: "connection", message: "unused" }) as const
+					return makeSessionMcp({
+						session: sessionId,
+						kv: {
+							get: (key) => fakeDo.kvStore.get(key) as string | undefined,
+							put: (key, value) => fakeDo.kvStore.set(key, value),
+						},
+						vaults: { list: unused, call: unused, api: unused },
+						admittedTurn,
+						agentTools,
+						fetch: mcpFetch,
+					})
+				},
+			}),
+		)
+		const docs = (policy: "always_allow" | "always_ask") => ({
+			mcp: {
+				servers: [
+					{
+						name: "docs",
+						url: "https://mcp.example.com/rpc",
+						vault_id: null,
+						credential_id: null,
+						catalog: false,
+					},
+				],
+				networking: null,
+			},
+			toolset: {
+				type: "mcp_toolset",
+				mcp_server_name: "docs",
+				default_config: { permission_policy: { type: policy } },
+			},
+		})
+		const lookup = {
+			type: "custom",
+			name: "lookup_ticket",
+			description: "Looks a ticket up",
+			input_schema: { type: "object", properties: {} },
+		}
+		const run = (
+			turn: number,
+			own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp"> = {},
+		) =>
+			Effect.runPromise(
+				session.runTurn({
+					operationId: `turn:${turn}`,
+					unpublishedOperationIds: [],
+					turn,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Ping once.",
+					...own,
+				}),
+			)
+		try {
+			const allowed = docs("always_allow")
+			const first = await run(1, {
+				mcp: allowed.mcp,
+				tools: JSON.stringify([allowed.toolset, lookup]),
+			})
+			expect(first.ok).toBe(true)
+			expect(pings).toBe(1)
+			expect(offered.at(-1)).toEqual(expect.arrayContaining(["lookup_ticket", "mcp__docs__ping"]))
+
+			expect((await run(2)).ok).toBe(true)
+			expect(pings).toBe(1)
+			expect(offered.at(-1)).not.toContain("lookup_ticket")
+			expect(offered.at(-1)).not.toContain("mcp__docs__ping")
+
+			const asking = docs("always_ask")
+			const third = await run(3, { mcp: asking.mcp, tools: JSON.stringify([asking.toolset]) })
+			expect(third.ok).toBe("paused")
+			expect(pings).toBe(1)
 		} finally {
 			fakeDo.close()
 		}

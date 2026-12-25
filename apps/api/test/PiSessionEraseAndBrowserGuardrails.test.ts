@@ -240,6 +240,7 @@ vi.mock("@checkfu/pi/mcp", async (importOriginal) => {
 	return {
 		...actual,
 		makeSessionMcp: () => ({
+			servers: () => [],
 			publish: () => false,
 			discover: async () => undefined,
 			undiscovered: () => false,

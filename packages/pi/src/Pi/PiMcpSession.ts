@@ -881,6 +881,7 @@ export const makeSessionMcp = (options: {
 	}
 	return {
 		mcpErrors: turnErrors,
+		servers: () => current().servers,
 		extensions: (workspace?: McpResultWorkspace): ReadonlyArray<Extension> => {
 			const { discovered, scriptSources } = refresh()
 			return discovered.map(({ binding, tools, kind }) =>

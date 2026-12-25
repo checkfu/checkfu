@@ -338,6 +338,7 @@ const buildSession = (
 				? {}
 				: {
 						createMcp: async () => ({
+							servers: () => [],
 							publish: () => false,
 							discover: async () => undefined,
 							undiscovered: () => false,

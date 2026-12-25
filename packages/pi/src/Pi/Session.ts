@@ -119,6 +119,8 @@ interface PiWorkspace extends HarnessWorkspace {
 
 /** Session-scoped MCP and OpenAPI connector controller exposing discovery, extensions, and error tracking. */
 interface PiConnectorSession {
+	/** The servers of the newest published turn. */
+	readonly servers: () => McpTurn["servers"]
 	readonly publish: (turn: number, mcp: McpTurn) => boolean
 	readonly discover: (turn: number, signal?: AbortSignal) => Promise<void>
 	readonly undiscovered: () => boolean
@@ -498,15 +500,12 @@ export const makePiSession = (
 				: browserToolOf(browserToolsetOf(agentTools()), name)) ??
 			mcp?.toolOf(name)
 		let cachedAgentTools:
-			| { readonly saved: boolean; readonly tools: ReadonlyArray<AgentTool> }
+			| { readonly text: string; readonly tools: ReadonlyArray<AgentTool> }
 			| undefined
 		const loadAgentTools = () => {
 			if (cachedAgentTools === undefined) {
-				const saved = rawCtx.storage.kv.get<string>(AGENT_TOOLS)
-				cachedAgentTools =
-					saved === undefined
-						? { saved: false, tools: [] }
-						: { saved: true, tools: decodeAgentTools(saved) }
+				const text = rawCtx.storage.kv.get<string>(AGENT_TOOLS) ?? "[]"
+				cachedAgentTools = { text, tools: decodeAgentTools(text) }
 			}
 			return cachedAgentTools
 		}
@@ -514,11 +513,11 @@ export const makePiSession = (
 		const customTools = (): ReadonlyArray<CustomTool> =>
 			agentTools().filter((tool): tool is CustomTool => tool.type === "custom")
 		const keepAgentTools = (text: string): boolean => {
-			if (loadAgentTools().saved) {
+			if (loadAgentTools().text === text) {
 				return false
 			}
 			rawCtx.storage.kv.put(AGENT_TOOLS, text)
-			cachedAgentTools = { saved: true, tools: decodeAgentTools(text) }
+			cachedAgentTools = { text, tools: decodeAgentTools(text) }
 			return true
 		}
 		const modelCredentials = options.modelCredentials
@@ -622,6 +621,7 @@ export const makePiSession = (
 			return found !== null
 		}
 		let registry = createCheckfuRegistry()
+		let sessionExtensions: ReadonlyArray<Extension> = []
 		const installTools = async (): Promise<void> => {
 			registry.install(replayGateExtension({ operationId: currentOperationId, log: replay }))
 			const tools = agentTools()
@@ -645,7 +645,7 @@ export const makePiSession = (
 					]
 				}
 			}
-			for (const extension of withToolSurface(
+			const extensions = withToolSurface(
 				sandbox,
 				[
 					workspaceTools,
@@ -673,9 +673,16 @@ export const makePiSession = (
 							Date.now(),
 						),
 				},
-			)) {
+			)
+			for (const left of sessionExtensions) {
+				if (!extensions.some(({ name }) => name === left.name)) {
+					registry.uninstall(left)
+				}
+			}
+			for (const extension of extensions) {
 				registry.install(extension)
 			}
+			sessionExtensions = extensions
 			registry.install(firstToolExtension(turnTiming.tool))
 			registry.install(
 				spendStopExtension(() => {
@@ -989,12 +996,16 @@ export const makePiSession = (
 				if (request.replay !== undefined) {
 					replay.start(request.operationId, request.replay)
 				}
-				const session = request.mcp === undefined ? undefined : await loadMcp()
+				// A turn that only replies names no tools and no servers, and the session's own stay for the next one.
+				const repliesOnly = request.repliesOnly === true
+				const session = repliesOnly || request.mcp === undefined ? mcp : await loadMcp()
+				const before = JSON.stringify(session?.servers() ?? [])
 				const published =
+					!repliesOnly &&
 					session !== undefined &&
-					request.mcp !== undefined &&
-					session.publish(request.turn, request.mcp)
-				const toolsChanged = request.tools !== undefined && keepAgentTools(request.tools)
+					session.publish(request.turn, request.mcp ?? { servers: [], networking: null })
+				const serversChanged = JSON.stringify(session?.servers() ?? []) !== before
+				const toolsChanged = !repliesOnly && keepAgentTools(request.tools ?? "[]")
 				let browserPolicyChanged = false
 				if (browserToolsetOf(agentTools()) !== undefined) {
 					const incomingNetworking =
@@ -1010,7 +1021,7 @@ export const makePiSession = (
 						await closeSessionBrowser().catch(() => undefined)
 					}
 				}
-				if (toolsChanged || browserPolicyChanged) {
+				if (serversChanged || toolsChanged || browserPolicyChanged) {
 					await installTools()
 				}
 				return published && session !== undefined && session.undiscovered()

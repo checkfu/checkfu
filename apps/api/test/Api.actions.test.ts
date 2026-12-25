@@ -462,6 +462,60 @@ it("records an unreachable MCP server as a retrying session.error before each tu
 	)
 })
 
+it.each(["tools", "agent_version"] as const)(
+	"applies a session's changed tools from its next turn when %s changes them",
+	async (change) => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const toolset = (type: "always_allow" | "always_ask") => ({
+					type: "mcp_toolset",
+					mcp_server_name: "docs",
+					default_config: { permission_policy: { type } },
+				})
+				const id = yield* session(call, [toolset("always_allow")])
+				const opened = yield* call("GET", `/v1/sessions/${id}`)
+				const agentId = opened.body.agent.id as string
+				let version = 1
+				const replace = (own: {
+					readonly tools: ReadonlyArray<unknown>
+					readonly mcp_servers: ReadonlyArray<unknown>
+				}) =>
+					Effect.gen(function* () {
+						if (change === "agent_version") {
+							const published = yield* call("POST", `/v1/agents/${agentId}`, own)
+							expect(published.status).toBe(200)
+							version += 1
+						}
+						const updated = yield* call(
+							"POST",
+							`/v1/sessions/${id}`,
+							change === "tools" ? own : { agent_version: version },
+						)
+						expect(updated.status).toBe(200)
+					})
+				const turnEnds = (count: number) =>
+					until(call, id, (all) => idles(all).length >= count, `turn ${count} did not end`)
+
+				yield* send(call, id, [message("deploy")])
+				yield* turnEnds(1)
+				expect(ran).toEqual(["prod"])
+
+				yield* replace({ tools: [], mcp_servers: [] })
+				yield* send(call, id, [message("deploy")])
+				yield* turnEnds(2)
+				expect(ran).toEqual(["prod"])
+
+				yield* replace({ tools: [toolset("always_ask")], mcp_servers: [DOCS] })
+				yield* send(call, id, [message("deploy")])
+				const all = yield* turnEnds(3)
+				expect(idles(all).at(-1)?.stop_reason.type).toBe("requires_action")
+				expect(ran).toEqual(["prod"])
+			}),
+		)
+	},
+	30_000,
+)
+
 it("preserves user message blocks on send, history, and retries", async () => {
 	await world((call, _harness, apiFetch) =>
 		Effect.gen(function* () {
