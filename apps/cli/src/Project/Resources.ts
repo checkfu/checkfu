@@ -63,6 +63,7 @@ import * as Option from "effect/Option"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import { listAll } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import {
 	formatClientError,
@@ -570,6 +571,53 @@ export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 			token = next
 		}
 	})
+
+export const pageQuery = (page: string | undefined) => ({
+	query: { limit: 100, ...(page === undefined ? {} : { page }) },
+})
+
+export const listResources = (api: CheckfuClient["api"], kind: ResourceKind) => {
+	switch (kind) {
+		case "agent":
+			return listAll<Resource>((page) =>
+				api.agents.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "environment":
+			return listAll<Resource>((page) =>
+				api.environments.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "automation":
+			return listAll<Resource>((page) =>
+				api.automations.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "memory_store":
+			return listAll<Resource>((page) =>
+				api.memory_stores.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "vault":
+			return listAll<Resource>((page) =>
+				api.vaults.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "webhook":
+			return listAll<Resource>((page) =>
+				api.webhooks.list(pageQuery(page)).pipe(
+					Effect.mapBoth({
+						onSuccess: ({ data, ...rest }) => ({ ...rest, data: data.map(liveWebhook) }),
+						onFailure: formatClientError,
+					}),
+				),
+			)
+		case "budget":
+			// A session's budget ends with its session, so no project declares it.
+			return listAll<Resource>((page) =>
+				api.budgets.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			).pipe(
+				Effect.map((budgets) =>
+					budgets.filter((budget) => budget.type !== "budget" || budget.scope_kind !== "session"),
+				),
+			)
+	}
+}
 
 type ClientError = ApiError | HttpClientError.HttpClientError | Schema.SchemaError
 
