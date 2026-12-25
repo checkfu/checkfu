@@ -25,6 +25,7 @@ import {
 	scriptOutputEnv,
 	storedWrites,
 } from "@checkfu/pi/testing/pi"
+import { decodeAgentTools } from "@checkfu/pi/session-protocol"
 import { withScriptBounds } from "@checkfu/pi/pi"
 import type { PiWebBindings } from "@checkfu/pi/pi"
 import type { ScriptDeadline, ScriptLimits } from "@checkfu/pi/testing/pi"
@@ -530,8 +531,8 @@ describe("Code mode and tool search", () => {
 
 	it("declares a deferred custom tool only once tool search has loaded it", async () => {
 		const declared: Array<ReadonlyArray<string>> = []
-		const custom = Array.from({ length: 64 }, (_, index) => ({
-			type: "custom" as const,
+		const saved = Array.from({ length: 64 }, (_, index) => ({
+			type: "custom",
 			name: `crm_${index}`,
 			description: index === 7 ? "Refund an invoice." : "Read a record.",
 			input_schema: { type: "object", description: "x".repeat(15_000) },
@@ -547,7 +548,11 @@ describe("Code mode and tool search", () => {
 					? call(model, "tool_search", { query: "refund invoice", limit: 1 })
 					: makeAssistantReply(model, null, "Done.", 5, 4)
 			},
-			withSandbox([customToolsExtension(custom)]),
+			withSandbox([
+				customToolsExtension(
+					decodeAgentTools(JSON.stringify(saved)).filter((tool) => tool.type === "custom"),
+				),
+			]),
 		)
 
 		expect(declared).toEqual([["crm_0"], ["crm_0", "crm_7"]])
