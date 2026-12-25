@@ -137,6 +137,7 @@ import {
 import type { KeySet, TokenGrant } from "./TokenChannels.ts"
 import { readBearer } from "../Connection/TokenResponse.ts"
 import type { Bearer } from "../Connection/TokenResponse.ts"
+import { slackMentionAdmission } from "./SlackMention.ts"
 
 type PendingInput = Omit<
 	CreateInboundChannel,
@@ -276,6 +277,8 @@ interface Service {
 		conversationId: string,
 		text: string,
 		agentId: string | null,
+		/** The session the message's replies go to: in a thread of its own where the platform has them. */
+		takeFor: SessionId | null,
 	) => Effect.Effect<ChannelSend>
 	/** The public origin links to this deployment open under, or null when no request has shown it. */
 	readonly apiOrigin: (id: string, workspace: WorkspaceId) => Effect.Effect<string | null>
@@ -447,7 +450,12 @@ interface IdentityPage {
 }
 
 type ChannelSend =
-	| { readonly status: "sent"; readonly id: string; readonly createdAt: number }
+	| {
+			readonly status: "sent"
+			readonly id: string
+			readonly conversationId: string
+			readonly createdAt: number
+	  }
 	| { readonly status: "rate_limited"; readonly retryAt: number }
 	| { readonly status: "too_long"; readonly limit: number }
 	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" }
@@ -611,6 +619,7 @@ const DISCORD_APPLICATION_LIMIT = 64 * 1024
 const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
+const takenKey = (id: string) => `taken:${id}`
 const IDENTITY = "identity:"
 const EVENT = "event:"
 const EVENT_COUNT = "event-count"
@@ -1380,6 +1389,19 @@ const channelObject = Effect.gen(function* () {
 				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
 				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
 			) {
+				const taken = yield* storage.get<SessionId>(
+					takenKey(yield* conversationIdOf(digest, owned.channel.id, job.thread)),
+				)
+				if (taken !== undefined) {
+					const holder = yield* sessionRunner.getSession(taken, owned.workspaceId)
+					if (
+						holder !== null &&
+						holder.agent_id === owned.channel.agent_id &&
+						holder.status !== "terminated"
+					) {
+						return taken
+					}
+				}
 				// A shared conversation never runs with one member's vaults.
 				const identity =
 					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
@@ -3857,7 +3879,12 @@ const channelObject = Effect.gen(function* () {
 				}
 				let queued = false
 				let acknowledgement: string | undefined
-				for (const event of deliveries) {
+				for (const received of deliveries) {
+					const admission: ChannelDelivery["admission"] =
+						received.admission ??
+						(owned.channel.type === "slack" ? slackMentionAdmission(request.body) : undefined)
+					const event: ChannelDelivery =
+						admission === undefined ? received : { ...received, admission }
 					for (const action of event.actions ?? []) {
 						acknowledgement = action.acknowledgement ?? acknowledgement
 						if (yield* admitPress(owned, action, pressAddress(action), now)) {
@@ -4297,6 +4324,7 @@ const channelObject = Effect.gen(function* () {
 				conversationId: string,
 				text: string,
 				agentId: string | null,
+				takeFor: SessionId | null,
 			): Effect.fn.Return<ChannelSend> {
 				const owned = yield* binding
 				const conversation = yield* storage.get<Conversation>(conversationKey(conversationId))
@@ -4337,6 +4365,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const id = yield* randomId(random, "chm")
 				const key = `channel:${owned.channel.id}:message:${id}`
+				const startsThread = takeFor !== null && owned.channel.type === "slack"
 				const sent =
 					owned.channel.type === "discord"
 						? yield* replyDiscord(owned, conversation.address, text, key, undefined)
@@ -4344,14 +4373,40 @@ const channelObject = Effect.gen(function* () {
 								owned,
 								route,
 								conversation.thread,
-								conversation.address,
+								startsThread && conversation.address !== undefined
+									? { ...conversation.address, thread: null }
+									: conversation.address,
 								text,
 								key,
 								[owned.channel.id, id],
 							)
-				return sent.status === "sent"
-					? { status: "sent", id, createdAt: now }
-					: { status: "refused" }
+				if (sent.status !== "sent") {
+					return { status: "refused" }
+				}
+				if (takeFor === null) {
+					return { status: "sent", id, conversationId, createdAt: now }
+				}
+				let taken = { ...conversation, session: takeFor, lastActivityAt: now }
+				if (startsThread) {
+					if (conversation.address === undefined || sent.messageId === undefined) {
+						return { status: "refused" }
+					}
+					const address = { ...conversation.address, thread: sent.messageId }
+					const thread = `${address.space}:${address.thread}`
+					taken = {
+						...taken,
+						id: yield* conversationIdOf(digest, owned.channel.id, thread),
+						thread,
+						address,
+					}
+				}
+				yield* storage.transaction(
+					Effect.andThen(
+						storage.put(conversationKey(taken.id), taken),
+						storage.put(takenKey(taken.id), takeFor),
+					),
+				)
+				return { status: "sent", id, conversationId: taken.id, createdAt: now }
 			})
 			return {
 				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),
@@ -4541,7 +4596,8 @@ const channelObject = Effect.gen(function* () {
 					conversationId: string,
 					text: string,
 					agentId: string | null,
-				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId))),
+					takeFor: SessionId | null,
+				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId, takeFor))),
 				apiOrigin: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
@@ -4751,7 +4807,7 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<ChannelIdentity | null>(objects, id, "identity", workspace, identityId),
 			deleteIdentity: (id, workspace, identityId) =>
 				callPlacedObject<boolean>(objects, id, "deleteIdentity", workspace, identityId),
-			send: (id, workspace, conversationId, text, agentId) =>
+			send: (id, workspace, conversationId, text, agentId, takeFor) =>
 				callPlacedObject<ChannelSend>(
 					objects,
 					id,
@@ -4760,6 +4816,7 @@ export const InboundChannelsLive = Layer.effect(
 					conversationId,
 					text,
 					agentId,
+					takeFor,
 				),
 			apiOrigin: (id, workspace) =>
 				callPlacedObject<string | null>(objects, id, "apiOrigin", workspace),

@@ -1669,10 +1669,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								capture: (directory) => on.capture(directory, signal),
 								saveFile: (capturePath, bytes) =>
 									askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
-								send: (conversationId, text, files) =>
-									askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text, files), {
-										signal,
-									}),
+								send: (conversationId, text, files, takeReplies) =>
+									askApi(
+										api.sessionChannelMessage(
+											sessionId,
+											turn,
+											conversationId,
+											text,
+											files,
+											takeReplies,
+										),
+										{ signal },
+									),
 							}),
 						).catch((error: unknown) =>
 							failed(

@@ -21,6 +21,7 @@ export const sessionChannelMessage = (
 	conversationId: string,
 	text: string,
 	files: ReadonlyArray<FileId>,
+	takeReplies = false,
 ) =>
 	Effect.gen(function* () {
 		const channels = yield* InboundChannels
@@ -40,10 +41,13 @@ export const sessionChannelMessage = (
 		if (state.status !== "running" || state.turn !== turn || details.interrupted) {
 			return refused("The turn is no longer running.")
 		}
-		const target =
-			conversationId === ""
-				? decodeSessionExtendedContext(details.system_context_json).channel_conversation
-				: conversationId
+		const own = decodeSessionExtendedContext(details.system_context_json).channel_conversation
+		if (takeReplies && own !== undefined) {
+			return refused(
+				"This session answers the channel conversation it started from, so it cannot take the replies of another. Send the message without take_replies.",
+			)
+		}
+		const target = conversationId === "" ? own : conversationId
 		if (target === undefined) {
 			return refused(
 				"This session did not start from a channel conversation. Pass the conversation_id of one.",
@@ -74,10 +78,15 @@ export const sessionChannelMessage = (
 				sessionId,
 			),
 			meta.agentId,
+			takeReplies ? sessionId : null,
 		)
 		switch (sent.status) {
 			case "sent":
-				return { ok: true, id: sent.id, conversation_id: target } satisfies SentChannelMessage
+				return {
+					ok: true,
+					id: sent.id,
+					conversation_id: sent.conversationId,
+				} satisfies SentChannelMessage
 			case "unrelated":
 				return refused(
 					"That conversation belongs to a channel bound to another agent, so this session cannot post to it.",
