@@ -286,6 +286,8 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		session: Pick<SessionViewSnapshot, "id" | "workspace_id" | "resources">,
 		delivery: string,
 		index: number,
+		/** How long the channel's file host may take to answer; its own time limit when left out. */
+		readMs?: number,
 	): Effect.fn.Return<{ readonly line: string; readonly mount?: FileMount } | "retry"> {
 		const id = FileId.make(
 			(yield* idempotentId(digest, "file", [
@@ -311,7 +313,13 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 				return { line: unreadAttachment(file) }
 			}
 		} else {
-			const downloaded = yield* vault.file(scope, source, file, `channel-file:${id}`)
+			const reading = vault.file(scope, source, file, `channel-file:${id}`)
+			const downloaded = yield* readMs === undefined
+				? reading
+				: Effect.timeoutOrElse(reading, {
+						duration: readMs,
+						orElse: () => Effect.succeed({ status: "retry" } as const),
+					})
 			if (downloaded.status !== "downloaded") {
 				return downloaded.status === "retry" ? "retry" : { line: unreadAttachment(file) }
 			}
