@@ -35,7 +35,7 @@ const MAX_EVENT_TEXT_LENGTH = 2000
 
 const statusText = (view: SessionViewSnapshot | null) =>
 	view?.requires_action === true
-		? "waits for an approval or an answer, given in its own session"
+		? "not finished: a tool call waits for an approval or an answer that you cannot give; a message from you ends its turn and drops the call"
 		: (view?.status ?? "idle")
 
 const withOp = <Op extends string, Fields extends Schema.Struct.Fields>(
@@ -174,7 +174,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				const view = yield* runner.getSession(childId, workspaceId)
 				return view === null
 					? `${childId}: gone`
-					: `${childId}: ${statusText(view)}, turn ${view.turn}`
+					: `${childId}: ${statusText(view)} (turn ${view.turn})`
 			})
 
 		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))

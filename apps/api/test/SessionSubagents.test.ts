@@ -536,7 +536,23 @@ describe("a session with a model spend limit", () => {
 	})
 })
 
-it("says that a subagent waits for an approval, not that it is idle", async () => {
+const WAITS =
+	"not finished: a tool call waits for an approval or an answer that you cannot give; a message from you ends its turn and drops the call"
+
+it.each([
+	{
+		request: { op: "wait", subagent_ids: ["sess_asks", "sess_idle"] },
+		text: `sess_asks: ${WAITS}\n\n\nsess_idle: idle\n`,
+	},
+	{
+		request: { op: "read", subagent_id: "sess_asks" },
+		text: `sess_asks: ${WAITS} (turn 1)`,
+	},
+	{
+		request: { op: "list" },
+		text: `sess_asks: ${WAITS} (turn 1)\nsess_idle: idle (turn 1)`,
+	},
+])("says in $request.op that a subagent waits for an approval", async ({ request, text }) => {
 	const { sql, close } = makeTestDoSql()
 	try {
 		const store = makeSessionStore(sql)
@@ -553,12 +569,7 @@ it("says that a subagent waits for an approval, not that it is idle", async () =
 		store.recordSubagentSession("sess_asks", 1)
 		store.recordSubagentSession("sess_idle", 1)
 		const reply = await Effect.runPromise(
-			sessionSubagent(
-				PARENT,
-				1,
-				0,
-				JSON.stringify({ op: "wait", subagent_ids: ["sess_asks", "sess_idle"] }),
-			).pipe(
+			sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
 				Effect.provide([
 					Layer.succeed(
 						SessionClient,
@@ -576,10 +587,7 @@ it("says that a subagent waits for an approval, not that it is idle", async () =
 				]),
 			),
 		)
-		expect(reply).toEqual({
-			is_error: false,
-			text: "sess_asks: waits for an approval or an answer, given in its own session\n\n\nsess_idle: idle\n",
-		})
+		expect(reply).toEqual({ is_error: false, text })
 	} finally {
 		close()
 	}
