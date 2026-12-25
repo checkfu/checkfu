@@ -1770,7 +1770,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						error: {
 							type: ERROR_CODES.admissionTimeout,
 							message: `${dropped.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${dropped.join(", ")}.`,
-							retry_status: { type: "terminal" },
+							retry_status: { type: "exhausted" },
 						},
 					},
 				})
