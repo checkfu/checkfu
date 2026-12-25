@@ -73,38 +73,34 @@ export const readSessionPage = <E, R>(
 		readonly order: ListingOrder
 		readonly page?: string
 		readonly limit: number
+		readonly most: number
 	}) => Effect.Effect<Batch, E, R>,
-) =>
-	Effect.gen(function* () {
-		const reverse = order === "asc" ? "desc" : "asc"
-		// Metadata is only available after hydration. Bound each direction independently.
-		const read = (direction: ListingOrder, start: string | undefined, want: number) =>
-			Effect.gen(function* () {
-				const data: Array<Session> = []
-				let after = start
-				let lastScanned: string | undefined
-				let remaining = filterMetadata ? 4 : 1
-				while (true) {
-					remaining--
-					const { page, lastScanned: last } = yield* scan({
-						order: direction,
-						limit: filterMetadata ? LIST_PAGE_MAX : want,
-						...(after === undefined ? {} : { page: after }),
-					})
-					lastScanned = last ?? lastScanned
-					const room = want - data.length
-					if (page.data.length > room) {
-						data.push(...page.data.slice(0, room))
-						const position = sessionPagePosition(data.at(-1))
-						return { page: listPage(data, position), lastScanned: position ?? undefined }
-					}
-					data.push(...page.data)
-					if (page.next_page === null || data.length === want || remaining === 0) {
-						return { page: listPage(data, page.next_page), lastScanned }
-					}
-					after = page.next_page
+) => {
+	// Metadata is only available after hydration. Bound each direction independently.
+	const read = (direction: ListingOrder, start: string | undefined, want: number) =>
+		Effect.gen(function* () {
+			const data: Array<Session> = []
+			let after = start
+			let lastScanned: string | undefined
+			let remaining = filterMetadata ? 4 : 1
+			while (true) {
+				remaining--
+				const { page, lastScanned: last } = yield* scan({
+					order: direction,
+					limit: filterMetadata ? LIST_PAGE_MAX : want,
+					most: want - data.length,
+					...(after === undefined ? {} : { page: after }),
+				})
+				lastScanned = last ?? lastScanned
+				data.push(...page.data)
+				if (page.next_page === null || data.length === want || remaining === 0) {
+					return { page: listPage(data, page.next_page), lastScanned }
 				}
-			})
+				after = page.next_page
+			}
+		})
+	return Effect.gen(function* () {
+		const reverse = order === "asc" ? "desc" : "asc"
 		const { page, lastScanned } = yield* read(previous ? reverse : order, cursor, limit)
 		const data = previous ? page.data.toReversed() : page.data
 		const edge = sessionPagePosition(previous ? data.at(-1) : data[0]) ?? lastScanned ?? cursor
@@ -121,3 +117,4 @@ export const readSessionPage = <E, R>(
 			prev_page: sessionPageToken(previous ? page.next_page : opposite, order, "prev"),
 		}
 	})
+}

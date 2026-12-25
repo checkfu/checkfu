@@ -41,6 +41,11 @@ export interface ListQuery {
 	readonly run_statuses?: ListingFilter["run_statuses"]
 }
 
+/** `limit` is how many rows to read, `most` how many of them to return once a filter has looked at each. */
+interface ScanQuery extends ListQuery {
+	readonly most?: number
+}
+
 export const byResourceName = (query: ListQuery & { readonly name?: string }): ListQuery => {
 	const name = listingSearchKey(query.name ?? "")
 	return name === "" ? query : { ...query, name_contains: name }
@@ -112,6 +117,7 @@ export const hydratePage = <Entry, A extends object, E, R>(
 	entries: ReadonlyArray<Entry>,
 	retrieve: (entry: Entry) => Effect.Effect<A | null, E, R>,
 	maxBytes = LIST_PAGE_BYTES,
+	most = Number.POSITIVE_INFINITY,
 ) =>
 	Effect.gen(function* () {
 		const data: Array<A> = []
@@ -129,7 +135,7 @@ export const hydratePage = <Entry, A extends object, E, R>(
 					if (resource !== null) {
 						const size = utf8.encode(JSON.stringify(resource)).length
 						const next = pageBytesWith(bytes, data.length, size)
-						if (data.length > 0 && next > maxBytes) {
+						if (data.length > 0 && (next > maxBytes || data.length >= most)) {
 							firstOmitted = entry
 							return false
 						}
@@ -146,32 +152,36 @@ export const hydratePage = <Entry, A extends object, E, R>(
 
 const scanListingPage = <A extends object, E, R>(
 	page: PageResult<ListingEntry>,
-	input: Pick<ListQuery, "include_archived" | "agent_id" | "name_contains">,
+	input: Pick<ScanQuery, "include_archived" | "agent_id" | "name_contains" | "most">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
 	include?: (resource: A) => boolean,
 ) =>
 	Effect.gen(function* () {
 		const includeArchived = input.include_archived ?? false
-		const { data, lastHandled, firstOmitted } = yield* hydratePage(page.entries, (entry) =>
-			retrieve(entry.id).pipe(
-				Effect.catchIf(isNotFound, () => Effect.succeed(null)),
-				Effect.map((resource) => {
-					if (
-						resource === null ||
-						(!includeArchived && "archived_at" in resource && resource.archived_at !== null) ||
-						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id)) ||
-						(input.name_contains !== undefined &&
-							(!Predicate.hasProperty(resource, "name") ||
-								typeof resource.name !== "string" ||
-								!listingSearchKey(resource.name).includes(input.name_contains))) ||
-						include?.(resource) === false
-					) {
-						return null
-					}
-					return resource
-				}),
-			),
+		const { data, lastHandled, firstOmitted } = yield* hydratePage(
+			page.entries,
+			(entry) =>
+				retrieve(entry.id).pipe(
+					Effect.catchIf(isNotFound, () => Effect.succeed(null)),
+					Effect.map((resource) => {
+						if (
+							resource === null ||
+							(!includeArchived && "archived_at" in resource && resource.archived_at !== null) ||
+							(input.agent_id !== undefined && !ownedBy(resource, input.agent_id)) ||
+							(input.name_contains !== undefined &&
+								(!Predicate.hasProperty(resource, "name") ||
+									typeof resource.name !== "string" ||
+									!listingSearchKey(resource.name).includes(input.name_contains))) ||
+							include?.(resource) === false
+						) {
+							return null
+						}
+						return resource
+					}),
+				),
+			LIST_PAGE_BYTES,
+			input.most,
 		)
 		const cursor =
 			firstOmitted !== undefined && lastHandled !== undefined
@@ -186,7 +196,7 @@ const scanListingPage = <A extends object, E, R>(
 const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 	const scan = <A extends object, E, R>(
 		kind: ListingKind,
-		input: ListQuery,
+		input: ScanQuery,
 		retrieve: (id: string) => Effect.Effect<A, E, R>,
 		include?: (resource: A) => boolean,
 	) =>
