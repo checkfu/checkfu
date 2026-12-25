@@ -511,7 +511,6 @@ describe("a session with a model spend limit", () => {
 					runner.beginModelUsage({
 						session_id: parentId,
 						workspace_id: workspaceId,
-						agent_id: "agnt_1",
 						request_id: requestId,
 						turn: 1,
 						provider: "openai",

@@ -64,9 +64,11 @@ it(
 				const request = fakeOpenAI.requests.findLast(({ lastUserText }) => lastUserText === text)
 				return {
 					model: request?.model,
-					system: request?.messages
-						.filter(({ role }) => role === "system" || role === "developer")
-						.at(-1)?.text,
+					// A changed prompt is appended, so the last instructions are the ones in force.
+					system: request?.messages.findLast(
+						({ role, text }) =>
+							(role === "system" || role === "developer") && text.includes("<instructions>"),
+					)?.text,
 					said: [...(request?.userTexts ?? []), ...(request?.assistantTexts ?? [])].join("\n"),
 					writes: request?.toolNames.includes("write"),
 					reads: request?.toolNames.includes("read"),

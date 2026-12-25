@@ -22,8 +22,6 @@ const codingFiles = ["CodingClients", "ToolPauseClients", "ToolResultClients"]
 
 const workerdGroups = {
 	project: workerd("acceptance", [
-		"InboundIntegrations",
-		"InboundRegistration",
 		"InboundQueryChallenge",
 		"InboundCustomChannel",
 		"InboundSharedChannel",
@@ -32,10 +30,7 @@ const workerdGroups = {
 		"InboundDiscordChannel",
 		"InboundChannelConversations",
 		"ConnectSignInServices",
-		"ConnectSignInDeadGrant",
 		"MachineCredentialCalls",
-		"OAuthCustody",
-		"ApiRoles",
 		"MemoryStat",
 		"PiSession",
 	]),
@@ -47,6 +42,10 @@ const workerdGroups = {
 		"RunBudget",
 		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
+		"InboundIntegrations",
+		"ConnectSignInDeadGrant",
+		"OAuthCustody",
+		"ApiRoles",
 	]),
 	"harness-recipes": workerd(undefined, [
 		"HarnessAutomationRecipes",
@@ -65,13 +64,18 @@ const workerdGroups = {
 		"OverlappingTransactions",
 		"SignInExpiry",
 	]),
-	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
+	"tool-contract": workerd(undefined, [
+		"ToolContract",
+		"SessionStreamApprovals",
+		"SessionStreamKeys",
+	]),
 	"provider-turns": workerd(undefined, [
 		"ProviderCredentials",
 		"VaultKeyRotation",
 		"TurnExecutor",
 		"SessionAdmission",
 		"RunSpendReport",
+		"InboundRegistration",
 	]),
 	// The coding groups split the same files: one takes the tag and the other every test without it.
 	"coding-sdk-mcp": workerd("!coding-cli-yaml", [...codingFiles, "ToolRecoveryClients"]),

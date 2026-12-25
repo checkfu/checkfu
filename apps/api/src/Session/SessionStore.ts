@@ -1123,8 +1123,8 @@ const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
 /** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
-const LEFT_TURN =
-	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled'))"
+const LEFT_TURN_COLUMN =
+	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled')"
 
 /**
  * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
@@ -1448,7 +1448,7 @@ export const makeSessionStore = (
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
-			`SELECT h.turn AS left_turn, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
+			`SELECT h.left_turn, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM (SELECT ${LEFT_TURN_COLUMN}) h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
 			currentTurn,
 		)
 		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
@@ -4126,13 +4126,13 @@ FROM session_meta WHERE id=1`,
 				}
 
 				if (before.status === "idle" && input.awaitingAdmission !== true) {
-					// One statement reads both, because every turn starts here.
+					// One statement reads both, because every turn starts here. The row without a seq sorts first.
 					const rows = sqlAll(
 						sql,
-						`SELECT p.seq, p.payload_json, h.turn AS left_turn FROM ${LEFT_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
+						`SELECT NULL AS seq, NULL AS payload_json, ${LEFT_TURN_COLUMN} UNION ALL SELECT seq, payload_json, NULL FROM pending_inputs ORDER BY seq ASC`,
 						before.turn,
 					)
-					const priorRows = rows.filter((row) => rowNullableNumber(row, "seq") !== null)
+					const priorRows = rows.slice(1)
 					const priorInputs = priorRows.map((row) =>
 						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 					)

@@ -1186,19 +1186,24 @@ export const SessionHarnessLive = boundedHarness(
 			runTurn: (args) => {
 				const conversation = conversationName(args.session_id, args.runtime?.generation)
 				const readTurn = Effect.gen(function* () {
-					const { sessionView, sessionRead } = yield* sessionViewOf(args.session_id).pipe(
-						Effect.map((view) => ({ sessionView: view, sessionRead: true })),
-						Effect.catchDefect(() => Effect.succeed({ sessionView: null, sessionRead: false })),
+					const sessionView = yield* withRetry(
+						sessionViewOf(args.session_id).pipe(
+							Effect.catchDefect((defect) =>
+								Effect.andThen(
+									Effect.logWarning("Session not read yet", args.session_id, defect),
+									Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" }),
+								),
+							),
+						),
 					)
 					const workspaceId = sessionView?.workspace_id
 					const pinned = yield* Effect.result(
 						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
 					)
-					return { sessionView, sessionRead, workspaceId, pinned }
+					return { sessionView, workspaceId, pinned }
 				})
 				const settle = Effect.fnUntraced(function* ({
 					sessionView,
-					sessionRead,
 					workspaceId,
 					pinned,
 				}: Effect.Success<typeof readTurn>) {
@@ -1571,14 +1576,8 @@ export const SessionHarnessLive = boundedHarness(
 								}
 
 					const declaredTools = harnessTools(configured.tools)
-					// A session that could not be read may allow less than its agent version does. Its turn names no tools
-					// or servers, so the engine keeps the ones it has, and it runs without the built-in tools.
-					const tools = repliesOnly || !sessionRead ? undefined : encodeAgentTools(declaredTools)
-					const builtins = repliesOnly
-						? undefined
-						: sessionRead
-							? builtinToolsOf(configured.tools)
-							: { default: { enabled: false } }
+					const tools = repliesOnly ? undefined : encodeAgentTools(declaredTools)
+					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
 					const isSubagent =
 						sessionView !== null &&

@@ -10,6 +10,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import fc from "fast-check"
 import * as Schedule from "effect/Schedule"
@@ -539,69 +540,72 @@ it("keeps the tools of a turn that waits for an answer when the session's tools 
 	)
 }, 30_000)
 
-it("names no tools or servers, and turns the built-in tools off, for a turn whose session could not be read", async () => {
-	let unreadable = false
-	await world(
-		(call, harness) =>
-			Effect.gen(function* () {
-				const id = yield* session(call)
-				const opened = (yield* call("GET", `/v1/sessions/${id}`)).body as {
-					readonly agent: { readonly id: string }
-					readonly environment_id: string
-				}
-				const provider = yield* Harness
-				const turn = (number: number) =>
-					Effect.exit(
+it.each([
+	{ failures: 1, outcome: "starts late with the session's model and tools once the read succeeds" },
+	{ failures: Infinity, outcome: "does not start and says so when no read succeeds" },
+])(
+	"a turn whose session cannot be read $outcome",
+	async ({ failures }) => {
+		let failing = 0
+		await world(
+			(call, harness) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const updated = yield* call("POST", `/v1/sessions/${id}`, {
+						tools: [{ ...LOOKUP, name: "lookup_invoice" }],
+						mcp_servers: [],
+					})
+					expect(updated.status).toBe(200)
+					const { agent, environment_id } = (yield* call("GET", `/v1/sessions/${id}`)).body
+					const provider = yield* Harness
+					failing = failures
+					const exit = yield* Effect.exit(
 						provider.runTurn({
 							segment: 1,
 							session_id: SessionId.make(id),
-							agent_id: opened.agent.id,
+							agent_id: agent.id,
 							agent_version: 1,
-							environment_id: opened.environment_id,
+							environment_id,
 							resources: [],
-							turn: number,
+							turn: 1,
 							input: ["hello"],
-							last_reply_turn: number - 1,
+							last_reply_turn: 0,
 						}),
 					)
-				yield* turn(1)
-				const read = harness.requests.at(-1)
-				expect(JSON.parse(read?.tools ?? "[]")).toContainEqual(
-					expect.objectContaining({ name: LOOKUP.name }),
-				)
-				expect(read?.mcp?.servers).toMatchObject([{ name: "docs" }])
-
-				const sent = harness.requests.length
-				unreadable = true
-				yield* turn(2)
-				expect(unreadable).toBe(false)
-				expect(harness.requests.length).toBeGreaterThan(sent)
-				const unread = harness.requests.at(-1)
-				expect(unread).not.toHaveProperty("tools")
-				expect(unread).not.toHaveProperty("mcp")
-				expect(unread?.builtins).toEqual({ default: { enabled: false } })
-			}),
-		undefined,
-		{
-			wrapSessionClient: (client) => ({
-				forSession: (id) => {
-					const stub = client.forSession(id)
-					return {
-						...stub,
-						getSnapshot: () =>
-							Effect.suspend(() => {
-								if (!unreadable) {
-									return stub.getSnapshot()
-								}
-								unreadable = false
-								return Effect.die(new Error("session object is restarting"))
-							}),
+					if (failures === Infinity) {
+						expect(harness.requests).toEqual([])
+						expect(exit).toEqual(Exit.fail({ _tag: "HarnessUnavailable" }))
+						return
 					}
-				},
-			}),
-		},
-	)
-}, 30_000)
+					expect(failing).toBe(0)
+					const [request] = harness.requests
+					expect(request?.modelId).toBe("gpt-4o-mini")
+					expect(JSON.parse(request?.tools ?? "[]")).toMatchObject([{ name: "lookup_invoice" }])
+					expect(request?.mcp?.servers ?? []).toEqual([])
+				}),
+			undefined,
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							getSnapshot: () =>
+								Effect.suspend(() => {
+									if (failing === 0) {
+										return stub.getSnapshot()
+									}
+									failing -= 1
+									return Effect.die(new Error("session object is restarting"))
+								}),
+						}
+					},
+				}),
+			},
+		)
+	},
+	30_000,
+)
 
 it("preserves user message blocks on send, history, and retries", async () => {
 	await world((call, _harness, apiFetch) =>

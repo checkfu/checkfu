@@ -373,6 +373,7 @@ it("lists only models whose provider has a deployment key or a saved credential"
 						"claude-sonnet-4-6",
 						"claude-sonnet-5",
 						"claude-sonnet-5-5",
+						"claude-sonnet-5-6",
 					])
 					expect(yield* ids("/v1/models?search=gpt-6.2-sol")).toEqual([
 						"gpt-6.2-sol",

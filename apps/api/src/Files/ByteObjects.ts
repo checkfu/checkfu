@@ -3,7 +3,6 @@ import type { ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import { placedStub, placement } from "../Placement.ts"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ByteKind, TenantFileRecord } from "../Tenant/TenantResourceStore.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { FileObjectsShape } from "./FileObjects.do.ts"
@@ -45,7 +44,7 @@ export const bindFileExpired = (fileObjects: Cloudflare.DurableObject<FileObject
 		return (file: TenantFileRecord) =>
 			run(
 				files(file.id)
-					.announceExpired(file.id, WorkspaceId.make(file.workspace_id), file.updated_at)
+					.announceExpired(file.id, file.workspace_id, file.updated_at)
 					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.timeout("15 seconds")),
 			)
 	})

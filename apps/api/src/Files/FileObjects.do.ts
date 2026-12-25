@@ -1,7 +1,6 @@
 import { FileObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
@@ -153,7 +152,7 @@ export interface FileObjectsShape {
 	/** Publishes that the file's lifetime ended. The Tenant Worker calls it: the publishers run here. */
 	readonly announceExpired: (
 		fileId: string,
-		workspaceId: WorkspaceId,
+		workspaceId: string,
 		deletedAt: number,
 	) => Effect.Effect<void>
 }

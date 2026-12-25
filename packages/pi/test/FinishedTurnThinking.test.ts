@@ -1,5 +1,5 @@
 import type { AssistantMessage, Context, Tool } from "@earendil-works/pi-ai"
-import { defineExtension, defineTool } from "@earendil-works/pi-durable"
+import { defineExtension, defineTool, section } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
@@ -10,6 +10,7 @@ import {
 } from "../src/Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { endAtLimitExtension } from "../src/Pi/PiRepeatedCalls.ts"
+import { getOpenRouterCatalogIndex } from "../src/Providers/CatalogIndex.ts"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
 import type { ProviderSpec } from "../src/Providers/Types.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
@@ -255,6 +256,58 @@ describe("the thinking of finished turns", () => {
 			calls: ["read"],
 		})
 	})
+
+	it.each(["opus", "sonnet"])("of Claude %s 5.6 follows the route's rule", async (family) => {
+		const dropped = '"prefix_mismatch_behavior":"drop_block"'
+		const direct = await send("anthropic", `claude-${family}-5-6`, [tool("lookup")], finished)
+		const named = await send(
+			"openrouter",
+			`anthropic/claude-${family}-5.6`,
+			[tool("lookup")],
+			finished,
+		)
+		for (const body of [direct, named]) {
+			expect(body).toContain(dropped)
+			expect(body).toContain("signed first")
+		}
+		const gateway = await send(
+			"cloudflare-ai-gateway",
+			`claude-${family}-5-6`,
+			[tool("lookup")],
+			finished,
+		)
+		expect(gateway).not.toContain(dropped)
+		expect(gateway).not.toContain("signed first")
+	})
+
+	it("is sent without the drop setting only to these named models of OpenRouter", async () => {
+		const models = createProviderModels({ env: { OPENROUTER_API_KEY: "sk-or-fixture" } })
+		const without = [...getOpenRouterCatalogIndex().values()].flatMap(({ id, api }) => {
+			if (api !== "anthropic-messages" || !id.startsWith("anthropic/claude-")) {
+				return []
+			}
+			const compat = models.getModel("openrouter", id)?.compat
+			return compat !== undefined &&
+				"supportsMidConvoEffort" in compat &&
+				compat.supportsMidConvoEffort === true
+				? []
+				: [id]
+		})
+		expect(without).toEqual([
+			"anthropic/claude-fable-5",
+			"anthropic/claude-haiku-4.5",
+			"anthropic/claude-mythos-5",
+			"anthropic/claude-opus-4.1",
+			"anthropic/claude-opus-4.5",
+			"anthropic/claude-opus-4.6",
+			"anthropic/claude-opus-4.7",
+			"anthropic/claude-opus-4.8",
+			"anthropic/claude-opus-5",
+			"anthropic/claude-sonnet-4.5",
+			"anthropic/claude-sonnet-4.6",
+			"anthropic/claude-sonnet-5",
+		])
+	})
 })
 
 const turn = (number: number, text: string) => ({
@@ -397,4 +450,117 @@ describe("the thinking of a turn that called a tool", () => {
 			expect(body).not.toContain("signed first")
 		},
 	)
+})
+
+/** Runs a turn whose tool call outlives the session object, and sends the request that follows the call's result. */
+const afterReopening = async (before: string, after: string) => {
+	const calling = deferred()
+	const contexts: Array<Turn> = []
+	const models = makeScriptedPiModels((model, { messages }) => {
+		contexts.push([...messages])
+		return Promise.resolve({
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: "first", thinkingSignature: "signed first" },
+				contexts.length === 1
+					? { type: "toolCall", id: "call_read", name: "read", arguments: {} }
+					: { type: "text", text: "Done." },
+			],
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage,
+			stopReason: contexts.length === 1 ? "toolUse" : "stop",
+			timestamp: 2,
+		})
+	})
+	const registryWith = (notes: string, answers: boolean) => {
+		const registry = createCheckfuRegistry()
+		registry.install(
+			defineExtension({
+				name: "test.read",
+				sections: [section("notes", () => notes)],
+				tools: [
+					defineTool({
+						...tool("read"),
+						replay: "safe",
+						execute: () => {
+							calling.resolve()
+							return answers
+								? Promise.resolve({ output: [{ type: "text", text: "ok" }] })
+								: new Promise(() => {})
+						},
+					}),
+				],
+			}),
+		)
+		return registry
+	}
+	const first = await createInMemoryPiDurableBackend(models, 1, registryWith(before, false))
+	void Effect.runPromise(runPiDurableTurn(first, turn(1, "Read it."))).catch(() => {})
+	await calling.promise
+	first.retire()
+	const second = await createInMemoryPiDurableBackend(
+		models,
+		1,
+		registryWith(after, true),
+		undefined,
+		{
+			storage: first.storage,
+		},
+	)
+	try {
+		expect(await Effect.runPromise(runPiDurableTurn(second, turn(1, "Read it.")))).toMatchObject({
+			ok: true,
+		})
+	} finally {
+		await second.close()
+	}
+	expect(contexts).toHaveLength(2)
+	return send(...GATEWAY, [tool("read")], (reply) =>
+		(contexts[1] ?? []).map((message) => {
+			const { api, provider, model } = reply("")
+			return message.role === "assistant" ? { ...message, api, provider, model } : message
+		}),
+	)
+}
+
+describe("the thinking of a turn that goes on in a reopened session", () => {
+	it("is sent whole when the prompt is the same", async () => {
+		const body = await afterReopening("Look things up.", "Look things up.")
+		expect(body).toContain("call_read")
+		expect(body).toContain("signed first")
+	})
+
+	it("stays out when the prompt changed in between", async () => {
+		const body = await afterReopening("Look things up.", "Look things up with api().")
+		expect(body).toContain("Look things up with api().")
+		expect(body).toContain("call_read")
+		expect(body).not.toContain("signed first")
+	})
+})
+
+describe("the thinking of a running turn whose tools changed", () => {
+	const loading = (reply: Reply): Turn => [
+		user("Look it up."),
+		reply("first", "search"),
+		result("search"),
+		{ role: "system", content: "", toolsAdded: [tool("lookup")], timestamp: 3 },
+		reply("second", "lookup"),
+		result("lookup"),
+	]
+
+	it("is sent from the change on", async () => {
+		expect(await run(...GATEWAY, [tool("search")], loading)).toEqual({
+			thoughts: ["second"],
+			calls: ["search", "lookup"],
+		})
+	})
+
+	it("is sent whole on a route that drops what no longer applies", async () => {
+		expect(await run("anthropic", "claude-fable-5-2", [tool("search")], loading)).toEqual({
+			thoughts: ["first", "second"],
+			calls: ["search", "lookup"],
+		})
+	})
 })

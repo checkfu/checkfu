@@ -141,7 +141,7 @@ A message dropped after an hour in the queue (`admission_timeout`) has `exhauste
 | `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 60 minutes.                                                                      |
 | `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                                               |
 | `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                                                         |
-| `prompt_too_long`                 | Conversation exceeded the model's context window.                                                                                                                    |
+| `prompt_too_long`                 | Conversation exceeded the model's context window, or a workflow step's rendered message is over 16,384 characters.                                                   |
 | `image_unavailable`               | Referenced image file could not be loaded for the model request.                                                                                                     |
 | `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                                                                                                  |
 | `image_input_unsupported`         | Target model rejected image input.                                                                                                                                   |

@@ -79,7 +79,7 @@ const FileExpiredRecorded = Layer.effect(
 	Effect.gen(function* () {
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runtime = yield* Cloudflare.Worker
-		return (fileId: string, _workspaceId: WorkspaceId, deletedAt: number) =>
+		return (fileId: string, _workspaceId: string, deletedAt: number) =>
 			bucket
 				.put(`${announcedPrefix(fileId)}${deletedAt}`, "x")
 				.pipe(Effect.orDie, Effect.asVoid, Effect.provideService(RuntimeContext, runtime))

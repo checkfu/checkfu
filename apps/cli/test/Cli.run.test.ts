@@ -53,9 +53,12 @@ describe("checkfu run", () => {
 				const cli = yield* makeTestServer()
 				const env = { CHECKFU_API_KEY: TEST_API_KEY }
 				const name = "agent_Product Support"
-				const created = yield* cli.run(["agents", "create", "--name", name, "--model", "o3"], {
-					env,
-				})
+				const created = yield* cli.run(
+					["agents", "create", "--name", name, "--model", "gpt-6-luna"],
+					{
+						env,
+					},
+				)
 				expect(created.exitCode, created.stderr).toBe(0)
 				const { id } = JSON.parse(created.stdout) as { id: string }
 				yield* waitUntilAgentListed(cli.run(["agents", "list", "--name", name], { env }), name)
@@ -603,9 +606,12 @@ describe("checkfu run", () => {
 				const cli = yield* makeTestServer()
 				const env = { CHECKFU_API_KEY: TEST_API_KEY }
 				const name = "Review"
-				const created = yield* cli.run(["agents", "create", "--name", name, "--model", "o3"], {
-					env,
-				})
+				const created = yield* cli.run(
+					["agents", "create", "--name", name, "--model", "gpt-6-luna"],
+					{
+						env,
+					},
+				)
 				expect(created.exitCode, created.stderr).toBe(0)
 				const { id } = JSON.parse(created.stdout) as { id: string }
 				yield* waitUntilAgentListed(cli.run(["agents", "list", "--name", name], { env }), name)
@@ -625,7 +631,7 @@ describe("checkfu run", () => {
 						env,
 					})
 					expect(JSON.parse(session.stdout)).toMatchObject({
-						agent: { model: { id: "o3" } },
+						agent: { model: { id: "gpt-6-luna" } },
 						overrides: { model: { id: "gpt-5.5" } },
 					})
 				}

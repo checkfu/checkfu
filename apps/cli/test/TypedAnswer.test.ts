@@ -1,6 +1,7 @@
 import type { AskUserInput } from "@checkfu/pi/session-protocol"
 import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk/SessionFold"
 import { describe, expect, it } from "vitest"
+import { describeWaitingCall } from "../src/Commands/SessionsConnect.ts"
 import { readTypedAnswer } from "../src/Commands/SessionsConnectAnswer.ts"
 import type { WaitingCall } from "../src/Commands/SessionsConnectAnswer.ts"
 
@@ -124,6 +125,67 @@ describe("answers typed in sessions connect", () => {
 		expect(read("/allow if it is safe", { sevt_a: deploy })).toMatchObject({ _tag: "refuse" })
 		expect(read("/answer yes", { sevt_a: deploy })).toMatchObject({ _tag: "refuse" })
 		expect(read("/allow", { sevt_a: lookup })).toMatchObject({ _tag: "refuse" })
+	})
+
+	it("answers a server that asks for input with a JSON result, and refuses other text", () => {
+		const asks = (...keys: ReadonlyArray<string>): WaitingCall => ({
+			awaits: "result",
+			name: "deploy",
+			server: "docs",
+			input: {
+				input_requests: Object.fromEntries(
+					keys.map((key) => [key, { method: "elicitation/create", params: { message: key } }]),
+				),
+			},
+			inputTruncated: false,
+		})
+		const shown = describeWaitingCall("sess_1", "sevt_a", asks("region"))
+		expect(shown[0]).toBe("[waits] docs asks for input for deploy (sevt_a)")
+		expect(shown[1]).toContain('"message":"region"')
+		expect(shown[2]).toContain('JSON result: {"action":"accept","content":{}}')
+		const accept = { action: "accept", content: { region: "eu west" } }
+		for (const text of [
+			"",
+			" eu",
+			' "eu"',
+			" {region: eu}",
+			' {"region":"eu"}',
+			' {"content":{"region":"eu"}}',
+		]) {
+			expect(read(`/answer${text}`, { sevt_a: asks("region") })).toMatchObject({
+				_tag: "refuse",
+				reason: expect.stringContaining("not a JSON result for each request"),
+			})
+		}
+		for (const answer of [accept, { region: accept }]) {
+			expect(
+				read(`/answer ${JSON.stringify(answer)}`, { sevt_a: asks("region", "size") }),
+			).toMatchObject({ _tag: "refuse" })
+		}
+		expect(
+			read(`/answer ${JSON.stringify({ region: accept, size: { action: "decline" } })}`, {
+				sevt_a: asks("region", "size"),
+			}),
+		).toMatchObject({ _tag: "send" })
+		expect(
+			read(`/answer ${JSON.stringify({ region: accept })}`, { sevt_a: asks("region") }),
+		).toMatchObject({ _tag: "send" })
+		expect(read("/answer eu", { sevt_a: asks("region", "size") })).toMatchObject({
+			reason: expect.stringContaining(
+				'{"region":{"action":"decline"},"size":{"action":"decline"}}',
+			),
+		})
+		expect(read('/answer {"region":"eu"}', { sevt_a: { ...asks(), input: {} } })).toMatchObject({
+			_tag: "send",
+		})
+		const result = JSON.stringify(accept)
+		expect(read(`/answer ${result}`, { sevt_a: asks("region") })).toMatchObject({
+			event: {
+				type: "user.custom_tool_result",
+				custom_tool_use_id: "sevt_a",
+				content: [{ type: "text", text: result }],
+			},
+		})
 	})
 
 	it("answers a question with an option or with text, as the question allows", () => {

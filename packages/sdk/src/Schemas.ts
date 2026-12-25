@@ -2540,7 +2540,11 @@ const haveDisjointMounts = (resources: ReadonlyArray<SessionMount>): true | stri
 			.findIndex((next) => mountsOverlap(resource.mount_path, next.mount_path))
 		const other = offset === -1 ? undefined : resources[index + 1 + offset]
 		if (other !== undefined) {
-			return `Expected mount paths that are neither equal nor inside one another: resources[${index}], the ${mountName(resource)} at ${resource.mount_path}, and resources[${index + 1 + offset}], the ${mountName(other)} at ${other.mount_path}. Set a different mount_path on one of them.`
+			return `Expected mount paths that are neither equal nor inside one another: resources[${index}], the ${mountName(resource)} at ${resource.mount_path}, and resources[${index + 1 + offset}], the ${mountName(other)} at ${other.mount_path}. ${
+				resource.type === "memory_store"
+					? "A memory store mounts at its name, so rename one of them."
+					: "Set a different mount_path on one of them."
+			}`
 		}
 	}
 	return true
