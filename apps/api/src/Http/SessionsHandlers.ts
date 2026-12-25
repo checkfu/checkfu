@@ -336,6 +336,12 @@ const reusedEventId = reject(409, "Event id was already used for a different eve
 const noProcess = (id: string) =>
 	reject(404, `The session's machine has no background process ${id}.`, { resource_id: id })
 
+const rejectNotWaiting = (sessionId: string, toolUseId: string) =>
+	reject(
+		409,
+		`Call ${toolUseEventId(sessionId, toolUseId)} does not wait for an answer: it was answered, or its turn went on without one. A session's stop_reason.event_ids lists the calls that wait.`,
+	)
+
 const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: number) =>
 	reject(
 		429,
@@ -4515,7 +4521,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
-									return yield* reject(409, `Tool confirmation ${item.tool_use_id} is not pending.`)
+									return yield* rejectNotWaiting(id, item.tool_use_id)
 								}
 								return yield* persistReceipt({
 									type: "user.tool_confirmation" as const,
@@ -4551,10 +4557,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
-									return yield* reject(
-										409,
-										`Custom tool call ${item.custom_tool_use_id} is not pending.`,
-									)
+									return yield* rejectNotWaiting(id, item.custom_tool_use_id)
 								}
 								if (res.status === "question") {
 									return yield* reject(

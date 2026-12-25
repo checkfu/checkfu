@@ -226,6 +226,8 @@ describe("CLI help, errors, and resource commands", () => {
 				for (const [args, hint] of [
 					[["webhooks", "deliveries"], "Did you mean checkfu webhooks:deliveries?"],
 					[["webhooks", "redeliver"], "Did you mean checkfu webhooks:deliveries redeliver?"],
+					[["eval-runs", "list"], "Did you mean checkfu eval-sets:runs list?"],
+					[["init"], "checkfu apply"],
 				] as const) {
 					const result = yield* cli.run([...args])
 					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
@@ -237,6 +239,55 @@ describe("CLI help, errors, and resource commands", () => {
 				expect((yield* cli.run(["webhooks", "--help"])).stdout).toMatch(
 					/webhooks:deliveries +Inspect and replay webhook deliveries/u,
 				)
+				expect((yield* cli.run(["eval-runs", "--help"])).stdout).toMatch(
+					/eval-sets:runs +List the runs of one eval set/u,
+				)
+			}),
+		),
+	)
+	it.live("takes a true or false query flag with and without a value", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const sent = (...flags: ReadonlyArray<string>) =>
+					Effect.gen(function* () {
+						let query: string | null | undefined
+						const result = yield* cli.run(["agents", "list", ...flags, "--limit", "1"], {
+							interceptFetch: (next, request) => {
+								query = new URL(request.url).searchParams.get("include_archived")
+								return next(request)
+							},
+						})
+						expect(result.exitCode, result.stderr).toBe(0)
+						return query
+					})
+				expect(yield* sent()).toBeNull()
+				expect(yield* sent("--include-archived")).toBe("true")
+				expect(yield* sent("--include-archived", "true")).toBe("true")
+				expect(yield* sent("--include-archived=false")).toBe("false")
+				expect(yield* sent("--include-archived", "false")).toBe("false")
+			}),
+		),
+	)
+	it.live("names the closest webhook event type before all of them", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const create = (type: string) =>
+					cli.run([
+						"webhooks",
+						"create",
+						"--url",
+						"https://hooks.example.com/checkfu",
+						"--event-types",
+						JSON.stringify([type]),
+					])
+				const close = yield* create("automation_run.faild")
+				expect(close.exitCode).not.toBe(0)
+				expect(close.stderr).toContain('Did you mean "automation_run.failed"? Expected "*" | ')
+				const far = yield* create("nonsense")
+				expect(far.stderr).toContain('Expected "*" | ')
+				expect(far.stderr).not.toContain("Did you mean")
 			}),
 		),
 	)

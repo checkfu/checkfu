@@ -37,6 +37,8 @@ const TAKES_SCALAR = new Set([
 	"checkfu runs create --agent",
 	"checkfu sessions select-runtime --model",
 ])
+/** Structured flags whose field also takes null. */
+const TAKES_NULL = new Set(["checkfu automations unpause --schedule"])
 const shellWord = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"])+`
 
 /** A shell word as the command receives it, with an ID for each variable. */
@@ -86,6 +88,7 @@ const problemWith = (line: string): string | undefined => {
 			type === STRUCTURED &&
 			!TAKES_SCALAR.has(`${command} --${name}`) &&
 			value !== undefined &&
+			!(value === "null" && TAKES_NULL.has(`${command} --${name}`)) &&
 			!isStructured(unquoted(value))
 		)
 	})
@@ -98,6 +101,10 @@ it("reads a structured flag's value as the CLI does", () => {
 	expect(problemWith(`${create} "[\\"$VAULT_ID\\"]"`)).toBeUndefined()
 	expect(problemWith(`${create} '["vlt_1"]'`)).toBeUndefined()
 	expect(problemWith(`${create} @vaults.yaml`)).toBeUndefined()
+	expect(problemWith(`${create} null`)).toBe("--vault-ids takes JSON or YAML")
+	const unpause = "checkfu automations unpause --automation-id a --schedule"
+	expect(problemWith(`${unpause} null`)).toBeUndefined()
+	expect(problemWith(`${unpause} "0 9 * * *"`)).toBe("--schedule takes JSON or YAML")
 })
 
 it("shows only commands, flags and structured values the CLI takes", async () => {
