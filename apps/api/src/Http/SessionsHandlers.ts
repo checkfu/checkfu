@@ -182,6 +182,7 @@ import {
 	suggestEvalCases,
 	turnExchange,
 } from "../Evals/EvalSuggestions.ts"
+import { makeBudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import {
 	decodeEvalCaseLaunches,
@@ -1851,6 +1852,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const budgeted = makeBudgetedJudgment({ tenants, random, webhookEvents })
 		const usageStore = yield* UsageStore
 		const intake = {
 			digest,
@@ -3389,7 +3391,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ group_by: "session", limit: 1 },
 				)
 				const spendOf = (sessionId: string | null) => caseSpend(usage.groups, sessionId)
-				const judgesFor = yield* makeEvalJudges
+				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
 						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))
