@@ -17,6 +17,8 @@ export interface SettledCase {
 	readonly evalRunId: string
 	readonly sessionId: string
 	readonly lastTry: boolean
+	/** The messages dropped from the queue, when that is what ended the case. */
+	readonly dropped?: ReadonlyArray<string>
 	readonly getRunForEvent: SessionStore["getRunForEvent"]
 }
 

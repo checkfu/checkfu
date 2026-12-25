@@ -10,6 +10,7 @@ import { Component, Head, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Html as HtmlComponent } from "effect/ui/html"
 import { Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { runCost, seconds } from "../session-usage-format.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import {
@@ -29,8 +30,16 @@ import type {
 	EvalSetRow,
 	EvalSummary,
 } from "../effect-ui/EvalReads.ts"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { signInSearch } from "../return-to.ts"
+
+const EvalRunStart = Component.lazy("EvalRunStart", () =>
+	import("./EvalRunStart.ts").then(({ EvalRunStart }) => EvalRunStart),
+)
+
+const RunTrigger = HtmlComponent.ref("Evals.runTrigger", "button")
 
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
@@ -50,6 +59,10 @@ const Message = UiSchema.TaggedEnum({
 	Refresh: {},
 	MoreSets: {},
 	MoreRuns: {},
+	OpenedRun: {},
+	ClosedRun: {},
+	StartedRun: { run: Schema.String },
+	SignedOut: {},
 })
 type Message = typeof Message.Type
 
@@ -157,7 +170,8 @@ const summaryFacts = <M>(h: Html.H<M>, summary: EvalSummary) =>
 export const Evals = HtmlComponent.component({
 	name: "Evals",
 	props: EvalsProps,
-	model: Schema.Null,
+	/** Whether the form that starts a run is open. */
+	model: Schema.Boolean,
 	message: Message,
 	queries: {
 		names: {
@@ -218,14 +232,29 @@ export const Evals = HtmlComponent.component({
 })
 	.make({
 		head: () => [Head.title("Evals · Checkfu")],
-		init: () => null,
+		init: () => false,
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.run(RefreshEvals.make({})),
 			MoreSets: ($) => $.loadMore("sets"),
 			MoreRuns: ($) => $.loadMore("runs"),
+			OpenedRun: ($) => $.set(true),
+			ClosedRun: ($) => $.set(false).run(focusWhenLost(RunTrigger)),
+			StartedRun: ($, { run }) =>
+				$.props._tag === "Sets"
+					? $.model
+					: $.set(false).run(Navigate.make({ href: runPath($.props.id, run) })),
+			SignedOut: ($) =>
+				$.props._tag === "Sets"
+					? $.model
+					: $.run(
+							Navigate.make({
+								href: hrefWith("/sign-in", signInSearch(setPath($.props.id))),
+								replace: true,
+							}),
+						),
 		},
-		view: (h) => {
+		view: (h, starting) => {
 			const props = h.props
 			const link = (href: string) => Message.Navigate({ href })
 			const refresh = Button(h, { variant: "outline" })
@@ -303,6 +332,11 @@ export const Evals = HtmlComponent.component({
 						breadcrumb,
 						focus: true,
 						actions: [
+							Button(h)
+								.ref(RunTrigger)
+								.disabled(set === undefined || runs === undefined || starting)
+								.on("click", Message.OpenedRun())
+								.children("Run"),
 							latest === undefined || previous === undefined
 								? null
 								: actionLink(
@@ -315,6 +349,29 @@ export const Evals = HtmlComponent.component({
 						],
 					}),
 					setError === undefined ? null : Callout(h, "error", [setError.message]),
+					set === undefined || !starting
+						? null
+						: EvalRunStart(h, {
+								key: props.id,
+								props: {
+									set: props.id,
+									setVersion: set.version,
+									cases: set.cases.length,
+									rubrics: set.graders.filter(({ type }) => type === "rubric").length,
+									agent: latest?.agent_id ?? "",
+								},
+								onEmit: {
+									Started: Message.StartedRun,
+									Closed: () => Message.ClosedRun(),
+									SignedOut: () => Message.SignedOut(),
+								},
+								fallback: (result) =>
+									AsyncResult.isFailure(result)
+										? Callout(h, "error", [
+												"Could not load the run form. Reload the page and try again.",
+											])
+										: h.p.attr("role", "status").children("Loading the run form…"),
+							}),
 					set === undefined
 						? null
 						: DescriptionList(h, [

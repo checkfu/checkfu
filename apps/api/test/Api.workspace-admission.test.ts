@@ -1,6 +1,7 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
@@ -744,10 +745,14 @@ it.each(["archived", "terminated"] as const)(
 					const session = SessionId.make(
 						idOf((yield* post("/v1/sessions", { agent, environment_id })).body),
 					)
-					const say = (id: string) =>
-						post(`/v1/sessions/${session}/events`, { events: [{ id, ...message(id) }] })
+					const say = (id: string, when = {}) =>
+						post(`/v1/sessions/${session}/events`, { events: [{ id, ...message(id), ...when }] })
+					const tomorrow = {
+						scheduled_for: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 })),
+					}
 					expect((yield* say("ran")).status).toBe(200)
 					expect((yield* say("waited")).status).toBe(200)
+					expect((yield* say("scheduled", tomorrow)).status).toBe(200)
 					if (end === "archived") {
 						expect(
 							(yield* call("POST", `/v1/sessions/${session}/archive`, undefined, headers)).status,
@@ -762,6 +767,8 @@ it.each(["archived", "terminated"] as const)(
 					}
 					const refused = yield* say("never sent")
 					expect(refused.status).toBeGreaterThanOrEqual(400)
+					expect((yield* say("waited")).status).toBe(refused.status)
+					expect((yield* say("scheduled", tomorrow)).status).toBe(refused.status)
 					forget()
 					expect((yield* say("waited")).status).toBe(refused.status)
 					expect(yield* say("ran")).toMatchObject({
@@ -776,41 +783,54 @@ it.each(["archived", "terminated"] as const)(
 	},
 )
 
-it("refuses a message with the ID of an earlier system message, though its receipt is gone", async () => {
-	const { forget, wrapSessionClient } = forgottenReceipts()
-	await inWorld(
-		(call) =>
-			Effect.gen(function* () {
-				const { post, agent, environment_id } = yield* workspaceWith(call, {
-					start: "done",
-					nodes: { done: { type: "end", result: "Done" } },
-				})
-				const session = idOf((yield* post("/v1/sessions", { agent, environment_id })).body)
-				const note = {
-					type: "system.message",
-					content: [{ type: "text", text: "Answer in French." }],
-				}
-				const send = (event: typeof note, id = "shared") =>
-					post(`/v1/sessions/${session}/events`, { events: [{ id, ...event }] })
-				expect((yield* send(message("First"), "first")).status).toBe(200)
-				expect((yield* send(note)).status).toBe(200)
-				const reused = yield* send(message("Hello"))
-				expect(reused).toMatchObject({
-					status: 409,
-					body: { error: { message: "Event id was already used for a different event." } },
-				})
-				forget()
-				const again = yield* send(message("Hello"))
-				expect(again.status).toBe(409)
-				expect(again.body).toMatchObject({
-					error: { message: "Event id was already used for a different event." },
-				})
-			}),
-		"readable",
-		undefined,
-		{ wrapSessionClient },
-	)
-})
+it.each(["message", "scheduled message", "system message"] as const)(
+	"refuses a %s with the ID of an earlier event of another type, though its receipt is gone",
+	async (kind) => {
+		const { forget, wrapSessionClient } = forgottenReceipts()
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const { post, agent, environment_id } = yield* workspaceWith(call, {
+						start: "done",
+						nodes: { done: { type: "end", result: "Done" } },
+					})
+					const session = idOf((yield* post("/v1/sessions", { agent, environment_id })).body)
+					const note = {
+						type: "system.message",
+						content: [{ type: "text", text: "Answer in French." }],
+					}
+					const hello = message("Hello")
+					const scheduled = {
+						...hello,
+						scheduled_for: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 })),
+					}
+					const send = (event: typeof note, id = "shared") =>
+						post(`/v1/sessions/${session}/events`, { events: [{ id, ...event }] })
+					const [earlier, later] =
+						kind === "message"
+							? [note, hello]
+							: kind === "scheduled message"
+								? [note, scheduled]
+								: [hello, note]
+					const reused = {
+						status: 409,
+						body: { error: { message: "Event id was already used for a different event." } },
+					}
+					expect((yield* send(hello, "first")).status).toBe(200)
+					expect((yield* send(earlier)).status).toBe(200)
+					expect((yield* send(later, "equal")).status).toBe(200)
+					expect(yield* send(later)).toMatchObject(reused)
+					forget()
+					expect(yield* send(later)).toMatchObject(reused)
+					expect((yield* send(earlier)).status).toBe(200)
+					expect((yield* send(later, "equal")).status).toBe(200)
+				}),
+			"readable",
+			undefined,
+			{ wrapSessionClient },
+		)
+	},
+)
 
 const finishDeletion = (workspace: WorkspaceId) =>
 	Effect.gen(function* () {

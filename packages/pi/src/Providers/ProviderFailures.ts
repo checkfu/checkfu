@@ -12,6 +12,7 @@ export type ProviderFailureType =
 	| "model_overloaded_error"
 	| "model_request_failed_error"
 	| "model_stream_idle"
+	| "prompt_too_long"
 	| "billing_error"
 	| "model_authentication_error"
 	| "harness_unavailable"
@@ -53,6 +54,8 @@ const OVERLOADED_TEXT = /overloaded/i
 /** What the provider SDKs and the Workers runtime say when a response stops before its end. */
 const BROKEN_OFF_TEXT =
 	/^terminated$|\bstream ended (?:before|without)\b|^network connection lost\.?$/i
+/** How a router that answers 400 names a model it does not have. */
+const UNKNOWN_MODEL_TEXT = /\bis not a valid model\b/i
 
 const isHttpStatus = (status: number | undefined): status is number =>
 	status !== undefined && Number.isInteger(status) && status >= 100 && status <= 599
@@ -336,6 +339,19 @@ export const providerFailureStatus = (message: AssistantMessage): number | undef
 	}
 	return statusFromErrorMessage(message.errorMessage)
 }
+
+/** The provider does not know the model, or does not offer it to the key. */
+export const isModelUnavailable = (message: AssistantMessage): boolean => {
+	const failure = providerFailureOf(message)
+	return (
+		failure.error_type === "model_request_failed_error" &&
+		(providerFailureStatus(message) === 404 || UNKNOWN_MODEL_TEXT.test(failure.message))
+	)
+}
+
+/** The answer stopped before its end. */
+export const isBrokenOff = (message: AssistantMessage): boolean =>
+	providerFailureStatus(message) === undefined && BROKEN_OFF_TEXT.test(message.errorMessage ?? "")
 
 /** Permanent failures keep no error text, so the durable retry never repeats them. */
 export const settleProviderFailure = (message: AssistantMessage): void => {

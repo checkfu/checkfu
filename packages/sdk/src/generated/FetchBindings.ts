@@ -450,7 +450,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.update"]["body"],
@@ -667,7 +667,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		artifactId: PromiseOperationTypes["artifacts.createLink"]["path"]["artifact_id"],
 		params: PromiseOperationTypes["artifacts.createLink"]["body"],
@@ -1286,7 +1286,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PromiseOperationTypes["automations.pause"]["path"]["automation_id"],
 		options?: PromiseRequestOptions<never>,
@@ -2380,7 +2380,7 @@ export class FilesResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		fileId: PromiseOperationTypes["files.createLink"]["path"]["file_id"],
 		params: PromiseOperationTypes["files.createLink"]["body"],
@@ -4931,7 +4931,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
@@ -15702,6 +15702,7 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 			readonly groups?: ReadonlyArray<JsonRunIndexGroup>
+			readonly groups_truncated?: true
 		}
 	}
 	"sessions.archive": {
@@ -18052,6 +18053,7 @@ export interface PromiseOperationTypes {
 			readonly agent: JsonUsageAgent
 			readonly storage: JsonUsageStorage | null
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
+			readonly groups_truncated?: true
 			readonly data: ReadonlyArray<{
 				readonly id: string
 				readonly type: "usage_entry"

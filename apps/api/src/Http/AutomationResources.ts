@@ -7,7 +7,6 @@ import {
 	decodePlatformAutomationConfig,
 	firingsAhead,
 	publicSchedule,
-	triggerContext,
 	upcomingOccurrences,
 } from "@checkfu/domain/Automation"
 import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
@@ -26,6 +25,7 @@ import {
 	parseRunProgress,
 	parseRunTrigger,
 	toDomainTrigger,
+	storedTriggerContext,
 } from "../Workflow/AutomationRunRecords.ts"
 import type { AutomationInternalStats } from "../Workflow/AutomationRunRecords.ts"
 import type {
@@ -200,11 +200,7 @@ export const retainedRunDelivery = (
 	if (trigger?.delivery === undefined) {
 		return undefined
 	}
-	const { body, event } = triggerContext({
-		trigger: toDomainTrigger(trigger.trigger_type),
-		scheduled_at: trigger.scheduled_at,
-		delivery: trigger.delivery,
-	})
+	const { body, event } = storedTriggerContext(trigger)
 	return { body, source: trigger.delivery.source, event }
 }
 

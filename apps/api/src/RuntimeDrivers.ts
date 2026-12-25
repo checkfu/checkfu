@@ -2,7 +2,7 @@ import { PlatformDriver } from "./Workflow/PlatformDispatch.ts"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { FileExpiredDriver } from "./Files/FileObjects.do.ts"
-import { fileDeletedEvent, makeResourceEvents } from "./ResourceEvents.ts"
+import { PlatformEvents, ResourceEvents, fileDeletedEvent } from "./ResourceEvents.ts"
 import { McpEventRunner } from "./Incoming/McpEventRunner.ts"
 import {
 	AutomationPollDriver,
@@ -53,15 +53,13 @@ export const workspaceDrivers = (
 		}),
 	)
 
-export const fileDrivers = (ready: Effect.Effect<Context.Context<never>>) =>
+export const fileDrivers = (ready: Effect.Effect<Context.Context<ResourceEvents>>) =>
 	Layer.succeed(FileExpiredDriver, (fileId, workspaceId, deletedAt) =>
 		Effect.flatMap(ready, (services) =>
-			makeResourceEvents.pipe(
-				Effect.flatMap((publish) =>
-					publish(fileDeletedEvent(fileId, WorkspaceId.make(workspaceId), deletedAt)),
-				),
-				Effect.provide(services),
-			),
+			Context.get(
+				services,
+				ResourceEvents,
+			)(fileDeletedEvent(fileId, WorkspaceId.make(workspaceId), deletedAt)),
 		),
 	)
 
@@ -100,6 +98,9 @@ export const automationDrivers = (
 					Context.get(services, McpEventRunner).recoverSubscription(workspaceId, subscriptionId),
 				),
 		}),
+		Layer.succeed(PlatformEvents, (event) =>
+			Effect.flatMap(executor, (runs) => runs.dispatchPlatformEvent(event)),
+		),
 		Layer.succeed(SessionPlatformEvents, (event) => {
 			const workspaceId = event.workspace_id
 			if (
@@ -118,6 +119,7 @@ export const automationDrivers = (
 					resourceId: event.resource_id,
 					resourceType: event.resource_type,
 					occurredAt: event.occurred_at,
+					...(event.turn === undefined ? {} : { originTurn: event.turn }),
 				}),
 			)
 		}),

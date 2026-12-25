@@ -1996,7 +1996,7 @@ const agentsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. (accepts flags and/or JSON/YAML on stdin)",
+		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -2439,7 +2439,7 @@ const artifactsCreateLinkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsCreateLinkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3457,7 +3457,12 @@ const automationRunsListCommand = CommandMake(
 			"succeeded",
 			"cancelled",
 			"waiting",
-		]).pipe(FlagWithDescription("Only runs with this status."), FlagOptional),
+		]).pipe(
+			FlagWithDescription(
+				"Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.",
+			),
+			FlagOptional,
+		),
 		waitKind: FlagLiterals("wait-kind", ["delay", "approval", "signal"]).pipe(
 			FlagWithDescription("Only runs waiting on this kind of step: delay, approval or signal."),
 			FlagOptional,
@@ -4579,7 +4584,7 @@ const automationsPauseCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsPauseCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+		"Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 	),
 )
 
@@ -5793,7 +5798,12 @@ const automationsRunsListCommand = CommandMake(
 			"succeeded",
 			"cancelled",
 			"waiting",
-		]).pipe(FlagWithDescription("Only runs with this status."), FlagOptional),
+		]).pipe(
+			FlagWithDescription(
+				"Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.",
+			),
+			FlagOptional,
+		),
 		outcome: FlagLiterals("outcome", [
 			"queued",
 			"session_opened",
@@ -6012,7 +6022,7 @@ const budgetsCreateCommand = CommandMake(
 			"storage_bytes",
 		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), millionths of a US dollar, "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 			),
 			FlagOptional,
 		),
@@ -6023,14 +6033,14 @@ const budgetsCreateCommand = CommandMake(
 		softLimit: FlagInt("soft-limit").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
+				"Warning threshold in the same units as hard_limit (defaults to 80% of it, and at least 1).",
 			),
 			FlagOptional,
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Required. Maximum threshold in metric units before the configured action fires.",
+				"Required. Maximum threshold in metric units before the configured action fires. For total_spend_micro_usd the unit is a millionth of a US dollar: 5000000 is 5 dollars.",
 			),
 			FlagOptional,
 		),
@@ -6288,7 +6298,9 @@ const budgetsUpdateCommand = CommandMake(
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Updated hard threshold in metric units."),
+			FlagWithDescription(
+				"Updated hard threshold in metric units. For total_spend_micro_usd, 5000000 is 5 dollars.",
+			),
 			FlagOptional,
 		),
 		action: FlagLiterals("action", ["alert", "block"]).pipe(
@@ -7969,7 +7981,7 @@ const filesCreateLinkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(filesCreateLinkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13028,7 +13040,7 @@ const sessionsCompactCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCompactCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
+		"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

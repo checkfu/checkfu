@@ -259,6 +259,59 @@ it(
 		),
 )
 
+it(
+	"holds the channel for one slow file of a message, not for each, and delivers the file that can be read",
+	{ timeout: 120_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				const now = Date.now
+				let passed = 0
+				vi.spyOn(Date, "now").mockImplementation(() => now() + passed)
+				// Three files whose host never answers, the first of them tried twice, then one that is read.
+				let reads = 0
+				world.attachments.read = Effect.gen(function* () {
+					reads += 1
+					if (reads === 2) {
+						// Another conversation of the channel writes while the last try reads.
+						yield* deliver(withFile("1760000001.000002", "Elsewhere", null))
+					}
+					if (reads > 4) {
+						return { status: "downloaded", bytes: new Uint8Array(100) }
+					}
+					yield* Effect.sleep("6 seconds")
+					passed += API_CALL_TIMEOUT_MS
+					return { status: "retry" }
+				})
+				const delivery = JSON.parse(withFile("1760000001.000001", "Four files", null))
+				delivery.event.files = [1, 2, 3, 4].map((index) => ({
+					...report,
+					id: `F${index}`,
+					name: `report-${index}.pdf`,
+					mode: "hosted",
+					is_external: false,
+					url_private_download: `https://files.slack.com/files-pri/F${index}/report-${index}.pdf`,
+				}))
+				yield* deliver(JSON.stringify(delivery))
+				yield* replied(2)
+				const lost = (index: number) =>
+					`[Attachment not delivered: report-${index}.pdf, application/pdf, 100 B. ${late}`
+				expect((yield* heard).toSorted()).toEqual([
+					"Elsewhere",
+					[
+						"Four files",
+						lost(1),
+						lost(2),
+						lost(3),
+						"[Attachment: /mnt/session/uploads/report-4.pdf, application/pdf, 100 B]",
+					].join("\n"),
+				])
+				expect(passed).toBe(2 * API_CALL_TIMEOUT_MS)
+			}),
+		),
+)
+
 it("skips an upload that Slack marks file_share", { timeout: 90_000 }, () =>
 	inWorld((world) =>
 		Effect.gen(function* () {

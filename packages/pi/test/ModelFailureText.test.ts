@@ -1,0 +1,157 @@
+import { defineExtension, defineTool } from "@earendil-works/pi-durable"
+import * as Effect from "effect/Effect"
+import { describe, expect, it } from "vitest"
+import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { createCheckfuRegistry, mapUnansweredToError } from "../src/Pi/PiRefusals.ts"
+import { settleProviderFailure, withProviderStatus } from "../src/Providers/ProviderFailures.ts"
+import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
+import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
+
+const model = makeScriptedPiModels(() => Promise.reject(new Error("unused"))).getModel(
+	"openai",
+	"gpt-4.1",
+)
+if (model === undefined) {
+	throw new Error("Expected openai/gpt-4.1 in the test catalog.")
+}
+
+const failure = (status: number | undefined, text: string, settle = true, toolsRan = false) => {
+	const message = {
+		...makeAssistantReply(model, null, "", 0, 0),
+		content: [],
+		stopReason: "error" as const,
+		errorMessage: text,
+	}
+	if (status !== undefined) {
+		withProviderStatus(message, status)
+	}
+	if (settle) {
+		settleProviderFailure(message)
+	}
+	return mapUnansweredToError("model_error", message, toolsRan)
+}
+
+const CHOOSE =
+	'If the provider does not offer "gpt-4.1" to this key, choose another model on the agent, and switch this session with POST /v1/sessions/{session_id}/runtime.'
+const SHORTEN =
+	"Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or shorten them on the agent and start a new session."
+const TOOLS_RAN =
+	"What this turn's tools did is not undone, but the model no longer sees this turn: say in the next message what is already done."
+
+describe("the error of a turn whose model request failed", () => {
+	it.each([
+		[404, "The model `gpt-4.1` does not exist or you do not have access to it."],
+		[400, "gpt-4.1 is not a valid model ID"],
+	])("names the next step for a model the provider does not have (%i)", (status, text) => {
+		const { error_type, message } = failure(status, text)
+		expect(error_type).toBe("model_request_failed_error")
+		expect(message).toBe(
+			`OpenAI returned ${status}: ${text}${text.endsWith(".") ? "" : "."} ${CHOOSE}`,
+		)
+	})
+
+	it("is prompt_too_long when the conversation does not fit", () => {
+		expect(failure(400, "Your input exceeds the context window of this model.", false)).toEqual({
+			_tag: "TurnFailed",
+			error_type: "prompt_too_long",
+			message: `OpenAI returned 400: Your input exceeds the context window of this model. ${SHORTEN}`,
+			terminal: false,
+		})
+	})
+
+	it("stays a rate limit when the provider counts too many tokens a minute", () => {
+		expect(failure(429, "Too many tokens, please wait.", false)).toMatchObject({
+			error_type: "model_rate_limited_error",
+			message: "OpenAI returned 429: Too many tokens, please wait.",
+		})
+	})
+
+	it("says to send the message again after an answer that broke off", () => {
+		expect(failure(undefined, "terminated")).toMatchObject({
+			error_type: "model_request_failed_error",
+			message:
+				"OpenAI's answer broke off before it was complete: terminated. Send the message again.",
+		})
+	})
+
+	it("does not ask for the message again when the turn's tools already did something", () => {
+		expect(failure(undefined, "terminated", true, true).message).toBe(
+			`OpenAI's answer broke off before it was complete: terminated. ${TOOLS_RAN}`,
+		)
+		expect(failure(503, "Service unavailable", true, true).message).toBe(
+			`OpenAI returned 503: Service unavailable. ${TOOLS_RAN}`,
+		)
+	})
+
+	it("adds nothing where no step is known", () => {
+		expect(failure(400, "Invalid request: unknown parameter").message).toBe(
+			"OpenAI returned 400: Invalid request: unknown parameter",
+		)
+	})
+
+	it("says that the model does not see the work of a turn that broke off after a tool ran", async () => {
+		const contexts: Array<string> = []
+		const models = makeScriptedPiModels(async (from, context) => {
+			contexts.push(JSON.stringify(context.messages))
+			const reply = makeAssistantReply(from, null, "Done.", 1, 1)
+			if (contexts.length === 1) {
+				return {
+					...reply,
+					stopReason: "toolUse",
+					content: [{ type: "toolCall", id: "tc_1", name: "file_ticket", arguments: {} }],
+				}
+			}
+			return contexts.length === 2
+				? { ...reply, content: [], stopReason: "error", errorMessage: "terminated" }
+				: reply
+		})
+		const registry = createCheckfuRegistry()
+		registry.install(
+			defineExtension({
+				name: "test.ticket",
+				tools: [
+					defineTool({
+						name: "file_ticket",
+						description: "File a ticket",
+						parameters: { type: "object", properties: {} },
+						callers: ["model"],
+						replay: "safe",
+						execute: async () => ({ output: [{ type: "text", text: "filed ticket 7" }] }),
+					}),
+				],
+			}),
+		)
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+			model: (provider, modelId) => models.getModel(provider, modelId),
+		})
+		const turn = (number: number, text: string, unpublishedOperationIds: ReadonlyArray<string>) =>
+			Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: `op:${number}`,
+					unpublishedOperationIds,
+					turn: number,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text,
+				}),
+			)
+		try {
+			expect(await turn(1, "File it.", [])).toMatchObject({
+				ok: false,
+				error: {
+					error_type: "model_request_failed_error",
+					message: `OpenAI's answer broke off before it was complete: terminated. ${TOOLS_RAN}`,
+				},
+			})
+			expect(contexts[1]).toContain("filed ticket 7")
+			expect(await turn(2, "Go on.", ["op:1"])).toMatchObject({ ok: true })
+			expect(contexts).toHaveLength(3)
+			expect(contexts[2]).toContain("Go on.")
+			expect(contexts[2]).not.toContain("File it.")
+			expect(contexts[2]).not.toContain("filed ticket 7")
+		} finally {
+			await backend.close()
+		}
+	})
+})

@@ -294,12 +294,15 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 				sql,
 				`
 			SELECT 1 FROM eval_runs WHERE workspace_id = ? AND id = ? AND results_json IS NULL
-			AND ? = (
+			AND (EXISTS (
+				SELECT 1 FROM json_each(cases_json) AS launch
+				WHERE json_extract(launch.value, '$._tag') = 'Refused' AND json_extract(launch.value, '$.session_id') = ?
+			) OR ? = (
 				SELECT done.session_id FROM json_each(cases_json) AS launch
 				JOIN runs_index AS done ON done.session_id = json_extract(launch.value, '$.session_id') AND done.workspace_id = eval_runs.workspace_id
 				WHERE json_extract(launch.value, '$._tag') = 'Started'
 				ORDER BY done.rowid DESC LIMIT 1
-			)
+			))
 			AND NOT EXISTS (
 				SELECT 1 FROM json_each(cases_json) AS launch
 				WHERE json_extract(launch.value, '$._tag') = 'Started'
@@ -307,6 +310,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			)`,
 				workspaceId,
 				id,
+				settledSessionId,
 				settledSessionId,
 			) === undefined
 		) {

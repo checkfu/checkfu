@@ -4867,6 +4867,12 @@ export const ListUsageResponse = Schema.Struct({
 				"Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource.",
 		}),
 	),
+	groups_truncated: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out.",
+		}),
+	),
 	data: Schema.Array(UsageEntry),
 	next_page: Schema.NullOr(Schema.String),
 })

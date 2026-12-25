@@ -17,6 +17,7 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	recordModelRequests,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	replayAnswersExtension,
@@ -27,7 +28,7 @@ import {
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
-import { decodeAgentTools } from "@checkfu/pi/session-protocol"
+import { canonicalSessionOf, decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type {
 	HarnessTurnRequest,
 	RunVerification,
@@ -86,6 +87,7 @@ import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
+import { PlatformEvents, ResourceEventsLive, ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import { SessionInputsLive } from "../../src/Session/SessionInputs.ts"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
 import {
@@ -96,6 +98,7 @@ import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
+import { acceptsModelRequest } from "../../src/Session/SessionState.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
@@ -439,6 +442,7 @@ export const checkfuWithHarness = <E, R>(
 		OutputsUnsaved,
 		SessionInputsUnresolved,
 		WebhookEventsNoop,
+		ResourceEventsNoop,
 		harnessLayer,
 		executor,
 		traceTestLayer,
@@ -649,8 +653,27 @@ export const makePiDurableTestLayer = (
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
 		const models = makeScriptedPiModels(handler, customProviders)
-		const backend = await createInMemoryPiDurableBackend(
+		// As on the server, a model is asked only for what the session admits. Nothing is recorded here. A test
+		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
+		const session = canonicalSessionOf(sessionId) ?? sessionId
+		const admitted = recordModelRequests(
 			models,
+			session,
+			() => sessionClientMem.storeFor(session).getSnapshot()?.state.turn ?? 1,
+			() => ({ type: "unknown", reason: "price_unavailable" }),
+			{
+				begin: async (request) => {
+					const state = sessionClientMem.storeFor(session).getSnapshot()?.state
+					if (state !== undefined && state.turn > 0 && !acceptsModelRequest(state, request)) {
+						throw new Error("The session does not admit this model request.")
+					}
+					return undefined
+				},
+				settle: async () => undefined,
+			},
+		)
+		const backend = await createInMemoryPiDurableBackend(
+			admitted,
 			undefined,
 			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
@@ -820,6 +843,7 @@ export const makePiDurableTestLayer = (
 		readonly sessionId: string
 		readonly paths: ReadonlyArray<string>
 	}> = []
+	let beforeOutputsList: ((sessionId: string) => void | Promise<void>) | undefined
 	let beforeOutputsRead: ((sessionId: string) => void | Promise<void>) | undefined
 	let beforeDiscard: ((sessionId: string) => Promise<void>) | undefined
 	const enteredTurns = new Map<string, number>()
@@ -1258,10 +1282,12 @@ export const makePiDurableTestLayer = (
 				}),
 			listOutputs: (sessionId, turn) =>
 				Effect.tryPromise({
-					try: async () =>
-						superseded(sessionId, turn)
+					try: async () => {
+						await beforeOutputsList?.(sessionId)
+						return superseded(sessionId, turn)
 							? null
-							: sessionOutputs(sessionId, (file) => outputListReads.push(file)).list(),
+							: sessionOutputs(sessionId, (file) => outputListReads.push(file)).list()
+					},
 					catch: (cause) => new HarnessCallFailed({ cause }),
 				}),
 			readOutputs: (sessionId, turn, files) =>
@@ -1339,6 +1365,15 @@ export const makePiDurableTestLayer = (
 						...(events.publishCustom === undefined ? {} : { publishCustom: events.publishCustom }),
 					})),
 				).pipe(Layer.provide(webhookEvents))
+	let runs: AutomationRunExecutor["Service"] | undefined
+	const ResourceEventsRuntimeLive = ResourceEventsLive.pipe(
+		Layer.provide([
+			WebhookEventsRuntimeLive,
+			Layer.succeed(PlatformEvents, (event) =>
+				Effect.suspend(() => runs?.dispatchPlatformEvent(event) ?? Effect.void),
+			),
+		]),
+	)
 	// The run object delivers its usage to the workspace and publishes the alerts the debit raised.
 	const RunUsageDeliveryLive = Layer.effectDiscard(
 		Effect.map(WebhookEvents, (events) => {
@@ -1379,7 +1414,7 @@ export const makePiDurableTestLayer = (
 			fileStore.layer,
 			tenantClient.layer,
 			sessionClientLayer,
-			WebhookEventsRuntimeLive,
+			ResourceEventsRuntimeLive,
 		]),
 	)
 	const HarnessLive = late.capture(
@@ -1414,6 +1449,7 @@ export const makePiDurableTestLayer = (
 			skillReaderLayer,
 			fileStore.layer,
 			artifactStore.layer,
+			ResourceEventsRuntimeLive,
 		]),
 	)
 	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(makeAutomationHttp()).pipe(
@@ -1433,7 +1469,8 @@ export const makePiDurableTestLayer = (
 	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 		Layer.tap((ctx) =>
 			Effect.sync(() => {
-				automationClient.setDriver(Context.get(ctx, AutomationRunExecutor))
+				runs = Context.get(ctx, AutomationRunExecutor)
+				automationClient.setDriver(runs)
 			}),
 		),
 		Layer.provide([
@@ -1505,6 +1542,7 @@ export const makePiDurableTestLayer = (
 		auditStore.layer,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
+		ResourceEventsRuntimeLive,
 		RunUsageDeliveryLive,
 		OutputsSaverLayer,
 		SessionInputsRuntimeLive,
@@ -1603,6 +1641,9 @@ export const makePiDurableTestLayer = (
 		failingOutputReads,
 		savedTurns,
 		saveOutputs,
+		setBeforeOutputsList: (run: (sessionId: string) => void | Promise<void>) => {
+			beforeOutputsList = run
+		},
 		setBeforeOutputsRead: (run: (sessionId: string) => void | Promise<void>) => {
 			beforeOutputsRead = run
 		},

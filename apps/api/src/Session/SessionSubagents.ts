@@ -17,7 +17,7 @@ import { toolTraceparent } from "./TurnTrace.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
-import type { SessionEventRow } from "./SessionStore.ts"
+import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import { settledVersion } from "./UnpinnedVersion.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
@@ -30,6 +30,14 @@ import {
 
 /** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
 export const SUBAGENT_PARENT_KEY = "parent_session_id"
+
+const subagentMessageId = (turn: number, taskId: number) => `subagent_message_${turn}_${taskId}`
+
+/** The turn in which the parent sent this message, when it is one a parent sent. */
+export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
+	const turn = /^subagent_message_(\d+)_/u.exec(eventId)?.[1]
+	return turn === undefined ? undefined : Number(turn)
+}
 const MAX_READ_EVENTS = 50
 const MAX_ANSWER_LENGTH = 16_384
 const MAX_EVENT_TEXT_LENGTH = 2000
@@ -93,6 +101,12 @@ const NOTHING_SAVED = "It starts with an empty workspace: this session has saved
 const NO_COPY =
 	"It starts with an empty workspace: a copy of this session's workspace could not be made."
 
+const isRunningTurn = ({ state, details }: SessionSnapshot, turn: number): boolean =>
+	state.status === "running" &&
+	state.turn === turn &&
+	!details.interrupted &&
+	!isStoppedBySpend(state)
+
 const failed = (text: string): SubagentReply => ({ text, is_error: true })
 const answered = (text: string): SubagentReply => ({ text, is_error: false })
 
@@ -143,11 +157,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		if (parentSnapshot === null || parentSnapshot.details.deleted) {
 			return failed("The session has ended.")
 		}
-		if (
-			parentSnapshot.state.status !== "running" ||
-			parentSnapshot.state.turn !== turn ||
-			isStoppedBySpend(parentSnapshot.state)
-		) {
+		if (!isRunningTurn(parentSnapshot, turn)) {
 			return failed(TURN_ENDED)
 		}
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
@@ -342,6 +352,14 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						...(headCommitId === undefined ? {} : { head_commit_id: headCommitId }),
 					})
 				}
+				// A parent that ended before its subagent opened could not archive it.
+				const parentNow = yield* parent.getSnapshot()
+				if (parentNow === null || !isRunningTurn(parentNow, turn)) {
+					if (existing === null || existing.turn === 0) {
+						yield* runner.archiveSession(childId, workspaceId)
+					}
+					return failed(TURN_ENDED)
+				}
 				// Also when the session was there: an earlier try of this call may have ended before it sent the task.
 				const sent = yield* runner.sendUserMessage({
 					session_id: childId,
@@ -401,7 +419,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					session_id: SessionId.make(request.subagent_id),
 					workspace_id: workspaceId,
 					text: request.text,
-					event_id: `subagent_message_${turn}_${taskId}`,
+					event_id: subagentMessageId(turn, taskId),
 					traceparent: yield* traceparent,
 				})
 				return sent.status === "ok"
