@@ -159,9 +159,8 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 
 	const cancel = async (jobId: string): Promise<boolean> => {
 		const existed =
-			sqlOne(sql, "SELECT job_id FROM alarm_jobs WHERE job_id = ?", jobId) !== undefined
+			sqlOne(sql, "DELETE FROM alarm_jobs WHERE job_id = ? RETURNING job_id", jobId) !== undefined
 		if (existed) {
-			sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", jobId)
 			await syncPlatformAlarm()
 		}
 		return existed
