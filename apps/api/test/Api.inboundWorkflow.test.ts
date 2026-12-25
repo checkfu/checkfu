@@ -53,6 +53,7 @@ import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
 import { sessionChannelMessage } from "../src/Incoming/SessionChannelMessages.ts"
 import { sessionConnectionRequest } from "../src/Incoming/SessionConnectionRequests.ts"
+import { TokenSigningTest } from "../src/Session/TokenSigning.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
 import type { SentChannelMessage } from "../src/Workspace/ChannelMessageTool.ts"
 import type { ConnectionLink } from "../src/Workspace/ConnectionRequestTool.ts"
@@ -4981,7 +4982,7 @@ it(
 						run(
 							sessionConnectionRequest(session, turn, service).pipe(
 								Effect.provideService(InboundChannels, channels),
-								Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
+								Effect.provide(TokenSigningTest),
 							),
 						)
 					const { fetch } = yield* makeApiHandler.pipe(

@@ -7,10 +7,10 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
+import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { reject } from "./HttpHelpers.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
-import { makeSessionTokenSigningSecretResolver } from "./SessionTokenAuth.ts"
 
 const Target = Schema.Union([
 	Schema.Struct({ group: Schema.Literal("files"), id: FileId }),
@@ -33,16 +33,13 @@ const decode = Schema.decodeUnknownOption(
 )
 const prefix = "dl1_"
 
-/** Sign immutable download coordinates with a key scoped to this token format. */
+/** Signs immutable download coordinates. */
 export const makeDownloadLinks = Effect.gen(function* () {
-	const resolve = yield* makeSessionTokenSigningSecretResolver
+	const signing = yield* Effect.serviceOption(TokenSigning)
 	const { directory } = yield* TenantClient
-	const key = Effect.gen(function* () {
-		const secret = yield* resolve()
-		if (!secret) {
-			return yield* reject(503, "Download link signing is unavailable.")
-		}
-		return "checkfu/download/v1:" + secret
+	const currentKeys = Effect.gen(function* () {
+		const keys = Option.isNone(signing) ? [] : yield* signing.value("download")
+		return keys.length === 0 ? yield* reject(503, "Download link signing is unavailable.") : keys
 	})
 	const createAt = (
 		origin: string,
@@ -52,10 +49,10 @@ export const makeDownloadLinks = Effect.gen(function* () {
 		seconds: number,
 	) =>
 		Effect.gen(function* () {
-			const secret = yield* key
+			const keys = yield* currentKeys
 			const expires = (yield* Clock.currentTimeMillis) + seconds * 1000
 			const token = yield* Effect.promise(() =>
-				signToken(prefix, JSON.stringify({ workspace, target, sha256, expires }), secret),
+				signToken(prefix, JSON.stringify({ workspace, target, sha256, expires }), keys),
 			)
 			const url = new URL(`/v1/${target.group}/${target.id}/download`, origin)
 			url.searchParams.set("token", token)
@@ -75,8 +72,8 @@ export const makeDownloadLinks = Effect.gen(function* () {
 		})
 	const verify = (token: string, id: FileId | ArtifactId) =>
 		Effect.gen(function* () {
-			const secret = yield* key
-			const claims = decode(yield* Effect.promise(() => verifyToken(prefix, token, secret)))
+			const keys = yield* currentKeys
+			const claims = decode(yield* Effect.promise(() => verifyToken(prefix, token, keys)))
 			if (
 				Option.isNone(claims) ||
 				claims.value.target.id !== id ||

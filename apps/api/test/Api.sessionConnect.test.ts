@@ -1,9 +1,8 @@
 import * as Effect from "effect/Effect"
-import * as Mac from "effect/crypto/Mac"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { sessionConnectionRequest } from "../src/Incoming/SessionConnectionRequests.ts"
-import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import { TokenSigningTest } from "../src/Session/TokenSigning.ts"
 import type { ConnectionLink } from "../src/Workspace/ConnectionRequestTool.ts"
 import {
 	AUTH_HEADERS,
@@ -122,11 +121,7 @@ it("offers a link into the vault a session was created with, and none without on
 				const plain = yield* create({})
 				expect(yield* say(plain.id)).toMatchObject({ link: { ok: false } })
 				expect(harness.requests.at(-1)?.connectionRequests).toBeUndefined()
-			}).pipe(
-				Effect.scoped,
-				Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
-				Effect.provide(harness.layer),
-			),
+			}).pipe(Effect.scoped, Effect.provide([TokenSigningTest, harness.layer])),
 		)
 	} finally {
 		await harness.closeAll()

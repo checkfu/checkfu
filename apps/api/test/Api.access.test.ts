@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
+import { tokenSigningFor } from "../src/Session/TokenSigning.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -19,7 +19,7 @@ describe("who may call each operation (KIR-879)", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, "test-access-session-token-secret"),
+						Effect.provide(tokenSigningFor("test-access-session-token-secret")),
 					)
 					const call = (
 						method: string,

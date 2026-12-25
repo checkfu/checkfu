@@ -4,8 +4,8 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
 import { mintSessionToken } from "../src/Session/SessionToken.ts"
+import { tokenKey, tokenSigningFor } from "../src/Session/TokenSigning.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -16,6 +16,7 @@ import {
 } from "./helpers/ApiHarness.ts"
 
 const SECRET = "session-token-test-secret"
+const KEYS = [tokenKey("session", SECRET)]
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
@@ -72,7 +73,7 @@ const withApi = <E>(
 	const { layer, closeAll } = makePiDurableTestLayer(reply, options)
 	return Effect.runPromise(
 		Effect.flatMap(makeApiHandler, ({ fetch }) => use(fetch)).pipe(
-			Effect.provideService(SessionTokenSigningSecret, SECRET),
+			Effect.provide(tokenSigningFor(SECRET)),
 			Effect.scoped,
 			Effect.provide(layer),
 			Effect.ensuring(Effect.promise(closeAll)),
@@ -213,15 +214,15 @@ describe("Session tokens", () => {
 						scopes: ["events:read"] as const,
 					}
 					const expired = yield* Effect.promise(() =>
-						mintSessionToken({ ...claims, iat: nowSec - 120, exp: nowSec - 60 }, SECRET),
+						mintSessionToken({ ...claims, iat: nowSec - 120, exp: nowSec - 60 }, KEYS),
 					)
 					expect((yield* call(apiFetch, expired, "GET", `${base}/events`)).status).toBe(401)
 					const live = yield* Effect.promise(() =>
-						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, SECRET),
+						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, KEYS),
 					)
 					expect((yield* call(apiFetch, live, "GET", `${base}/events`)).status).toBe(200)
 					const forged = yield* Effect.promise(() =>
-						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, "another-secret"),
+						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, ["another-secret"]),
 					)
 					expect((yield* call(apiFetch, forged, "GET", `${base}/events`)).status).toBe(401)
 
@@ -230,7 +231,7 @@ describe("Session tokens", () => {
 					const shortLived = yield* Effect.promise(() =>
 						mintSessionToken(
 							{ ...claims, iat: Math.floor(openedAt / 1000), exp: Math.floor(openedAt / 1000) + 2 },
-							SECRET,
+							KEYS,
 						),
 					)
 					const stream = yield* sendRequest(apiFetch, {
