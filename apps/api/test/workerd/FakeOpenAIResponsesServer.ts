@@ -155,15 +155,11 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 		)
 }
 
-/** What a handler read and asked for when this server made a tool call, and how often in a row it had by then. */
-interface MadeCall {
-	readonly seen: string
-	readonly asked: string
-	readonly repeats: number
-}
-
-/** The newest call of this server that `input` holds, with the item types that carry it and its result. */
-const newestOwnCall = (input: unknown, made: ReadonlyMap<string, MadeCall>) => {
+/**
+ * The newest call of this server that `input` holds: what its handler read when it made the call, and the item
+ * types that carry the call and its result.
+ */
+const newestOwnCall = (input: unknown, made: ReadonlyMap<string, string>) => {
 	const items: ReadonlyArray<unknown> = Array.isArray(input) ? input : []
 	const own = items.flatMap((item) =>
 		isRecord(item) &&
@@ -174,39 +170,11 @@ const newestOwnCall = (input: unknown, made: ReadonlyMap<string, MadeCall>) => {
 			: [],
 	)
 	const id = own.at(-1)?.id
-	const call = id === undefined ? undefined : made.get(id)
-	return call === undefined
+	const read = id === undefined ? undefined : made.get(id)
+	return read === undefined
 		? undefined
-		: { ...call, types: own.flatMap((item) => (item.id === id ? [item.type] : [])) }
+		: { read, types: own.flatMap((item) => (item.id === id ? [item.type] : [])) }
 }
-
-/** A handler that waits for something its request never shows would ask for one tool call until the turn's limit. */
-const SAME_CALL_LIMIT = 3
-
-// Codex injects retained results before the instruction that starts the next step.
-export const codexToolOutputs = (
-	{ body }: RecordedOpenAIRequest,
-	callId?: string,
-): ReadonlyArray<string> =>
-	Array.isArray(body.input)
-		? body.input.flatMap((item: unknown) => {
-				if (!isToolOutput(item) || (callId !== undefined && item.call_id !== callId)) {
-					return []
-				}
-				const output = item.output
-				return typeof output === "string"
-					? [output]
-					: Array.isArray(output)
-						? [
-								output
-									.flatMap((part: unknown) =>
-										isRecord(part) && typeof part.text === "string" ? [part.text] : [],
-									)
-									.join("\n"),
-							]
-						: []
-			})
-		: []
 
 const sseEvent = (event: string, data: JsonObject): string =>
 	`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
@@ -559,7 +527,8 @@ export const startFakeOpenAIResponsesServer = async (
 		readonly resolve: (request: RecordedOpenAIRequest) => void
 	}> = []
 	const sockets = new Set<Socket>()
-	const madeCalls = new Map<string, MadeCall>()
+	/** By call id, what the handler read when this server made the call. */
+	const madeCalls = new Map<string, string>()
 
 	const server = createServer((req, res) => {
 		void (async () => {
@@ -622,32 +591,24 @@ export const startFakeOpenAIResponsesServer = async (
 				}
 			}
 
-			const action = await handler(record)
-			if (res.destroyed || aborted) {
-				return
-			}
-			const asked =
-				action.kind === "tool_call"
-					? JSON.stringify([[action.name, action.arguments]])
-					: action.kind === "tool_calls"
-						? JSON.stringify(action.calls.map((call) => [call.name, call.arguments]))
-						: undefined
-			const seen = createHash("sha256")
+			// A call's result adds to what a handler reads. If it does not, the handler asks for the same call until
+			// the turn's limit.
+			const read = createHash("sha256")
 				.update(JSON.stringify([record.messages, record.toolOutputs]))
 				.digest("hex")
 			const before = newestOwnCall(body.input, madeCalls)
-			const repeats =
-				before !== undefined && before.asked === asked && before.seen === seen
-					? before.repeats + 1
-					: 1
-			if (before !== undefined && repeats >= SAME_CALL_LIMIT) {
-				const message = `The fake model's handler asked for the same tool call ${repeats} times in a row and read nothing new in between: its messages and tool results were unchanged, though its call came back as ${before.types.join(" and ")}. The handler waits for something the request does not show, or this fake does not read that result.`
+			if (before?.read === read) {
+				const message = `The fake model made a tool call that came back as ${before.types.join(" and ")}, and its handler reads the same messages and tool results as before the call. This fake does not read that result: add its item type to isToolOutput.`
 				process.stderr.write(`${message}\n`)
 				res.writeHead(400, { "content-type": "application/json" })
 				res.end(JSON.stringify({ error: { message, type: "invalid_request_error" } }))
 				return
 			}
-			const made = asked === undefined ? undefined : { seen, asked, repeats }
+
+			const action = await handler(record)
+			if (res.destroyed || aborted) {
+				return
+			}
 			if (action.kind === "http_error") {
 				res.writeHead(action.status, {
 					"content-type": "application/json",
@@ -693,9 +654,7 @@ export const startFakeOpenAIResponsesServer = async (
 
 			if (action.kind === "tool_call") {
 				const callId = action.callId ?? `call_fake_${id}`
-				if (made !== undefined) {
-					madeCalls.set(callId, made)
-				}
+				madeCalls.set(callId, read)
 				await writeToolCallEvents(
 					res,
 					responseId,
@@ -718,9 +677,7 @@ export const startFakeOpenAIResponsesServer = async (
 				const outputs: Array<JsonObject> = []
 				for (const [index, call] of action.calls.entries()) {
 					const callId = call.callId ?? `call_fake_${id}_${index}`
-					if (made !== undefined) {
-						madeCalls.set(callId, made)
-					}
+					madeCalls.set(callId, read)
 					const itemId = `fc_${callId}`
 					const serialized = JSON.stringify(call.arguments)
 					res.write(
