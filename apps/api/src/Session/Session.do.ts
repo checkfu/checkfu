@@ -2348,6 +2348,7 @@ export const makeSessionObjectController = (
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
@@ -2947,6 +2948,7 @@ export const SessionDOLive = SessionDO.make(
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
+					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,

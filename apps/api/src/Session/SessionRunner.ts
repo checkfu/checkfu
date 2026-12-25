@@ -2338,6 +2338,28 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const nowMs = yield* Clock.currentTimeMillis
 					const eventId =
 						input.event_id ?? sessionEventId(input.session_id, `${nowMs}_${yield* nextUuid()}`)
+					// Asked ahead of every refusal, and of what a steer or a turn would do with the message again.
+					const taken = input.event_id === undefined ? null : yield* stub.findInput(eventId)
+					const alreadyTaken = (event: SessionEventRow, started: boolean) =>
+						Effect.gen(function* () {
+							if (runnerKey !== undefined && input.event_id !== undefined) {
+								yield* stub.claimIdempotency({
+									key_hash: runnerKey,
+									fingerprint: input.event_id,
+									result_json: JSON.stringify({ event, turn: event.turn, started }),
+								})
+							}
+							return {
+								result: { status: "ok" as const, event, turn: event.turn, started },
+								fork: null,
+							}
+						})
+					if (taken?.status === "dropped") {
+						return { result: { status: "terminated" as const }, fork: null }
+					}
+					if (taken?.status === "taken") {
+						return yield* alreadyTaken(taken.event, taken.event.turn <= snapshot.state.turn)
+					}
 					const eventPayload = {
 						type: "user.message",
 						content: input.blocks ?? [{ type: "text", text: input.text }],
@@ -2364,6 +2386,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 							true,
 							input.admission,
 						)
+						if (
+							taken !== null &&
+							(turnCtx.paused || (turnCtx.limited !== null && turnCtx.admission === null))
+						) {
+							return yield* alreadyTaken(taken.event, false)
+						}
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }
 						}
@@ -2381,12 +2409,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 							runningClaimSeq = turnCtx.runningClaimSeq
 						}
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
-						return { result: { status: "workspace_paused" as const }, fork: null }
+						return taken === null
+							? { result: { status: "workspace_paused" as const }, fork: null }
+							: yield* alreadyTaken(taken.event, false)
 					}
 					// A text message told to steer reaches the model before the running turn's next call, instead of
 					// waiting for the turn to end. Steered only once the harness admits it, so a refusal or failure queues it.
 					let steeredTurn: number | undefined
 					if (
+						taken === null &&
 						input.while_running === "steer" &&
 						input.output === undefined &&
 						input.verify === undefined &&
@@ -2435,26 +2466,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { result: refusalOf(submitted), fork: null }
 					}
 					if (submitted.status === "duplicate") {
-						if (runnerKey !== undefined && input.event_id !== undefined) {
-							yield* stub.claimIdempotency({
-								key_hash: runnerKey,
-								fingerprint: input.event_id,
-								result_json: JSON.stringify({
-									event: submitted.event,
-									turn: submitted.turn,
-									started: submitted.started,
-								}),
-							})
-						}
-						return {
-							result: {
-								status: "ok" as const,
-								event: submitted.event,
-								turn: submitted.turn,
-								started: submitted.started,
-							},
-							fork: null,
-						}
+						return yield* alreadyTaken(submitted.event, submitted.started)
 					}
 					const event = submitted.event
 					if (event === null) {

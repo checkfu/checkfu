@@ -65,6 +65,7 @@ import type {
 	SessionRunPage,
 	SessionRunCommits,
 	SessionRunRecord,
+	TakenInput,
 	SessionEventRow,
 	SessionForkExportOptions,
 	SessionForkSnapshot,
@@ -415,6 +416,8 @@ export type SessionObjectShape = {
 	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	/** A message the session took before, null for one it does not have. */
+	readonly findInput: (inputId: string) => Effect.Effect<TakenInput | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
 	readonly getFirstTurn: () => Effect.Effect<number>
