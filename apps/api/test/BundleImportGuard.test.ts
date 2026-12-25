@@ -260,10 +260,13 @@ describe("Lean Worker bundle import guard", () => {
 		expect(visitedFiles).not.toContain("Repo/RepoLineage.do.ts")
 	})
 
-	it("keeps TenantStore off the public API's schemas", () => {
-		const { packages } = collectStaticValueGraph("Tenant/TenantStore.ts")
-		expect(packages).not.toContain("@checkfu/sdk/Schemas")
-	})
+	it.each(["Tenant/TenantStore.ts", "Tenant/TenantWorker.ts"])(
+		"keeps %s off the public API's schemas",
+		(entry) => {
+			const { packages } = collectStaticValueGraph(entry)
+			expect(packages).not.toContain("@checkfu/sdk/Schemas")
+		},
+	)
 
 	it("keeps RepoWorker and RepoLineageDO statically isolated from ArtifactStore, ArtifactFiles, and heavy SDK/effect modules", () => {
 		const forbiddenFiles = ["Artifacts/ArtifactStore.ts", "Artifacts/ArtifactFiles.ts"]
