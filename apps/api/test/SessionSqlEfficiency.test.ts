@@ -369,7 +369,13 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			expect(plansOf(() => store.exportForkSnapshot(1))).toContain("events_commit_idx")
 			const search = plansOf(() => store.searchHistory({ terms: ["hello"] }))
 			expect(search).toContain("events_spilled_idx")
-			expect(search).toMatch(/SEARCH e USING INDEX events_turn_idx \(turn>\? AND turn<\?\)/)
+			expect(search).toContain(
+				[
+					"SEARCH e USING INDEX events_turn_idx (turn>? AND turn<?)",
+					"SCALAR SUBQUERY 1",
+					"SEARCH session_meta USING INTEGER PRIMARY KEY (rowid=?)",
+				].join("\n"),
+			)
 		} finally {
 			close()
 		}

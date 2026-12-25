@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { SessionMachine } from "@checkfu/sdk/Schemas"
@@ -82,6 +83,17 @@ it("says when nothing more happens in a session, its subagents and its machine",
 				const held = yield* read
 				expect(held.settled).toBe(false)
 				expect(held.machine).toMatchObject({ state: "awake", reason: "background_process" })
+				machine = {
+					services: [],
+					machine: { state: "unknown", seenAt: 1_800_000_000_000 },
+					working: false,
+				}
+				const unknown = yield* read
+				expect(unknown.settled).toBe(true)
+				expect(unknown.machine).toMatchObject({
+					state: "unknown",
+					runner_seen_at: DateTime.makeUnsafe(1_800_000_000_000),
+				})
 				machine = { services: [], machine: { state: "asleep" }, working: false }
 				expect(yield* read).toEqual({
 					status: "idle",

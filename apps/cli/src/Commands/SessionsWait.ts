@@ -1,3 +1,4 @@
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -57,6 +58,16 @@ export const sessionsWaitCommand = Command.make(
 						}),
 					),
 			})
+			// A dropped message has no run, so the last run is not the one waited for unless a turn started since.
+			const [latest] = (yield* client.api.sessions
+				.listEvents({
+					params: { session_id: sessionId },
+					query: { types: ["session.status_running", "session.error"], order: "desc", limit: 1 },
+				})
+				.pipe(Effect.mapError(formatClientError))).data
+			if (latest?.type === "session.error" && latest.error.type === ERROR_CODES.admissionTimeout) {
+				return yield* failure(latest.error.message)
+			}
 			const runs = yield* client.api.sessions
 				.listRuns({ params: { session_id: sessionId }, query: { limit: 1, order: "desc" } })
 				.pipe(Effect.mapError(formatClientError))
@@ -74,7 +85,7 @@ export const sessionsWaitCommand = Command.make(
 		{
 			command: `${COMMAND} sessions wait --session-id sess_123 --timeout 1800`,
 			description:
-				"Exit 0 when the last run completed, 3 when it waits for an answer, 7 at the timeout, and otherwise as a failed run does",
+				"Exit 0 when the last run completed, 3 when it waits for an answer, 7 at the timeout, 1 when its last message was dropped from the queue, and otherwise as a failed run does",
 		},
 	]),
 )

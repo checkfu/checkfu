@@ -159,6 +159,7 @@ import {
 	DEFAULT_AUTOMATION_GRAPH,
 	AutomationSchedule,
 	CronExpression,
+	AutomationLastRunOutcome,
 	AutomationSnapshot,
 	InboundBinding,
 	InboundBindingCreated,
@@ -4318,6 +4319,17 @@ export const AutomationResource = Schema.Struct({
 			problem: Schema.NullOr(Schema.String),
 		}),
 	),
+	last_run: Schema.optionalKey(
+		Schema.Struct({
+			id: ResourceId,
+			run: PositiveInt,
+			outcome: AutomationLastRunOutcome,
+			ended_at: Schema.DateTimeUtc,
+		}).annotate({
+			description:
+				"How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended.",
+		}),
+	),
 	run_count: Schema.Int,
 	started_count: Schema.optionalKey(NonNegativeInt),
 	skipped_count: Schema.optionalKey(NonNegativeInt),
@@ -4875,7 +4887,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
+			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 /** Request body schema for registering a new outbound webhook endpoint. */

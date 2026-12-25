@@ -22,6 +22,7 @@ import * as TestClock from "effect/testing/TestClock"
 import * as Fiber from "effect/Fiber"
 import { httpFailure } from "../src/Errors.ts"
 import type { CliFailure } from "../src/Errors.ts"
+import { MachineFailed } from "../src/SelfHosted/Machines.ts"
 import type { MachineCommand, Machines, Ran } from "../src/SelfHosted/Machines.ts"
 import { INLINE_WORK_BYTES, STOPPED, serve } from "../src/SelfHosted/Serve.ts"
 import type { Heartbeat, WorkClient } from "../src/SelfHosted/Work.ts"
@@ -52,7 +53,7 @@ const ran = (stdout: Uint8Array | string, exitCode = 0): Ran => ({
 
 const fakes = (options: {
 	readonly batches: ReadonlyArray<ReadonlyArray<RunnerWorkItem> | CliFailure>
-	readonly exec?: (command: MachineCommand) => Effect.Effect<Ran>
+	readonly exec?: (command: MachineCommand) => Effect.Effect<Ran, MachineFailed>
 	readonly beat?: (leased: ReadonlyArray<string>) => Heartbeat
 	readonly inputs?: Readonly<Record<string, Uint8Array>>
 }) => {
@@ -356,6 +357,59 @@ describe("checkfu runner", () => {
 		}),
 	)
 
+	it.live(
+		"says when Checkfu gave up on work it had not heard about, as after a suspended machine",
+		() =>
+			Effect.gen(function* () {
+				const logged: Array<string> = []
+				const fake = fakes({
+					batches: [[item("work_1", "exec"), item("work_2", "exec")]],
+					exec: () => Effect.never,
+					beat: (leased) => ({ cancel: [], expired: leased }),
+				})
+				const stop = yield* Deferred.make<void>()
+				const serving = yield* Effect.forkChild(
+					serve({
+						work: fake.work,
+						machines: fake.machines,
+						capacity: 4,
+						heartbeatEvery: "10 millis",
+						retryAfter: "5 millis",
+						stop: Deferred.await(stop),
+						log: (line) => Effect.sync(() => void logged.push(line)),
+					}),
+				)
+				yield* until(() => logged.length > 0)
+				yield* Deferred.succeed(stop, undefined)
+				yield* Fiber.join(serving)
+				expect(logged).toEqual([
+					"Checkfu no longer waits for 2 commands of this runner: it had not heard from the runner in time, or was restarted itself. The runner stops them.",
+				])
+			}),
+	)
+
+	it.live("names the session whose command its machine could not run", () =>
+		Effect.gen(function* () {
+			const logged: Array<string> = []
+			const error = "Docker does not answer."
+			const fake = fakes({
+				batches: [[item("work_1", "exec")]],
+				exec: () => Effect.fail(new MachineFailed({ message: error })),
+			})
+			yield* serve({
+				work: fake.work,
+				machines: fake.machines,
+				capacity: 4,
+				heartbeatEvery: "1 hour",
+				retryAfter: "5 millis",
+				stop: Effect.sleep("100 millis"),
+				log: (line) => Effect.sync(() => void logged.push(line)),
+			})
+			expect(fake.reports).toEqual([{ id: "work_1", result: { error } }])
+			expect(logged).toEqual([`Could not run a command of session sesn_1: ${error}`])
+		}),
+	)
+
 	it.live("on Ctrl-C fails in-flight work and removes the runner's machines", () =>
 		Effect.gen(function* () {
 			const fake = fakes({
@@ -382,6 +436,44 @@ describe("checkfu runner", () => {
 			expect(failed.message).toContain("Invalid runner key")
 			expect(fake.removedAll()).toBe(1)
 		}),
+	)
+
+	it.live("says what to do when its key was replaced while it ran", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				let leases = 0
+				const outcome = yield* cli.run(
+					["runner", "--environment", "env_1", "--image", "sandbox:test", "--runner-id", "r1"],
+					{
+						env: { CHECKFU_RUNNER_KEY: "ckr_old", CHECKFU_BASE_URL: "http://localhost:1337" },
+						sigintController: makeSigintController(),
+						spawn: () => ({ exitCode: 0, stdout: "" }),
+						interceptFetch: async () => {
+							leases += 1
+							return leases === 1
+								? Response.json({ type: "work_lease", items: [] })
+								: Response.json(
+										{
+											type: "error",
+											error: {
+												type: "authentication_error",
+												message: "Invalid runner key for this environment.",
+											},
+											request_id: "req_1",
+										},
+										{ status: 401 },
+									)
+						},
+					},
+				)
+				expect(outcome.exitCode).toBe(6)
+				expect(outcome.stderr).toContain("Invalid runner key for this environment.")
+				expect(outcome.stderr).toContain(
+					"The key was replaced or revoked, or belongs to another environment. Export the current one as CHECKFU_RUNNER_KEY and start the runner again.",
+				)
+			}),
+		),
 	)
 
 	it.live("sends the key only as a bearer token and never prints it", () =>
@@ -441,6 +533,7 @@ describe("checkfu runner", () => {
 				expect(results).toEqual([{ runner_id: "r1", exit_code: 0, stdout: "hi", stderr: "" }])
 				expect([...authorizations]).toEqual([`Bearer ${key}`])
 				expect(docker).toEqual([
+					"inspect",
 					"rm",
 					"network",
 					"network",

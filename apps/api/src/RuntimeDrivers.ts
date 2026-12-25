@@ -107,7 +107,8 @@ export const automationDrivers = (
 				workspaceId === undefined ||
 				event.resource_type !== "session" ||
 				(event.event_type !== "session.status_idled" &&
-					event.event_type !== "session.status_terminated")
+					event.event_type !== "session.status_terminated" &&
+					(event.event_type !== "session.outputs_recorded" || event.turn === undefined))
 			) {
 				return Effect.void
 			}

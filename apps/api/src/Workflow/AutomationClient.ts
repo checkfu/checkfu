@@ -152,6 +152,11 @@ export const AutomationClientLive = Layer.effect(
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
 				pauseAfterRun: (runId, reason) =>
 					call("pauseAfterRun", (s) => s.pauseAfterRun(runId, reason)),
+				// An object still on the release before this one keeps no outcome; its next run gives it one.
+				recordRunEnd: (runId, outcome) =>
+					call("recordRunEnd", (s) => s.recordRunEnd(runId, outcome)).pipe(
+						whenUpdating(Effect.void),
+					),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 				recordVersion: (input) => call("recordVersion", (s) => s.recordVersion(input)),
@@ -370,6 +375,7 @@ export const makeAutomationClientFromStores = (
 			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
+			recordRunEnd: (runId, outcome) => runSync(() => s().recordRunEnd(runId, outcome)),
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) =>
 				Effect.flatMap(tenantClient, (client) =>
