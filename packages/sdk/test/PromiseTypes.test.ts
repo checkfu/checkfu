@@ -62,6 +62,19 @@ describe("plain Promise types", () => {
 		expectTypeOf<Drift<"query">>().toEqualTypeOf<never>()
 	})
 
+	it("let one local tool definition also declare the tool on an agent", () => {
+		type CustomTool = Extract<
+			NonNullable<Root.AgentCreateParams["tools"]>[number],
+			{ readonly type: "custom" }
+		>
+		expectTypeOf<Root.ErasedLocalToolDefinition["inputSchema"]>().toExtend<
+			CustomTool["input_schema"]
+		>()
+		expectTypeOf<
+			ReturnType<typeof Root.defineTool>
+		>().toEqualTypeOf<Root.ErasedLocalToolDefinition>()
+	})
+
 	it("match the schema-derived event and resource types", () => {
 		expectTypeOf<
 			Same<Client.JsonSessionEvent, IsoDateTimes<Api.SessionEvent>>

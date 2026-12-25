@@ -100,6 +100,8 @@ await client.sessions.events.send(session.id, {
 	events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
 })
 
+// Without `after` the stream starts at the session's first event. To follow a later message, pass the
+// `seq` of the newest event read before sending it.
 // Live SSE streaming (supports AbortController via stream.controller.abort(), stream.tee(), and stream.toReadableStream())
 const stream = await client.sessions.events.stream(session.id)
 for await (const event of stream) {

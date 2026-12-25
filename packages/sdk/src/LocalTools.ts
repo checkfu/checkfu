@@ -1,6 +1,7 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 import { isAPIStatusError } from "./ErrorClasses.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
+import type { JsonValue } from "./generated/FetchBindings.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 import { generateIdempotencyKey } from "./PromiseTransport.ts"
 import { startsQueuedTurn } from "./SessionFold.ts"
@@ -29,7 +30,7 @@ export interface LocalToolDefinition<
 > {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: LocalToolJsonObject
+	readonly inputSchema: { readonly [key: string]: JsonValue }
 	readonly parse?: (input: LocalToolJsonValue) => TInput
 	readonly execute: (input: TInput, ctx: LocalToolContext) => Promise<TResult> | TResult
 }
@@ -40,7 +41,7 @@ export interface ParsedLocalToolDefinition<
 > {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: LocalToolJsonObject
+	readonly inputSchema: { readonly [key: string]: JsonValue }
 	readonly parse: (input: LocalToolJsonValue) => TInput
 	readonly execute: (input: TInput, ctx: LocalToolContext) => Promise<TResult> | TResult
 }
@@ -48,7 +49,7 @@ export interface ParsedLocalToolDefinition<
 export interface RawLocalToolDefinition<TResult extends LocalToolJsonValue = LocalToolJsonValue> {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: LocalToolJsonObject
+	readonly inputSchema: { readonly [key: string]: JsonValue }
 	readonly parse?: undefined
 	readonly execute: (input: LocalToolJsonValue, ctx: LocalToolContext) => Promise<TResult> | TResult
 }
@@ -56,13 +57,17 @@ export interface RawLocalToolDefinition<TResult extends LocalToolJsonValue = Loc
 export interface ErasedLocalToolDefinition {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: LocalToolJsonObject
+	readonly inputSchema: { readonly [key: string]: JsonValue }
 	readonly execute: (
 		input: LocalToolJsonValue,
 		ctx: LocalToolContext,
 	) => Promise<LocalToolJsonValue> | LocalToolJsonValue
 }
 
+/**
+ * A tool that runs in this process. The model sees it only when the session's agent declares it, so
+ * give the agent the same name, description and schema as a `custom` tool.
+ */
 export const defineTool = <
 	TInput = LocalToolJsonValue,
 	TResult extends LocalToolJsonValue = LocalToolJsonValue,
