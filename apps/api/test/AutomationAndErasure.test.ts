@@ -833,8 +833,12 @@ it("gives the references of a create back when it was cut before the automation 
 		)
 		expect(Exit.isFailure(await Effect.runPromiseExit(create))).toBe(true)
 		expect(store.getConfig()).toBeNull()
-		const archive = () => owner.archiveAgentV2({ id: agent, expected_version: 1 }).status
-		expect(archive()).toBe("in_use")
+		const claims = () =>
+			tenants
+				.dbFor(workspace)
+				.prepare("SELECT automation_id, resource_id FROM automation_resource_refs")
+				.all()
+		expect(claims()).toEqual([{ automation_id: "auto_never_written", resource_id: agent }])
 		const pending = jobs.list()[0]
 		if (pending === undefined) {
 			throw new Error("missing repair job")
@@ -843,7 +847,7 @@ it("gives the references of a create back when it was cut before the automation 
 			[REVISION_JOB]: (job) => Effect.runPromise(repairRevision(store, tenants.service, job)),
 		})
 		expect(jobs.list()).toEqual([])
-		expect(archive()).toBe("ok")
+		expect(claims()).toEqual([])
 	} finally {
 		tenants.close()
 		close()

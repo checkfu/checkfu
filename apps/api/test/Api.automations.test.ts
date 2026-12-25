@@ -12,6 +12,7 @@ import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
 import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { PlatformPage, PlatformDriver } from "../src/Workflow/PlatformDispatch.ts"
+import { ARCHIVED } from "@checkfu/domain/Listing"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
@@ -6052,6 +6053,40 @@ it("refuses to archive an agent or environment used only by a workflow node, wit
 				status: "started",
 				agent: { id: node.agentId, version: 1 },
 			})
+		}),
+	))
+
+it("archives an agent and environment claimed only by a missing or archived automation", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			for (const automation_id of ["auto_missing", "auto_archived"]) {
+				const claimed = yield* tenant.claimAutomationResourceRefs({
+					automation_id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_ids: [agentId],
+					environment_ids: [environmentId],
+				})
+				expect(claimed.status).toBe("ok")
+			}
+			yield* tenant.recordListingRows(
+				[
+					makeAutomationListingRow({
+						id: "auto_archived",
+						name: "Archived",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						created_at: 0,
+						revision: 1,
+						agent_id: agentId,
+						status: ARCHIVED,
+					}),
+				],
+				[],
+			)
+			for (const target of [`agents/${agentId}`, `environments/${environmentId}`]) {
+				expect((yield* call(apiFetch, "POST", `/v1/${target}/archive`)).status).toBe(200)
+			}
 		}),
 	))
 
