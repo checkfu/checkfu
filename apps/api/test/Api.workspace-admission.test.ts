@@ -23,6 +23,7 @@ import type {
 } from "../src/Workspaces/WorkspaceDeletion.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { forgottenReceipts } from "./helpers/ForgottenReceipts.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -536,6 +537,277 @@ it.each([
 		async () => {
 			replies += 1
 		},
+		{ wrapSessionClient },
+	)
+})
+
+it.each([
+	["a create", "paused"],
+	["a create", "full"],
+	["a message to an agent", "paused"],
+	["a message to an agent", "full"],
+] as const)(
+	"names the session that %s opened in a workspace that is %s, and says how to go on",
+	async (request, state) => {
+		const release = Promise.withResolvers<void>()
+		const { hook, wrapSessionClient } = onceOpened()
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const { workspace, headers, post, agent, environment_id } = yield* workspaceWith(call, {
+						start: "done",
+						nodes: { done: { type: "end", result: "Done" } },
+					})
+					if (state === "full") {
+						expect(
+							(yield* call("POST", `/v1/workspaces/${workspace}`, {
+								limits: { max_running_sessions: 1 },
+							})).status,
+						).toBe(200)
+						const busy = yield* post("/v1/sessions", {
+							agent,
+							environment_id,
+							initial_events: [message("Hold")],
+						})
+						expect(busy.status).toBe(201)
+					}
+					const known = yield* sessionIds(call, headers)
+					const [path, body] =
+						request === "a create"
+							? ["/v1/sessions", { agent, environment_id, initial_events: [message("Start")] }]
+							: [`/v1/agents/${agent}/message`, { input: "Start", wait: false }]
+					const ask = (key: string | undefined) => {
+						hook.run = state === "paused" ? () => Effect.asVoid(pause(call, workspace)) : null
+						return call("POST", path, body, {
+							...headers,
+							...(key === undefined ? {} : { "idempotency-key": key }),
+						})
+					}
+					for (const key of ["given", undefined]) {
+						expect((yield* resume(call, workspace)).status).toBe(200)
+						const before = yield* sessionIds(call, headers)
+						const refused = yield* ask(key)
+						expect(refused.status).toBe(state === "paused" ? 409 : 429)
+						const [opened, ...others] = (yield* sessionIds(call, headers)).filter(
+							(id) => !before.includes(id),
+						)
+						expect(others).toEqual([])
+						const text = JSON.stringify(refused.body)
+						expect(text).toContain(`Session ${opened} was created`)
+						expect(text).toContain(`POST /v1/sessions/${opened}/events`)
+						expect(text.includes("with the same Idempotency-Key")).toBe(key !== undefined)
+						expect(text).toContain("second session")
+					}
+					expect(yield* sessionIds(call, headers)).toHaveLength(known.length + 2)
+					release.resolve()
+				}),
+			"readable",
+			() => (state === "full" ? release.promise : Promise.resolve()),
+			{ wrapSessionClient },
+		)
+	},
+)
+
+const sessionIds = (call: Call, headers: Readonly<Record<string, string>>) =>
+	call("GET", "/v1/sessions", undefined, headers).pipe(
+		Effect.flatMap(({ body }) =>
+			Schema.decodeUnknownEffect(
+				Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+			)(body),
+		),
+		Effect.map(({ data }) => data.map(({ id }) => id)),
+		Effect.orDie,
+	)
+
+it.each(["paused", "full"] as const)(
+	"answers a repeated message with its turn in a workspace that is %s, though its receipt is gone",
+	async (state) => {
+		const release = Promise.withResolvers<void>()
+		const { forget, wrapSessionClient } = forgottenReceipts()
+		let replies = 0
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const { workspace, post, agent, environment_id } = yield* workspaceWith(call, {
+						start: "done",
+						nodes: { done: { type: "end", result: "Done" } },
+					})
+					const open = Effect.map(post("/v1/sessions", { agent, environment_id }), ({ body }) =>
+						SessionId.make(idOf(body)),
+					)
+					const session = yield* open
+					const say = (id: string, text: string) =>
+						post(`/v1/sessions/${session}/events`, { events: [{ id, ...message(text) }] })
+					const runner = yield* SessionRunner
+					const first = yield* say("first", "First")
+					expect(first.status).toBe(200)
+					expect(yield* runner.waitForTurnSettlement(session, 1, "10 seconds")).toMatchObject({
+						settled: true,
+					})
+					yield* (yield* SessionClient).forSession(session).flushTenantOutbox()
+					if (state === "paused") {
+						expect((yield* pause(call, workspace)).status).toBe(200)
+					} else {
+						expect(
+							(yield* call("POST", `/v1/workspaces/${workspace}`, {
+								limits: { max_running_sessions: 1 },
+							})).status,
+						).toBe(200)
+						const busy = yield* post(`/v1/sessions/${yield* open}/events`, {
+							events: [message("Hold")],
+						})
+						expect(busy.status).toBe(200)
+					}
+					forget()
+					expect(yield* say("first", "First")).toMatchObject({
+						status: 200,
+						body: { data: [{ type: "user.message", turn: 1 }] },
+					})
+					expect((yield* say("second", "Second")).status).toBe(state === "paused" ? 409 : 429)
+					expect(yield* runner.getSession(session, workspace)).toMatchObject({
+						status: "idle",
+						turn: 1,
+					})
+					// The other session's, when it holds the workspace's only place.
+					expect(replies).toBeLessThanOrEqual(state === "full" ? 2 : 1)
+				}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
+			"readable",
+			() => {
+				replies += 1
+				return replies > 1 ? release.promise : Promise.resolve()
+			},
+			{ wrapSessionClient },
+		)
+	},
+)
+
+it("keeps one copy of a waiting message that is repeated in a paused workspace, and does not bring back one that was taken back", async () => {
+	const release = Promise.withResolvers<void>()
+	const { forget, wrapSessionClient } = forgottenReceipts()
+	await inWorld(
+		(call) =>
+			Effect.gen(function* () {
+				const { workspace, headers, post, agent, environment_id } = yield* workspaceWith(call, {
+					start: "done",
+					nodes: { done: { type: "end", result: "Done" } },
+				})
+				const session = idOf((yield* post("/v1/sessions", { agent, environment_id })).body)
+				const path = `/v1/sessions/${session}`
+				const say = (id: string) =>
+					post(`${path}/events`, { events: [{ id, ...message(id), while_running: "steer" }] })
+				const waiting = Effect.gen(function* () {
+					const { body } = yield* call("GET", `${path}/inputs`, undefined, headers)
+					const { data } = yield* Schema.decodeUnknownEffect(
+						Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+					)(body).pipe(Effect.orDie)
+					return data.map(({ id }) => id)
+				})
+				expect((yield* post(`${path}/events`, { events: [message("Start")] })).status).toBe(200)
+				expect((yield* say("withdrawn")).status).toBe(200)
+				const [withdrawn] = yield* waiting
+				expect(
+					(yield* call("DELETE", `${path}/inputs/${withdrawn}`, undefined, headers)).status,
+				).toBe(200)
+				expect((yield* say("withdrawn")).status).toBe(200)
+				expect(yield* waiting).toEqual([])
+
+				expect((yield* say("behind")).status).toBe(200)
+				const [input, ...others] = yield* waiting
+				expect(others).toEqual([])
+				forget()
+				expect((yield* pause(call, workspace)).status).toBe(200)
+				expect(yield* say("behind")).toMatchObject({
+					status: 200,
+					body: { data: [{ queued: true, turn: 3 }] },
+				})
+				expect((yield* say("another")).status).toBe(409)
+				expect(yield* waiting).toEqual([input])
+			}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
+		"readable",
+		() => release.promise,
+		{ wrapSessionClient },
+	)
+})
+
+it.each(["archived", "terminated"] as const)(
+	"refuses a repeated message that still waited when its session was %s, and answers one that ran",
+	async (end) => {
+		const release = Promise.withResolvers<void>()
+		const { forget, wrapSessionClient } = forgottenReceipts()
+		await inWorld(
+			(call) =>
+				Effect.gen(function* () {
+					const { headers, post, agent, environment_id } = yield* workspaceWith(call, {
+						start: "done",
+						nodes: { done: { type: "end", result: "Done" } },
+					})
+					const session = SessionId.make(
+						idOf((yield* post("/v1/sessions", { agent, environment_id })).body),
+					)
+					const say = (id: string) =>
+						post(`/v1/sessions/${session}/events`, { events: [{ id, ...message(id) }] })
+					expect((yield* say("ran")).status).toBe(200)
+					expect((yield* say("waited")).status).toBe(200)
+					if (end === "archived") {
+						expect(
+							(yield* call("POST", `/v1/sessions/${session}/archive`, undefined, headers)).status,
+						).toBe(200)
+					} else {
+						const stub = (yield* SessionClient).forSession(session)
+						yield* stub.applyAction({ type: "archive" })
+						expect(yield* stub.getSnapshot()).toMatchObject({
+							state: { status: "terminated" },
+							details: { archived: false },
+						})
+					}
+					const refused = yield* say("never sent")
+					expect(refused.status).toBeGreaterThanOrEqual(400)
+					forget()
+					expect((yield* say("waited")).status).toBe(refused.status)
+					expect(yield* say("ran")).toMatchObject({
+						status: 200,
+						body: { data: [{ queued: false, turn: 1 }] },
+					})
+				}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
+			"readable",
+			() => release.promise,
+			{ wrapSessionClient },
+		)
+	},
+)
+
+it("refuses a message with the ID of an earlier system message, though its receipt is gone", async () => {
+	const { forget, wrapSessionClient } = forgottenReceipts()
+	await inWorld(
+		(call) =>
+			Effect.gen(function* () {
+				const { post, agent, environment_id } = yield* workspaceWith(call, {
+					start: "done",
+					nodes: { done: { type: "end", result: "Done" } },
+				})
+				const session = idOf((yield* post("/v1/sessions", { agent, environment_id })).body)
+				const note = {
+					type: "system.message",
+					content: [{ type: "text", text: "Answer in French." }],
+				}
+				const send = (event: typeof note, id = "shared") =>
+					post(`/v1/sessions/${session}/events`, { events: [{ id, ...event }] })
+				expect((yield* send(message("First"), "first")).status).toBe(200)
+				expect((yield* send(note)).status).toBe(200)
+				const reused = yield* send(message("Hello"))
+				expect(reused).toMatchObject({
+					status: 409,
+					body: { error: { message: "Event id was already used for a different event." } },
+				})
+				forget()
+				const again = yield* send(message("Hello"))
+				expect(again.status).toBe(409)
+				expect(again.body).toMatchObject({
+					error: { message: "Event id was already used for a different event." },
+				})
+			}),
+		"readable",
+		undefined,
 		{ wrapSessionClient },
 	)
 })

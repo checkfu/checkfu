@@ -3,6 +3,12 @@ import { agentCreateDraftState } from "./agent-create-draft-state.ts"
 
 let nextTicket = 0
 
+const askBeforeUnload = (event: BeforeUnloadEvent) => {
+	if (location.pathname === "/agents/new" && hasUnsavedAgentCreateDraft()) {
+		event.preventDefault()
+	}
+}
+
 // The module belongs to the browser document. A verified owner scope is required
 // before a route can recover any earlier draft or pending create request.
 export function openAgentCreateDraft(scope: string) {
@@ -15,6 +21,7 @@ export function openAgentCreateDraft(scope: string) {
 		submission: previous?.submission ?? null,
 	}
 	agentCreateDraftState.current = next
+	window.addEventListener("beforeunload", askBeforeUnload)
 	return { ticket: next.ticket, draft: next.draft, submission: next.submission }
 }
 

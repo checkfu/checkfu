@@ -1,7 +1,9 @@
 import { DatabaseSync } from "node:sqlite"
 import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput, TurnFailed } from "@checkfu/domain/Session"
+import { turnOperationId } from "@checkfu/pi/session-protocol"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
+import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -145,6 +147,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				readHistory: w1("readHistory", c.readHistory),
 				getRun: w1("getRun", c.getRun),
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
+				findInput: w1("findInput", c.findInput),
 				getTurnActor: w1("getTurnActor", c.getTurnActor),
 				getFirstTurn: w0("getFirstTurn", c.getFirstTurn),
 				readTurnEvents: w2("readTurnEvents", c.readTurnEvents),
@@ -235,7 +238,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 					c.runnerWaitForTurnSettlement,
 				),
 				awaitAdmission: w1("awaitAdmission", c.awaitAdmission),
-				clearPendingInputs: w0("clearPendingInputs", c.clearPendingInputs),
+				dropLateInputs: w1("dropLateInputs", c.dropLateInputs),
 				runnerBeginModelUsage: w1("runnerBeginModelUsage", c.runnerBeginModelUsage),
 				runnerSettleModelUsage: w1("runnerSettleModelUsage", c.runnerSettleModelUsage),
 			} satisfies SessionStub
@@ -2500,9 +2503,11 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("spend past the budget")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_first", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_parallel", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					expect(
 						yield* runner.settleModelUsage(settlement(sessionId, "req_first", 1500)),
@@ -2535,6 +2540,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 						yield* runner.beginModelUsage(request(sessionId, "req_after_raise", next)),
 					).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					yield* finishTurn
 				}),
@@ -2570,6 +2576,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("spend past the budget")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_spends", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					yield* runner.settleModelUsage(settlement(sessionId, "req_spends", 1500))
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
@@ -2663,6 +2670,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					})
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_fresh", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					yield* runner.settleModelUsage(settlement(sessionId, "req_fresh", 0))
 					yield* finishTurn
@@ -2679,6 +2687,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("call an unpriced model")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_unpriced", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					expect(
 						yield* runner.settleModelUsage(settlement(sessionId, "req_unpriced", null)),
@@ -2703,6 +2712,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("race the settlement")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_spends", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					const held = yield* holdNextTenantCall
 					const racing = yield* Effect.forkChild(
@@ -2781,7 +2791,7 @@ describe("Model usage a harness reports to the session's own object", () => {
 			expect(await begin({ pricing_json: '{"type":"priced"}' })).toEqual({ ok: false })
 			expect(await begin({ turn: 2 })).toEqual({ ok: false, turn_ended: true })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
-			expect(await begin({})).toEqual({ ok: true })
+			expect(await begin({})).toEqual({ ok: true, capped: false })
 
 			expect(await settle("sesn_someone_else")).toEqual({ ok: false, abortRunaway: false })
 			expect(await settle(sessionId)).toEqual({ ok: true, abortRunaway: false })
@@ -3116,6 +3126,107 @@ describe("Messages scheduled for later", () => {
 							yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
 							expect(asked).toEqual([["due"]])
 							expect(yield* controller.countPendingInputs()).toBe(0)
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+	it.each([
+		{ stopReason: "refusal", sent: "after", ends: "end_turn" },
+		{ stopReason: "budget_reached", sent: "after", ends: "budget_reached" },
+		{ stopReason: "budget_unavailable", sent: "after", ends: "budget_unavailable" },
+		{ stopReason: "refusal", sent: "during", ends: null },
+		{ stopReason: "budget_reached", sent: "during", ends: null },
+		{ stopReason: "budget_unavailable", sent: "during", ends: null },
+	] as const)(
+		"with no record that it queued, a message sent $sent a turn that ended in $stopReason leaves the queue; its turn ends: $ends",
+		async ({ stopReason, sent, ends }) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_960_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_queued_after_stop")
+			const asked: Array<ReadonlyArray<string>> = []
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness((args) =>
+					Effect.sync(() => {
+						asked.push(args.input)
+						return makeReply("done")
+					}),
+				),
+			})
+			const send = controller.submitUserInput({
+				runId: "queued",
+				inputId: "evt_queued",
+				text: "queued",
+				images: [],
+				maxPending: 8,
+				awaitingAdmission: true,
+				eventPayload: { type: "user.message", content: [{ type: "text", text: "queued" }] },
+			})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession({
+								...makeOpenSessionInput(sessionId),
+								model_spend_limit_micro_usd: 100,
+							})
+							yield* controller.applyAction({ type: "start_turn", runId: "stopped" })
+							if (sent === "during") {
+								yield* send
+							}
+							if (stopReason !== "refusal") {
+								const spent =
+									stopReason === "budget_reached"
+										? "$.spend.settledMicroUsd"
+										: "$.spend.unpricedRequests"
+								db.prepare("UPDATE session_meta SET state_json = json_set(state_json, ?, 100)").run(
+									spent,
+								)
+							}
+							yield* controller.applyAction({ type: "complete_turn", stopReason })
+							yield* controller.appendEvent({
+								eventId: "evt_stopped",
+								turn: 1,
+								type: "session.status_idle",
+								payload: { type: "session.status_idle", stop_reason: { type: stopReason } },
+							})
+							if (sent === "after") {
+								yield* send
+							}
+							yield* controller.awaitAdmission(clockMs + ADMISSION_WAIT_MS)
+							clockMs += ADMISSION_WAIT_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							expect(yield* controller.countPendingInputs()).toBe(1)
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							const { turn, lastStopReason } = yield* runner
+								.waitForTurnSettlement(sessionId, ends === null ? 1 : 2, "2 seconds")
+								.pipe(Effect.andThen(controller.getState()))
+							expect({ turn, lastStopReason }).toEqual(
+								ends === null
+									? { turn: 1, lastStopReason: stopReason }
+									: { turn: 2, lastStopReason: ends },
+							)
+							// A budget that still blocks ends the new turn before it asks a model.
+							expect(asked).toEqual(ends === "end_turn" ? [["queued"]] : [])
+							expect(yield* controller.countPendingInputs()).toBe(ends === null ? 1 : 0)
 						} finally {
 							yield* Scope.close(scope, Exit.void)
 						}
@@ -3793,7 +3904,11 @@ describe("Messages scheduled for later", () => {
 					yield* ended("sixth", 4)
 					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
 					expect(heard).toEqual(["build", "first ended.", "build again"])
-					expect(answers).toEqual([{ allowed: true }, { allowed: true }, { allowed: true }])
+					expect(answers).toEqual([
+						{ allowed: true, capped: true },
+						{ allowed: true, capped: true },
+						{ allowed: true, capped: true },
+					])
 				}).pipe(Effect.scoped),
 			)
 		} finally {
@@ -4358,3 +4473,121 @@ it.each([
 		repos.close()
 	}
 })
+
+it.each(["approval", "tool result", "timeout"] as const)(
+	"keeps what the user asked when a new session object takes the %s, for the model picked next",
+	async (kind) => {
+		using db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_900_000_000
+		const tenants = makeTenantClientMemory(() => clockMs)
+		const repos = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_answered_later")
+		const ran: Array<HarnessTurnInput> = []
+		let controller: ReturnType<typeof makeSessionObjectController>
+		const open = () =>
+			makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				now: () => clockMs,
+				alarmPlatform: NOOP_ALARM,
+				tenants: tenants.service,
+				repos: repos.service,
+				harness: {
+					...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+					runTurn: (args) =>
+						Effect.gen(function* () {
+							ran.push(args)
+							if (args.turn > 1) {
+								return makeReply("next")
+							}
+							if (args.segment > 1) {
+								return {
+									...makeReply("deployed"),
+									late_steers: [`${turnOperationId(1)}:steer:evt_late`],
+								}
+							}
+							yield* controller.putToolConfirmation({
+								id: toolConfirmationId(sessionId, "call_1"),
+								turn: 1,
+								tool_use_id: "call_1",
+								tool_name: "deploy",
+								input_json: "{}",
+								kind: kind === "tool result" ? "custom_tool" : "confirmation",
+								expires_at: clockMs + 60_000,
+							})
+							return yield* Effect.fail({
+								_tag: "TurnPaused" as const,
+								model_usage: { input_tokens: 0, output_tokens: 0 },
+							})
+						}),
+				},
+			})
+		controller = open()
+		try {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repos.layer, yield* Effect.scope)
+						const target = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						const askNewModel = (turn: number) =>
+							Effect.gen(function* () {
+								expect(
+									yield* controller.selectRuntime({
+										harness: "pi",
+										model: { id: `openai/model-${turn}` },
+									}),
+								).toBe("selected")
+								yield* runner.sendUserMessage({ ...target, text: "And now?" })
+								yield* runner.waitForTurnSettlement(sessionId, turn, "2 seconds")
+								return ran.at(-1)?.published?.[0]
+							})
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({ ...target, text: "Deploy the site" })
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						yield* controller.appendEvent({
+							eventId: "evt_late",
+							turn: 1,
+							type: "user.message",
+							payload: { type: "user.message", content: [{ type: "text", text: "Too late" }] },
+						})
+
+						controller = open()
+						if (kind === "timeout") {
+							clockMs += 60_000
+							yield* Effect.promise(async () => {
+								await controller.resume(clockMs)
+								await controller.fireAlarm(clockMs)
+							})
+						} else if (kind === "approval") {
+							yield* runner.answerToolConfirmation({
+								...target,
+								tool_use_id: "call_1",
+								allow: true,
+							})
+						} else {
+							yield* runner.returnCustomToolResult({
+								...target,
+								tool_use_id: "call_1",
+								text: "done",
+							})
+						}
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						const exchange = { turn: 1, user: "Deploy the site", assistant: "deployed" }
+						expect(yield* askNewModel(2)).toEqual(exchange)
+
+						// An exchange that was stored without what the user asked reads it from the log.
+						const { system_context_json } = yield* controller.getDetails()
+						const emptied = (system_context_json ?? "").replace('"Deploy the site"', '""')
+						expect(emptied).not.toBe(system_context_json)
+						yield* controller.patchDetails({ system_context_json: emptied })
+						expect((yield* askNewModel(3))?.user).toContain("Deploy the site")
+					}),
+				),
+			)
+		} finally {
+			tenants.close()
+			repos.close()
+		}
+	},
+	30_000,
+)

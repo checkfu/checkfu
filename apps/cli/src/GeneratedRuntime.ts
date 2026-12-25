@@ -21,6 +21,7 @@ import type * as SchemaIssue from "effect/SchemaIssue"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import type { CheckfuClient } from "./Client.ts"
+import { COMMAND } from "./Invocation.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
 import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
@@ -246,6 +247,21 @@ const listForm = (
 	)
 }
 
+/** Where to find the shape of a flag that takes an object and got plain text, or nothing for any other mistake. */
+const shapeHint = (
+	spec: GeneratedOperationDescriptor,
+	flags: StructuredRecord,
+	wrong: SchemaIssue.Issue,
+): string => {
+	const field = wrong._tag === "Pointer" ? wrong.path[0] : undefined
+	const flag = spec.flags.find(
+		(fl) => fl.location === "body" && fl.kind === "structured" && fl.wireName === field,
+	)
+	return flag !== undefined && typeof flags[flag.wireName] === "string"
+		? `\n--${flag.flagName} takes JSON, YAML or @file, not plain text. ${COMMAND} ${spec.cliLabel} --help shows its shape.`
+		: ""
+}
+
 /** What stdin has to add to the flags, or the error of a flag that is wrong whatever stdin adds. */
 const stdinNeed = (
 	schema: Schema.Top | undefined,
@@ -270,7 +286,12 @@ const stdinNeed = (
 				? Effect.succeed<StdinNeed>({ type: "required", reason: reason(error) })
 				: listForm(decode, spec, flags, wrong).pipe(
 						Effect.flatMap((form) =>
-							Effect.fail(usageError(form ?? reason(new Schema.SchemaError(wrong)))),
+							Effect.fail(
+								usageError(
+									form ??
+										`${reason(new Schema.SchemaError(wrong))}${shapeHint(spec, flags, wrong)}`,
+								),
+							),
 						),
 					)
 		}),

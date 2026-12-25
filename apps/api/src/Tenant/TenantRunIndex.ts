@@ -71,6 +71,10 @@ export interface TenantRunIndexFilter {
 	readonly experiment_id?: string
 }
 
+/** Leaves out the runs of the sessions an eval run started; binds the workspace. */
+export const NOT_AN_EVAL_CASE =
+	"session_id NOT IN (SELECT json_extract(launch.value, '$.session_id') FROM eval_runs, json_each(eval_runs.cases_json) AS launch WHERE eval_runs.workspace_id = ? AND json_extract(launch.value, '$.session_id') IS NOT NULL)"
+
 /** What runs are grouped by. */
 export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "actor" | "day"
 
@@ -168,13 +172,15 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 		bindings.push(filter.finished_before_ms)
 	}
 	if (filter.without_eval_cases === true) {
-		clauses.push(
-			"session_id NOT IN (SELECT json_extract(launch.value, '$.session_id') FROM eval_runs, json_each(eval_runs.cases_json) AS launch WHERE eval_runs.workspace_id = ? AND json_extract(launch.value, '$.session_id') IS NOT NULL)",
-		)
+		clauses.push(NOT_AN_EVAL_CASE)
 		bindings.push(filter.workspace_id)
 	}
 	return { clauses, bindings }
 }
+
+/** Two summaries of one ending may arrive in either order. A turn's sums only grow, so the larger is the later. */
+const latestSum = (column: string) =>
+	`CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.${column} ELSE MAX(excluded.${column}, runs_index.${column}) END`
 
 /** The workspace's index of settled runs: recorded once a run settles, listed and grouped by filter. */
 export const makeTenantRunIndex = (sql: DoSql) => {
@@ -197,7 +203,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		sql.exec(
 			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off, unpriced_requests, goal_results)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET goal_results = CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.goal_results ELSE runs_index.goal_results END, status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, unpriced_requests = excluded.unpriced_requests, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
+			ON CONFLICT (id) DO UPDATE SET goal_results = CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.goal_results ELSE runs_index.goal_results END, status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = ${latestSum("cost_micro_usd")}, unpriced_requests = ${latestSum("unpriced_requests")}, input_tokens = ${latestSum("input_tokens")}, output_tokens = ${latestSum("output_tokens")}, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
 			WHERE excluded.finished_at >= runs_index.finished_at`,
 			row.id,
 			row.workspace_id,
