@@ -442,6 +442,7 @@ it("moves an idle session to another version of its agent, and shows what left i
 		view.getByText("Change agent version").click()
 		const versions = await view.findByLabelText<HTMLSelectElement>("Agent version")
 		await view.findByRole("option", { name: "Version 3" })
+		expect(view.getByRole("option", { name: "Version 2 (current)" })).toBeDefined()
 		const move = button(container, "Use from the next turn")
 		expect(move.disabled).toBe(true)
 		await choose(versions, "2")
@@ -449,14 +450,18 @@ it("moves an idle session to another version of its agent, and shows what left i
 
 		await choose(versions, "3")
 		move.click()
-		await view.findByText("Moved to version 3. No longer mounted: Release notes.")
+		const status = await view.findByText("Moved to version 3. No longer mounted: Release notes.")
+		await waitFor(() => expect(document.activeElement).toBe(status))
 		setProps({ session: moved, canChange: true })
+		await view.findByRole("option", { name: "Version 3 (current)" })
 		expect(view.getByText(/Moved to version 3/u)).toBeDefined()
 
 		await choose(versions, "1")
 		expect(view.queryByText(/Moved to version 3/u)).toBeNull()
 		button(container, "Use from the next turn").click()
-		await view.findByText(refusal)
+		const reason = await view.findByText(refusal)
+		await waitFor(() => expect(document.activeElement?.contains(reason)).toBe(true))
+		expect(document.activeElement).not.toBe(document.body)
 		expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
 			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 3 } },
 			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 1 } },
@@ -465,6 +470,37 @@ it("moves an idle session to another version of its agent, and shows what left i
 		setProps({ session: moved, canChange: false })
 		await view.findByText("Finish the current turn before changing the agent version.")
 		expect(versions.closest("fieldset")?.disabled).toBe(true)
+		expect(view.getByText(refusal)).toBeDefined()
+
+		setProps({ session: moved, canChange: true })
+		await waitFor(() => expect(view.queryByText(refusal)).toBeNull())
+	})
+})
+
+it("drops the note of a move once the session is on another version", async () => {
+	const onVersion = (version: number) => ({
+		...session,
+		agent: { ...session.agent, version },
+	})
+	stubApi(({ path, method }) => ({
+		body: path.includes("/versions")
+			? { data: [3, 2, 1].map((version) => ({ version, updated_at: at })), next_page: null }
+			: path.includes("/events")
+				? { data: [], next_page: null }
+				: onVersion(method === "POST" ? 3 : 2),
+	}))
+	await withDiagnostics({ session: onVersion(2), canChange: true }, async (container, setProps) => {
+		const view = within(container)
+		view.getByText("Change agent version").click()
+		await view.findByRole("option", { name: "Version 3" })
+		await choose(view.getByLabelText<HTMLSelectElement>("Agent version"), "3")
+		button(container, "Use from the next turn").click()
+		await view.findByText("Moved to version 3.")
+		setProps({ session: onVersion(3), canChange: true })
+		await view.findByRole("option", { name: "Version 3 (current)" })
+		setProps({ session: onVersion(1), canChange: true })
+		await view.findByRole("option", { name: "Version 1 (current)" })
+		expect(view.queryByText(/Moved to version/u)).toBeNull()
 	})
 })
 
