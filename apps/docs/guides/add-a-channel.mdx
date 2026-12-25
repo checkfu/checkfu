@@ -34,7 +34,7 @@ checkfu channels add telegram --agent support --environment production \
 | `--vault ID`                | Store the bot token in a specific Vault instead of **Channel credentials**. |
 | `--no-wait`, `--timeout`    | Skip waiting for the first message, or wait `N` seconds.                    |
 
-Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting.
+Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting. When the channel's `registration.status` is `failed`, the command does not wait: it exits 1 with the reason and the `checkfu inbound-channels revoke` command to run before adding the channel again.
 
 ### Slack
 
