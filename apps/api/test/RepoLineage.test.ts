@@ -652,7 +652,11 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			await change("refs/heads/c", { "workspace/z/in.txt": "now a folder\n" })
 			await change(
 				"refs/heads/main",
-				{ "workspace/y.txt": "parent\n", "workspace/new/in.txt": "folder\n" },
+				{
+					"workspace/y.txt": "parent\n",
+					"workspace/new/in.txt": "folder\n",
+					"workspace/x.txt.c": "the parent's own\n",
+				},
 				["workspace/x.txt"],
 			)
 			const merged = await store.mergeRef({
@@ -665,11 +669,12 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			expect(merged.conflicts).toEqual([
 				{ path: "workspace/y.txt", reason: "deleted_there" },
 				{ path: "workspace/new", reason: "in_the_way" },
-				{ path: "workspace/x.txt", reason: "deleted_here", incoming: "workspace/x.txt.c" },
+				{ path: "workspace/x.txt", reason: "deleted_here", incoming: "workspace/x.txt.c.2" },
 			])
 			expect(store.entriesOfRef("refs/heads/main").map(({ path }) => path)).toEqual([
 				"workspace/new/in.txt",
 				"workspace/x.txt.c",
+				"workspace/x.txt.c.2",
 				"workspace/y.txt",
 				"workspace/z/in.txt",
 			])
