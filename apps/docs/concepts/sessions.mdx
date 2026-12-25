@@ -67,6 +67,18 @@ Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-st
 - `settled` is `true` when nothing more happens until someone acts: no turn runs or is about to start, no subagent Session runs, and no background process runs. A Session that waits for an approval is settled too. `checkfu sessions wait --session-id "$SESSION_ID"` returns at that point.
 - `machine`, once the Session has used one, says whether its machine is asleep or awake. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). Reading a Session does not wake its machine or keep it up.
 
+### Steer with a waiting message
+
+A message sent while a turn runs waits for a later turn, unless it was sent with `while_running: "steer"`. To hand it to the running turn after all, name its ID from `GET /v1/sessions/{session_id}/inputs`:
+
+```ts
+await client.sessions.inputs.steer(session.id, inputId)
+```
+
+The turn reads it before its next model call. The message keeps its sender, the other waiting messages keep their turns, and the ID of the message's own run answers with the run that holds it.
+
+It answers `409`, and the message goes on waiting, when no running turn can still read it, when the running turn is another [person's](#actors), or when the message has images or its run set `output_schema`, `verify` or a spend limit. If the Session restarts at that moment, the agent may read the message twice. The call needs an API key; a session token cannot make it.
+
 ### Schedule a message
 
 A `user.message` with `scheduled_for` (an RFC 3339 time up to 30 days ahead, such as `2026-12-20T09:00:00Z`) waits instead of starting a turn. At that time it is sent as if it had just arrived. Its receipt carries `scheduled_for`. `GET /v1/sessions/{id}/inputs` lists the scheduled messages, soonest first, after any messages waiting behind the running turn. `DELETE /v1/sessions/{id}/inputs/{input_id}` cancels one before it is sent. A Session holds at most 32 scheduled messages.
@@ -145,6 +157,23 @@ checkfu sessions select-runtime --session-id "$SESSION_ID" --model openai/gpt-6.
 ```
 
 </CodeGroup>
+
+### Move to another Agent version
+
+A Session keeps the Agent version it started with when you publish a new one. Send `agent_version` to move it, to a newer version or an older one, and keep its conversation:
+
+```ts
+const moved = await client.sessions.update(session.id, { agent_version: 4 })
+```
+
+The next turn runs on that version's instructions, model, tools, MCP servers, Skills, memory stores and subagents. What the Session was given itself stays: its own resources, its overrides, a model chosen for it and its spend limit. Credentials for MCP servers are matched again in its Vaults.
+
+- A Skill or memory store that only the old version lists leaves the Session. `removed_resources` in the answer names each one, and nothing in the store is deleted. One that you attached yourself leaves too when the old version lists it in the same way. Neither can be attached to a Session that exists, so to get it back, list it in a newer Agent version and move there, or move back.
+- The move answers `409` while a turn runs or waits for an answer, and when the Session cannot mount a Skill or memory store of the new version. The Session then stays as it was.
+- A Session that an eval run, an Automation run or a parent Session started keeps its version and answers `409`. [Fork](#fork) it and move the fork.
+- A fork from an earlier event and a [replay](#replay-a-turn) of an earlier turn run on the version in force then.
+
+The Session logs [`session.agent_updated`](/reference/events#session-and-span-events). SDK 0.0.9 and older stop reading a stream at an event type they do not know, unless you pass `allowUnknownEventTypes: true`, so update the SDK first.
 
 ## Runs and structured output
 
@@ -294,7 +323,7 @@ flowchart LR
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
 ```
 
-The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
+The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version at that event, Environment, mounts, Vaults, model choice, and spend cap. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
 
 An [Artifact](/concepts/artifacts) mounted `read_write` becomes `read_only` in a fork whose files can be older than the Artifact, such as a fork from before the latest event. To save a new version, mount the Artifact in a new Session.
 
