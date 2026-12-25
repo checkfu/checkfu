@@ -22,6 +22,9 @@ const endpoint = Schema.Struct({ method, path })
 const batch = <S extends Schema.Top>(item: S) =>
 	Schema.Array(item).check(Schema.isBetweenLength(1, 20))
 
+const resourceId = (expected: string) =>
+	Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u, { expected }))
+
 export const inputs = {
 	search: Schema.Struct({
 		query: Schema.optionalKey(Schema.String),
@@ -60,13 +63,32 @@ export const inputs = {
 		),
 	}),
 	message: Schema.Struct({
-		agent_id: Schema.String.check(
-			Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u, { expected: "an agent ID (agent_...)" }),
-		),
+		agent_id: resourceId("an agent ID (agent_...)"),
 		input: MessageText.check(Schema.isPattern(/\S/u, { expected: "a message that is not blank" })),
 		key: MessageAgentBody.fields.key,
 		actor: MessageAgentBody.fields.actor,
 		timeout_ms: MessageAgentBody.fields.timeout_ms,
+	}),
+	delegate_task: Schema.Struct({
+		agent: Schema.String,
+		repository: Schema.String.annotate({ description: "https://github.com/owner/name" }),
+		task: Schema.String,
+		mode: Schema.Literals(["patch", "pr"]).annotate({
+			description: "pr pushes a branch and opens a pull request",
+		}),
+		budget_micro_usd: Schema.Finite,
+		credential: Schema.optionalKey(
+			Schema.String.annotate({ description: "Token for a private repository or pr mode" }),
+		),
+		idempotency_key: Schema.optionalKey(Schema.String),
+	}),
+	task_status: Schema.Struct({
+		task_id: resourceId("the id delegate_task returned"),
+		changes: Schema.optionalKey(
+			Schema.Literals(["diff", "patch"]).annotate({
+				description: "Include the change, for git apply (diff) or git am (patch)",
+			}),
+		),
 	}),
 }
 
@@ -83,7 +105,7 @@ export interface CodeModeToolDefinition {
 const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = [
 	{
 		name: "search",
-		title: "Search Checkfu API endpoints",
+		title: "Search the API",
 		description:
 			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, and descriptions before calling execute_read or execute_write. An operation it does not list, such as adding a provider key, is not available over MCP; use the dashboard, CLI or HTTP API.",
 		readOnly: true,
@@ -92,18 +114,18 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 	},
 	{
 		name: "execute_read",
-		title: "Execute read-only Checkfu API calls",
+		title: "Read from the API",
 		description:
-			"Execute one or more strictly read-only (GET) Checkfu API requests. Write methods are rejected at runtime so clients can auto-approve reads.",
+			"Make read-only (GET) Checkfu API calls. Writes are refused, so clients can approve reads automatically.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
 	},
 	{
 		name: "execute_write",
-		title: "Execute mutating Checkfu API calls with declared endpoint manifest",
+		title: "Write to the API",
 		description:
-			"Execute Checkfu API calls that may create, update, or delete resources. Every call MUST match an explicit { method, path } entry declared in `endpoints`, which is displayed for human approval and enforced at runtime.",
+			"Make Checkfu API calls that may create, update or delete. Declare every { method, path } in `endpoints`, shown to a person for approval; a call it does not list is refused.",
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
@@ -112,9 +134,27 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "message",
 		title: "Message a Checkfu agent",
 		description:
-			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation, and name the person each message is from with actor when several people share it. A status of requires_action means the agent waits for a confirmation or tool result instead of answering.",
+			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation, and name the person each message is from with actor when several people share it. requires_action means the agent waits for a confirmation or tool result.",
 		readOnly: false,
 		idempotent: false,
+		destructive: false,
+	},
+	{
+		name: "delegate_task",
+		title: "Delegate a coding task",
+		description:
+			"Hand one change in a GitHub repository to an agent, on its own branch. Returns at once; follow the id with task_status.",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "task_status",
+		title: "Read a coding task",
+		description:
+			"Read a delegated task's status, summary and pull request, and its change once artifacts is available.",
+		readOnly: true,
+		idempotent: true,
 		destructive: false,
 	},
 ]

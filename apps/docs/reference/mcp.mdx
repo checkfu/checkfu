@@ -6,7 +6,7 @@ description: "Connect an MCP client to your Checkfu deployment to message Agents
 
 import McpExcludedOperations from "/snippets/generated/mcp-excluded-operations.mdx"
 
-Every Checkfu deployment runs a Streamable HTTP MCP server at `/mcp`. Use `message` to talk directly to an Agent. Three Code Mode tools expose the HTTP API — `search`, `execute_read`, and `execute_write`. Instead of loading dozens of per-endpoint schemas into your model's context, clients discover routes with `search` and execute validated batches against `ApiWorker`.
+Every Checkfu deployment runs a Streamable HTTP MCP server at `/mcp`. Use `message` to talk directly to an Agent, and `delegate_task` and `task_status` to hand it a change in a repository. Three Code Mode tools expose the HTTP API — `search`, `execute_read`, and `execute_write`. Instead of loading dozens of per-endpoint schemas into your model's context, clients discover routes with `search` and execute validated batches against `ApiWorker`.
 
 ```mermaid
 sequenceDiagram
@@ -136,6 +136,24 @@ Save `session_id` and `run_id` from `structuredContent`. When `status` is `compl
 ```
 
 Replace both placeholders, including braces, with the returned IDs. See [Message an Agent](/concepts/agents#message-an-agent).
+
+## Delegate a coding task
+
+`delegate_task` hands one change in a GitHub repository to an Agent and returns at once. It starts the same task as [`POST /v1/coding_tasks`](/guides/work-on-a-github-repo).
+
+| Argument           | Meaning                                                                                            |
+| :----------------- | :------------------------------------------------------------------------------------------------- |
+| `agent`            | The ID of the Agent that does the work                                                             |
+| `repository`       | The repository's HTTPS URL                                                                         |
+| `task`             | The change to make and how to check it                                                             |
+| `mode`             | `patch` keeps the change in Checkfu. `pr` pushes a branch and opens a pull request                 |
+| `budget_micro_usd` | The most the task may spend on models, in millionths of a US dollar                                |
+| `credential?`      | A repository token, for a private repository and for `pr` mode. It is never returned               |
+| `idempotency_key?` | Repeat a call with the same key and arguments to get the same task instead of starting another one |
+
+Pass the returned `id` to `task_status` as `task_id`. Repeat it until `status` is no longer `queued` or `running` and `artifacts` is `available` or `none`. Then add `changes: "diff"` to get the change as text for `git apply`, or `changes: "patch"` for `git am`. A change over `200,000` characters is not returned; the error names the file to download.
+
+To choose the branch to start from, an environment or an earlier task, call `POST /v1/coding_tasks` with `execute_write`.
 
 ## Code Mode tools
 

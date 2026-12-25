@@ -56,14 +56,14 @@ Four primitives run every workload:
 
 Every interface calls the same OpenAPI 3.1 HTTP API.
 
-| Interface                                   | Use it to                                                                                                        |
-| :------------------------------------------ | :--------------------------------------------------------------------------------------------------------------- |
-| [CLI](/reference/cli)                       | Deploy, run prompts (`checkfu run`), manage resources, add channels, and chat with `checkfu sessions connect`.   |
-| [TypeScript SDK](/reference/typescript-sdk) | Call the API from your app with a Promise client, optional Effect client, local tools, and `@checkfu/sdk/fetch`. |
-| [HTTP API](/reference/http-api)             | Call REST and SSE endpoints under `/v1/*`.                                                                       |
-| [MCP server](/reference/mcp)                | Use `message` to talk to Agents or `search`, `execute_read`, and `execute_write` to call the API.                |
-| [Dashboard](/dashboard)                     | Inspect live Sessions, approve tool calls, manage Vaults and Channels, and export Agents as code.                |
-| [Agents as code](/guides/agents-as-code)    | Keep Agents, Environments, Automations, Channels, Memory Stores, and Vaults in Git and `checkfu apply` them.     |
+| Interface                                   | Use it to                                                                                                                                     |
+| :------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| [CLI](/reference/cli)                       | Deploy, run prompts (`checkfu run`), manage resources, add channels, and chat with `checkfu sessions connect`.                                |
+| [TypeScript SDK](/reference/typescript-sdk) | Call the API from your app with a Promise client, optional Effect client, local tools, and `@checkfu/sdk/fetch`.                              |
+| [HTTP API](/reference/http-api)             | Call REST and SSE endpoints under `/v1/*`.                                                                                                    |
+| [MCP server](/reference/mcp)                | Use `message` to talk to Agents, `delegate_task` to hand off a coding task, or `search`, `execute_read`, and `execute_write` to call the API. |
+| [Dashboard](/dashboard)                     | Inspect live Sessions, approve tool calls, manage Vaults and Channels, and export Agents as code.                                             |
+| [Agents as code](/guides/agents-as-code)    | Keep Agents, Environments, Automations, Channels, Memory Stores, and Vaults in Git and `checkfu apply` them.                                  |
 
 Every deployment also serves two pages for coding agents: [`/llms.txt`](https://github.com/checkfu/checkfu/blob/main/apps/api/public/llms.txt), an index of these docs, and [`/SKILL.md`](https://github.com/checkfu/checkfu/blob/main/apps/api/public/SKILL.md), the setup a coding agent follows. Point an agent at `https://<api-worker>.workers.dev/SKILL.md` to have it set Checkfu up.
 
