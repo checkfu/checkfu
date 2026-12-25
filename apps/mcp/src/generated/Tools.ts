@@ -1863,7 +1863,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: true,
 		query:
-			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
+			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.message_steered" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
 		idempotent: true,
 		destructive: false,
 	},
