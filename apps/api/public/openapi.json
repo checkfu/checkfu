@@ -230410,6 +230410,7 @@
 					"route_not_found",
 					"resource_not_found",
 					"resource_archived",
+					"budget_confirmation_required",
 					"workspace_path_not_saved",
 					"signal_token_mismatch",
 					"api_key_expired"
