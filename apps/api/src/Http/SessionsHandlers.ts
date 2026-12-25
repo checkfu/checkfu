@@ -168,7 +168,7 @@ import {
 import { EvalSettlement } from "../Evals/EvalSettlement.ts"
 import type { SettledCase } from "../Evals/EvalSettlement.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
-import { makeGradingClaim } from "../Evals/GradingClaim.ts"
+import { makeGradingClaim, withGrading } from "../Evals/GradingClaim.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
 import {
 	MAX_SUGGESTION_ISSUES,
@@ -3407,6 +3407,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 							const run = sent.success
+							const answered = launch.answered ?? []
 							const judged =
 								!mayGrade || launch.grades !== undefined || !settledRun(run)
 									? undefined
@@ -3415,15 +3416,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											evalCase,
 											run,
 											claim.judges(judgesFor(workspaceId, `${id}/${evalCase.id}`)),
+											answered,
+											(grades) => claim.keep(launch.case_id, { answered: grades }),
 										)
+							const grading =
+								judged?._tag === "Graded"
+									? { grades: judged.grades }
+									: judged !== undefined && judged.grades.length > answered.length
+										? { answered: judged.grades }
+										: undefined
 							if (needsClaim && judged?._tag === "Graded") {
-								yield* claim.keep(launch.case_id, judged.grades)
+								yield* claim.keep(launch.case_id, { grades: judged.grades })
 							}
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
 								settledAt: run.completed_at?.epochMilliseconds ?? null,
 								unanswered: judged?._tag === "Later",
-								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
+								launch: grading === undefined ? launch : withGrading(launch, grading),
 								result: caseResult({
 									evalCase,
 									sessionId,

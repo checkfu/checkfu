@@ -871,7 +871,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 		})
 	const settling =
 		(
-			answer: (reply: string, asked: number) => Response | Promise<Response>,
+			answer: (reply: string, asked: number, sent: string) => Response | Promise<Response>,
 			body: (world: {
 				readonly apiFetch: ApiFetch
 				readonly run: EvalRun
@@ -895,14 +895,15 @@ describe("Eval runs that settle with nobody reading them", () => {
 			const gate = Promise.withResolvers<void>()
 			const asked: Array<string> = []
 			const network: typeof fetch = async (input, init) => {
-				const { state } = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
-					await new Request(input, init).json(),
-				)
+				const sent = await new Request(input, init).text()
+				const { state } = Schema.decodeSync(
+					Schema.fromJsonString(Schema.Struct({ state: Schema.String })),
+				)(sent)
 				const { reply } = Schema.decodeSync(
 					Schema.fromJsonString(Schema.Struct({ reply: Schema.String })),
 				)(state)
 				asked.push(reply)
-				return answer(reply, asked.length)
+				return answer(reply, asked.length, sent)
 			}
 			const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 				async (model, context) => {
@@ -1102,6 +1103,46 @@ describe("Eval runs that settle with nobody reading them", () => {
 					expect(asked).toHaveLength(4)
 					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
 				}).pipe(Effect.ensuring(Effect.sync(() => third.resolve()))),
+		)()
+	}, 15_000)
+
+	it("asks again only the grader of a case that could not answer", () => {
+		const rubrics = ["Does the reply ask politely?", "Is the reply short?"]
+		const answered: Array<string> = []
+		let busy = true
+		let refused = 0
+		return settling(
+			(reply, _, sent) => {
+				const rubric = rubrics.find((one) => sent.includes(one))
+				if (busy && rubric === rubrics[1]) {
+					refused += 1
+					return new Response(null, { status: 503 })
+				}
+				answered.push(`${reply}: ${rubric}`)
+				return yes()
+			},
+			({ apiFetch, run, settle, later }) =>
+				Effect.gen(function* () {
+					yield* settle(() => refused >= 3 * cases.length)
+					const tried = refused
+					yield* later(HOUR / 4)
+					expect(refused).toBeGreaterThan(tried)
+					const waiting = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+					expect(waiting.body.status).toBe("running")
+					expect(answered.toSorted()).toEqual(cases.map((one) => `${one}: ${rubrics[0]}`))
+
+					busy = false
+					yield* later(HOUR / 4)
+					const done = yield* settledRun(apiFetch, run.id)
+					expect(done.results.map(({ grades }) => grades.map(({ passed }) => passed))).toEqual(
+						cases.map(() => [true, true]),
+					)
+					expect(answered.toSorted()).toEqual(
+						cases.flatMap((one) => rubrics.map((rubric) => `${one}: ${rubric}`)),
+					)
+				}),
+			undefined,
+			rubrics,
 		)()
 	}, 15_000)
 

@@ -6,6 +6,16 @@ import type { EvalJudges, Judged } from "./EvalGrading.ts"
 import { encodeEvalCaseLaunches } from "./EvalStorage.ts"
 import type { EvalCaseLaunch } from "./EvalStorage.ts"
 
+/** The grades of a case: of every grader, or of the first ones while a later one is still to answer. */
+type CaseGrading =
+	| { readonly grades: ReadonlyArray<EvalGrade> }
+	| { readonly answered: ReadonlyArray<EvalGrade> }
+
+export const withGrading = (
+	{ answered: _, grading_until: __, ...launch }: Extract<EvalCaseLaunch, { _tag: "Started" }>,
+	grading: CaseGrading,
+): EvalCaseLaunch => ({ ...launch, ...grading })
+
 const CLAIM_MS = 120_000
 /** Longer than a judge takes to answer one question, its retries included. */
 const QUESTION_MS = 60_000
@@ -78,18 +88,16 @@ export const makeGradingClaim = (input: {
 			rubric: (grader, reply) => whileHeld(judges.rubric(grader, reply)),
 			code: (grader, reply) => whileHeld(judges.code(grader, reply)),
 		}),
-		/** Stores a case's grades at once, so a pass that stops does not have them asked for again. */
-		keep: (caseId: string, grades: ReadonlyArray<EvalGrade>) =>
+		/** Stores the grades a case has so far, so a pass that stops does not have them asked for again. */
+		keep: (caseId: string, grading: CaseGrading) =>
 			lock.withPermits(1)(
 				Effect.suspend(() =>
 					claimed(
-						launches.map((launch) => {
-							if (launch._tag !== "Started" || launch.case_id !== caseId) {
-								return launch
-							}
-							const { grading_until: _, ...rest } = launch
-							return { ...rest, grades }
-						}),
+						launches.map((launch) =>
+							launch._tag === "Started" && launch.case_id === caseId
+								? withGrading(launch, grading)
+								: launch,
+						),
 					),
 				),
 			),
