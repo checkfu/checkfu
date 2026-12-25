@@ -1,6 +1,3 @@
-import { Component, Mount } from "effect/ui"
-import { Effect, Schema, Stream } from "effect"
-
 const CONTROL = "a, button, input, select, textarea, summary"
 
 const isElement = (node: Node): node is HTMLElement => node.nodeType === Node.ELEMENT_NODE
@@ -106,28 +103,27 @@ export const keepFocus = (main: HTMLElement) => {
 	})
 	observer.observe(main, { childList: true, subtree: true, attributeFilter: ["disabled"] })
 
+	const follow = () => {
+		const target = document.activeElement
+		const byHand = movedByHand
+		movedByHand = false
+		if (target === null || !isElement(target) || target === main || !main.contains(target)) {
+			forget()
+			return
+		}
+		if (!byHand && held !== target && held?.isConnected === true && held.matches(CONTROL)) {
+			opened = { element: target, from: held }
+		} else if (opened?.element.isConnected === false) {
+			opened = null
+		}
+		held = target
+		place = target
+	}
+	follow()
+
 	const listeners = new AbortController()
 	const options = { capture: true, signal: listeners.signal }
-	document.addEventListener(
-		"focusin",
-		() => {
-			const target = document.activeElement
-			const byHand = movedByHand
-			movedByHand = false
-			if (target === null || !isElement(target) || target === main || !main.contains(target)) {
-				forget()
-				return
-			}
-			if (!byHand && held !== target && held?.isConnected === true && held.matches(CONTROL)) {
-				opened = { element: target, from: held }
-			} else if (opened?.element.isConnected === false) {
-				opened = null
-			}
-			held = target
-			place = target
-		},
-		options,
-	)
+	document.addEventListener("focusin", follow, options)
 	document.addEventListener(
 		"pointerdown",
 		(event) => {
@@ -162,15 +158,3 @@ export const keepFocus = (main: HTMLElement) => {
 		},
 	}
 }
-
-/** Runs `keepFocus` on the Dashboard's main element. A new page places the focus itself. */
-export const KeepFocus = Mount.make(
-	"dashboard/KeepFocus",
-	{ args: { page: Schema.String } },
-	(main: HTMLElement, _args, changes) =>
-		Effect.acquireUseRelease(
-			Effect.sync(() => keepFocus(main)),
-			({ forget }) => Stream.runForEach(changes, () => Effect.sync(forget)),
-			({ stop }) => Effect.sync(stop),
-		).pipe(Effect.as(Component.noop)),
-)
