@@ -255,11 +255,18 @@ const withScriptMachineTime = async (
 
 const CALL_ARGUMENT_CHARS = 200
 
+/** Pi Durable's codes for a call that was stopped after it may have begun. */
+const UNKNOWN_OUTCOME_CODES: ReadonlySet<string | undefined> = new Set([
+	"interrupted",
+	"aborted",
+	"restart_limit",
+])
+
 const storedOutcome = (
 	result: NestedCallState["result"],
 ): "finished" | "failed" | "outcome unknown" =>
 	result === undefined ||
-	result.diagnostics.some(({ code }) => code === "interrupted" || code === "aborted") ||
+	result.diagnostics.some(({ code }) => UNKNOWN_OUTCOME_CODES.has(code)) ||
 	(Predicate.hasProperty(result.details, MCP_UNCONFIRMED_KEY) &&
 		result.details[MCP_UNCONFIRMED_KEY] === true)
 		? "outcome unknown"
