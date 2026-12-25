@@ -10,7 +10,7 @@ import type { CommitRecord, TreeEntry } from "../Repo/RepoStore.ts"
 
 const MEMORY_MAIN_REF = "refs/heads/main"
 const REDACTIONS_PATH = ".checkfu/memory-redactions.json"
-/** Exists once the record of redactions was rebuilt from the history. Memories are written to main only. */
+/** Holds the record of redactions that agrees with the history. Memories are written to main only. */
 const REBUILT_REF = "refs/meta/redactions-rebuilt"
 const REDACT_ATTEMPTS = 16
 
@@ -58,6 +58,9 @@ type RedactionMap = Readonly<
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
+
+const recordText = (file: { readonly bytes: Uint8Array } | null): string =>
+	file === null ? "{}" : textDecoder.decode(file.bytes)
 
 const withoutSlashes = (path: string) => path.replace(/^\/+/, "").replace(/\/+$/, "")
 
@@ -126,19 +129,34 @@ export const makeVersionedMemoryStoreFromStub = (
 			)
 		})
 
-	const recordText = (at?: string): Effect.Effect<string> =>
-		Effect.map(stub.readFileAtRef(MEMORY_MAIN_REF, REDACTIONS_PATH, at), (file) =>
-			file === null ? "{}" : textDecoder.decode(file.bytes),
+	const recordFile = (at?: string) => stub.readFileAtRef(MEMORY_MAIN_REF, REDACTIONS_PATH, at)
+
+	/** The record on main, or at `at`; undefined when it is not the one that agrees with the history. */
+	const checkedRecord = (at?: string): Effect.Effect<RedactionMap | undefined> =>
+		Effect.map(
+			Effect.all([stub.getRef(REBUILT_REF), stub.entriesOfRef(REBUILT_REF), recordFile(at)], {
+				concurrency: "unbounded",
+			}),
+			([ref, [checked], file]) =>
+				ref !== null && file?.entry.sha256 === checked?.sha256
+					? decodeRedactionMap(recordText(file))
+					: undefined,
 		)
 
-	const readRecord = (at?: string): Effect.Effect<RedactionMap> =>
-		Effect.map(recordText(at), decodeRedactionMap)
+	const markChecked = (record: TreeEntry | undefined): Effect.Effect<void> =>
+		Effect.flatMap(stub.createTree(record === undefined ? [] : [record]), (treeId) =>
+			Effect.asVoid(
+				stub.commitRef({
+					refName: REBUILT_REF,
+					treeId,
+					author: "checkfu",
+					message: "check the record of redactions",
+				}),
+			),
+		)
 
 	const headOfMain = (): Effect.Effect<CommitRecord | null> =>
 		Effect.flatMap(stub.getRef(MEMORY_MAIN_REF), (ref) => stub.getCommit(ref?.commitId ?? ""))
-
-	const isRebuilt = (): Effect.Effect<boolean> =>
-		Effect.map(stub.getRef(REBUILT_REF), (ref) => ref !== null)
 
 	/** Every redaction made up to `head`: its commit names the version, and the record it wrote the reason. */
 	const redactionsInHistory = (head: CommitRecord): Effect.Effect<RedactionMap> =>
@@ -159,48 +177,53 @@ export const makeVersionedMemoryStoreFromStub = (
 			const entries = yield* Effect.forEach(
 				made.toReversed(),
 				({ commit, redacted }) =>
-					Effect.map(
-						readRecord(commit.commitId),
-						(record) =>
-							[redacted, record[redacted] ?? { reason: "", redactedAt: commit.createdAt }] as const,
-					),
+					Effect.map(recordFile(commit.commitId), (file) => {
+						const record = decodeRedactionMap(recordText(file))
+						return [
+							redacted,
+							record[redacted] ?? { reason: "", redactedAt: commit.createdAt },
+						] as const
+					}),
 				{ concurrency: 8 },
 			)
 			return Object.fromEntries(entries)
 		})
 
-	/** Commits `record` on top of `head`; false when another commit came first. */
+	/** Commits `record` on top of `head` and answers its entry; null when another commit came first. */
 	const commitRecord = (
 		head: CommitRecord,
 		record: RedactionMap,
 		by: { readonly author: string; readonly message: string; readonly metadata?: unknown },
-	): Effect.Effect<boolean> =>
+	): Effect.Effect<TreeEntry | null> =>
 		Effect.gen(function* () {
 			const files = yield* stub.getTree(head.treeId)
 			if (files === null) {
 				return yield* Effect.die(new Error(`The files of commit ${head.commitId} are missing.`))
 			}
 			const { sha256, size } = yield* stub.putBlob(textEncoder.encode(JSON.stringify(record)))
+			const entry = { path: REDACTIONS_PATH, sha256, size, mode: 0o644 }
 			const { committed } = yield* stub.commitRef({
 				...by,
 				refName: MEMORY_MAIN_REF,
 				treeId: yield* stub.createTree([
 					...files.filter(({ path }) => path !== REDACTIONS_PATH),
-					{ path: REDACTIONS_PATH, sha256, size, mode: 0o644 },
+					entry,
 				]),
 				expectedParentId: head.commitId,
 			})
-			return committed
+			return committed ? entry : null
 		})
 
 	/**
-	 * Which versions are redacted. The first read of a store takes them from its history and writes
-	 * its record again where that differs; a read that another commit overtakes leaves that to the next.
+	 * Which versions are redacted. A read that finds another record than the checked one takes them
+	 * from the history and writes the record again; one that another commit overtakes leaves that to
+	 * the next.
 	 */
 	const readRedactions = (): Effect.Effect<RedactionMap> =>
 		Effect.gen(function* () {
-			if (yield* isRebuilt()) {
-				return yield* readRecord()
+			const checked = yield* checkedRecord()
+			if (checked !== undefined) {
+				return checked
 			}
 			const head = yield* headOfMain()
 			if (head === null) {
@@ -208,17 +231,16 @@ export const makeVersionedMemoryStoreFromStub = (
 			}
 			const redactions = yield* redactionsInHistory(head)
 			yield* ensureInitialized()
-			const by = { author: "checkfu", message: "rebuild the record of redactions" }
-			if (
-				(yield* recordText(head.commitId)) === JSON.stringify(redactions) ||
-				(yield* commitRecord(head, redactions, by))
-			) {
-				yield* stub.commitRef({
-					...by,
-					refName: REBUILT_REF,
-					treeId: yield* stub.createTree([]),
-					expectedParentId: null,
-				})
+			const file = yield* recordFile(head.commitId)
+			const record =
+				recordText(file) === JSON.stringify(redactions)
+					? file?.entry
+					: yield* commitRecord(head, redactions, {
+							author: "checkfu",
+							message: "rebuild the record of redactions",
+						})
+			if (record !== null) {
+				yield* markChecked(record)
 			}
 			return redactions
 		})
@@ -274,15 +296,13 @@ export const makeVersionedMemoryStoreFromStub = (
 			const redactedAt = yield* Clock.currentTimeMillis
 			// The record is one file, so it is written only on top of the commit it was read from.
 			yield* Effect.gen(function* () {
-				const rebuilt = yield* isRebuilt()
 				const head = yield* headOfMain()
 				if (head === null) {
 					return yield* unknown
 				}
-				const redactions = rebuilt
-					? yield* readRecord(head.commitId)
-					: yield* redactionsInHistory(head)
-				const committed = yield* commitRecord(
+				const redactions =
+					(yield* checkedRecord(head.commitId)) ?? (yield* redactionsInHistory(head))
+				const record = yield* commitRecord(
 					head,
 					{ ...redactions, [input.commitId]: { reason: input.reason, redactedAt } },
 					{
@@ -291,9 +311,10 @@ export const makeVersionedMemoryStoreFromStub = (
 						metadata: { redacted_commit_id: input.commitId },
 					},
 				)
-				if (!committed) {
+				if (record === null) {
 					return yield* new MemoryStoreBusy()
 				}
+				yield* markChecked(record)
 			}).pipe(
 				Effect.retry({
 					while: Predicate.isTagged("MemoryStoreBusy"),
