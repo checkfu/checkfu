@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput, TurnFailed } from "@checkfu/domain/Session"
+import { turnOperationId } from "@checkfu/pi/session-protocol"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
 import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -146,6 +147,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				readHistory: w1("readHistory", c.readHistory),
 				getRun: w1("getRun", c.getRun),
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
+				findInput: w1("findInput", c.findInput),
 				getTurnActor: w1("getTurnActor", c.getTurnActor),
 				getFirstTurn: w0("getFirstTurn", c.getFirstTurn),
 				readTurnEvents: w2("readTurnEvents", c.readTurnEvents),
@@ -4471,3 +4473,121 @@ it.each([
 		repos.close()
 	}
 })
+
+it.each(["approval", "tool result", "timeout"] as const)(
+	"keeps what the user asked when a new session object takes the %s, for the model picked next",
+	async (kind) => {
+		using db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_900_000_000
+		const tenants = makeTenantClientMemory(() => clockMs)
+		const repos = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_answered_later")
+		const ran: Array<HarnessTurnInput> = []
+		let controller: ReturnType<typeof makeSessionObjectController>
+		const open = () =>
+			makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				now: () => clockMs,
+				alarmPlatform: NOOP_ALARM,
+				tenants: tenants.service,
+				repos: repos.service,
+				harness: {
+					...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+					runTurn: (args) =>
+						Effect.gen(function* () {
+							ran.push(args)
+							if (args.turn > 1) {
+								return makeReply("next")
+							}
+							if (args.segment > 1) {
+								return {
+									...makeReply("deployed"),
+									late_steers: [`${turnOperationId(1)}:steer:evt_late`],
+								}
+							}
+							yield* controller.putToolConfirmation({
+								id: toolConfirmationId(sessionId, "call_1"),
+								turn: 1,
+								tool_use_id: "call_1",
+								tool_name: "deploy",
+								input_json: "{}",
+								kind: kind === "tool result" ? "custom_tool" : "confirmation",
+								expires_at: clockMs + 60_000,
+							})
+							return yield* Effect.fail({
+								_tag: "TurnPaused" as const,
+								model_usage: { input_tokens: 0, output_tokens: 0 },
+							})
+						}),
+				},
+			})
+		controller = open()
+		try {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repos.layer, yield* Effect.scope)
+						const target = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						const askNewModel = (turn: number) =>
+							Effect.gen(function* () {
+								expect(
+									yield* controller.selectRuntime({
+										harness: "pi",
+										model: { id: `openai/model-${turn}` },
+									}),
+								).toBe("selected")
+								yield* runner.sendUserMessage({ ...target, text: "And now?" })
+								yield* runner.waitForTurnSettlement(sessionId, turn, "2 seconds")
+								return ran.at(-1)?.published?.[0]
+							})
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({ ...target, text: "Deploy the site" })
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						yield* controller.appendEvent({
+							eventId: "evt_late",
+							turn: 1,
+							type: "user.message",
+							payload: { type: "user.message", content: [{ type: "text", text: "Too late" }] },
+						})
+
+						controller = open()
+						if (kind === "timeout") {
+							clockMs += 60_000
+							yield* Effect.promise(async () => {
+								await controller.resume(clockMs)
+								await controller.fireAlarm(clockMs)
+							})
+						} else if (kind === "approval") {
+							yield* runner.answerToolConfirmation({
+								...target,
+								tool_use_id: "call_1",
+								allow: true,
+							})
+						} else {
+							yield* runner.returnCustomToolResult({
+								...target,
+								tool_use_id: "call_1",
+								text: "done",
+							})
+						}
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						const exchange = { turn: 1, user: "Deploy the site", assistant: "deployed" }
+						expect(yield* askNewModel(2)).toEqual(exchange)
+
+						// An exchange that was stored without what the user asked reads it from the log.
+						const { system_context_json } = yield* controller.getDetails()
+						const emptied = (system_context_json ?? "").replace('"Deploy the site"', '""')
+						expect(emptied).not.toBe(system_context_json)
+						yield* controller.patchDetails({ system_context_json: emptied })
+						expect((yield* askNewModel(3))?.user).toContain("Deploy the site")
+					}),
+				),
+			)
+		} finally {
+			tenants.close()
+			repos.close()
+		}
+	},
+	30_000,
+)

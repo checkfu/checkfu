@@ -4,7 +4,7 @@
 
 - it timed out in a TypeScript client,
 - an earlier attempt got no clear answer and the last one could not connect, in a TypeScript client,
-- the CLI got a 502, a 504 or another unexpected 5xx answer except 503, where it said "try again" before.
+- the CLI got a 408 or a 5xx answer, such as 502, 503 or 504, with no message it could read, where it said "try again" before.
 
 The Python client's note about a change that may have been made now also appears when only an earlier attempt got no clear answer.
 

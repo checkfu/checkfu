@@ -208,6 +208,14 @@ class Configuration(unittest.TestCase):
             asyncio.run(run())
         self.assertEqual(sent, ["Bearer first", "Bearer second", "Bearer third"] * 2)
 
+    def test_error_without_a_request_id_names_none(self):
+        for headers, text in (
+            ({}, "Checkfu returned HTTP 503"),
+            ({"request-id": "req_1"}, "Checkfu returned HTTP 503 (request req_1)"),
+        ):
+            error = APIError(httpx.Response(503, headers=headers, text="<html>upstream</html>"))
+            self.assertEqual(str(error), text)
+
     def test_base_url_preserves_proxy_before_one_version_suffix(self):
         for client in (Checkfu, AsyncCheckfu):
             for base in ("https://server.test", "https://server.test/edge%2Fproxy"):

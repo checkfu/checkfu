@@ -80,6 +80,7 @@ import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
+	acceptsModelRequest,
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
 	isAutoDrainableStopReason,
@@ -1944,7 +1945,7 @@ export const makeSessionObjectController = (
 					return { allowed: false as const, reason: "not_found" as const }
 				}
 				localSessionId = input.session_id
-				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+				if (!acceptsModelRequest(snapshot.state, input)) {
 					return { allowed: false as const, reason: "turn_ended" as const }
 				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
@@ -2356,6 +2357,7 @@ export const makeSessionObjectController = (
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
@@ -2955,6 +2957,7 @@ export const SessionDOLive = SessionDO.make(
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
+					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,

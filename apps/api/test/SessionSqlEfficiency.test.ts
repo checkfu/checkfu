@@ -339,7 +339,7 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 		}
 	})
 
-	it("reads a fork's cut and spilled results through indexes, not the whole log", async () => {
+	it("reads a fork's cut, and spilled and archived results, through indexes, not the whole log", async () => {
 		const { sql, db, close } = makeCountedDoSql()
 		const plans: Array<string> = []
 		const store = makeSessionStore({
@@ -367,9 +367,9 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				payload: { content: [{ type: "text", text: "hello" }] },
 			})
 			expect(plansOf(() => store.exportForkSnapshot(1))).toContain("events_commit_idx")
-			expect(plansOf(() => store.searchHistory({ terms: ["hello"] }))).toContain(
-				"events_spilled_idx",
-			)
+			const search = plansOf(() => store.searchHistory({ terms: ["hello"] }))
+			expect(search).toContain("events_spilled_idx")
+			expect(search).toMatch(/SEARCH e USING INDEX events_turn_idx \(turn>\? AND turn<\?\)/)
 		} finally {
 			close()
 		}

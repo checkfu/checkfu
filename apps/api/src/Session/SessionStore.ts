@@ -9,7 +9,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { upcomingOccurrences } from "@checkfu/domain/Automation"
-import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
+import { isContextChangeRequest, RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type {
 	RunVerifyStep,
 	TurnOutputContract,
@@ -50,6 +50,7 @@ import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "./SessionDepCa
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import {
+	MADE_BY_ITS_TURN,
 	DEFAULT_SESSION_DETAILS,
 	decodeSessionDetails,
 	makeSessionRuntimeStore,
@@ -68,6 +69,7 @@ import type { SessionDetailsRecord, SessionModelRequestRecord } from "./SessionR
 import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
+	acceptsModelRequest,
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
 	checkRunSpendAdmission,
@@ -635,6 +637,12 @@ export type SubmitUserInputResult =
 			readonly state: SessionCoreState
 			readonly event: SessionEventRow | null
 	  }
+
+/** A message in the session's log. A dropped one still waited when the session ended, so it never runs. */
+export interface TakenInput {
+	readonly event: SessionEventRow
+	readonly status: "waiting" | "taken" | "dropped"
+}
 
 /** Atomic outcome returned by `SessionStore.drainPendingInputs` and `SessionDO.drainPendingInputs`. */
 export type DrainPendingInputsResult =
@@ -2417,7 +2425,7 @@ export const makeSessionStore = (
 		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
 		const row = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ?",
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			turn,
 		)
 		if (row === undefined) {
@@ -2805,7 +2813,7 @@ FROM session_meta WHERE id=1`,
 			: decodeStopReasonType(settledBy.payloadJson)
 		const spent = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ?",
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			run.turn,
 		)
 		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
@@ -4413,6 +4421,57 @@ FROM session_meta WHERE id=1`,
 			return { sessionId: meta.sessionId, events: [...requeued, ...closed.events] }
 		})
 
+	/** The message as the session took it before, in its log for good; null for one it does not have. */
+	const findInput = (inputId: string): TakenInput | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+			inputId,
+		)
+		if (row === undefined) {
+			return null
+		}
+		const snapshot = getSnapshot()
+		if (snapshot === null) {
+			return null
+		}
+		const event = decodeEventRow(row)
+		const { state, details } = snapshot
+		if (sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId) !== undefined) {
+			return { event, status: "waiting" }
+		}
+		const hadTurn = event.turn > 0 && event.turn <= state.turn
+		const ended = details.archived || state.status === "terminated"
+		return { event, status: ended && !hadTurn ? "dropped" : "taken" }
+	}
+
+	/** What a message taken before answers. Asked ahead of every refusal: a refused repeat would be sent as a new message. */
+	const takenInput = (inputId: string, state: SessionCoreState) => {
+		const taken = findInput(inputId)
+		if (taken === null) {
+			return null
+		}
+		const { event, status } = taken
+		if (status === "dropped") {
+			return { status: "archived" as const }
+		}
+		return status === "waiting"
+			? {
+					status: "queued" as const,
+					turn: event.turn,
+					queueDepth: countPendingInputs(),
+					state,
+					event,
+				}
+			: {
+					status: "duplicate" as const,
+					turn: event.turn,
+					started: event.turn <= state.turn,
+					state,
+					event,
+				}
+	}
+
 	const submitUserInput = async (
 		input: SubmitUserInputRequest,
 		atMs?: number,
@@ -4442,38 +4501,15 @@ FROM session_meta WHERE id=1`,
 				if (preDetails.deleted) {
 					return { status: "not_found" }
 				}
+				const taken = takenInput(input.inputId, preState)
+				if (taken !== null) {
+					return taken
+				}
 				if (preDetails.archived || preState.status === "terminated") {
 					return { status: "archived" }
 				}
 				if (preState.status === "paused") {
 					return { status: "paused" }
-				}
-				const existingEventRow = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
-				if (existingEventRow !== undefined) {
-					const existingEvent = decodeEventRow(existingEventRow)
-					const stillPending =
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-						undefined
-					if (stillPending) {
-						return {
-							status: "queued" as const,
-							turn: existingEvent.turn,
-							queueDepth: countPendingInputs(),
-							state: preState,
-							event: existingEvent,
-						}
-					}
-					return {
-						status: "duplicate" as const,
-						turn: existingEvent.turn,
-						started: existingEvent.turn <= preState.turn,
-						state: preState,
-						event: existingEvent,
-					}
 				}
 				const waiting = preState.status === "idle" ? 0 : countPendingInputs()
 				if (waiting >= input.maxPending) {
@@ -4527,39 +4563,15 @@ FROM session_meta WHERE id=1`,
 				if (details.deleted) {
 					return { status: "not_found" as const }
 				}
+				const taken = takenInput(input.inputId, before)
+				if (taken !== null) {
+					return taken
+				}
 				if (details.archived || before.status === "terminated") {
 					return { status: "archived" as const }
 				}
 				if (before.status === "paused") {
 					return { status: "paused" as const }
-				}
-
-				const existingEventRow = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
-				if (existingEventRow !== undefined) {
-					const existingEvent = decodeEventRow(existingEventRow)
-					const stillPending =
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-						undefined
-					if (stillPending) {
-						return {
-							status: "queued" as const,
-							turn: existingEvent.turn,
-							queueDepth: countPendingInputs(),
-							state: before,
-							event: existingEvent,
-						}
-					}
-					return {
-						status: "duplicate" as const,
-						turn: existingEvent.turn,
-						started: existingEvent.turn <= before.turn,
-						state: before,
-						event: existingEvent,
-					}
 				}
 
 				const ts = atMs ?? now()
@@ -4926,14 +4938,18 @@ FROM session_meta WHERE id=1`,
 		sql.transaction(() => {
 			const stored = readStateInTx()
 			const state = stored.state
+			const contextChange = isContextChangeRequest(input.request_id)
+			const turn = contextChange ? Math.max(1, state.turn) : input.turn
 			const spend = {
 				...state.spend,
+				// What stopped a turn that is over does not hold here: the workspace's budgets were asked just now.
+				tenantBudgetBlocked: state.spend.tenantBudgetBlocked && state.status === "running",
 				settledMicroUsd: state.spend.settledMicroUsd + (input.subagents_spent_micro_usd ?? 0),
 			}
-			if (state.status !== "running" || state.turn !== input.turn) {
+			if (!acceptsModelRequest(state, input)) {
 				return { allowed: false, reason: "turn_ended" }
 			}
-			const runLimit = runSpendLimitInTx(input.turn)
+			const runLimit = contextChange ? undefined : runSpendLimitInTx(turn)
 			const allowed: ModelAdmission =
 				runLimit !== undefined ||
 				spend.limitMicroUsd !== undefined ||
@@ -4943,7 +4959,7 @@ FROM session_meta WHERE id=1`,
 			// A repeated begin for a request already started is admitted without counting it again.
 			const existing = runtimeStore.getModelRequest(input.request_id)
 			if (existing !== null) {
-				return existing.status === "started" && existing.turn === input.turn
+				return existing.status === "started" && (contextChange || existing.turn === turn)
 					? allowed
 					: { allowed: false, reason: "turn_ended" }
 			}
@@ -4962,16 +4978,19 @@ FROM session_meta WHERE id=1`,
 							spend,
 							stale,
 							runLimit,
-							runtimeStore.turnModelSpend(input.turn),
+							runtimeStore.turnModelSpend(turn),
 							input.max_cost_micro_usd,
 						)
 			if (!admission.ok) {
-				applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
+				if (!contextChange) {
+					applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
+				}
 				return { allowed: false, reason: admission.stopReason }
 			}
-			applyActionInTx({ type: "model_started" }, atMs, stored)
+			applyActionInTx({ type: "model_started", contextChange }, atMs, stored)
 			runtimeStore.beginModelRequest({
 				...input,
+				turn,
 				...(runLimit === undefined || input.max_cost_micro_usd === undefined
 					? {}
 					: { reserved_micro_usd: input.max_cost_micro_usd }),
@@ -5097,6 +5116,7 @@ FROM session_meta WHERE id=1`,
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,
+		findInput,
 		getTurnActor,
 		resultTakenBy,
 		nextProcessWake,

@@ -1,3 +1,4 @@
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "@checkfu/pi/session-protocol"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -232,6 +233,8 @@ const pushColumn = (
 
 /** The `session_idempotency` key of the request that created the session, kept for as long as the session is. */
 export const sessionCreateKey = (idempotencyKey: string): string => `create:${idempotencyKey}`
+/** Leaves out the summary of a context change: it is stored under the session's last turn, whose run did not make it. */
+export const MADE_BY_ITS_TURN = `substr(request_id, 1, ${CONTEXT_CHANGE_REQUEST_PREFIX.length}) != '${CONTEXT_CHANGE_REQUEST_PREFIX}'`
 /** Retention window (24 hours) for the other `session_idempotency` rows, which dedupe sent events. */
 const SESSION_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
 /** Maximum number of expired `session_idempotency` rows pruned per maintenance batch. */
@@ -537,7 +540,7 @@ export const makeSessionRuntimeStore = (
 		rowNumber(
 			sqlOne(
 				sql,
-				"SELECT COALESCE(SUM(CASE WHEN status = 'started' THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ?",
+				`SELECT COALESCE(SUM(CASE WHEN status = 'started' THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 				turn,
 			) ?? { spent: 0 },
 			"spent",

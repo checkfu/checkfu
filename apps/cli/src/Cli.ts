@@ -211,6 +211,28 @@ const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | und
 	return match === undefined ? undefined : `Did you mean ${root} ${match}?`
 }
 
+/** What to type instead of `agents delete`: a resource whose history stays is archived. */
+const archiveHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
+	only?._tag === "UnknownSubcommand" &&
+	only.subcommand === "delete" &&
+	CheckfuCli.subcommands
+		.flatMap(({ commands }) => commands)
+		.find(({ name }) => name === only.parent?.[1])
+		?.subcommands.some(({ commands }) => commands.some(({ name }) => name === "archive")) === true
+		? `Did you mean ${only.parent?.join(" ")} archive?`
+		: undefined
+
+/** What to type instead of `login https://...`. */
+const loginUrlHint = (
+	[only]: ReadonlyArray<CliError.CliError>,
+	args: ReadonlyArray<string>,
+): string | undefined =>
+	only?._tag === "UnexpectedArgument" &&
+	args[0] === "login" &&
+	URL.canParse(only.arguments[0] ?? "")
+		? `Did you mean ${COMMAND} --base-url ${only.arguments[0]} login?`
+		: undefined
+
 /** How a project starts, for `checkfu init`. */
 const initHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
 	only?._tag === "UnknownSubcommand" && only.subcommand === "init" && only.parent?.length === 1
@@ -268,11 +290,14 @@ export const runCli = (
 						if (error.errors.length === 0) {
 							return
 						}
+						const given = args ?? (yield* (yield* Stdio.Stdio).args)
 						const hint =
 							initHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
+							archiveHint(error.errors) ??
+							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
-							idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
+							idFlagHint(error.errors, given)
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
 						}

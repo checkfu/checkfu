@@ -88,7 +88,9 @@ class APIError(Exception):
                 if isinstance(code, str) and _REASON.fullmatch(code):
                     self.code = code
         reason = self.code or (self.type if self.type != "invalid_request_error" else None)
-        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''} (request {self.request_id})"
+        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''}"
+        if self.request_id is not None:
+            summary += f" (request {self.request_id})"
         if self.status == 400 and self.type == "invalid_request_error":
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())

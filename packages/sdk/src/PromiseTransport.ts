@@ -1,3 +1,4 @@
+import { joinBytes } from "./JoinBytes.ts"
 import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import {
 	APIConnectionError,
@@ -327,13 +328,7 @@ export const readBoundedText = async (
 	if (total === 0) {
 		return ""
 	}
-	const merged = new Uint8Array(total)
-	let offset = 0
-	for (const chunk of chunks) {
-		merged.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	const decoded = new TextDecoder().decode(merged)
+	const decoded = new TextDecoder().decode(joinBytes(chunks))
 	return truncated || timedOut ? `${decoded}…` : decoded
 }
 
