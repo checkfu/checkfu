@@ -774,6 +774,7 @@ export type DomainSessionEvent = {
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
 	readonly reason?: unknown
+	readonly position?: unknown
 	readonly subagent_session_id?: unknown
 	readonly subagent_turn?: unknown
 	readonly subagent_stop_reason?: unknown
