@@ -460,7 +460,7 @@ Expand an inline path under the parallel step to see its trace. In the workflow 
 
 When a run goes on and a stored output cannot be read, the run tries again after about 30 seconds. If the output stays unreadable, the run fails with `workflow_output_unavailable` and names the step.
 
-Deleting a finished run's delivery also erases its stored outputs, however the run ended, and the run can no longer be resumed. A later run that was resumed from it fails with `workflow_output_erased` at a step that reads an erased output. A `code` step reads the outputs of all earlier steps. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
+Deleting a finished run's delivery also removes its result and all its step outputs, however the run ended, and the run can no longer be resumed. A later run that was resumed from it fails with `workflow_output_erased` at a step that reads an erased output. A `code` step reads the outputs of all earlier steps. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 
 ### Workspace resource steps
 
@@ -582,9 +582,11 @@ When a recovery is queued or running, wait for it to settle before erasing its s
 
 ### Delete a run's stored data
 
-Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. The run result and step history stay available, and replay of that delivery ends. Session transcripts and runs created by earlier replays retain their own data.
+Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. It removes the trigger body, step outputs of any size, the result, batch items, answers to waits and error messages, in the run and its inline branches. The run can no longer be replayed or resumed.
 
-If the run retained step outputs without a delivery, use **Delete stored outputs** in the same panel. The action also removes stored outputs from inline branches.
+The step history stays, with each step's exit, times, output size and checksum, tokens, cost and error type. Session transcripts keep their own data. Reruns, resumed runs and child automation runs keep what was copied into them, and you delete the data of each of those runs separately. A child run's data can be deleted once the run that started it has finished. If a deletion is interrupted, repeat it to finish.
+
+If the run has step outputs or a result without a delivery, use **Delete stored outputs** in the same panel. It removes the same data.
 
 ### Calibrate a decision
 

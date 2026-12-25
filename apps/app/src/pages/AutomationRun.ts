@@ -480,10 +480,18 @@ export const AutomationRun = Html.component({
 			const result = run === undefined ? undefined : runResult(run)
 			const retainedOutputs =
 				run?.stored_outputs_available === true ||
-				run?.steps?.some(({ stored_output }) => stored_output?.preview !== undefined) === true
+				run?.result !== undefined ||
+				run?.steps?.some(
+					({ output, stored_output }) => (output ?? stored_output?.preview) !== undefined,
+				) === true
 			const storedOutputs =
 				run?.stored_outputs_available !== undefined ||
 				run?.steps?.some(({ stored_output }) => stored_output !== undefined)
+			const finished =
+				run !== undefined &&
+				run.status !== "queued" &&
+				run.status !== "running" &&
+				run.status !== "waiting"
 			const showFailedStep = () => {
 				if (run?.status !== "failed" || run.steps?.at(-1)?.error === undefined) {
 					return null
@@ -834,17 +842,14 @@ export const AutomationRun = Html.component({
 												),
 											])),
 								]),
-								run.trigger.type === "schedule" && !storedOutputs
+								run.trigger.type === "schedule" && !storedOutputs && !finished
 									? null
 									: RunDelivery(h, {
 											key: run.id,
 											props: {
 												run: run.id,
 												retainedOutputs,
-												finished:
-													run.status !== "queued" &&
-													run.status !== "running" &&
-													run.status !== "waiting",
+												finished,
 											},
 										}),
 								run.steps === undefined || run.steps.length === 0
