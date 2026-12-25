@@ -2666,11 +2666,12 @@ export const EvalCaseResult = Schema.Struct({
 	}),
 	usage: Schema.NullOr(ModelUsage),
 	cost_micro_usd: Schema.NullOr(NonNegativeInt).annotate({
-		description: "What the case's session spent on model requests, in micro US dollars.",
+		description:
+			"What the case's session spent on model requests, in micro US dollars. Null when the case could not start, or when its run used a model and the workspace's usage holds no request of it.",
 	}),
 	unpriced_requests: NonNegativeInt.annotate({
 		description:
-			"The case's model requests with no known price. When it is above 0, cost_micro_usd is not the case's whole cost.",
+			"The case's model requests with no known price, at least 1 when the case's cost is not known. When it is above 0, cost_micro_usd is not the case's whole cost.",
 	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 /** One case's result in an eval run. */

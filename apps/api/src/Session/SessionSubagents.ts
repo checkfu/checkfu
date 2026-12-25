@@ -30,7 +30,7 @@ import {
 /** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
 export const SUBAGENT_PARENT_KEY = "parent_session_id"
 
-const subagentMessageId = (turn: number, taskId: string) => `subagent_message_${turn}_${taskId}`
+const subagentMessageId = (turn: number, taskId: number) => `subagent_message_${turn}_${taskId}`
 
 /** The turn in which the parent sent this message, when it is one a parent sent. */
 export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {

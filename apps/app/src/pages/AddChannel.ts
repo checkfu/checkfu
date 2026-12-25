@@ -1,8 +1,4 @@
-import {
-	inboundChannelsCreate,
-	vaultsCatalogCredentialsCreate,
-	vaultsCredentialsDelete,
-} from "@checkfu/sdk/fetch"
+import { inboundChannelsCreate, vaultsCatalogCredentialsCreate } from "@checkfu/sdk/fetch"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -14,7 +10,7 @@ import { Component, Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { agentChannelsPath } from "../agent-navigation.ts"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
-import { findOrCreateChannelVault } from "../channel-vault.ts"
+import { findOrCreateChannelVault, removeRefusedToken } from "../channel-vault.ts"
 import {
 	CHANNEL_VAULT_NAME,
 	channelForm,
@@ -177,11 +173,12 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 				})
 				return Message.Created({ agent: input.agent, id: channel.id })
 			} catch (error) {
-				// A token no channel uses does not stay behind in the vault.
-				await apiRequest(vaultsCredentialsDelete, {
-					path: { vault_id: vault, credential_id: credential },
-				}).catch(() => undefined)
-				return refused(error, null)
+				return (await removeRefusedToken(error, { vault_id: vault, credential_id: credential }))
+					? refused(error, null)
+					: Message.Failed({
+							field: null,
+							message: `${redact(errorMessage(error), hidden)} The channel may have been added. Look at the agent's channels before you connect it again.`,
+						})
 			}
 		}),
 	)

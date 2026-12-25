@@ -1,5 +1,5 @@
 import * as Clock from "effect/Clock"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
 import type { SessionTurnTrace } from "@checkfu/sdk/Traces"
 import * as Digest from "effect/crypto/Digest"
 import { vi } from "vitest"
@@ -899,6 +899,47 @@ describe("Session runs", () => {
 					expect((yield* rate(event.id)).body).toMatchObject({
 						data: [{ agent_version: 1, runs: 2, hits: 2, rate: 1 }],
 					})
+
+					// A case of an eval set runs the same agent version on the same day.
+					const post = <A>(path: string, body: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(api, {
+								method: "POST",
+								path,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							expect(response.status).toBe(201)
+							return (yield* Effect.promise(() => response.json())) as A
+						})
+					const set = yield* post<{ id: string }>("/v1/eval_sets", {
+						name: "Questions",
+						cases: [{ id: "one", input: "Check", expected: "true" }],
+						graders: [{ type: "contains" }],
+					})
+					const tested = yield* post<{ id: string }>("/v1/eval_runs", {
+						eval_set_id: set.id,
+						agent_id,
+					})
+					const caseSession = yield* Effect.gen(function* () {
+						const { body } = yield* getJson<{
+							status: string
+							results: ReadonlyArray<{ session_id: string }>
+						}>(api, `/v1/eval_runs/${tested.id}`)
+						expect(body.status).toBe("completed")
+						return body.results[0]?.session_id ?? ""
+					}).pipe(
+						Effect.catchDefect(() => Effect.fail("running" as const)),
+						Effect.retry({ times: 200, schedule: Schedule.spaced("25 millis") }),
+					)
+					yield* (yield* SessionClient).forSession(SessionId.make(caseSession)).flushTenantOutbox()
+					expect((yield* getJson(api, `/v1/runs?agent_id=${agent_id}`)).body).toMatchObject({
+						data: expect.arrayContaining([expect.objectContaining({ session_id: caseSession })]),
+					})
+					expect((yield* rate(event.id)).body).toMatchObject({
+						data: [{ agent_version: 1, runs: 2, hits: 2, rate: 1 }],
+					})
+
 					expect(
 						(yield* sendRequest(api, {
 							method: "DELETE",
