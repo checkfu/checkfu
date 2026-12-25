@@ -142,7 +142,7 @@ it("counts every 4xx answer of the API once, by its error's type and code", asyn
 				expect(answers).toEqual([
 					[200, []],
 					[200, []],
-					[409, counted("conflict_error")],
+					[409, counted("conflict_error", "resource_archived")],
 					[404, counted("not_found_error", "resource_not_found")],
 					[404, counted("not_found_error", "route_not_found")],
 					[400, counted("invalid_request_error")],
