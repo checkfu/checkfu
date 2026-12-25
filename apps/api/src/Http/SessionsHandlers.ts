@@ -4116,9 +4116,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const moved =
-						movesTo === undefined
-							? undefined
-							: yield* onAgentVersion(current, movesTo, payload)
+						movesTo === undefined ? undefined : yield* onAgentVersion(current, movesTo, payload)
 					const configuration = moved?.configuration ?? (yield* reconfigure(current, payload))
 					const stub = sessions.forSession(sessionId)
 					const details = yield* stub.getDetails()
