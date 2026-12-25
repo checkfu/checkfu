@@ -5485,18 +5485,12 @@ export const InboundChannelsLive = Layer.effect(
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		const get = (id: string, workspace: WorkspaceId) =>
-<<<<<<< HEAD
-			callPlacedObject<InboundChannel | null>(objects, id, "get", workspace)
+			callPlacedObject<ChannelRecord | null>(objects, id, "get", workspace)
 		// An object still on the release before this one answers nothing, and has enrolled the channel.
 		const enroll = (id: string, workspace: WorkspaceId) =>
 			callPlacedObject<boolean | undefined>(objects, directoryOf(workspace), "enroll", id)
 		const withdraw = (id: string, workspace: WorkspaceId, revoked: boolean) =>
 			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id, revoked)
-=======
-			callPlacedObject<ChannelRecord | null>(objects, id, "get", workspace)
-		const withdraw = (id: string, workspace: WorkspaceId) =>
-			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
->>>>>>> origin/main
 		return {
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
 			create: Effect.fnUntraced(
@@ -5533,15 +5527,10 @@ export const InboundChannelsLive = Layer.effect(
 				},
 			),
 			createPending: Effect.fnUntraced(function* (id, input, workspace, connectOrigin) {
-<<<<<<< HEAD
 				if ((yield* enroll(id, workspace)) === false) {
 					return null
 				}
-				const created = yield* callPlacedObject<InboundChannel | null>(
-=======
-				yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
 				const created = yield* callPlacedObject<ChannelRecord | null>(
->>>>>>> origin/main
 					objects,
 					id,
 					"createPending",
