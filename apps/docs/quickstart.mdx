@@ -15,7 +15,7 @@ checkfu run "Reply with just the word hello."
 
 Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
-If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-5.4 "Reply with just the word hello."` with an OpenAI key.
+If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-6.2-sol "Reply with just the word hello."` with an OpenAI key.
 
 See [Deploy](/self-hosting/deploy) for upgrades. You can also [start the dev stack](https://github.com/checkfu/checkfu#development) without Cloudflare, run `checkfu --base-url http://127.0.0.1:1337 login`, and try the same prompt.
 
@@ -25,7 +25,7 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
 
 <Steps>
   <Step title="Create an Agent">
-    An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-5.4`) so both the CLI and TypeScript examples use it.
+    An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-6.2-sol`) so both the CLI and TypeScript examples use it.
 
     ```sh
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)

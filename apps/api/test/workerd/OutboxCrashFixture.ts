@@ -1,7 +1,7 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
-import { FileObjectsLive } from "../../src/Files/FileObjects.do.ts"
-import { fileContentKey } from "../../src/Files/FileStore.ts"
+import { FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
+import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
 import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
 import { storageScope, placedStub, placement } from "../../src/Placement.ts"
@@ -15,6 +15,7 @@ import * as Exit from "effect/Exit"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../../src/Artifacts/ArtifactBucket.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
@@ -69,6 +70,10 @@ const PurgeLive = Layer.effect(
 ).pipe(
 	Layer.provide([FileObjectsLive, ArtifactObjectsLive]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+)
+const FileStoreLayer = FileStoreR2.pipe(
+	Layer.provide(FileObjectsLive),
+	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
 const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
@@ -521,6 +526,7 @@ export default OutboxCrashWorker.make(
 		const repos = yield* RepoClient
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
+		const files = yield* FileStore
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -539,6 +545,28 @@ export default OutboxCrashWorker.make(
 						)
 					}
 					return HttpServerResponse.jsonUnsafe(yield* probe.runs())
+				}
+
+				if (url.pathname === "/parts/join") {
+					const bytes = new TextEncoder().encode("joined")
+					yield* Effect.orDie(
+						files.beginParts("file_parts", 1, {
+							workspace_id: WORKSPACE_ID,
+							filename: "parts.txt",
+							content_type: "text/plain",
+							size: bytes.byteLength,
+							part_size: 8 * 1024 * 1024,
+							expires_in_seconds: 0,
+							started_at: yield* Clock.currentTimeMillis,
+						}),
+					)
+					yield* Effect.orDie(files.putPart("file_parts", 1, Stream.succeed(bytes)))
+					const join = files.joinParts("file_parts").pipe(
+						Effect.map((joined) => (joined._tag === "Joined" ? joined.bytes : joined._tag)),
+						Effect.catch((error) => Effect.succeed(String(error.cause))),
+					)
+					const together = yield* Effect.all([join, join], { concurrency: "unbounded" })
+					return HttpServerResponse.jsonUnsafe([...together, yield* join])
 				}
 
 				if (url.pathname.startsWith("/bytes/")) {
@@ -955,6 +983,7 @@ export default OutboxCrashWorker.make(
 			TenantLocalRuntimeLive,
 			SessionLocalRuntimeLive,
 			RepoLocalRuntimeLive,
+			FileStoreLayer,
 			Cloudflare.R2.ReadWriteBucketBinding,
 		]),
 	),
