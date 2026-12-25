@@ -384,7 +384,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								resource_id: params.webhook_id,
 							})
 						}
-						yield* auditChange(before, updated.webhook)
+						yield* auditChange(updated.previous ?? before, updated.webhook)
 						return webhookResource(updated.webhook)
 					}),
 				),
@@ -402,7 +402,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								resource_id: params.webhook_id,
 							})
 						}
-						yield* auditChange(before, result.webhook)
+						yield* auditChange(result.previous ?? before, result.webhook)
 						return webhookResource(result.webhook)
 					}),
 				),
@@ -420,7 +420,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								resource_id: params.webhook_id,
 							})
 						}
-						yield* auditChange(before, result.webhook)
+						yield* auditChange(result.previous ?? before, result.webhook)
 						return webhookResource(result.webhook)
 					}),
 				),
