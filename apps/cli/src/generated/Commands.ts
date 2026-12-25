@@ -6677,7 +6677,7 @@ const environmentsCreateCommand = CommandMake(
 	CommandWithExamples([
 		{
 			command:
-				'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+				'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 			description: "Create a cloud environment",
 		},
 	]),
@@ -13784,8 +13784,8 @@ const sessionsEventsStreamCommand = CommandMake(
 		},
 		{
 			command:
-				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-			description: "Resume after sequence 5 and extract message text",
+				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+			description: "Resume after sequence 5 and print each event's number and type",
 		},
 	]),
 )

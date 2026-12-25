@@ -75876,7 +75876,7 @@
 					"fileFields": ["description"],
 					"examples": [
 						{
-							"command": "checkfu environments create --name \"default\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
+							"command": "checkfu environments create --name \"Open network\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
 							"description": "Create a cloud environment"
 						}
 					]
@@ -145889,8 +145889,8 @@
 							"description": "Stream all events as JSONL"
 						},
 						{
-							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							"description": "Resume after sequence 5 and extract message text"
+							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							"description": "Resume after sequence 5 and print each event's number and type"
 						}
 					]
 				},
