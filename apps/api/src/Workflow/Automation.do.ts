@@ -23,6 +23,7 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
+import type { ReplaceStateInput, ReplacedState } from "./AutomationRuntimeStore.ts"
 import { previousReleaseCalls } from "./PreviousRelease.ts"
 import {
 	ARCHIVE_JOB,
@@ -174,6 +175,7 @@ export type AutomationObjectShape = {
 	readonly getStateValues: () => Effect.Effect<Readonly<Record<string, string>>>
 	readonly setStateValue: (key: string, valueJson: string) => Effect.Effect<void>
 	readonly resetStateValues: () => Effect.Effect<void>
+	readonly replaceState: (input: ReplaceStateInput) => Effect.Effect<ReplacedState>
 	readonly getSamplePin: () => Effect.Effect<string | null>
 	readonly setSamplePin: (sampleJson: string | null) => Effect.Effect<void>
 	readonly getDecisionFeedback: (decisionKey: string) => Effect.Effect<string | null>
@@ -462,6 +464,7 @@ export const AutomationDOLive = AutomationDO.make(
 			getStateValues: () => Effect.sync(() => store().getStateValues()),
 			setStateValue: (key, valueJson) => Effect.sync(() => store().setStateValue(key, valueJson)),
 			resetStateValues: () => Effect.sync(() => store().resetStateValues()),
+			replaceState: (input) => Effect.sync(() => store().replaceState(input)),
 			getSamplePin: () => Effect.sync(() => store().getSamplePin()),
 			setSamplePin: (sampleJson) => Effect.sync(() => store().setSamplePin(sampleJson)),
 			getDecisionFeedback: (decisionKey) =>
