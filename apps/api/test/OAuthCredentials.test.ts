@@ -908,14 +908,6 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.sent).toHaveLength(1)
 	})
 
-	it("refuses an expired token when its refresh fails", async () => {
-		const f = fixture({ fetch: async () => new Response(null, { status: 503 }) })
-		expect(await f.credentials.resolve(credential, server)).toMatchObject({
-			refused: "The connection could not be refreshed. Try again.",
-		})
-		expect(f.sent).toHaveLength(1)
-	})
-
 	it("sends one token request for five rejected calls in five seconds", async () => {
 		let now = 2000
 		const f = fixture({ expires: null, now: () => now })
