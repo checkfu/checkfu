@@ -133,7 +133,9 @@ export const inWorld = async (
 		/** What the chat platform and the credential's vault answer when a reply is sent. */
 		readonly platform: {
 			access: "active" | "unavailable" | "ended"
-			answers: () => ChannelSendFailure | undefined
+			answers: (reply: string) => ChannelSendFailure | undefined
+			/** What the agent says in its next turn. */
+			says: () => string
 			/** Runs once a session took a message, before the channel hears of it. */
 			taken: Effect.Effect<void>
 		}
@@ -149,13 +151,14 @@ export const inWorld = async (
 	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, "ok", 1, 1),
+		makeAssistantReply(model, null, platform.says(), 1, 1),
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
 	const platform: World["platform"] = {
 		access: "active",
 		answers: () => undefined,
+		says: () => "ok",
 		taken: Effect.void,
 	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
@@ -199,11 +202,12 @@ export const inWorld = async (
 									content: string | { readonly text: string },
 								) =>
 									Effect.sync(() => {
-										const failure = platform.answers()
+										const text = typeof content === "string" ? content : content.text
+										const failure = platform.answers(text)
 										if (failure !== undefined) {
 											return failure
 										}
-										replies.push(typeof content === "string" ? content : content.text)
+										replies.push(text)
 										return {
 											status: "sent",
 											messageId: `17600000${replies.length}.000001`,
@@ -270,7 +274,7 @@ export const inWorld = async (
 
 export type World = Parameters<Parameters<typeof inWorld>[0]>[0]
 
-export const message = (id: string, user: string, text: string) =>
+export const message = (id: string, user: string, text: string, thread?: string) =>
 	JSON.stringify({
 		type: "event_callback",
 		api_app_id: "ALOCAL",
@@ -280,7 +284,15 @@ export const message = (id: string, user: string, text: string) =>
 		authorizations: [
 			{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
 		],
-		event: { type: "message", channel_type: "im", channel: `D${user}`, user, text, ts: id },
+		event: {
+			type: "message",
+			channel_type: "im",
+			channel: `D${user}`,
+			user,
+			text,
+			ts: id,
+			...(thread === undefined ? {} : { thread_ts: thread }),
+		},
 	})
 
 export const openWorkspace = ({ call }: World, name: string) =>
