@@ -13355,7 +13355,7 @@ const sessionsDeleteCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsDeleteCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+		"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API.",
 	),
 )
 
