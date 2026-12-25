@@ -1,17 +1,28 @@
 import { Router } from "effect/ui"
 import { BrowserHost, BrowserRouter } from "effect/ui/html"
 import { Effect, Layer, Option } from "effect"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 import { Dashboard } from "./Dashboard.ts"
 import { Navigate, showInvalidInitialRoute } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
 const CHUNK_RELOAD_KEY = "checkfu:chunk-reload"
 const CHUNK_RELOAD_WINDOW_MS = 30_000
+const SETTLED_CONNECTION_MS = 1000
+
+// Forms that hold no navigation can hold text too.
+const holdsText = () =>
+	[
+		...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+			"input:not([type=checkbox], [type=radio]), textarea",
+		),
+	].some(({ value }) => value !== "")
 
 // A dropped connection (a network change, a laptop switching Wi-Fi) fails a page chunk, and the
 // browser keeps that failure until the document reloads. Reload once when no unsaved edit holds
 // navigation; another failure within the window shows the page's own error instead. While the
-// browser is offline a reload would put its own error page in the dashboard's place, so it waits.
+// browser is offline a reload would put its own error page in the dashboard's place, so it waits
+// until the connection has settled and the server answers. It then leaves typed text alone.
 const ReloadOnFailedChunk = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const router = yield* Router.Router
@@ -24,9 +35,21 @@ const ReloadOnFailedChunk = Layer.effectDiscard(
 			location.reload()
 			return true
 		}
+		const onOnline = () => {
+			setTimeout(() => {
+				void dashboardFetch("/auth/session").then(
+					() => {
+						if (navigator.onLine && !holdsText()) {
+							reload()
+						}
+					},
+					() => undefined,
+				)
+			}, SETTLED_CONNECTION_MS)
+		}
 		const onPreloadError = (event: Event) => {
 			if (!navigator.onLine) {
-				window.addEventListener("online", reload, { once: true })
+				window.addEventListener("online", onOnline)
 			} else if (reload()) {
 				event.preventDefault()
 			}
@@ -36,7 +59,7 @@ const ReloadOnFailedChunk = Layer.effectDiscard(
 			() =>
 				Effect.sync(() => {
 					window.removeEventListener("vite:preloadError", onPreloadError)
-					window.removeEventListener("online", reload)
+					window.removeEventListener("online", onOnline)
 				}),
 		)
 	}),

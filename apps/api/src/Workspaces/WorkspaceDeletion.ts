@@ -5,6 +5,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
+import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { eraseMemoryVersions } from "../MemoryAccess.ts"
 import type { RepoClient } from "../Repo/RepoClient.ts"
@@ -36,6 +37,7 @@ export const WorkspaceDeletionStep = Schema.Struct({
 		"automations",
 		"run_records",
 		"memories",
+		"channels",
 		"vaults",
 		"records",
 	]),
@@ -68,7 +70,8 @@ export type WorkspaceDeletionServices =
  * Session and run work has four concurrent calls. The workspace first takes no new session, file,
  * artifact or memory store, so none appears behind the walk. Every run is cancelled before the
  * sessions it could open are walked, and an automation's stored step outputs are sealed as they are
- * erased, so no late step writes one back.
+ * erased, so no late step writes one back. Channels go before the vaults, whose credentials end their
+ * registrations at the vendor, and the vaults wait until every channel has confirmed.
  * Seals must settle before record erasure.
  * The records phase waits for all File and Artifact owners, including pending purges, before
  * deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
@@ -105,7 +108,13 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 	if (step.phase === "memories") {
 		const stores = yield* tenant.deleteMemoryStorePage(workspaceId, step.after, DELETION_PAGE_SIZE)
 		yield* Effect.forEach(stores, eraseMemoryVersions, { concurrency: 4, discard: true })
-		return nextPage(stores, "vaults")
+		return nextPage(stores, "channels")
+	}
+	if (step.phase === "channels") {
+		const channels = yield* InboundChannels
+		const erased =
+			channels === null ? 0 : yield* channels.erasePage(workspaceId, DELETION_PAGE_SIZE)
+		return erased > 0 ? { ...step, step: step.step + 1 } : next("vaults")
 	}
 	if (step.phase !== "vaults" && step.phase !== "records") {
 		const rows = yield* tenant.pageListingRows(
