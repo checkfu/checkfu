@@ -610,7 +610,7 @@ export default OutboxCrashWorker.make(
 		const sessions = yield* SessionClient
 		const repos = yield* RepoClient
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-		const runner = makeSessionRunnerRemote(sessions, repos)
+		const runner = makeSessionRunnerRemote(sessions, tenants, repos)
 		const files = yield* FileStore
 		const storeFile = yield* makeStoreFile
 
