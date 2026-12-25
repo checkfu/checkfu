@@ -80,7 +80,10 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **Memory store**     | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                                                                                       |
 | **File**             | `file.created`, `file.deleted`                                                                                                                                                |
 | **Budget**           | `budget.threshold_reached`, `budget.exceeded`                                                                                                                                 |
+| **Model**            | `model.retiring`                                                                                                                                                              |
 | **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                                           |
+
+`model.retiring` is sent about 30 days and again about 7 days before a model's last day, once for each Agent that runs on the model or falls back to it. Its `data.id` is the Agent, with `model`, `retires_on` and `replaced_by` beside it.
 
 Payloads carry the event ID, timestamp, event type, resource ID, a parent ID where there is one (`automation_id`, `vault_id`), and the few event-specific fields named above. Fetch the resource from the API for full state:
 
