@@ -1200,11 +1200,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, environment: updated }
 		})
 
-	/** A claim whose Automation is archived, or was never listed, blocks nothing. */
+	/** A claim is written before its Automation is listed, so only a listing that is not live frees it. */
 	const findLiveAutomationUsing = (kind: "agent" | "environment", id: string) => {
 		const row = sqlOne(
 			sql,
-			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id AND listing.status = 0 WHERE refs.resource_kind = ? AND refs.resource_id = ? ORDER BY refs.automation_id ASC LIMIT 1",
+			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs LEFT JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id WHERE refs.resource_kind = ? AND refs.resource_id = ? AND (listing.id IS NULL OR listing.status = 0) ORDER BY refs.automation_id ASC LIMIT 1",
 			kind,
 			id,
 		)
