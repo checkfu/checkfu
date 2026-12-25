@@ -103,13 +103,13 @@ const activityListCommand = CommandMake(
 	{
 		from: FlagString("from").pipe(
 			FlagWithDescription(
-				"Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out.",
+				"Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); 31 days before to when left out.",
 			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
 			FlagWithDescription(
-				"Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out.",
+				"Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most 31 days after from; now when left out.",
 			),
 			FlagOptional,
 		),
@@ -2895,11 +2895,13 @@ const auditExportCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 	},
@@ -2992,11 +2994,13 @@ const auditListCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(
@@ -3452,19 +3456,27 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Only runs created after this time."),
+			FlagWithDescription(
+				"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Only runs created at or after this time."),
+			FlagWithDescription(
+				"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Only runs created before this time."),
+			FlagWithDescription(
+				"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Only runs created at or before this time."),
+			FlagWithDescription(
+				"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
@@ -12708,11 +12720,15 @@ const runsListCommand = CommandMake(
 	"list",
 	{
 		from: FlagString("from").pipe(
-			FlagWithDescription("Runs that finished at or after this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Runs that finished before this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		sessionId: FlagString("session-id").pipe(
@@ -14117,25 +14133,25 @@ const sessionsEventsListCommand = CommandMake(
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),

@@ -3321,7 +3321,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to."
+							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3330,7 +3331,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from."
+							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3470,7 +3472,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to."
+							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3479,7 +3482,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from."
+							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3709,7 +3713,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records from this RFC 3339 UTC time on."
+							"description": "Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3718,7 +3723,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records before this RFC 3339 UTC time."
+							"description": "Only records before this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3909,7 +3915,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records from this RFC 3339 UTC time on."
+							"description": "Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -3918,7 +3925,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only records before this RFC 3339 UTC time."
+							"description": "Only records before this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					}
@@ -3992,7 +4000,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out."
+							"description": "Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); 31 days before to when left out.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -4001,7 +4010,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out."
+							"description": "Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most 31 days after from; now when left out.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -7340,6 +7350,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 255,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable credential name"
 									},
 									"key": {
@@ -7359,6 +7370,7 @@
 												"type": "string",
 												"minLength": 1,
 												"maxLength": 120,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 												"description": "Provider name"
 											},
 											"base_url": {
@@ -7696,6 +7708,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 255,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Updated credential name"
 									},
 									"key": {
@@ -7986,7 +7999,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -8347,7 +8361,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -13585,6 +13600,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable environment name"
 									},
 									"description": {
@@ -15482,6 +15498,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Updated environment name"
 									},
 									"description": {
@@ -20412,7 +20429,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Runs that finished at or after this RFC 3339 UTC time."
+							"description": "Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -20421,7 +20439,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Runs that finished before this RFC 3339 UTC time."
+							"description": "Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -25614,6 +25633,7 @@
 									"session.status_idle",
 									"session.error",
 									"session.model_fallback",
+									"session.status_queued",
 									"session.status_terminated",
 									"session.archived",
 									"session.subagent_idle",
@@ -25639,7 +25659,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -25648,7 +25669,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -25657,7 +25679,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -25666,7 +25689,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
+							"description": "An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -28268,6 +28292,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "Human-readable automation name"
 									},
 									"description": {
@@ -30693,6 +30718,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
+										"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 										"description": "New automation name"
 									},
 									"description": {
@@ -37522,7 +37548,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created after this time."
+							"description": "Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -37531,7 +37558,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created at or after this time."
+							"description": "Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -37540,7 +37568,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created before this time."
+							"description": "Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -37549,7 +37578,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"description": "Only runs created at or before this time."
+							"description": "Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+							"pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d))?$"
 						},
 						"required": false
 					},
@@ -42291,7 +42321,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -42586,7 +42617,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -43035,7 +43067,8 @@
 											{
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 255
+												"maxLength": 255,
+												"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 											},
 											{
 												"type": "null"
@@ -56770,6 +56803,9 @@
 						"$ref": "#/components/schemas/SessionModelFallbackEvent"
 					},
 					{
+						"$ref": "#/components/schemas/SessionStatusQueuedEvent"
+					},
+					{
 						"$ref": "#/components/schemas/SessionStatusTerminatedEvent"
 					},
 					{
@@ -62525,6 +62561,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Human-readable agent name"
 					},
 					"replies_only": {
@@ -62755,6 +62792,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "A name that says where the key is used."
 					},
 					"workspace_id": {
@@ -62789,6 +62827,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Human-readable artifact name"
 					},
 					"files": {
@@ -62867,6 +62906,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Name of the automation that keeps the batch, \"Batch run\" when left out."
 					},
 					"agent": {
@@ -62958,6 +62998,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 120,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Human-readable name for the budget."
 					},
 					"scope_kind": {
@@ -63144,6 +63185,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 200,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "The set's name."
 					},
 					"cases": {
@@ -63271,6 +63313,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Name shown to the agent"
 					},
 					"description": {
@@ -63772,6 +63815,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 255,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Human-readable vault name"
 					},
 					"metadata": {
@@ -63882,6 +63926,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Human-readable workspace name."
 					},
 					"description": {
@@ -69892,6 +69937,31 @@
 							}
 						],
 						"description": "When a scheduled message is sent; null for one waiting behind the running turn."
+					},
+					"queue_reason": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["running_turn", "running_session_limit", "held"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. held: another message, because the turn before it was stopped. Null for a scheduled message."
+					},
+					"queue_position": {
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit."
 					}
 				},
 				"required": ["type", "id", "turn", "queued_at", "content"],
@@ -70296,6 +70366,65 @@
 				},
 				"required": ["id", "type", "name", "is_error"],
 				"additionalProperties": false
+			},
+			"SessionStatusQueuedEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session.status_queued"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The turn the message starts once a slot frees."
+					},
+					"reason": {
+						"type": "string",
+						"enum": ["running_session_limit"],
+						"description": "The workspace already runs max_running_sessions sessions."
+					},
+					"position": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The session's place in the workspace's line when the message was sent; 1 is next."
+					}
+				},
+				"required": [
+					"id",
+					"seq",
+					"type",
+					"created_at",
+					"processed_at",
+					"turn",
+					"reason",
+					"position"
+				],
+				"additionalProperties": false,
+				"description": "A message sent with admission queue waits for one of the workspace's running sessions to go idle. session.status_running follows when its turn starts, or a session.error of type admission_timeout after an hour."
 			},
 			"SessionStatusRunningEvent": {
 				"type": "object",
@@ -71222,6 +71351,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Updated agent name"
 					},
 					"replies_only": {
@@ -71515,6 +71645,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 120,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "Updated budget name."
 					},
 					"soft_limit": {
@@ -71553,6 +71684,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 200,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "A new name; the version stays."
 					},
 					"cases": {
@@ -71684,6 +71816,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
 						"description": "New name"
 					},
 					"description": {
@@ -71891,7 +72024,8 @@
 							{
 								"type": "string",
 								"minLength": 1,
-								"maxLength": 255
+								"maxLength": 255,
+								"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 							},
 							{
 								"type": "null"
@@ -71997,7 +72131,8 @@
 							{
 								"type": "string",
 								"minLength": 1,
-								"maxLength": 256
+								"maxLength": 256,
+								"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
 							},
 							{
 								"type": "null"
@@ -72720,6 +72855,31 @@
 							}
 						],
 						"description": "When a scheduled message is sent; null for one sent now."
+					},
+					"queue_reason": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["running_turn", "running_session_limit"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. Null when it started a turn, reached the running one, or is scheduled. Absent when the same message was sent before."
+					},
+					"queue_position": {
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit."
 					}
 				},
 				"required": ["type", "id", "processed_at", "turn", "queued", "content"],

@@ -15,6 +15,7 @@ import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
+import type { RunBudgetReport } from "../Workflow/AutomationStore.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox, deliveryTiming } from "../Sqlite/Outbox.ts"
 import type { DeliverySample, SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -180,6 +181,12 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	settledAt: Schema.Int,
 })
 
+/** A session's spend so far, for the Automation run whose budget holds it. */
+export interface SessionRunBudgetReport {
+	readonly runId: string
+	readonly report: RunBudgetReport
+}
+
 /** Decoded `usage_settlement` outbox payload type. */
 export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
 
@@ -284,6 +291,18 @@ export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
 
+/** Coordinates of a stored outputs record awaiting workspace webhook delivery. */
+export const decodeOutputsWebhook = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			workspaceId: Schema.String,
+			sessionId: Schema.String,
+			turn: Schema.Int,
+			occurred_at: Schema.Int,
+		}),
+	),
+)
+
 /** A delayed failure may only close the segment and request it observed. */
 export interface TurnFailureFence {
 	readonly turn: number
@@ -349,6 +368,7 @@ export type EndTurnSegmentResult =
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
 	"idle_webhook",
+	"outputs_webhook",
 	"status_sync",
 	"usage_settlement",
 	"time_usage",
@@ -734,6 +754,7 @@ export interface SessionOutboxItem {
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
 	readonly kind:
 		| "idle_webhook"
+		| "outputs_webhook"
 		| "status_sync"
 		| "usage_settlement"
 		| "time_usage"
@@ -1255,6 +1276,30 @@ export const makeSessionStore = (
 			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
 		)
 		return row === undefined ? 0 : rowNumber(row, "settled")
+	}
+
+	/**
+	 * What to report to the Automation run whose budget holds this session, once a request settled: the
+	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
+	 * Null when no budget holds the session.
+	 */
+	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE turn <= r.turn) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE turn <= r.turn) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL",
+			requestId,
+		)
+		return row === undefined
+			? null
+			: {
+					runId: rowString(row, "run_id"),
+					report: {
+						payer_id: rowString(row, "session_id"),
+						turn: rowNumber(row, "turn"),
+						spent_micro_usd: rowNumber(row, "spent"),
+						unpriced_requests: rowNumber(row, "unpriced"),
+					},
+				}
 	}
 
 	const getState = (): SessionCoreState => {
@@ -4255,9 +4300,30 @@ FROM session_meta WHERE id=1`,
 		return snapshot === null ? "free" : snapshot.details.archived ? "archived" : "live"
 	}
 
+	/** Stores a turn's outputs record and, in the same write, the webhook that announces it. */
+	const putSessionOutputs = (input: Parameters<typeof runtimeStore.putSessionOutputs>[0]) =>
+		sql.transaction(() => {
+			const record = runtimeStore.putSessionOutputs(input)
+			const meta = getMeta()
+			const webhook = {
+				sessionId: meta.sessionId,
+				workspaceId: meta.tenantId,
+				turn: record.turn,
+				occurred_at: record.saved_at,
+			}
+			return {
+				record,
+				webhook: {
+					...webhook,
+					outboxSeq: enqueueOutbox("outputs_webhook", webhook, record.saved_at),
+				},
+			}
+		})
+
 	return {
 		...runtimeStore,
 		changeMount,
+		putSessionOutputs,
 		commitToolAnswer,
 		deleteOutboxRow,
 		endTurnSegment,
@@ -4270,6 +4336,7 @@ FROM session_meta WHERE id=1`,
 		getMeta,
 		getState,
 		getSettledSpend,
+		getRunBudgetReport,
 		getSnapshot,
 		selectRuntime,
 		applyAction,

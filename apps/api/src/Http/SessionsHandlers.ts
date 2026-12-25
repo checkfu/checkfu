@@ -148,7 +148,7 @@ import {
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
-import { CreateEvalSetBody, MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
+import { MAX_WORKSPACE_WRITE_BYTES, UpdateEvalSetBody } from "@checkfu/sdk/Api"
 import type {
 	AgentToolInput,
 	CreateEvalRunBody,
@@ -775,6 +775,10 @@ const serializeSession = (
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 
+const queueFields = <const Reason extends string>(
+	queue: { readonly reason: Reason; readonly position?: number } | null,
+) => ({ queue_reason: queue?.reason ?? null, queue_position: queue?.position ?? null })
+
 const RUNTIME_REFUSALS: Record<Exclude<RuntimeSelection, "selected" | "terminated">, string> = {
 	running: "cannot change runtime while running.",
 	requires_action: "cannot change runtime while a tool action is unanswered.",
@@ -825,6 +829,7 @@ export type DomainSessionEvent = {
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
 	readonly reason?: unknown
+	readonly position?: unknown
 	readonly subagent_session_id?: unknown
 	readonly subagent_turn?: unknown
 	readonly subagent_stop_reason?: unknown
@@ -1333,6 +1338,14 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.status_queued":
+			return {
+				...base,
+				type,
+				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+				reason: "running_session_limit",
+				position: typeof parsed.position === "number" ? parsed.position : 1,
+			}
 		case "session.model_fallback":
 			return {
 				...base,
@@ -1813,7 +1826,7 @@ const evalSetNotFound = (id: string, version?: number) =>
 		resource_id: id,
 	})
 
-const validEvalSet = Schema.is(CreateEvalSetBody)
+const validEvalSet = Schema.is(UpdateEvalSetBody)
 
 const storedEvalSet = (body: EvalSetBody) =>
 	Effect.as(checkGraders(body), {
@@ -2445,6 +2458,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ concurrency: 8 },
 				)
 				return !views.some((child) => child?.status === "running")
+			})
+
+		const queueOf = (sessionId: SessionId) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(yield* CurrentWorkspace)
+				const place = yield* tenant.admissionPlace(sessionId)
+				if (place !== null) {
+					return { reason: "running_session_limit" as const, position: place.position }
+				}
+				const { status } = yield* sessions.forSession(sessionId).getState()
+				return { reason: status === "idle" ? ("held" as const) : ("running_turn" as const) }
 			})
 
 		const storeToken = (
@@ -4688,6 +4712,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									queued: true,
 									content: messageBlocks(item.content, item.images),
 									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
+									...queueFields(null),
 								})
 							}
 							const res = yield* runner.sendUserMessage({
@@ -4731,6 +4756,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								queued: !res.started,
 								content: messageBlocks(item.content, item.images),
 								scheduled_for: null,
+								...(res.queue === undefined ? {} : queueFields(res.queue)),
 							})
 						})
 
@@ -5369,7 +5395,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							cases.length === 0
 								? null
 								: {
-										name: `Suggested cases for ${agent.name}`.slice(0, 200),
+										name: `Suggested cases for ${agent.name}`
+											.replaceAll(/\p{Cc}+/gu, " ")
+											.slice(0, 200),
 										cases: cases.map(({ id, input, expected }) => ({
 											id,
 											input,
@@ -5453,7 +5481,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							cases: payload.cases ?? prior.cases,
 							graders: payload.graders ?? prior.graders,
 						}
-						if (!validEvalSet({ name: payload.name ?? current.name, ...merged })) {
+						if (!validEvalSet(merged)) {
 							return yield* reject(
 								400,
 								`An eval set's cases and graders are at most ${MAX_EVAL_SET_BYTES} bytes of JSON.`,
@@ -5670,6 +5698,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const stub = sessions.forSession(params.session_id)
 					const waiting = yield* stub.listPendingInputs()
 					const scheduled = yield* stub.listScheduledInputs()
+					const queue = waiting.length === 0 ? null : yield* queueOf(params.session_id)
 					const item = (
 						payload: (typeof waiting)[number]["payload"],
 						createdAt: number,
@@ -5684,6 +5713,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							payload.images.length === 0 ? undefined : payload.images,
 						),
 						scheduled_for: scheduledFor === null ? null : DateTime.makeUnsafe(scheduledFor),
+						...queueFields(scheduledFor === null ? queue : null),
 					})
 					return listPage(
 						[
