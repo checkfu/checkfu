@@ -1,4 +1,5 @@
 import type { Api, Model, Usage } from "@earendil-works/pi-ai"
+import { PI_AI_VERSION } from "@earendil-works/pi-ai/utils/version"
 import { describe, expect, it } from "vitest"
 import {
 	openRouterReplyCost,
@@ -17,7 +18,7 @@ import {
 } from "../src/Providers/CustomProviders.ts"
 import { synthesizeProviderModel } from "../src/Providers/ModelMaterialization.ts"
 import { PI_CATALOG_SOURCE } from "../src/Providers/CatalogIndex.ts"
-import { LIBRARY_PRICE_SOURCE, modelPriceEvidence } from "../src/Providers/Pricing.ts"
+import { modelPriceEvidence } from "../src/Providers/Pricing.ts"
 import type { RefreshedPriceTable } from "../src/Protocol/Pricing.ts"
 
 const makeModel = (costOverrides: Partial<Model<Api>["cost"]> = {}): Model<Api> => ({
@@ -297,7 +298,7 @@ describe("refreshed prices", () => {
 
 		const before = await Effect.runPromise(runtime.forSession({ sessionId: "s" }))
 		const first = snapshotRequestPricing(model, before.pricingFor(model))
-		expect(first).toMatchObject({ type: "catalog", source: LIBRARY_PRICE_SOURCE })
+		expect(first).toMatchObject({ type: "catalog", source: PI_CATALOG_SOURCE })
 		const firstJson = JSON.stringify(first)
 		const firstCost = requestCost(first, usage)
 
@@ -326,7 +327,7 @@ describe("refreshed prices", () => {
 
 		const other = { ...model, id: "gpt-4o" }
 		expect(snapshotRequestPricing(other, after.pricingFor(other))).toMatchObject({
-			source: LIBRARY_PRICE_SOURCE,
+			source: PI_CATALOG_SOURCE,
 		})
 	})
 })
@@ -344,9 +345,15 @@ describe("the newest Anthropic models", () => {
 		}
 		expect(snapshotRequestPricing(model, session.pricingFor(model))).toMatchObject({
 			type: "catalog",
-			source: LIBRARY_PRICE_SOURCE,
+			source: PI_CATALOG_SOURCE,
 			per_million_tokens,
 		})
+	})
+
+	it("names the installed library's version, so the saved catalog moves with it", () => {
+		expect(PI_CATALOG_SOURCE, "Run `bun run catalog` in packages/pi.").toBe(
+			`@earendil-works/pi-ai@${PI_AI_VERSION}`,
+		)
 	})
 
 	it("keeps the catalog's price for a model it prices by tier", async () => {

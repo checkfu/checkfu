@@ -5155,10 +5155,21 @@ it(
 						const listed = yield* api("GET", `/v1/inbound_channels/${of.id}/identities`)
 						return (yield* read<{
 							readonly data: ReadonlyArray<{
+								readonly id: string
 								readonly sender: string
 								readonly vault_ids: ReadonlyArray<string>
 							}>
 						}>(listed)).data
+					})
+					/** The vaults each recorded creation of an identity linked, newest first. */
+					const recordedLinks = Effect.fnUntraced(function* (id = "") {
+						const listed = yield* api(
+							"GET",
+							`/v1/audit?action=channel_identity.created&resource_id=${id}`,
+						)
+						return (yield* read<{
+							readonly data: ReadonlyArray<{ readonly detail: unknown }>
+						}>(listed)).data.map(({ detail }) => detail)
 					})
 
 					const person = "654321"
@@ -5172,6 +5183,8 @@ it(
 						display_name: `Channel sender ${person}`,
 						metadata: { channel_id: channel.id, channel_sender: person },
 					})
+					const recorded = { channel_id: channel.id, sender: person, vault_ids: [vault] }
+					expect(yield* recordedLinks(identity?.id)).toEqual([recorded])
 					const unbound = { name: "stripe", credential_id: null, vault_id: null, connect: "stripe" }
 					expect(first.request).toMatchObject({
 						connectionRequests: true,
@@ -5211,6 +5224,16 @@ it(
 						{ name: "stripe", credential_id: expect.any(String), vault_id: vault },
 					])
 
+					// A creation cut short after its record was written finishes without a second record.
+					const stored = `identity:${identity?.id}`
+					yield* host.storage.put(stored, {
+						...(yield* host.storage.get<object>(stored)),
+						creating: true,
+					})
+					expect((yield* speak(channel, person)).session.id).toBe(first.session.id)
+					expect(yield* host.storage.get(stored)).not.toHaveProperty("creating")
+					expect(yield* recordedLinks(identity?.id)).toEqual([recorded])
+
 					// A second sender gets a vault of their own, which holds nothing of the first's.
 					const stranger = yield* speak(channel, "654322")
 					const mine = (yield* identitiesOf(channel)).find(({ sender }) => sender === "654322")
@@ -5218,6 +5241,16 @@ it(
 					expect(mine?.vault_ids).not.toEqual([vault])
 					expect(stranger.session.vault_ids).toEqual(mine?.vault_ids)
 					expect(stranger.request?.mcp?.servers).toMatchObject([unbound])
+
+					// A deleted identity keeps its ID when the sender is linked again, to a new vault.
+					const removed = `/v1/inbound_channels/${channel.id}/identities/${mine?.id}`
+					expect((yield* api("DELETE", removed)).status).toBe(200)
+					const again = yield* speak(channel, "654322")
+					expect(again.session.vault_ids).not.toEqual(mine?.vault_ids)
+					expect(yield* recordedLinks(mine?.id)).toMatchObject([
+						{ vault_ids: again.session.vault_ids },
+						{ vault_ids: mine?.vault_ids },
+					])
 
 					// A room is never handed one person's link, whatever its session holds.
 					const room = `chc_${channel.id.slice(4)}${"0".repeat(24)}`

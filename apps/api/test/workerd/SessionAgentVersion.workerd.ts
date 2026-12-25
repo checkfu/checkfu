@@ -72,12 +72,20 @@ it(
 					said: [...(request?.userTexts ?? []), ...(request?.assistantTexts ?? [])].join("\n"),
 					writes: request?.toolNames.includes("write"),
 					reads: request?.toolNames.includes("read"),
+					outputs: request?.toolOutputs.join("\n"),
 				}
 			}
 
-			fakeOpenAI.setHandler(async ({ lastUserText }) => {
+			fakeOpenAI.setHandler(async ({ lastUserText, toolOutputs }) => {
 				if (lastUserText === FIRST) {
 					await release.promise
+				}
+				if (lastUserText === SECOND && toolOutputs.length === 0) {
+					return {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/workspace/dropped.txt", content: "dropped" },
+					}
 				}
 				return { kind: "reply", text: `Noted: ${lastUserText}` }
 			})
@@ -117,6 +125,7 @@ it(
 				writes: false,
 				reads: true,
 			})
+			expect(second.outputs).toContain("Tool write is not available")
 			expect(second.system).toContain("Answer like a surveyor.")
 			expect(second.system).not.toContain("Answer like a boatman.")
 			expect(second.said).toContain(FIRST)

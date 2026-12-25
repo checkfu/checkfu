@@ -357,6 +357,10 @@ describe("the default MCP permission", () => {
 	})
 })
 
+type WorkspaceModels = Readonly<
+	Record<"default_model" | "default_fast_model", { readonly id: string } | null>
+>
+
 describe("agent revision navigation", () => {
 	const routeRenderWait = { timeout: 3000 }
 	const revision: JsonAgent = {
@@ -429,6 +433,7 @@ describe("agent revision navigation", () => {
 		history: ReadonlyArray<JsonAgent> = [revision],
 		beforeRevisionRead?: (version: string) => Promise<void>,
 		keys: ReadonlyArray<object> = [],
+		workspace?: WorkspaceModels,
 	) => {
 		let current = initialAgent
 		vi.stubGlobal(
@@ -445,6 +450,10 @@ describe("agent revision navigation", () => {
 					return dashboardSession
 				case "/v1/provider_credentials":
 					return { body: { data: keys, next_page: null } }
+				case "/v1/workspaces/ws_default":
+					return workspace === undefined
+						? { status: 403, body: { error: { type: "permission_error", message: "Refused." } } }
+						: { body: workspace }
 				case "/v1/sessions":
 					return { body: { data: [session], next_page: null } }
 				case `/v1/sessions/${session.id}`:
@@ -631,6 +640,30 @@ describe("agent revision navigation", () => {
 			undefined,
 			routeRenderWait,
 		)
+	})
+
+	it("names the model an agent on a workspace's model runs on now", async () => {
+		const follows = { ...agent, model: { id: "workspace-default" } }
+		const models = { default_model: { id: "gpt-5.4" }, default_fast_model: { id: "gpt-5.4-mini" } }
+		const runtime = async (view: Awaited<ReturnType<typeof openRoute>>, text: string) => {
+			await waitFor(
+				() => expect(view.getByLabelText("Runtime").textContent).toContain(text),
+				routeRenderWait,
+			)
+			await view.unmount()
+		}
+		const open = (shown: JsonAgent, workspace?: WorkspaceModels) =>
+			openRoute(agentPath, shown, [], undefined, [], workspace)
+		await runtime(await open(follows, models), "New sessions run ongpt-5.4")
+		await runtime(
+			await open({ ...agent, model: { id: "workspace-fast" } }, models),
+			"New sessions run ongpt-5.4-mini",
+		)
+		await runtime(await open(follows, { ...models, default_model: null }), "Not set.")
+		await runtime(await open(follows), "Could not read the workspace.")
+		const own = await openRoute(agentPath)
+		await own.findByLabelText("Runtime", undefined, routeRenderWait)
+		expect(own.container.textContent).not.toContain("New sessions run on")
 	})
 
 	it("says built-in tools are on with their defaults for an agent with no tools entry", async () => {

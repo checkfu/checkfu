@@ -1,5 +1,8 @@
+import { workspacesRetrieve } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
+import { apiRequest } from "../api.ts"
+import { getActiveWorkspaceId } from "../workspace-selection.ts"
 import { listModels } from "../model-search-api.ts"
 import { Credential, listProviderCredentials } from "../model-provider-credentials.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -151,6 +154,31 @@ export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
 			try: listProviderCredentials,
+			catch: collectionError,
+		}),
+	)
+}
+
+/** The models that agents on "workspace-default" and "workspace-fast" run on now, null when none is set. */
+export class WorkspaceModels extends Query.Service<WorkspaceModels>()("dashboard/WorkspaceModels", {
+	success: Schema.Struct({
+		"workspace-default": Schema.NullOr(Schema.String),
+		"workspace-fast": Schema.NullOr(Schema.String),
+	}),
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async () => {
+				const { default_model, default_fast_model } = await apiRequest(workspacesRetrieve, {
+					path: { workspace_id: getActiveWorkspaceId() },
+				})
+				return {
+					"workspace-default": default_model?.id ?? null,
+					"workspace-fast": default_fast_model?.id ?? null,
+				}
+			},
 			catch: collectionError,
 		}),
 	)

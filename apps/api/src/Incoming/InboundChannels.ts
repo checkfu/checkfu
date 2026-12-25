@@ -63,6 +63,7 @@ import {
 	truncateText,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { canonicalJson } from "@checkfu/sdk/Security"
 import * as Callback from "alchemy/Callback"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
@@ -1263,6 +1264,7 @@ const channelObject = Effect.gen(function* () {
 		unregisterWebhook,
 		pendingWindow,
 		audited,
+		auditStore,
 		mover,
 		sessionClient,
 	}
@@ -1290,6 +1292,7 @@ const channelObject = Effect.gen(function* () {
 				unregisterWebhook,
 				pendingWindow,
 				audited,
+				auditStore,
 				mover,
 				sessionClient,
 			} = services
@@ -1600,6 +1603,24 @@ const channelObject = Effect.gen(function* () {
 									workspace_id: workspaceId,
 								},
 							),
+						)
+					}
+					const action = "channel_identity.created"
+					const detail = { channel_id: channel.id, sender, vault_ids: stored.vaultIds }
+					// A creation cut short after this record finds it when it resumes: no other names this vault.
+					const { records } = yield* auditStore.list(workspaceId, {
+						action,
+						resource_id: stored.id,
+						limit: 1,
+					})
+					if (records[0]?.detail_json !== canonicalJson(detail)) {
+						yield* audited(
+							appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action,
+								resource_id: stored.id,
+								detail,
+							}),
 						)
 					}
 					yield* storage.transaction(

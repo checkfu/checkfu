@@ -1,5 +1,7 @@
+import { dashboardFetch } from "./dashboard-fetch.ts"
+
 export const deploymentApiUrl = async (): Promise<string> => {
-	const response = await fetch("/auth/deployment")
+	const response = await dashboardFetch("/auth/deployment")
 	if (!response.ok) {
 		throw new Error("Could not get this deployment’s API URL for the export.")
 	}
