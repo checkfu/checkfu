@@ -465,6 +465,7 @@ export interface SessionContextChange {
 /** The stored details a request changes beside the extended context. */
 export type SessionSettingsPatch = Omit<Partial<SessionDetailsRecord>, "system_context_json">
 
+/** A change of a Session to another version of its Agent, worked out from the resources it had. */
 export interface AgentVersionMove {
 	readonly from: number
 	readonly to: number
