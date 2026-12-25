@@ -284,6 +284,9 @@ export const AutomationClientLive = Layer.effect(
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
 				reportBudgetSpend: (report) =>
 					call("reportBudgetSpend", (s) => s.reportBudgetSpend(report)),
+				// An object still on v0.0.9 knows no run budgets, and the run must stay readable.
+				getBudgetUse: () =>
+					call("getBudgetUse", (s) => s.getBudgetUse()).pipe(whenUpdating(Effect.succeed(null))),
 				endRun: (finish) => {
 					const end = call("endRun", (s) => s.endRun(finish))
 					// An object that refuses both has become new between the two calls.
@@ -419,6 +422,7 @@ export const makeAutomationClientFromStores = (
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
 			getModelSpend: () => runSync(() => s().getModelSpend()),
 			reportBudgetSpend: (report) => runSync(() => s().reportBudgetSpend(report)),
+			getBudgetUse: () => runSync(() => s().getBudgetUse()),
 			endRun: (finish) => runSync(() => s().finishRun(finish)),
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),

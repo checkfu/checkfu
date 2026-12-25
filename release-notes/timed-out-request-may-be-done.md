@@ -8,4 +8,6 @@
 
 The Python client's note about a change that may have been made now also appears when only an earlier attempt got no clear answer.
 
+A call that passed its own idempotency key to a TypeScript client does not get the sentence: repeating it with that key is safe.
+
 Config changes: none.

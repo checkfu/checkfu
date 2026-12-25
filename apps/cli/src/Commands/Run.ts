@@ -2,6 +2,7 @@ import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
+import { connectionFailureMessage } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -253,10 +254,11 @@ const executeRun = (
 ): Effect.Effect<SessionRunResource, CliFailure> => {
 	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
 	const failed = (error: Parameters<typeof formatClientError>[0]) => {
-		const failure = formatClientError(error)
-		return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError"
-			? networkFailure(`${failure.message} ${advice}`)
-			: failure
+		if (!HttpClientError.isHttpClientError(error) || error.reason._tag !== "TransportError") {
+			return formatClientError(error)
+		}
+		const { cause, methodAndUrl } = error.reason
+		return networkFailure(`${connectionFailureMessage(cause, methodAndUrl, true)} ${advice}`)
 	}
 	return Effect.gen(function* () {
 		const idempotencyKey = yield* client.generateIdempotencyKey

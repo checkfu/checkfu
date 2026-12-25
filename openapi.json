@@ -58502,6 +58502,32 @@
 							}
 						]
 					},
+					"budget": {
+						"type": "object",
+						"properties": {
+							"limit_micro_usd": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "The run_budget_micro_usd the run started with."
+							},
+							"spent_micro_usd": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "What the run has spent so far in micro-USD, with the Sessions its steps started, their subagents and the runs it started."
+							},
+							"unpriced_requests": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "Requests with no known price, whose cost `spent_micro_usd` leaves out."
+							}
+						},
+						"required": ["limit_micro_usd", "spent_micro_usd", "unpriced_requests"],
+						"additionalProperties": false,
+						"description": "The run's budget and its spend, when reading one run of an Automation with a run_budget_micro_usd."
+					},
 					"rerun_of": {
 						"type": "string",
 						"minLength": 1,
