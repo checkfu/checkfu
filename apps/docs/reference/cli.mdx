@@ -112,7 +112,7 @@ checkfu doctor
 checkfu doctor --probe --model "$MODEL_ID" --timeout 120
 ```
 
-`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). A failed or timed-out probe exits with code `1`. With `--workspace`, the probe session also writes a file, and the probe fails unless the session's workspace saved a commit.
+`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). A failed or timed-out probe exits with code `1`, and so does `--probe` without `--model` when the deployment lists no model to probe. With `--workspace`, the probe session also writes a file, and the probe fails unless the session's workspace saved a commit.
 
 ## Projects, channels, deploy, and runners
 
