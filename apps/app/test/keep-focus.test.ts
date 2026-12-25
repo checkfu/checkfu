@@ -169,3 +169,46 @@ it.each([{ preserveFormFocus: true }, { onlyWhenUnfocused: true }])(
 		}
 	},
 )
+
+it("keeps a focus that was placed before the rule had loaded", async () => {
+	let load = () => {}
+	const asked = new Promise<void>((resolve) => {
+		load = resolve
+	})
+	const rule = await import("../src/effect-ui/KeepFocus.ts")
+	vi.doMock("../src/effect-ui/KeepFocus.ts", async () => {
+		await asked
+		return rule
+	})
+	try {
+		const { rowOf } = await members()
+		const ben = await rowOf("ben")
+		const remove = within(ben).getByRole("button", { name: "Remove" })
+		remove.focus()
+		load()
+		await vi.dynamicImportSettled()
+		await afterFrames()
+		await click(remove)
+		await within(ben).findByRole("button", { name: "Cancel" })
+		await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+		expect(ben.contains(document.activeElement)).toBe(true)
+	} finally {
+		vi.doUnmock("../src/effect-ui/KeepFocus.ts")
+	}
+})
+
+it("goes to the last row when the button below a list goes away", async () => {
+	const main = document.createElement("main")
+	main.innerHTML = "<ul><li>First</li><li>Last</li></ul><button>Load more</button>"
+	document.body.append(main)
+	const { stop } = keepFocus(main)
+	try {
+		const more = main.querySelector("button")
+		more?.focus()
+		more?.remove()
+		await waitFor(() => expect(document.activeElement?.textContent).toBe("Last"))
+	} finally {
+		stop()
+		main.remove()
+	}
+})
