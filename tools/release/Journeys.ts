@@ -52,6 +52,7 @@ const workerdGroups = {
 		"HarnessAutomationRecipes",
 		"ScheduleArming",
 		"SessionAgentVersion",
+		"StorageLimits",
 		"WorkerRetirement",
 	]),
 	"harness-connections": workerd(undefined, [
