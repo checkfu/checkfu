@@ -9,8 +9,8 @@ import {
 } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { MetricWriterLive } from "../MetricWriter.ts"
-import { RepoLineageDO, RepoLineageDOLive } from "./RepoLineage.do.ts"
-import { RepoWorker } from "./RepoWorkerDef.ts"
+import { RepoLineageDOLive } from "./RepoLineage.do.ts"
+import { RepoLineageDO, RepoWorker } from "./RepoWorkerDef.ts"
 
 export { RepoWorker }
 

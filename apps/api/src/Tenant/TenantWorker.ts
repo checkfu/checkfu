@@ -13,8 +13,8 @@ import {
 import { hostOf } from "../WorkerHost.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { turnTelemetryWorkerEnv } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDO, TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
-import { TenantWorker } from "./TenantWorkerDef.ts"
+import { TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
+import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 
 export { TenantWorker }
 
