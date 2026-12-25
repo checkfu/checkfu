@@ -318,7 +318,7 @@ const StoredRunRecoveryMetaSchema = Schema.Struct({
 })
 
 /** How the Automation's last ended run ended. */
-export const StoredLastRun = Schema.Struct({
+const StoredLastRun = Schema.Struct({
 	run: Schema.Int,
 	outcome: AutomationLastRunOutcome,
 	ended_at: Schema.Int,
