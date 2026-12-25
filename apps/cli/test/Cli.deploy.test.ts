@@ -1101,7 +1101,9 @@ describe("checkfu deploy", () => {
 			expect(verifyResult.exitCode, verifyResult.stderr).toBe(NOT_FOUND_EXIT_CODE)
 			expect(verifyResult.errorMessage).toContain('recorded deployment for "staging"')
 			expect(verifyResult.errorMessage).toContain("error code: 1042")
-			expect(verifyResult.errorMessage).toContain(`${COMMAND} destroy --stage staging`)
+			expect(verifyResult.errorMessage).toContain(
+				`\`${COMMAND} destroy --stage staging\` to remove what is left of it, including its data`,
+			)
 			expect(verifyResult.errorMessage).toContain(`${COMMAND} deploy --stage <name>`)
 			expect(verifyResult.errorMessage).not.toContain("It is deployed")
 
@@ -1114,7 +1116,9 @@ describe("checkfu deploy", () => {
 			})
 			expect(freshResult.exitCode, freshResult.stderr).toBe(NOT_FOUND_EXIT_CODE)
 			expect(freshResult.errorMessage).toContain("Cloudflare error 1042")
-			expect(freshResult.errorMessage).toContain(`${COMMAND} destroy --stage staging`)
+			expect(freshResult.errorMessage).toContain(
+				`\`${COMMAND} destroy --stage staging\` to remove what is left of it, including its data`,
+			)
 		}),
 	)
 

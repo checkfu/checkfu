@@ -949,8 +949,8 @@ const waitUntilReady = (
 			httpFailure(
 				404,
 				recordedOnly
-					? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042). Run \`${COMMAND} destroy --stage ${options.stage}\` to clear the local record, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`
-					: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found). If its Cloudflare resources were deleted, run \`${COMMAND} destroy --stage ${options.stage}\` to clear the local record, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`,
+					? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042). Run \`${COMMAND} destroy --stage ${options.stage}\` to remove what is left of it, including its data, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`
+					: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found). If its Cloudflare resources were deleted, run \`${COMMAND} destroy --stage ${options.stage}\` to remove what is left of it, including its data, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`,
 			)
 		yield* verifyApiKey(url, apiKey, options.revision).pipe(
 			Effect.tapError((error) =>
