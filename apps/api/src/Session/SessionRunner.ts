@@ -473,7 +473,7 @@ export interface SessionRunnerService {
 		readonly pricing_json?: string
 		readonly max_cost_micro_usd?: number
 	}) => Effect.Effect<
-		| { readonly allowed: true }
+		| { readonly allowed: true; readonly capped?: true }
 		| {
 				readonly allowed: false
 				readonly reason: "budget_reached" | "budget_unavailable" | "turn_ended"
@@ -3723,7 +3723,7 @@ export const makeSessionRunnerRemote = (
 			Effect.gen(function* () {
 				const res = yield* sessions.forSession(input.session_id).runnerBeginModelUsage(input)
 				if (res.allowed) {
-					return { allowed: true as const }
+					return res
 				}
 				if (res.reason === "not_found") {
 					return yield* Effect.die(new Error("SessionDO has not been initialized"))
