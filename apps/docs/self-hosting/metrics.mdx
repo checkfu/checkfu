@@ -53,10 +53,10 @@ Emitted for every tool call whose result carried `is_error: true`.
 
 ### `command_rejected`
 
-Emitted when an API request fails with a typed internal error. An ordinary `4xx` answer, such as a message to a terminated Session, is not counted.
+Emitted when an API request fails with a tagged error. Most `4xx` answers carry no tag and are not counted.
 
 - `aggregate`: `"domain"`.
-- `rejection`: the error's tag, such as `RuntimeUnreachable` (the agent runtime did not answer) or `ObjectUpdating` (a Durable Object was still moving to a new release).
+- `rejection`: the error's tag, such as `CommandIdReused` (an `Idempotency-Key` sent again with a different request) or `ResourceInputError` (a resource the request names is invalid, missing, archived or unavailable).
 
 ### `delivery_observed`
 
