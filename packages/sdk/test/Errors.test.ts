@@ -199,6 +199,7 @@ describe("errors for a non-2xx response", () => {
 		attempts: ReadonlyArray<(signal: AbortSignal | null | undefined) => Promise<Response>>,
 		method: "create" | "list",
 		timeout: number,
+		callerKey?: { readonly idempotencyKey: string },
 	) => {
 		const options = () => {
 			let sent = 0
@@ -219,7 +220,9 @@ describe("errors for a non-2xx response", () => {
 		}
 		const client = new Checkfu(options())
 		const failed: unknown = await (
-			method === "create" ? client.agents.create(agent) : client.agents.list({ limit: 1 })
+			method === "create"
+				? client.agents.create(agent, callerKey)
+				: client.agents.list({ limit: 1 })
 		).then(
 			() => undefined,
 			(error: unknown) => error,
@@ -229,7 +232,7 @@ describe("errors for a non-2xx response", () => {
 			Effect.gen(function* () {
 				const { agents } = yield* CheckfuClient
 				return yield* method === "create"
-					? Effect.flip(agents.create(agent))
+					? Effect.flip(agents.create(agent, callerKey))
 					: Effect.flip(agents.list({ limit: 1 }))
 			}).pipe(Effect.provide(CheckfuClient.layerFetch(options()))),
 		)
@@ -271,6 +274,20 @@ describe("errors for a non-2xx response", () => {
 			])
 		},
 	)
+
+	it("does not warn about a write that the caller can repeat with its own key", async () => {
+		const key = { idempotencyKey: "mine" }
+		for (const attempts of [
+			[stalled],
+			[fails("ECONNRESET")],
+			[fails("ECONNRESET"), fails("ECONNREFUSED")],
+		]) {
+			for (const message of await messagesAfter(attempts, "create", 300, key)) {
+				expect(message).toMatch(/^(?:Request timed out|The connection failed)/u)
+				expect(message).not.toContain("may have been done")
+			}
+		}
+	})
 
 	it("keeps a refusal when a response includes an unrecognized code", async () => {
 		const error = { type: "invalid_request_error", message: "This request was refused." }

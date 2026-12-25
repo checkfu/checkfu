@@ -129,14 +129,19 @@ const wasNeverSent = (error: unknown): boolean => {
 	return code !== undefined && NEVER_SENT_CODES.has(code)
 }
 
-/** What to say when a request got no answer. */
-export const connectionFailureMessage = (error: unknown, methodAndUrl: string): string => {
+/** What to say when a request got no answer. `safeToRepeat` leaves out the warning about a write. */
+export const connectionFailureMessage = (
+	error: unknown,
+	methodAndUrl: string,
+	safeToRepeat = false,
+): string => {
 	const code = failureCode(error)
-	const mayBeDone = isWrite(methodAndUrl.split(" ", 1)[0] ?? "") && !wasNeverSent(error)
+	const mayBeDone =
+		!safeToRepeat && isWrite(methodAndUrl.split(" ", 1)[0] ?? "") && !wasNeverSent(error)
 	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.${mayBeDone ? ` ${MAY_BE_DONE}` : ""}`
 }
 
-/** What to say when a request got no answer in time. `method` is undefined when nothing was sent. */
+/** What to say when a request got no answer in time. `method` is undefined when nothing was sent or repeating is safe. */
 export const timeoutMessage = (duration: string, method: string | undefined): string =>
 	`Request timed out after ${duration}.${method !== undefined && isWrite(method) ? ` ${MAY_BE_DONE}` : ""}`
 
