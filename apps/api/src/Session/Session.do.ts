@@ -855,7 +855,7 @@ export const makeSessionObjectController = (
 		await alarms().schedule({
 			jobId: ADMISSION_JOB_ID,
 			kind: ADMISSION_JOB_KIND,
-			dueAt: Math.min(expiresAt, nowMs + ADMISSION_POLL_MS),
+			dueAt: nowMs + ADMISSION_POLL_MS,
 			payload: { expires_at: expiresAt },
 			policy: "retry",
 		})
@@ -881,9 +881,15 @@ export const makeSessionObjectController = (
 				runner: Pick<SessionRunnerService, "admitQueued" | "expireAdmission">,
 			) => Effect.Effect<A>,
 		) => (options.admissionRunner === undefined ? withInDoRunner(fn) : fn(options.admissionRunner))
-		if (nowMs >= payload.expires_at) {
-			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId)))
-			return
+		if (nowMs >= (currentStore.admissionExpiresAt() ?? payload.expires_at)) {
+			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId, nowMs)))
+			if (currentStore.admissionExpiresAt() === null) {
+				// A message that never joined the queue waits on without a place in it.
+				if (currentStore.getState().status === "idle" && currentStore.countPendingInputs() > 0) {
+					await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+				}
+				return
+			}
 		}
 		const admitted = await runEffect(
 			viaRunner((runner) => runner.admitQueued(sessionId, workspaceId)),
@@ -2195,12 +2201,13 @@ export const makeSessionObjectController = (
 				return result
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
-		clearPendingInputs: () =>
-			Effect.sync(() => {
-				const currentStore = store()
-				const dropped = currentStore.listPendingInputs().map((row) => row.inputId)
-				currentStore.clearPendingInputs()
-				return dropped
+		dropLateInputs: (nowMs) =>
+			Effect.promise(async () => {
+				const error = store().dropLateInputs(nowMs)
+				if (error !== null) {
+					await publishEventIfBus(store().getMeta().sessionId, error)
+				}
+				return store().admissionExpiresAt() !== null
 			}),
 		awaitAdmission: (expiresAt) =>
 			Effect.gen(function* () {
@@ -2988,7 +2995,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerDeleteSession: controller.runnerDeleteSession,
 					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
 					awaitAdmission: controller.awaitAdmission,
-					clearPendingInputs: controller.clearPendingInputs,
+					dropLateInputs: controller.dropLateInputs,
 					runnerBeginModelUsage: controller.runnerBeginModelUsage,
 					runnerSettleModelUsage: controller.runnerSettleModelUsage,
 					beginModelUsage: controller.beginModelUsage,

@@ -235,7 +235,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 					c.runnerWaitForTurnSettlement,
 				),
 				awaitAdmission: w1("awaitAdmission", c.awaitAdmission),
-				clearPendingInputs: w0("clearPendingInputs", c.clearPendingInputs),
+				dropLateInputs: w1("dropLateInputs", c.dropLateInputs),
 				runnerBeginModelUsage: w1("runnerBeginModelUsage", c.runnerBeginModelUsage),
 				runnerSettleModelUsage: w1("runnerSettleModelUsage", c.runnerSettleModelUsage),
 			} satisfies SessionStub

@@ -626,8 +626,8 @@ export type SessionObjectShape = {
 	) => Effect.Effect<boolean>
 	/** Starts this session's wait for a running slot, tried every few seconds until that time; null ends it. */
 	readonly awaitAdmission: (expiresAt: number | null) => Effect.Effect<void>
-	/** Drops every message waiting for this session's next turn; answers their input ids. */
-	readonly clearPendingInputs: () => Effect.Effect<ReadonlyArray<string>>
+	/** Drops the messages that waited their hour for a running slot; true while another one still waits for it. */
+	readonly dropLateInputs: (nowMs: number) => Effect.Effect<boolean>
 	readonly runnerWaitForTurnSettlement: (
 		sessionId: string,
 		turn: number,

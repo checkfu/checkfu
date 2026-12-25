@@ -472,8 +472,12 @@ class _LocalTurn:
         if kind in ("session.status_terminated", "session.archived"):
             self._stopped = kind.removeprefix("session.").removeprefix("status_"), ()
         elif self._running != self._turn:
-            # The queue drops every waiting message of the session at once, and no turn follows.
-            if kind == "session.error" and event["error"]["type"] == "admission_timeout":
+            # The error names the messages the queue dropped; others may still wait. No turn follows.
+            if (
+                kind == "session.error"
+                and event["error"]["type"] == "admission_timeout"
+                and self._message in event["error"]["message"]
+            ):
                 raise RuntimeError("The message waited too long for a running slot and was dropped")
             # An earlier turn that ended before the message was sent does not hold it back.
             if kind == "session.status_idle" and self._logged:

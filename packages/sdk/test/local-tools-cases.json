@@ -358,11 +358,25 @@
 				"type": "session.error",
 				"error": {
 					"type": "admission_timeout",
-					"message": "Dropped."
+					"message": "1 message(s) waited 60 minutes for a running slot and were dropped: msg_2."
 				}
 			}
 		],
 		"error": "waited too long for a running slot"
+	},
+	{
+		"name": "waits on when the queue dropped another message",
+		"events": [
+			{
+				"type": "session.error",
+				"error": {
+					"type": "admission_timeout",
+					"message": "1 message(s) waited 60 minutes for a running slot and were dropped: msg_1."
+				}
+			},
+			{ "type": "user.message_cancelled", "cancelled_event_id": "msg_2" }
+		],
+		"error": "before its turn started"
 	},
 	{
 		"name": "follows a handed-over message to the turn it waits for",

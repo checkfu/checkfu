@@ -1,4 +1,9 @@
-import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import {
+	ADMISSION_WAIT_MS,
+	MAX_SESSION_RUN_PAGE_SIZE,
+	MAX_SESSION_RUN_TOOL_CALLS,
+} from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -448,6 +453,10 @@ const decodeSessionPendingInputPayload = Schema.decodeUnknownSync(
 const encodeSessionPendingInputPayload = Schema.encodeSync(
 	Schema.fromJsonString(SessionPendingInputPayload),
 )
+
+/** The ID of the event that records that a message waits for a running slot. */
+export const queuedInputEventId = (sessionId: string, inputId: string): string =>
+	submittedSessionEventId(sessionId, `status-queued:${inputId}`)
 
 /** Persisted row returned when listing queued user inputs from `SessionDO.pending_inputs`. */
 export interface PendingInputRow {
@@ -2006,20 +2015,77 @@ export const makeSessionStore = (
 		})
 	}
 
-	// A dropped message stays in the log at turn 0, which no run has: the next turn is not its sender's.
-	const clearPendingInputs = (): void => {
-		sql.transaction(() => {
-			const waiting = new Set(listPendingInputs().map(({ payload }) => payload.turn))
-			sql.exec("UPDATE events SET turn = 0 WHERE event_id IN (SELECT input_id FROM pending_inputs)")
-			sql.exec("DELETE FROM pending_inputs")
-			waiting.forEach(clearRunSettings)
-		})
+	/** The messages that wait for a running slot. One queued before the last turn began lost its place to that turn. */
+	const queuedInputs = (): ReadonlyArray<PendingInputRow> => {
+		const waiting = listPendingInputs()
+		if (waiting.length === 0) {
+			return []
+		}
+		const { sessionId } = readSessionIds()
+		const marks = waiting.map(({ inputId }) => queuedInputEventId(sessionId, inputId))
+		const marked = new Set(
+			sqlAll(
+				sql,
+				"SELECT event_id FROM events WHERE turn = ? AND event_id IN (SELECT value FROM json_each(?))",
+				getState().turn,
+				JSON.stringify(marks),
+			).map((row) => rowString(row, "event_id")),
+		)
+		return waiting.filter((_, index) => marked.has(marks[index] ?? ""))
 	}
+
+	/** When the first message that waits for a running slot has waited its hour; null when none does. */
+	const admissionExpiresAt = (): number | null => {
+		const queued = queuedInputs()
+		return queued.length === 0
+			? null
+			: Math.min(...queued.map(({ createdAt }) => createdAt)) + ADMISSION_WAIT_MS
+	}
+
+	/**
+	 * Drops the messages that waited their hour for a running slot, and records it in the same commit. A dropped
+	 * message stays in the log at turn 0, which no run has: the next turn is not its sender's.
+	 */
+	const dropLateInputs = (nowMs: number): SessionEventRow | null =>
+		sql.transaction(() => {
+			const { status, turn } = getState()
+			const late =
+				status === "idle"
+					? queuedInputs().filter(({ createdAt }) => createdAt + ADMISSION_WAIT_MS <= nowMs)
+					: []
+			const [first] = late
+			if (first === undefined) {
+				return null
+			}
+			for (const { inputId } of late) {
+				sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
+				sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			}
+			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
+			for (const left of new Set(late.map(({ payload }) => payload.turn))) {
+				if (!kept.has(left)) {
+					clearRunSettings(left)
+				}
+			}
+			return markInputInTx(
+				submittedSessionEventId(readSessionIds().sessionId, `admission-timeout:${first.inputId}`),
+				turn,
+				{
+					type: "session.error",
+					turn,
+					error: {
+						type: ERROR_CODES.admissionTimeout,
+						message: `${late.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${late.map(({ inputId }) => inputId).join(", ")}.`,
+						retry_status: { type: "exhausted" },
+					},
+				},
+			)
+		})
 
 	const markInputInTx = (
 		eventId: string,
 		turn: number,
-		payload: { readonly type: string; readonly [field: string]: string | number },
+		payload: { readonly type: string; readonly [field: string]: Schema.Json },
 	): SessionEventRow => {
 		const payloadJson = JSON.stringify(payload)
 		const row = sqlOne(
@@ -4966,7 +5032,8 @@ FROM session_meta WHERE id=1`,
 		waitingFromSchedule,
 		countPendingInputs,
 		importHistory,
-		clearPendingInputs,
+		admissionExpiresAt,
+		dropLateInputs,
 		drainPendingInputs,
 		heartbeatRun,
 		touchActiveRunHeartbeat,

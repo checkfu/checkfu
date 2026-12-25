@@ -7,7 +7,6 @@ import {
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { ADMISSION_WAIT_MS, MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -132,7 +131,7 @@ import {
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
-import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
+import { MAX_EVENT_PAGE_LIMIT, queuedInputEventId } from "./SessionStore.ts"
 import type {
 	EndTurnSegmentInput,
 	SessionEventRow,
@@ -453,8 +452,12 @@ export interface SessionRunnerService {
 	) => Effect.Effect<void>
 	/** Starts the turn of a session waiting for a running slot once the workspace has one for it; true when it no longer waits. */
 	readonly admitQueued: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<boolean>
-	/** Drops the messages of a session whose wait in the admission queue ran out. */
-	readonly expireAdmission: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<void>
+	/** Drops the messages whose hour in the admission queue ended; the session keeps its place for the others. */
+	readonly expireAdmission: (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+		nowMs: number,
+	) => Effect.Effect<void>
 	/** Answers every call of the waiting turn whose answer is overdue as unanswered. */
 	readonly expireUnansweredActions: (
 		sessionId: SessionId,
@@ -1799,36 +1802,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return yield* drainPendingIntoTurn(sessionId, workspaceId, true)
 		})
 
-	const expireAdmission: SessionRunnerService["expireAdmission"] = (sessionId, workspaceId) =>
+	const expireAdmission: SessionRunnerService["expireAdmission"] = (
+		sessionId,
+		workspaceId,
+		nowMs,
+	) =>
 		withSessionLock(
 			sessionId,
 			Effect.gen(function* () {
-				const stub = sessions.forSession(sessionId)
-				const left = yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
-				const snapshot = yield* stub.getSnapshot()
-				if (!left || snapshot === null || snapshot.state.status !== "idle") {
-					return
+				if (!(yield* sessions.forSession(sessionId).dropLateInputs(nowMs))) {
+					yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
 				}
-				const dropped = yield* stub.clearPendingInputs()
-				const first = dropped[0]
-				if (first === undefined) {
-					return
-				}
-				const turn = snapshot.state.turn
-				yield* appendAndPublish(sessionId, {
-					eventId: submittedSessionEventId(sessionId, `admission-timeout:${first}`),
-					turn,
-					type: "session.error",
-					payload: {
-						type: "session.error",
-						turn,
-						error: {
-							type: ERROR_CODES.admissionTimeout,
-							message: `${dropped.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${dropped.join(", ")}.`,
-							retry_status: { type: "exhausted" },
-						},
-					},
-				})
 			}),
 		)
 
@@ -2473,7 +2457,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 									: { reason: "running_session_limit", position: admission.position }
 						if (queue?.reason === "running_session_limit") {
 							yield* appendAndPublish(input.session_id, {
-								eventId: submittedSessionEventId(input.session_id, `status-queued:${eventId}`),
+								eventId: queuedInputEventId(input.session_id, eventId),
 								// The turn it waits for has no events yet; a dropped message must not leave it one.
 								turn: snapshot.state.turn,
 								type: "session.status_queued",

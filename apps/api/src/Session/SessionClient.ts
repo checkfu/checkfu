@@ -182,7 +182,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			runnerDeleteSession: (sid, workspaceId) =>
 				call("runnerDeleteSession", (s) => s.runnerDeleteSession(sid, workspaceId)),
 			awaitAdmission: (expiresAt) => call("awaitAdmission", (s) => s.awaitAdmission(expiresAt)),
-			clearPendingInputs: () => call("clearPendingInputs", (s) => s.clearPendingInputs()),
+			dropLateInputs: (nowMs) => call("dropLateInputs", (s) => s.dropLateInputs(nowMs)),
 			runnerWaitForTurnSettlement: (sid, turn, timeoutMs) =>
 				call("runnerWaitForTurnSettlement", (s) =>
 					s.runnerWaitForTurnSettlement(sid, turn, timeoutMs),
@@ -371,13 +371,10 @@ export const makeSessionClientFromStores = (
 			runnerArchiveSession: noRunner,
 			runnerDeleteSession: noRunner,
 			awaitAdmission: () => Effect.void,
-			clearPendingInputs: () =>
+			dropLateInputs: (nowMs) =>
 				Effect.sync(() => {
-					const dropped = s()
-						.listPendingInputs()
-						.map((row) => row.inputId)
-					s().clearPendingInputs()
-					return dropped
+					s().dropLateInputs(nowMs)
+					return s().admissionExpiresAt() !== null
 				}),
 			runnerWaitForTurnSettlement: noRunner,
 			runnerBeginModelUsage: noRunner,

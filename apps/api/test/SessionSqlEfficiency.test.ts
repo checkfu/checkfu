@@ -1,5 +1,7 @@
+import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import { describe, expect, it } from "vitest"
 import {
+	queuedInputEventId,
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -285,7 +287,13 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 
 			// Dropped, or taken back, and the object restarted since.
 			await send("dropped", { awaitingAdmission: true })
-			store.clearPendingInputs()
+			await store.appendEvent({
+				eventId: queuedInputEventId(store.getMeta().sessionId, "dropped"),
+				turn: 1,
+				type: "session.status_queued",
+				payload: {},
+			})
+			expect(store.dropLateInputs(5000 + ADMISSION_WAIT_MS)).toMatchObject({ turn: 1 })
 			await send("taken_back", { awaitingAdmission: true })
 			await store.cancelPendingInput("taken_back")
 			store = makeSessionStore(sql, { now: () => 5000 })
