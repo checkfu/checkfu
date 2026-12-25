@@ -291,3 +291,13 @@ it("goes to the last row when the button below a list goes away", async () => {
 		main.remove()
 	}
 })
+
+it("moves the focus into a page that is opened from a link and does not place it itself", async () => {
+	stubApi(() => ({ body: { data: [], has_more: false } }))
+	const page = await mountRoute("/environments")
+	const link = await page.findByRole("link", { name: "New environment" }, { timeout: 15_000 })
+	link.focus()
+	await click(link)
+	await page.findByRole("heading", { level: 1, name: "New environment" }, { timeout: 15_000 })
+	await waitFor(() => expect(document.activeElement).toBe(page.getByRole("main")))
+})

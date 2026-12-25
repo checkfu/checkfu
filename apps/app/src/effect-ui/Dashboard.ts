@@ -41,7 +41,7 @@ const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
 )
 
 /**
- * Keeps the focus near a control that goes away. A new page places the focus itself.
+ * Keeps the focus near a control that goes away, and in the page when another one opens.
  * Back and Forward return to the place where a page was left.
  */
 const KeepFocus = Mount.make(
@@ -57,7 +57,7 @@ const KeepFocus = Mount.make(
 				yield* Effect.acquireUseRelease(
 					Effect.sync(() => ({ ...keepFocus(main), stopScroll: keepScroll(main) })),
 					// The stream begins with the page that is already drawn.
-					({ forget }) => Stream.runForEach(Stream.drop(changes, 1), () => Effect.sync(forget)),
+					({ arrive }) => Stream.runForEach(Stream.drop(changes, 1), () => Effect.sync(arrive)),
 					({ stop, stopScroll }) =>
 						Effect.sync(() => {
 							stop()
