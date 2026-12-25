@@ -106,3 +106,82 @@ it.for([
 		}
 	},
 )
+
+it(
+	"runs each turn with the tools and approval policy the session has when that turn starts",
+	{ tags: ["acceptance"], timeout: 120_000 },
+	async ({ signal }) => {
+		if (stack === undefined || mcp === undefined) {
+			throw new Error("The stack did not start.")
+		}
+		const { fakeOpenAI, worker, environmentId } = stack
+		const { calls, url } = mcp
+		const before = calls.length
+		const ran = () => calls.slice(before).map(({ tool }) => tool)
+		let step = 0
+		fakeOpenAI.setHandler(() => {
+			step += 1
+			switch (step % 3) {
+				case 1:
+					return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+				case 2:
+					return { kind: "tool_call", name: "mcp__docs__echo", arguments: { text: "once" } }
+				default:
+					return { kind: "reply", text: "Done." }
+			}
+		})
+		const connected = (type: "always_allow" | "always_ask") => ({
+			mcp_servers: [{ type: "url" as const, name: "docs", url }],
+			tools: [
+				{
+					type: "mcp_toolset" as const,
+					mcp_server_name: "docs",
+					default_config: { permission_policy: { type } },
+				},
+			],
+		})
+		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const agent = await client.agents.create({
+				name: "Changing tools",
+				model: TEST_MODEL,
+				...connected("always_allow"),
+			})
+			const session = await client.sessions.create({
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const { waitForSession, listAllEvents } = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => agent.id,
+				environmentId: () => environmentId,
+			})
+			const runTurn = async (turn: number) => {
+				await client.sessions.events.send(session.id, { events: [userMessage("Echo once.")] })
+				await waitForSession(
+					session.id,
+					(read) => read.turn === turn && read.status !== "running",
+					60_000,
+					signal,
+				)
+				return (await listAllEvents(session.id)).findLast(
+					({ type }) => type === "session.status_idle",
+				)
+			}
+
+			expect(await runTurn(1)).toMatchObject({ stop_reason: { type: "end_turn" } })
+			expect(ran()).toEqual(["echo"])
+
+			const published = await client.agents.update(agent.id, { mcp_servers: [], tools: [] })
+			await client.sessions.update(session.id, { agent_version: published.version })
+			expect(await runTurn(2)).toMatchObject({ stop_reason: { type: "end_turn" } })
+			expect(ran()).toEqual(["echo"])
+
+			await client.sessions.update(session.id, connected("always_ask"))
+			expect(await runTurn(3)).toMatchObject({ stop_reason: { type: "requires_action" } })
+			expect(ran()).toEqual(["echo"])
+		} finally {
+			await client.close()
+		}
+	},
+)

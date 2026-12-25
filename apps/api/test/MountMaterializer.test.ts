@@ -413,6 +413,48 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(removed[0]?.expectedSha256).toMatch(/^[0-9a-f]{64}$/u)
 	})
 
+	it("mounts folders and memories named in any script, and leaves out only names a file system cannot hold", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const tooLong = "議".repeat(90)
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				artifacts: [
+					{ name: "Quarterly Report", files: [{ relativePath: "index.html", content: "<p>" }] },
+					{ name: tooLong, files: [{ relativePath: "index.html", content: "<p>" }] },
+				],
+				memoryStores: [
+					{
+						name: "顧客メモ",
+						access: "read_write",
+						files: [
+							{ relativePath: "方針.md", content: "First.\n" },
+							{ relativePath: `${tooLong}.md`, content: "Kept in the store.\n" },
+						],
+					},
+					{
+						name: tooLong,
+						access: "read_write",
+						files: [{ relativePath: "a.md", content: "Kept in the store.\n" }],
+					},
+				],
+			}),
+		)
+		expect(files.has("/mnt/artifacts/Quarterly Report/index.html")).toBe(true)
+		expect(files.has(`${MEMORY_MOUNT_ROOT}/顧客メモ/方針.md`)).toBe(true)
+		expect(snapshot.writtenFiles).toBe(2)
+
+		files.set(`${MEMORY_MOUNT_ROOT}/顧客メモ/方針.md`, encoder.encode("Second.\n"))
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: () => Effect.void,
+				remove: () => Effect.void,
+			}),
+		)
+		expect(report.written).toEqual(["顧客メモ/方針.md"])
+		expect(report.deleted).toEqual([])
+		expect(report.notSaved).toEqual([])
+	})
+
 	it("rejects path traversal and unsafe mount names", () => {
 		expect(isSafeMountRelativePath("docs/guide.md")).toBe(true)
 		expect(isSafeMountRelativePath("../secret")).toBe(false)

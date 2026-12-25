@@ -630,12 +630,14 @@ it("reads what creating a channel takes from the rules the create path follows",
 		create_without_credential: false,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 	})
 	expect(channelCreation("discord")).toMatchObject({
 		inputs: [],
 		credential: "bot_token",
 		registration: "automatic",
 		typing: false,
+		pairing_codes: false,
 	})
 	expect(channelCreation("line")).toMatchObject({
 		inputs: ["signing_secret"],
@@ -650,6 +652,7 @@ it("reads what creating a channel takes from the rules the create path follows",
 		create_without_credential: true,
 		actions: true,
 		typing: true,
+		pairing_codes: true,
 	})
 	expect(channelCreation("facebook-messenger")?.inputs).toEqual([
 		"signing_secret",

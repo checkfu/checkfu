@@ -32,6 +32,7 @@ import {
 import type { McpDispatch, McpRegistry, McpResultWorkspace, McpServerEntry } from "./PiMcp.ts"
 import type { McpCaller, McpPeer } from "./PiMcpCaller.ts"
 import {
+	CALLER_NOT_NAMED,
 	CALLER_TOKEN_HEADER,
 	CALLER_TOKEN_UNAVAILABLE,
 	IDEMPOTENCY_KEY_HEADER,
@@ -845,6 +846,10 @@ export const makeSessionMcp = (options: {
 			return { ok: false, kind: "authentication", message: APPROVAL_AUTHORIZATION_CHANGED }
 		}
 		const generation = authorization?.generation
+		// The caller is saved with the server list, so only the turn that named the list signs with it.
+		if (binding.caller_token === true && brought()?.turn !== turn) {
+			return { ok: false, kind: "connection", message: CALLER_NOT_NAMED }
+		}
 		const callerToken = await signedCaller(binding, turn, call)
 		if (callerToken === null) {
 			return { ok: false, kind: "connection", message: CALLER_TOKEN_UNAVAILABLE }
@@ -881,6 +886,7 @@ export const makeSessionMcp = (options: {
 	}
 	return {
 		mcpErrors: turnErrors,
+		servers: () => current().servers,
 		extensions: (workspace?: McpResultWorkspace): ReadonlyArray<Extension> => {
 			const { discovered, scriptSources } = refresh()
 			return discovered.map(({ binding, tools, kind }) =>

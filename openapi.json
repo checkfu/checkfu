@@ -10241,6 +10241,34 @@
 											"maxProperties": 8,
 											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
+										"agent_updates": {
+											"type": "string",
+											"enum": ["follow", "keep"]
+										},
+										"refused_agent_update": {
+											"type": "object",
+											"properties": {
+												"session_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"agent_version": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"message": {
+													"type": "string"
+												},
+												"refused_at": {
+													"type": "string"
+												}
+											},
+											"required": ["session_id", "agent_version", "message", "refused_at"],
+											"additionalProperties": false,
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+										},
 										"bot_user_id": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -10481,6 +10509,11 @@
 										"additionalProperties": false,
 										"maxProperties": 8,
 										"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
+									},
+									"agent_updates": {
+										"type": "string",
+										"enum": ["follow", "keep"],
+										"description": "What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with."
 									},
 									"credential": {
 										"type": "object",
@@ -10816,6 +10849,34 @@
 														"maxProperties": 8,
 														"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 													},
+													"agent_updates": {
+														"type": "string",
+														"enum": ["follow", "keep"]
+													},
+													"refused_agent_update": {
+														"type": "object",
+														"properties": {
+															"session_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"agent_version": {
+																"type": "integer",
+																"minimum": -9007199254740991,
+																"maximum": 9007199254740991
+															},
+															"message": {
+																"type": "string"
+															},
+															"refused_at": {
+																"type": "string"
+															}
+														},
+														"required": ["session_id", "agent_version", "message", "refused_at"],
+														"additionalProperties": false,
+														"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+													},
 													"bot_user_id": {
 														"type": "string",
 														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -11143,6 +11204,34 @@
 											"maxProperties": 8,
 											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
+										"agent_updates": {
+											"type": "string",
+											"enum": ["follow", "keep"]
+										},
+										"refused_agent_update": {
+											"type": "object",
+											"properties": {
+												"session_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"agent_version": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"message": {
+													"type": "string"
+												},
+												"refused_at": {
+													"type": "string"
+												}
+											},
+											"required": ["session_id", "agent_version", "message", "refused_at"],
+											"additionalProperties": false,
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+										},
 										"bot_user_id": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -11442,6 +11531,34 @@
 											"maxProperties": 8,
 											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
+										"agent_updates": {
+											"type": "string",
+											"enum": ["follow", "keep"]
+										},
+										"refused_agent_update": {
+											"type": "object",
+											"properties": {
+												"session_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"agent_version": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"message": {
+													"type": "string"
+												},
+												"refused_at": {
+													"type": "string"
+												}
+											},
+											"required": ["session_id", "agent_version", "message", "refused_at"],
+											"additionalProperties": false,
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+										},
 										"bot_user_id": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -11565,6 +11682,11 @@
 										"type": "string",
 										"minLength": 1,
 										"description": "New environment. Each conversation's next message opens a session in it."
+									},
+									"agent_updates": {
+										"type": "string",
+										"enum": ["follow", "keep"],
+										"description": "follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has."
 									},
 									"senders": {
 										"anyOf": [
@@ -11982,7 +12104,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+				"description": "List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
 				"summary": "List a channel's events",
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "listEvents",
@@ -15776,7 +15898,110 @@
 						"$ref": "#/components/responses/NotFoundError"
 					},
 					"409": {
-						"$ref": "#/components/responses/ConflictError"
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														},
+														"automation_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										}
+									]
+								}
+							}
+						}
 					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
@@ -18358,7 +18583,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 				"summary": "Mint a scoped session token",
 				"requestBody": {
 					"content": {
@@ -19381,7 +19606,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
+				"description": "Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 				"summary": "Message an agent",
 				"requestBody": {
 					"content": {
@@ -23403,7 +23628,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines.",
+				"description": "Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images.",
 				"summary": "Send session events",
 				"requestBody": {
 					"content": {
@@ -29565,7 +29790,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991,
-										"description": "Current draft revision. Use zero for a new draft."
+										"description": "The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save."
 									}
 								},
 								"required": ["revision"],
@@ -29784,7 +30009,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991,
-										"description": "Current draft revision. Use zero for a new draft."
+										"description": "The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save."
 									}
 								},
 								"required": ["revision"],
@@ -34104,7 +34329,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["manual", "schedule", "platform", "poll"],
-							"description": "Only runs started this way: manual, schedule, platform or poll."
+							"description": "Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun."
 						},
 						"required": false
 					},
@@ -49363,7 +49588,7 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "Current draft revision. Use zero for a new draft."
+						"description": "The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save."
 					},
 					"draft": {
 						"anyOf": [
@@ -54010,6 +54235,10 @@
 								"type": "boolean",
 								"description": "Whether the channel can show that the agent is typing"
 							},
+							"pairing_codes": {
+								"type": "boolean",
+								"description": "Whether a person can link their account by sending the bot a code from POST /v1/inbound_channels/{channel_id}/pairing_codes"
+							},
 							"steps": {
 								"type": "array",
 								"items": {
@@ -54026,6 +54255,7 @@
 							"create_without_credential",
 							"actions",
 							"typing",
+							"pairing_codes",
 							"steps"
 						],
 						"additionalProperties": false
@@ -54381,7 +54611,7 @@
 										"type": "null"
 									}
 								],
-								"description": "Replacement stream idle timeout in seconds. null turns it off."
+								"description": "Replacement stream idle timeout in seconds. null gives turns the usual timeout again."
 							},
 							"max_identical_tool_calls": {
 								"anyOf": [
@@ -54811,7 +55041,7 @@
 							"minimum": 0,
 							"maximum": 9007199254740991
 						},
-						"description": "The limits a client must keep to, by name: events_per_request, file_bytes, message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn."
+						"description": "The limits a client must keep to, by name: events_per_request, file_bytes (one upload request; an upload in parts takes a larger file), message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn (for an agent that sets no limit of its own)."
 					}
 				},
 				"required": ["type", "revision", "capabilities", "limits"],
@@ -58689,7 +58919,7 @@
 					"budget_micro_usd": {
 						"type": "integer",
 						"maximum": 999999999999999,
-						"description": "The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
+						"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
 						"exclusiveMinimum": 0
 					},
 					"credential": {
@@ -65344,7 +65574,7 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "Current draft revision. Use zero for a new draft."
+						"description": "The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save."
 					},
 					"base_revision": {
 						"type": "integer",
@@ -65571,7 +65801,7 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "Current draft revision. Use zero for a new draft."
+						"description": "The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save."
 					},
 					"base_revision": {
 						"type": "integer",
@@ -68578,7 +68808,7 @@
 								"type": "null"
 							}
 						],
-						"description": "Replacement stream idle timeout in seconds. null turns it off."
+						"description": "Replacement stream idle timeout in seconds. null gives turns the usual timeout again."
 					},
 					"max_identical_tool_calls": {
 						"anyOf": [
@@ -70774,7 +71004,7 @@
 				},
 				"minItems": 1,
 				"maxItems": 64,
-				"description": "Subscribed event types (or [\"*\"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
+				"description": "Subscribed event types (or [\"*\"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
 			},
 			"WebhookEventType": {
 				"type": "string",

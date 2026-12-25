@@ -1231,7 +1231,8 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	stream_idle_timeout_seconds: Schema.optionalKey(
 		Schema.NullOr(AgentStreamIdleTimeoutSeconds).annotate({
-			description: "Replacement stream idle timeout in seconds. null turns it off.",
+			description:
+				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again.",
 		}),
 	),
 	max_identical_tool_calls: Schema.optionalKey(
@@ -3310,7 +3311,8 @@ export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
 
 const DraftRevision = {
 	revision: NonNegativeInt.annotate({
-		description: "Current draft revision. Use zero for a new draft.",
+		description:
+			"The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
 	}),
 }
 
@@ -4811,7 +4813,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
+			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 /** Request body schema for registering a new outbound webhook endpoint. */
@@ -5832,7 +5834,7 @@ const Capabilities = Schema.Struct({
 	}),
 	limits: Schema.Record(Schema.String, NonNegativeInt).annotate({
 		description:
-			"The limits a client must keep to, by name: events_per_request, file_bytes, message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn.",
+			"The limits a client must keep to, by name: events_per_request, file_bytes (one upload request; an upload in parts takes a larger file), message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn (for an agent that sets no limit of its own).",
 	}),
 }).annotate({ identifier: "Capabilities" })
 
@@ -6114,6 +6116,10 @@ const CatalogEntry = Schema.Struct({
 			actions: Schema.Boolean.annotate({ description: "Whether the channel can post buttons" }),
 			typing: Schema.Boolean.annotate({
 				description: "Whether the channel can show that the agent is typing",
+			}),
+			pairing_codes: Schema.Boolean.annotate({
+				description:
+					"Whether a person can link their account by sending the bot a code from POST /v1/inbound_channels/{channel_id}/pairing_codes",
 			}),
 			steps: Schema.Array(Schema.String).annotate({
 				description: "The vendor's setup steps, with {events_url} for the channel's receiver URL",
@@ -6761,6 +6767,7 @@ const inboundChannelTarget = {
 			}),
 	),
 }
+const ChannelAgentUpdates = Schema.Literals(["follow", "keep"])
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(
 		Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u, { expected: "a lowercase ID: a-z, 0-9 or _" }),
@@ -6771,6 +6778,12 @@ const InboundChannelCredential = Schema.Struct({ vault_id: VaultId, credential_i
 /** Request body schema for binding an agent to an inbound channel installation. */
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
+	agent_updates: Schema.optionalKey(
+		ChannelAgentUpdates.annotate({
+			description:
+				"What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"The bot credential replies are sent with. Omitted only for a channel whose catalog entry offers channel.create_without_credential, with no signing secret or installation IDs: the channel is created pending, its setup carries an app manifest with receiver_url in it, and update finishes it with credential and signing_secret within 24 hours or it is deleted.",
@@ -6837,6 +6850,23 @@ export const InboundChannel = Schema.Struct({
 		}),
 	id: InboundChannelId,
 	...inboundChannelTarget,
+	agent_updates: ChannelAgentUpdates.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("keep" as const)),
+	).annotate({
+		description:
+			"follow: an open conversation moves to its agent's current version before its next message. keep: it stays on the version it was opened with, as it does on a channel created before this setting existed.",
+	}),
+	refused_agent_update: Schema.optionalKey(
+		Schema.Struct({
+			session_id: SessionId,
+			agent_version: Schema.Int,
+			message: Schema.String,
+			refused_at: Schema.DateTimeUtc,
+		}),
+	).annotate({
+		description:
+			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again.",
+	}),
 	bot_user_id: Schema.optionalKey(channelResource).annotate({
 		description: "The bot the credential answers for. Absent while the channel is pending.",
 	}),
@@ -6885,6 +6915,12 @@ export const UpdateInboundChannel = Schema.Struct({
 	environment_id: Schema.optionalKey(
 		EnvironmentId.annotate({
 			description: "New environment. Each conversation's next message opens a session in it.",
+		}),
+	),
+	agent_updates: Schema.optionalKey(
+		ChannelAgentUpdates.annotate({
+			description:
+				"follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has.",
 		}),
 	),
 	senders: inboundChannelTarget.senders,
@@ -7251,7 +7287,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "List a channel's events")
 			.annotate(
 				OpenApi.Description,
-				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -8634,7 +8670,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.delete("delete", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			success: EnvironmentDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an environment")
 			.annotate(OpenApi.Description, "Delete an environment")
@@ -8972,7 +9008,7 @@ export const CodingTaskInput = Schema.Struct({
 		description:
 			"Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
 	}),
-	budget_micro_usd: RunModelSpendLimit.check(Schema.isGreaterThan(0)),
+	budget_micro_usd: SessionModelSpendLimit.check(Schema.isGreaterThan(0)),
 	credential: Schema.optionalKey(
 		RepositoryTokenText.annotate({
 			description: "Repository token for a private clone or pull request. Never returned.",
@@ -9264,7 +9300,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9390,7 +9426,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Message an agent")
 			.annotate(
 				OpenApi.Description,
-				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
+				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -10398,7 +10434,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Send session events")
 			.annotate(
 				OpenApi.Description,
-				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
+				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units, and at least 1 when the message has no images.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",
@@ -11701,7 +11737,8 @@ const Automations = HttpApiGroup.make("automations")
 				),
 				trigger_type: Schema.optionalKey(
 					Schema.Literals(["manual", "schedule", "platform", "poll"]).annotate({
-						description: "Only runs started this way: manual, schedule, platform or poll.",
+						description:
+							"Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun.",
 					}),
 				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),

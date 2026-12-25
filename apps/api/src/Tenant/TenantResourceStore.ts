@@ -138,6 +138,12 @@ export type TenantEnvironmentMutationResult =
 	| { readonly status: "type_change" }
 	| { readonly status: "runner_key_needs_self_hosted" }
 
+/** The deleted environment, null when there is none, or the live automation that still uses it. */
+export type TenantEnvironmentDeletion =
+	| TenantEnvironmentRecord
+	| Extract<TenantEnvironmentMutationResult, { readonly status: "in_use" }>
+	| null
+
 /** Cursor-paginated page of tenant environment records. */
 export interface TenantEnvironmentPage {
 	readonly data: ReadonlyArray<TenantEnvironmentRecord>
@@ -1194,11 +1200,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, environment: updated }
 		})
 
-	/** A claim whose Automation is archived, or was never listed, blocks nothing. */
+	/** A claim is written before its Automation is listed, so only a listing that is not live frees it. */
 	const findLiveAutomationUsing = (kind: "agent" | "environment", id: string) => {
 		const row = sqlOne(
 			sql,
-			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id AND listing.status = 0 WHERE refs.resource_kind = ? AND refs.resource_id = ? ORDER BY refs.automation_id ASC LIMIT 1",
+			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs LEFT JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id WHERE refs.resource_kind = ? AND refs.resource_id = ? AND (listing.id IS NULL OR listing.status = 0) ORDER BY refs.automation_id ASC LIMIT 1",
 			kind,
 			id,
 		)
@@ -1245,7 +1251,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, environment: updated }
 		})
 
-	const deleteEnvironmentV2 = (id: string, nowMs?: number): TenantEnvironmentRecord | null =>
+	const deleteEnvironmentV2 = (id: string, nowMs?: number): TenantEnvironmentDeletion =>
 		sql.transaction(() => {
 			const existing = getEnvironmentV2(id)
 			if (existing === null) {
@@ -1253,6 +1259,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			if (existing.status === "deleted") {
 				return existing
+			}
+			const inUse = findLiveAutomationUsing("environment", id)
+			if (inUse !== undefined) {
+				return inUse
 			}
 			const ts = nowMs ?? now()
 			sql.exec("UPDATE environments_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)

@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 
 const Updated = Query.Tag("dashboard/SignIns")
 const Active = Schema.Struct({
@@ -16,7 +17,7 @@ const Active = Schema.Struct({
 })
 const decode = Schema.decodeUnknownSync(Active)
 const read = async (signal: AbortSignal) => {
-	const response = await fetch("/auth/sessions", { signal, cache: "no-store" })
+	const response = await dashboardFetch("/auth/sessions", { signal, cache: "no-store" })
 	if (!response.ok) {
 		throw new Error("Could not load sign-ins. Sign in again and retry.")
 	}
@@ -48,7 +49,7 @@ const Message = UiSchema.TaggedEnum({
 	Failed: { message: Schema.String },
 })
 const revoke = async (id: string, signal: AbortSignal) => {
-	const response = await fetch("/auth/sessions/" + encodeURIComponent(id), {
+	const response = await dashboardFetch("/auth/sessions/" + encodeURIComponent(id), {
 		method: "DELETE",
 		signal,
 	})

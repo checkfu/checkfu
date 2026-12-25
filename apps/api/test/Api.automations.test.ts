@@ -3930,6 +3930,56 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("refuses to delete an environment while a live automation uses it, and deletes it after", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const defaults = yield* prerequisites(apiFetch)
+			const node = yield* prerequisites(apiFetch)
+			const { body: automation } = yield* call<AutomationBody>(
+				apiFetch,
+				"POST",
+				"/v1/automations",
+				{
+					name: "Two environments",
+					agent: defaults.agentId,
+					environment_id: defaults.environmentId,
+					initial_events: message("Write the report."),
+					start: "worker",
+					nodes: {
+						worker: {
+							type: "agent",
+							agent: { type: "agent", id: node.agentId, version: 1 },
+							environment_id: node.environmentId,
+						},
+					},
+				},
+			)
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			const ids = [defaults.environmentId, node.environmentId]
+			for (const id of ids) {
+				const refused = yield* call<ErrorBody>(apiFetch, "DELETE", `/v1/environments/${id}`)
+				expect([refused.status, refused.body.error]).toEqual([
+					409,
+					{
+						type: "conflict_error",
+						message: `Automation ${automation.id} still references this resource.`,
+						code: "automation_dependency_in_use",
+						automation_id: automation.id,
+					},
+				])
+				expect(yield* tenant.deleteEnvironmentV2(id)).toEqual({
+					status: "in_use",
+					automation_id: automation.id,
+				})
+				expect((yield* call(apiFetch, "GET", `/v1/environments/${id}`)).status).toBe(200)
+			}
+			yield* call(apiFetch, "POST", `/v1/automations/${automation.id}/archive`)
+			for (const id of ids) {
+				expect((yield* call(apiFetch, "DELETE", `/v1/environments/${id}`)).status).toBe(200)
+			}
+		}),
+	))
+
 it("archives an agent and environment after a create that wrote no automation", () =>
 	run(
 		(apiFetch) =>
@@ -6056,20 +6106,18 @@ it("refuses to archive an agent or environment used only by a workflow node, wit
 		}),
 	))
 
-it("archives an agent and environment claimed only by a missing or archived automation", () =>
+it("archives an agent and environment claimed only by an archived automation", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
 			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
-			for (const automation_id of ["auto_missing", "auto_archived"]) {
-				const claimed = yield* tenant.claimAutomationResourceRefs({
-					automation_id,
-					workspace_id: DEFAULT_WORKSPACE_ID,
-					agent_ids: [agentId],
-					environment_ids: [environmentId],
-				})
-				expect(claimed.status).toBe("ok")
-			}
+			const claimed = yield* tenant.claimAutomationResourceRefs({
+				automation_id: "auto_archived",
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				agent_ids: [agentId],
+				environment_ids: [environmentId],
+			})
+			expect(claimed.status).toBe("ok")
 			yield* tenant.recordListingRows(
 				[
 					makeAutomationListingRow({
@@ -6089,6 +6137,108 @@ it("archives an agent and environment claimed only by a missing or archived auto
 			}
 		}),
 	))
+
+it("frees an agent and environment claimed by automations that were never saved", () => {
+	const asked: Array<string> = []
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const deleted = yield* prerequisites(apiFetch)
+				const unclaimed = yield* prerequisites(apiFetch)
+				const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+				for (const automation_id of ["auto_unsaved_a", "auto_unsaved_b"]) {
+					yield* tenant.claimAutomationResourceRefs({
+						automation_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [agentId],
+						environment_ids: [environmentId],
+					})
+				}
+				yield* tenant.claimAutomationResourceRefs({
+					automation_id: "auto_unsaved_c",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_ids: [],
+					environment_ids: [deleted.environmentId],
+				})
+				for (const [method, path] of [
+					["POST", `/v1/agents/${unclaimed.agentId}/archive`],
+					["POST", `/v1/environments/${unclaimed.environmentId}/archive`],
+				] as const) {
+					expect((yield* call(apiFetch, method, path)).status).toBe(200)
+				}
+				expect(asked).toEqual([])
+				for (const [method, path] of [
+					["POST", `/v1/agents/${agentId}/archive`],
+					["POST", `/v1/environments/${environmentId}/archive`],
+					["DELETE", `/v1/environments/${deleted.environmentId}`],
+				] as const) {
+					expect((yield* call(apiFetch, method, path)).status).toBe(200)
+				}
+				expect(asked).toEqual(["auto_unsaved_a", "auto_unsaved_b", "auto_unsaved_c"])
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => {
+					const automation = client.forAutomation(id)
+					return {
+						...automation,
+						releaseUnsavedClaim: (input) =>
+							Effect.suspend(() => {
+								asked.push(id)
+								return automation.releaseUnsavedClaim(input)
+							}),
+					}
+				},
+			}),
+		},
+	)
+})
+
+it.each([
+	["fails", Effect.die(new Error("Automation object offline"))],
+	["is late", Effect.never],
+] as const)(
+	"keeps an archive refused when the claiming automation's answer %s",
+	{ timeout: 20_000 },
+	(_, answer) =>
+		run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId } = yield* prerequisites(apiFetch)
+					yield* (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID).claimAutomationResourceRefs({
+						automation_id: "auto_silent",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [agentId],
+						environment_ids: [],
+					})
+					const refused = yield* call<ErrorBody>(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+					expect(refused.status).toBe(409)
+					expect(refused.body.error).toMatchObject({
+						code: "automation_dependency_in_use",
+						automation_id: "auto_silent",
+					})
+				}),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				wrapAutomationClient: (client) => ({
+					...client,
+					forAutomation: (id) => ({
+						...client.forAutomation(id),
+						releaseUnsavedClaim: () => answer,
+					}),
+				}),
+			},
+		),
+)
 
 interface TokenBudget {
 	readonly id: string

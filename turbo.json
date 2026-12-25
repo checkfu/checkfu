@@ -68,11 +68,21 @@
 		},
 		"@checkfu/app#test": {
 			"dependsOn": ["transit"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/docs/guides/automation-workflow-recipes.mdx"]
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/docs/guides/automation-workflow-recipes.mdx",
+				"$TURBO_ROOT$/tools/release/Journeys.ts"
+			]
 		},
 		"@checkfu/bench#test": {
 			"dependsOn": ["transit"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/benchmarks/baseline.json"]
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/benchmarks/baseline.json",
+				"$TURBO_ROOT$/apps/api/src/**",
+				"$TURBO_ROOT$/apps/api/test/**",
+				"$TURBO_ROOT$/packages/pi/test/**"
+			]
 		},
 		"@checkfu/forge#test": {
 			"dependsOn": ["transit"],
@@ -83,7 +93,7 @@
 				"$TURBO_ROOT$/apps/docs/guides/**",
 				"$TURBO_ROOT$/apps/docs/openapi.json",
 				"$TURBO_ROOT$/apps/docs/reference/cli.mdx",
-				"$TURBO_ROOT$/apps/docs/snippets/generated/**",
+				"$TURBO_ROOT$/apps/docs/snippets/**",
 				"$TURBO_ROOT$/openapi.json"
 			]
 		},
@@ -91,6 +101,7 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/README.md",
+				"$TURBO_ROOT$/examples/**/README.md",
 				"$TURBO_ROOT$/apps/docs/**",
 				"$TURBO_ROOT$/openapi.json",
 				"$TURBO_ROOT$/apps/api/src/Http/HttpHelpers.ts",
@@ -102,7 +113,8 @@
 				"$TURBO_ROOT$/packages/authoring/src/**",
 				"$TURBO_ROOT$/packages/domain/src/Mcp/McpServers.ts",
 				"$TURBO_ROOT$/packages/pi/src/**",
-				"$TURBO_ROOT$/packages/sdk/src/**"
+				"$TURBO_ROOT$/packages/sdk/src/**",
+				"$TURBO_ROOT$/examples/**"
 			]
 		},
 		"@checkfu/release#test": {
@@ -115,7 +127,10 @@
 				"$TURBO_ROOT$/checkfu.deployment.json",
 				"$TURBO_ROOT$/packages/downstream-surface/tsconfig.json",
 				"$TURBO_ROOT$/packages/ui/**",
-				"$TURBO_ROOT$/tools/forge/public-surface.snapshot.json"
+				"$TURBO_ROOT$/tools/forge/public-surface.snapshot.json",
+				"$TURBO_ROOT$/LICENSE",
+				"$TURBO_ROOT$/examples/**",
+				"$TURBO_ROOT$/openapi.json"
 			],
 			"cache": false
 		}

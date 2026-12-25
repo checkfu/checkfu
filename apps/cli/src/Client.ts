@@ -47,7 +47,7 @@ import {
 	networkFailure,
 } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
-import { COMMAND } from "./Invocation.ts"
+import { COMMAND, LOGIN_COMMAND } from "./Invocation.ts"
 import type { SavedConnection } from "./SavedConnection.ts"
 
 export { DEFAULT_API_URL }
@@ -67,7 +67,7 @@ const savedApiUrl = (saved: SavedConnection): Effect.Effect<string, CliFailure> 
 				? Effect.succeed(saved.url)
 				: Effect.fail(
 						configError(
-							`The saved deployment URL is not in the form it is saved in. Run \`${COMMAND} login\` again.`,
+							`The saved deployment URL is not in the form it is saved in. Run \`${LOGIN_COMMAND}\` to save it again.`,
 						),
 					),
 		),
@@ -103,7 +103,7 @@ export const resolveBaseUrl = <R = never>(
 		return Option.isSome(saved) ? yield* savedApiUrl(saved.value) : DEFAULT_API_URL
 	})
 
-const MISSING_API_KEY = `Missing CHECKFU_API_KEY. Run \`${COMMAND} deploy\` or \`${COMMAND} login\` to save one, or export CHECKFU_API_KEY.`
+const MISSING_API_KEY = `Missing CHECKFU_API_KEY. Run \`${COMMAND} deploy\` or \`${LOGIN_COMMAND}\` to save one, or export CHECKFU_API_KEY.`
 
 export const resolveApiKey = <R = never>(
 	baseUrl: string,
@@ -128,7 +128,7 @@ export const resolveApiKey = <R = never>(
 		const savedUrl = yield* savedApiUrl(saved.value)
 		if (savedUrl !== baseUrl) {
 			return yield* configError(
-				`The saved API key belongs to ${savedUrl} and is not sent to ${baseUrl}. Export CHECKFU_API_KEY for this URL, or run \`${COMMAND} login\`.`,
+				`The saved API key belongs to ${savedUrl} and is not sent to ${baseUrl}. Export CHECKFU_API_KEY for this URL, or run \`${COMMAND} --base-url ${baseUrl} login\`.`,
 			)
 		}
 		return Redacted.make(saved.value.api_key)

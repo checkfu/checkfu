@@ -146,11 +146,12 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 		) {
 			saveAlarmJob(sql, missing)
 		}
+		const armed = await platform.getAlarm?.()
+		// Read after the wait, so that a job scheduled meanwhile keeps its earlier alarm.
 		const next = nextDueAt()
 		if (next === null) {
 			return
 		}
-		const armed = await platform.getAlarm?.()
 		if (armed !== null && armed !== undefined && armed >= nowMs && armed <= next) {
 			return
 		}

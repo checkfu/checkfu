@@ -1,5 +1,4 @@
 import { SessionId } from "@checkfu/domain/Session"
-import { extractSystemText } from "@checkfu/pi/testing/pi"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
@@ -76,10 +75,11 @@ const withApi = async (
 	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 		async (model, context) => {
 			systems.push(
-				extractSystemText({
-					...context,
-					messages: context.messages.filter(({ role }) => role === "system").slice(-1),
-				}),
+				context.messages
+					.flatMap((message) =>
+						message.role === "system" ? (message.sections?.instructions ?? []) : [],
+					)
+					.at(-1) ?? "",
 			)
 			conversations.push(JSON.stringify(context.messages))
 			return makeAssistantReply(model, null, "ok", 1, 1)
@@ -276,7 +276,7 @@ describe("Moving a session to another agent version", () => {
 					expect.objectContaining({ path: "/plan.md" }),
 				])
 
-				yield* call("POST", `/v1/memory_stores/${before}/archive`, {})
+				yield* call("POST", `/v1/memory_stores/${before}/archive`)
 				const refused = yield* call("POST", path, { agent_version: 1 })
 				expect(refused.status).toBe(409)
 				expect(mounted((yield* call<Session>("GET", path)).body)).toEqual(second)

@@ -1,3 +1,5 @@
+import { dashboardFetch } from "./dashboard-fetch.ts"
+
 export const oauthReasons = new Map([
 	[
 		"client_required",
@@ -42,7 +44,7 @@ export const oauthFailureSentence = (state: string, reason: string | null): stri
 			(state === "reconnect" ? "The provider ended this sign-in. Reconnect to continue." : null))
 export const loadOAuthStatus = async (vault: string, credential: string, signal?: AbortSignal) => {
 	const query = new URLSearchParams({ vault, credential })
-	const response = await fetch(`/connections/status?${query}`, {
+	const response = await dashboardFetch(`/connections/status?${query}`, {
 		credentials: "same-origin",
 		...(signal === undefined ? {} : { signal }),
 		cache: "no-store",
@@ -63,7 +65,7 @@ export const loadOAuthStatus = async (vault: string, credential: string, signal?
 		: { state: "unavailable", managedByApi: false, reason: null }
 }
 export const startOAuthConnection = async (body: URLSearchParams, signal?: AbortSignal) => {
-	const response = await fetch("/connections/start", {
+	const response = await dashboardFetch("/connections/start", {
 		method: "POST",
 		credentials: "same-origin",
 		...(signal === undefined ? {} : { signal }),

@@ -661,6 +661,7 @@ describe("checkfu run", () => {
 				const missing = yield* cli.run(["run", "--agent", "Reviewr", "check this"], { env })
 				expect(missing.exitCode).toBe(4)
 				expect(missing.stderr).toContain("No agent is named Reviewr")
+				expect(missing.errorMessage).toContain('agents create --name "Reviewr" --model <model-id>`')
 				const createdAgent = yield* cli.run(
 					["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
 					{ env },
