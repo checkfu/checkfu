@@ -205,6 +205,66 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says that a name is no ID, and which command shows the IDs", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, hint] of [
+					[
+						["automations", "pause", "--automation-id", "Inbox sweep"],
+						"--automation-id takes an ID, not a name. `checkfu automations list` shows the IDs.",
+					],
+					[
+						["sessions:runs", "list", "--session-id", "Morning"],
+						"--session-id takes an ID, not a name. `checkfu sessions list` shows the IDs.",
+					],
+					[
+						["coding-tasks", "task-status", "--session-id", "Refactor"],
+						"--session-id takes an ID, not a name. `checkfu sessions list` shows the IDs.",
+					],
+					[
+						["history-stores", "retrieve", "--history-store-id", "Notes"],
+						"--history-store-id takes an ID, not a name.\n",
+					],
+				] as const) {
+					const named = yield* cli.run([...args])
+					expect(named.exitCode, named.stderr).toBe(NOT_FOUND_EXIT_CODE)
+					expect(named.stderr).toContain(hint)
+				}
+				for (const args of [
+					["agents", "retrieve", "--agent-id", "agent_gone"],
+					["models", "retrieve", "--model-id", "none"],
+				]) {
+					const gone = yield* cli.run(args)
+					expect(gone.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+					expect(gone.stderr).not.toContain("takes an ID")
+				}
+			}),
+		),
+	)
+
+	it.live("names --from and --to for other names of a time range", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, hint] of [
+					[["runs", "list", "--created-after", "2026-01-01"], "Did you mean --from?"],
+					[["audit", "export", "--until=2026-01-01"], "Did you mean --to?"],
+					[
+						["usage", "list", "--since", "2026-01-01", "--until", "2026-01-02"],
+						"Did you mean --from and --to?",
+					],
+				] as const) {
+					const refused = yield* cli.run([...args])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain(hint)
+				}
+				const none = yield* cli.run(["agents", "list", "--created-after", "2026-01-01"])
+				expect(none.stderr).not.toContain("Did you mean")
+			}),
+		),
+	)
+
 	it.live("says to send a secret on stdin when it is given as a flag, without repeating it", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
