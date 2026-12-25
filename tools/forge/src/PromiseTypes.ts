@@ -136,7 +136,12 @@ const makePrinter = (): Printer => {
 		switch (ast._tag) {
 			case "String": {
 				const known = ast.checks?.at(-1)?.annotations?.["knownValues"]
-				return AST.isAST(known) ? print(known, mode) : "string"
+				if (AST.isAST(known)) {
+					return print(known, mode)
+				}
+				return mode === "body" && ast.annotations?.["format"] === "password"
+					? "JsonSecretInput"
+					: "string"
 			}
 			case "Number":
 				return "number"

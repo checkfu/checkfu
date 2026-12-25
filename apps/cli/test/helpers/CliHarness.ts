@@ -35,6 +35,7 @@ import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
 import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
 import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
 import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { EnvironmentLayerObjects } from "@checkfu/api/Workspace/EnvironmentLayerObjects"
 import { WorkflowTool } from "@checkfu/domain/Automation"
 import {
 	OutputsUnsaved,
@@ -388,6 +389,7 @@ export const makeTestServer = (
 		).pipe(Layer.provideMerge(connectionLayer))
 		const providerCredentials = yield* ProviderCredentialRegistry
 		const ServerLayer = Layer.mergeAll(
+			Layer.mock(EnvironmentLayerObjects, {}),
 			listingStore,
 			repoClient.layer,
 			SessionEventBusLive,
