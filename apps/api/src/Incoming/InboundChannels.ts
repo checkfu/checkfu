@@ -415,6 +415,8 @@ interface DeliveryJob {
 	readonly documentLines?: ReadonlyArray<string>
 	/** When an attachment first could not be read for now. */
 	readonly unreadSince?: number
+	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
+	readonly defectLogged?: true
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -615,8 +617,12 @@ const RESOURCE_RENEWAL_DEDUP_MS = 60_000
 const RESOURCE_RECOVERY_INTERVAL_MS = 15_000
 const resourceCreationKey = (nonce: string) => `resource-creation:${nonce}`
 const resourceCleanupKey = (subscriptionId: string) => `resource-cleanup:${subscriptionId}`
-const MAX_PENDING = 32
-const MAX_THREAD_PENDING = 8
+/** The most messages waiting for a session, in the channel and in one conversation. Past it a delivery is refused, and not every platform sends it again. */
+const MAX_PENDING = 128
+const MAX_THREAD_PENDING = 32
+const MAX_RESOURCE_PENDING = 32
+/** How long a message waits for each one ahead of it before it looks at its queue again. */
+const QUEUE_POLL_MS = 2000
 interface ThreadQueue {
 	readonly head: number
 	readonly tail: number
@@ -2382,6 +2388,7 @@ const channelObject = Effect.gen(function* () {
 											action: "channel_identity.created",
 											actor_id: linked.createdBy,
 											resource_id: linked.identityId,
+											change: key,
 											detail: {
 												channel_id: linked.channelId,
 												sender: linked.sender,
@@ -2881,14 +2888,33 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
+				let defectLogged = job.defectLogged === true
+				const orRetry = Effect.catchDefect((defect) => {
+					if (defectLogged) {
+						return Effect.succeed("retry" as const)
+					}
+					defectLogged = true
+					return Effect.as(
+						Effect.logWarning("An attachment could not be prepared", {
+							channel: owned.channel.id,
+							delivery: job.deliveryId,
+							defect,
+						}),
+						"retry" as const,
+					)
+				})
 				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
 					const now = yield* Clock.currentTimeMillis
 					const since = job.unreadSince ?? now
 					if (now - since >= ATTACHMENT_MS || now - job.receivedAt >= ADMIT_MS - ADMIT_MARGIN_MS) {
 						return false
 					}
-					if (job.unreadSince === undefined) {
-						yield* storage.put(jobKey(job.deliveryId), { ...latest, unreadSince: since })
+					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
+						yield* storage.put(jobKey(job.deliveryId), {
+							...latest,
+							unreadSince: since,
+							...(defectLogged ? { defectLogged } : {}),
+						})
 					}
 					return true
 				})
@@ -2901,7 +2927,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					const prepared = yield* images
 						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
-						.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+						.pipe(orRetry)
 					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
 						return "retry"
 					}
@@ -2939,7 +2965,7 @@ const channelObject = Effect.gen(function* () {
 								job.deliveryId,
 								index,
 							)
-							.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+							.pipe(orRetry)
 						if (prepared === "retry") {
 							if (yield* waitsForAttachment(withImage)) {
 								return "retry"
@@ -3029,7 +3055,12 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				if (job.position > queue.head) {
-					yield* reschedule(deliver, id, id)
+					yield* reschedule(
+						deliver,
+						id,
+						id,
+						Duration.millis((job.position - queue.head) * QUEUE_POLL_MS),
+					)
 					return
 				}
 				const admitted = yield* admitMessage(job).pipe(
@@ -4255,7 +4286,7 @@ const channelObject = Effect.gen(function* () {
 							return resourceAccepted
 						}
 						const pending = (yield* storage.get<number>(RESOURCE_PENDING)) ?? 0
-						if (pending >= MAX_PENDING) {
+						if (pending >= MAX_RESOURCE_PENDING) {
 							return resourceUnavailable
 						}
 						yield* storage.put(RESOURCE_PENDING, pending + 1)

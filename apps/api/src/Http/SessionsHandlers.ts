@@ -651,7 +651,10 @@ const extractStopReasonType = (value: unknown): string =>
 		? value.type
 		: "end_turn"
 
-const sendReceiptJson = Schema.fromJsonString(Schema.toCodecJson(SendSessionEventReceipt))
+const sendReceiptCodec = Schema.toCodecJson(SendSessionEventReceipt)
+/** The receipts as `data` holds them on the wire, for an error, whose schema does not know them. */
+const encodeAcceptedReceipts = Schema.encodeSync(Schema.Array(sendReceiptCodec))
+const sendReceiptJson = Schema.fromJsonString(sendReceiptCodec)
 const encodeSendReceipt = Schema.encodeSync(sendReceiptJson)
 const decodeSendReceiptOption = Schema.decodeUnknownOption(sendReceiptJson)
 
@@ -1612,6 +1615,16 @@ const serializeSessionRun = (
 		error:
 			status === "failed" && failure?.type === "session.error"
 				? { type: failure.error.type, message: failure.error.message }
+				: null,
+		warning:
+			status !== "failed" && failure?.type === "session.error"
+				? {
+						type: failure.error.type,
+						message: failure.error.message,
+						...(failure.error.mcp_server_name === undefined
+							? {}
+							: { mcp_server_name: failure.error.mcp_server_name }),
+					}
 				: null,
 		first_event_seq: run.firstSeq,
 		last_event_seq: run.lastSeq,
@@ -4727,16 +4740,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (outcome._tag === "Failure") {
 							const { confirmed, error } = outcome.failure
 							const mapped = toApiError(error, yield* currentRequestId)
+							const before =
+								accepted.length > 0 ? { accepted: encodeAcceptedReceipts(accepted) } : {}
 							const isUnconfirmed = !confirmed || statusOf(mapped) >= 500
 							if (isUnconfirmed) {
-								return yield* Effect.fail({
-									...mapped,
-									...(accepted.length > 0 ? { accepted } : {}),
-									unconfirmed_index: index,
-								})
+								return yield* Effect.fail({ ...mapped, ...before, unconfirmed_index: index })
 							}
 							return yield* Effect.fail(
-								accepted.length > 0 ? { ...mapped, accepted, failed_index: index } : mapped,
+								accepted.length > 0 ? { ...mapped, ...before, failed_index: index } : mapped,
 							)
 						}
 						accepted.push(outcome.success)
@@ -5326,6 +5337,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						run_id: run.id,
 						status: run.status,
 						text: run.text,
+						error: run.error,
+						warning: run.warning ?? null,
 					}
 				}).pipe(handled),
 			)

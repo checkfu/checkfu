@@ -17,6 +17,8 @@ import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 const PREBUILT_SANDBOX_IMAGE = "checkfu-machines/sandbox:prebuilt"
 const RUNNER_ID = `workerd-self-hosted-${randomUUID()}`
 
+const OWN_IMAGE = `checkfu-self-hosted:${RUNNER_ID}`
+
 const resolveUnifiedSandboxImage = async (): Promise<string> => {
 	const inspected = spawnSync("docker", ["image", "inspect", PREBUILT_SANDBOX_IMAGE], {
 		stdio: "ignore",
@@ -25,7 +27,9 @@ const resolveUnifiedSandboxImage = async (): Promise<string> => {
 		return PREBUILT_SANDBOX_IMAGE
 	}
 	const { context, dockerfile } = sandboxContainerImage()
-	return Effect.runPromise(buildImage(context, dockerfile))
+	// Named, because Docker drops an image without a name once a test removes the last name it was given.
+	docker("tag", await Effect.runPromise(buildImage(context, dockerfile)), OWN_IMAGE)
+	return OWN_IMAGE
 }
 
 const exited = (child: ChildProcess) =>
@@ -204,6 +208,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 	afterAll(async () => {
 		await stop?.()
 		await installed?.close()
+		spawnSync("docker", ["rmi", "-f", OWN_IMAGE])
 	}, 60_000)
 
 	it(
