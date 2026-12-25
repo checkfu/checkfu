@@ -3740,7 +3740,11 @@ describe("Messages scheduled for later", () => {
 					yield* ended("sixth", 4)
 					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
 					expect(heard).toEqual(["build", "first ended.", "build again"])
-					expect(answers).toEqual([{ allowed: true }, { allowed: true }, { allowed: true }])
+					expect(answers).toEqual([
+						{ allowed: true, capped: true },
+						{ allowed: true, capped: true },
+						{ allowed: true, capped: true },
+					])
 				}).pipe(Effect.scoped),
 			)
 		} finally {

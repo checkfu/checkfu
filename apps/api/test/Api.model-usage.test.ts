@@ -456,9 +456,9 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 					})
 
 				// 1. Parallel calls under budget all start while none have settled.
-				expect(yield* startRequest("par-1")).toEqual({ allowed: true })
-				expect(yield* startRequest("par-2")).toEqual({ allowed: true })
-				expect(yield* startRequest("par-3")).toEqual({ allowed: true })
+				expect(yield* startRequest("par-1")).toEqual({ allowed: true, capped: true })
+				expect(yield* startRequest("par-2")).toEqual({ allowed: true, capped: true })
+				expect(yield* startRequest("par-3")).toEqual({ allowed: true, capped: true })
 
 				// 2. Settling par-1 at >= 1x refuses starting par-4, but does NOT abort at < 2x.
 				expect(

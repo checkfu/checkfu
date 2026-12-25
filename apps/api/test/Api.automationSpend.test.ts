@@ -891,7 +891,7 @@ it.each([
 						model: "gpt-4o-mini",
 						pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
 					}),
-				).toEqual({ ok: true })
+				).toEqual({ ok: true, capped: false })
 				reachable = false
 				expect(
 					yield* session.settleModelUsage({
