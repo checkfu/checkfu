@@ -222,6 +222,7 @@ import {
 	AgentDefaultModelSpendLimit,
 	AgentMemoryStores,
 	AgentMaxIdenticalToolCalls,
+	AgentMaxToolCallsPerTurn,
 	AgentStreamIdleTimeoutSeconds,
 	AgentTurnTimeoutSeconds,
 	MAX_AGENT_MEMORY_STORES,
@@ -1120,6 +1121,7 @@ export const CreateAgentBody = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
 	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
 	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
+	max_tool_calls_per_turn: Schema.optionalKey(AgentMaxToolCallsPerTurn),
 	handoff_tools: Schema.optionalKey(
 		HandoffTools.annotate({ description: HANDOFF_TOOLS_DESCRIPTION }),
 	),
@@ -1215,6 +1217,12 @@ export const UpdateAgentBody = Schema.Struct({
 	max_identical_tool_calls: Schema.optionalKey(
 		Schema.NullOr(AgentMaxIdenticalToolCalls).annotate({
 			description: "Replacement limit of identical tool calls in a row. null turns it off.",
+		}),
+	),
+	max_tool_calls_per_turn: Schema.optionalKey(
+		Schema.NullOr(AgentMaxToolCallsPerTurn).annotate({
+			description:
+				"Replacement limit of tool calls in a turn. null gives turns the usual limit again.",
 		}),
 	),
 	handoff_tools: Schema.optionalKey(

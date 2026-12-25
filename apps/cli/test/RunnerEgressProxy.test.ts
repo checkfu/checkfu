@@ -6,6 +6,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import { createServer as createHttpServer, request as httpRequest } from "node:http"
 import { connect as netConnect, createServer as createNetServer, Socket } from "node:net"
+import { Readable } from "node:stream"
 import { dockerMachines } from "../src/SelfHosted/Docker.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import {
@@ -768,6 +769,61 @@ describe("self-hosted runner egress and relay proxy", () => {
 			expect(ok.status).toBe(200)
 			expect(ok.headers["set-cookie"]).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/; Secure"])
 		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("takes a relayed upload no faster than Checkfu reads it, and passes all of it on", async () => {
+		const chunk = Buffer.alloc(64 * 1024, 65)
+		const size = 1024 * chunk.byteLength
+		const held = Promise.withResolvers<void>()
+		let sent = 0
+		let received = 0
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => [],
+			proxyToken: "secret-proxy-token",
+			fetch: async (input, init) => {
+				const { body } = new Request(input, init)
+				await held.promise
+				for await (const part of body ?? []) {
+					received += part.byteLength
+				}
+				return new Response("ok")
+			},
+		})
+		try {
+			const upload = httpRequest({
+				host: "127.0.0.1",
+				port: proxy.port,
+				method: "POST",
+				path: `${WORKSPACE_RELAY_ORIGIN}/github.com/acme/app.git/git-receive-pack`,
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from("ses_123:secret-proxy-token").toString("base64")}`,
+				},
+			})
+			const answered = new Promise<number>((resolve, reject) => {
+				upload.on("error", reject)
+				upload.on("response", (response) => resolve(response.resume().statusCode ?? 0))
+			})
+			Readable.from(
+				(function* () {
+					for (; sent < size; sent += chunk.byteLength) {
+						yield chunk
+					}
+				})(),
+			).pipe(upload)
+			await Effect.runPromise(Effect.sleep("1 second"))
+			expect(sent).toBeGreaterThan(0)
+			// Checkfu has read nothing, so what was sent is held by the proxy and the sockets.
+			expect(sent).toBeLessThan(size / 4)
+			held.resolve()
+			expect(await answered).toBe(200)
+			expect(received).toBe(size)
+		} finally {
+			held.resolve()
 			await proxy.close()
 		}
 	})

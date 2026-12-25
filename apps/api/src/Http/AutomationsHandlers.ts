@@ -591,8 +591,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const page = yield* sessions
 				.forSession(id)
 				.listEvents({
+					turn: 1,
 					order: "desc",
-					limit: 32,
+					limit: 1,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(

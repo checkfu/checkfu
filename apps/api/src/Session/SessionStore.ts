@@ -4,11 +4,13 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
+import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
 	sessionRunId,
 	submittedSessionEventId,
+	addModelUsage,
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
@@ -31,9 +33,11 @@ import {
 	decodeSessionExtendedContext,
 	decodeSessionRuntimeJson,
 	importedPublished,
+	contextAfterReply,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
 } from "./SessionSnapshotCodec.ts"
+import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
@@ -260,12 +264,72 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 	),
 )
 
+/** A stored idle webhook, which the object sends as soon as the ending is committed. */
+export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+	readonly outboxSeq: number
+}
+
 /** A delayed failure may only close the segment and request it observed. */
 export interface TurnFailureFence {
 	readonly turn: number
 	readonly segment: number
 	readonly openRequestId: string | null
 }
+
+/** How a segment of the running turn is over. */
+type SegmentEnding =
+	| {
+			readonly type: "replied"
+			readonly stopReason: "end_turn" | "refusal" | "tool_limit"
+			readonly input: ReadonlyArray<string>
+			readonly text: string
+			readonly lateInputs?: ReadonlyArray<string>
+			readonly output?: TurnOutput
+			readonly verification?: RunVerification
+			readonly timing?: HarnessTurnTiming
+	  }
+	/** The harness waits for answers to tool calls. */
+	| { readonly type: "parked" }
+	| { readonly type: "aborted" }
+	| {
+			readonly type: "failed"
+			readonly error: { readonly type: string; readonly message: string }
+			readonly terminal: boolean
+	  }
+	/** The spend limit refused the segment before it started. */
+	| { readonly type: "refused" }
+	/** A person interrupted the turn while it was paused. */
+	| { readonly type: "dismissed" }
+
+/** One ending of an open segment, as the harness or a person caused it. */
+export interface EndTurnSegmentInput extends TurnFailureFence {
+	readonly usage: ModelUsage
+	readonly ending: SegmentEnding
+	/** The budget that stopped the turn, once `needs_budget_stop` asked for it. */
+	readonly budgetStop?: BudgetStop | null
+}
+
+/** What an ending became once the stored spend stop, interrupt and queued input were applied. */
+export type EndTurnSegmentResult =
+	| {
+			readonly type: "ended"
+			readonly stopReason: StopReason
+			readonly state: SessionCoreState
+			readonly events: ReadonlyArray<SessionEventRow>
+			readonly webhook: StoredIdleWebhook | null
+	  }
+	| {
+			readonly type: "paused" | "continues"
+			readonly state: SessionCoreState
+			readonly events: ReadonlyArray<SessionEventRow>
+			readonly webhook: StoredIdleWebhook | null
+	  }
+	/** Nothing is written: the workspace has to name the budget that stopped the turn. */
+	| {
+			readonly type: "needs_budget_stop"
+			readonly agentId: string
+			readonly reason: "budget_reached" | "budget_unavailable"
+	  }
 
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
@@ -1176,14 +1240,23 @@ export const makeSessionStore = (
 		kind: SessionOutboxItem["kind"],
 		payload: unknown,
 		ts: number = now(),
-	): void => {
-		sql.exec(
-			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL)",
+	): number => {
+		const row = sqlOne(
+			sql,
+			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL) RETURNING seq",
 			kind,
 			JSON.stringify(payload),
 			ts,
 			ts,
 		)
+		if (row === undefined) {
+			throw new Error("The outbox row was not stored")
+		}
+		return rowNumber(row, "seq")
+	}
+
+	const deleteOutboxRow = (seq: number): void => {
+		sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
 	}
 
 	const recordRunStarted = (runId: string, turn: number, ts: number): void => {
@@ -1950,6 +2023,7 @@ FROM session_meta WHERE id=1`,
 	 */
 	const listEvents = (options?: {
 		readonly afterSeq?: number
+		readonly turn?: number
 		readonly limit?: number
 		readonly maxBytes?: number
 		readonly order?: "asc" | "desc"
@@ -1966,6 +2040,10 @@ FROM session_meta WHERE id=1`,
 		} else if (order === "asc") {
 			conditions.push("seq > ?")
 			params.push(0)
+		}
+		if (options?.turn !== undefined) {
+			conditions.push("turn = ?")
+			params.push(options.turn)
 		}
 		if (options?.types !== undefined && options.types.length > 0) {
 			conditions.push(`type IN (${options.types.map(() => "?").join(", ")})`)
@@ -3144,6 +3222,283 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
+	const cancelPendingCalls = (turn: number): ReadonlyArray<string> =>
+		runtimeStore.listPendingToolConfirmations(turn).map((call) => {
+			runtimeStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
+			return call.tool_use_id
+		})
+
+	/** Writes the events and details of a segment that is over. The caller has changed the state in this transaction. */
+	const closeSegmentInTx = (
+		{ meta, details }: SessionSnapshot,
+		{ turn, segment, openRequestId }: TurnFailureFence,
+		closing: {
+			readonly usage: ModelUsage
+			readonly isError: boolean
+			readonly error?: { readonly type: string; readonly message: string; readonly retry: string }
+			readonly status?:
+				| { readonly type: "terminated"; readonly payload: object }
+				| { readonly type: "paused"; readonly payload: object }
+				| {
+						readonly type: "idle"
+						readonly payload: object
+						readonly run?: Pick<EventInput, "runOutput" | "runVerification" | "runTiming">
+				  }
+			readonly context?: (context: SessionExtendedContext) => SessionExtendedContext
+		},
+		atMs: number,
+	) => {
+		const events: Array<SessionEventRow> = []
+		const append = <Payload extends { readonly type: string }>(
+			prefix: string,
+			payload: Payload,
+			run?: Pick<EventInput, "runOutput" | "runVerification" | "runTiming">,
+		) => {
+			const eventId = submittedSessionEventId(meta.sessionId, `${prefix}:${turn}:${segment}`)
+			const json = JSON.stringify(payload)
+			const row = insertEvent(
+				{ eventId, turn, type: payload.type, payload, ...run },
+				json,
+				textEncoder.encode(json).byteLength,
+				null,
+			)
+			events.push(row)
+			return row
+		}
+		if (openRequestId !== null) {
+			append("req-end", {
+				type: "span.model_request_end",
+				turn,
+				request_seq: segment,
+				model_request_start_id: openRequestId,
+				model_usage: closing.usage,
+				is_error: closing.isError,
+			})
+		}
+		if (closing.error !== undefined) {
+			const { type, message, retry } = closing.error
+			append("err", {
+				type: "session.error",
+				turn,
+				error: { type, message, retry_status: { type: retry } },
+			})
+		}
+		const before = decodeSessionExtendedContext(details.system_context_json)
+		const context = {
+			...before,
+			usage: addModelUsage(before.usage, closing.usage),
+			turn_usage: addModelUsage(before.turn_usage, closing.usage),
+			preview: {
+				...EMPTY_PREVIEW_STATE,
+				stopped_request_id: openRequestId ?? before.preview.stopped_request_id,
+			},
+		}
+		const { status } = closing
+		const settled =
+			status === undefined
+				? undefined
+				: status.type === "terminated"
+					? append("term", {
+							type: "session.status_terminated",
+							turn,
+							...status.payload,
+						})
+					: append(
+							status.type === "paused" ? "pause" : "idle",
+							{
+								type: "session.status_idle",
+								turn,
+								...status.payload,
+								usage: context.turn_usage,
+							},
+							status.type === "idle" ? status.run : undefined,
+						)
+		const ended = status !== undefined && status.type !== "paused"
+		runtimeStore.patchDetails({
+			open_model_request_id: null,
+			...(ended ? { interrupted: false } : {}),
+			system_context_json: JSON.stringify({
+				...(closing.context?.(context) ?? context),
+				...(ended && settled !== undefined
+					? {
+							turn_completed_at: {
+								...before.turn_completed_at,
+								[String(turn)]: before.turn_completed_at?.[String(turn)] ?? settled.createdAt,
+							},
+						}
+					: {}),
+			}),
+		})
+		if (settled === undefined || status?.type === "terminated") {
+			return { events, webhook: null }
+		}
+		const webhook = {
+			sessionId: meta.sessionId,
+			workspaceId: meta.tenantId,
+			seq: settled.seq,
+			occurred_at: settled.createdAt,
+		}
+		return {
+			events,
+			webhook: { ...webhook, outboxSeq: enqueueOutbox("idle_webhook", webhook, atMs) },
+		}
+	}
+
+	/**
+	 * Ends or pauses the running turn in one write, or closes the segment when every answer it waits for is in.
+	 * The state decides what the ending becomes: a spend stop outranks an interrupt, and both outrank the harness.
+	 */
+	const endTurnSegment = (
+		input: EndTurnSegmentInput,
+		atMs: number = now(),
+	): EndTurnSegmentResult | null =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return null
+			}
+			const { state, details, meta } = snapshot
+			const { turn, openRequestId, ending, usage } = input
+			if (details.archived || details.deleted || state.turn !== turn) {
+				return null
+			}
+			if (
+				state.status !== (ending.type === "dismissed" ? "paused" : "running") ||
+				// The id names the turn and the segment.
+				details.open_model_request_id !== openRequestId
+			) {
+				return null
+			}
+			const stopped = isStoppedBySpend(state)
+			const interrupted = !stopped && (ending.type === "dismissed" || details.interrupted)
+			const apply = (action: SessionAction) =>
+				applyActionInTx(action, atMs, {
+					state,
+					sessionId: meta.sessionId,
+					tenantId: meta.tenantId,
+				})
+
+			if (ending.type === "parked" && !stopped && !interrupted) {
+				const callIds = runtimeStore.listPendingToolConfirmations(turn).map((c) => c.tool_use_id)
+				const parked =
+					callIds.length === 0 ? state : apply({ type: "pause_for_action", callIds }).state
+				const closed = closeSegmentInTx(
+					snapshot,
+					input,
+					{
+						usage,
+						isError: false,
+						...(callIds.length === 0
+							? {}
+							: {
+									status: {
+										type: "paused",
+										payload: { stop_reason: { type: "requires_action" }, event_ids: callIds },
+									},
+								}),
+					},
+					atMs,
+				)
+				return { type: callIds.length === 0 ? "continues" : "paused", state: parked, ...closed }
+			}
+
+			const admission = checkSpendAdmission(state.spend)
+			const refusedBy =
+				ending.type === "refused" ||
+				(ending.type === "failed" && ending.error.type === "billing_error")
+					? admission.ok
+						? (state.spend.turnSpendStop ?? null)
+						: admission.stopReason
+					: null
+			const spendStop = stopped ? ("budget_reached" as const) : refusedBy
+			if (ending.type === "refused" && spendStop === null) {
+				return null
+			}
+			const terminal = ending.type === "failed" && ending.terminal
+			if (
+				spendStop !== null &&
+				!terminal &&
+				ending.type !== "refused" &&
+				input.budgetStop === undefined
+			) {
+				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
+			}
+			const replied = ending.type === "replied" ? ending : undefined
+			const failed = ending.type === "failed" && spendStop === null ? ending : undefined
+			const stopReason: StopReason = {
+				type:
+					spendStop ??
+					(failed !== undefined
+						? "retries_exhausted"
+						: replied === undefined || interrupted
+							? "interrupted"
+							: replied.stopReason),
+			}
+			const cancelledIds = replied === undefined ? cancelPendingCalls(turn) : []
+			const { state: next } = apply(
+				terminal
+					? { type: "archive" }
+					: {
+							type: "complete_turn",
+							stopReason:
+								spendStop ??
+								(failed !== undefined
+									? "error"
+									: replied === undefined || interrupted
+										? "interrupted"
+										: replied.stopReason === "refusal"
+											? "refusal"
+											: "end_turn"),
+							...(replied?.lateInputs === undefined ? {} : { lateInputs: replied.lateInputs }),
+						},
+			)
+			const cancelled = cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }
+			const closed = closeSegmentInTx(
+				snapshot,
+				input,
+				{
+					usage,
+					isError: replied === undefined && spendStop === null,
+					...(failed === undefined
+						? {}
+						: { error: { ...failed.error, retry: terminal ? "terminal" : "exhausted" } }),
+					status: terminal
+						? { type: "terminated", payload: cancelled }
+						: {
+								type: "idle",
+								payload: {
+									stop_reason: stopReason,
+									...(interrupted && stopReason.type === "interrupted"
+										? { interrupted_by_user: true }
+										: {}),
+									...(spendStop === null ||
+									input.budgetStop === undefined ||
+									input.budgetStop === null
+										? {}
+										: { budget_stop: input.budgetStop }),
+									...cancelled,
+								},
+								...(replied === undefined
+									? {}
+									: {
+											run: {
+												...(replied.output === undefined ? {} : { runOutput: replied.output }),
+												...(replied.verification === undefined
+													? {}
+													: { runVerification: replied.verification }),
+												...(replied.timing === undefined ? {} : { runTiming: replied.timing }),
+											},
+										}),
+							},
+					...(replied === undefined
+						? {}
+						: { context: (context) => contextAfterReply(context, turn, replied) }),
+				},
+				atMs,
+			)
+			return { type: "ended", stopReason, state: next, ...closed }
+		})
+
 	const failRunningTurn = (
 		fence: TurnFailureFence,
 		cause: "recovery_strike" | "abandon_interrupted_turn",
@@ -3156,7 +3511,6 @@ FROM session_meta WHERE id=1`,
 			}
 			const { state, details, meta } = snapshot
 			const { turn, openRequestId } = fence
-			const segment = Math.max(1, fence.segment)
 			if (
 				details.archived ||
 				details.deleted ||
@@ -3182,36 +3536,7 @@ FROM session_meta WHERE id=1`,
 					atMs,
 				)
 			}
-			const cancelledIds = runtimeStore.listPendingToolConfirmations(turn).map((call) => {
-				runtimeStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
-				return call.tool_use_id
-			})
-			const events: Array<SessionEventRow> = []
-			const append = <Payload extends { readonly type: string }>(
-				prefix: string,
-				payload: Payload,
-			) => {
-				const eventId = submittedSessionEventId(meta.sessionId, `${prefix}:${turn}:${segment}`)
-				const json = JSON.stringify(payload)
-				const row = insertEvent(
-					{ eventId, turn, type: payload.type, payload },
-					json,
-					textEncoder.encode(json).byteLength,
-					null,
-				)
-				events.push(row)
-				return row
-			}
-			if (openRequestId !== null) {
-				append("req-end", {
-					type: "span.model_request_end",
-					turn,
-					request_seq: segment,
-					model_request_start_id: openRequestId,
-					model_usage: EMPTY_MODEL_USAGE,
-					is_error: !stopped,
-				})
-			}
+			const cancelledIds = cancelPendingCalls(turn)
 			const failure =
 				cause === "recovery_strike"
 					? {
@@ -3219,47 +3544,24 @@ FROM session_meta WHERE id=1`,
 							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
 						}
 					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
-			if (!stopped) {
-				append("err", {
-					type: "session.error",
-					turn,
-					error: { ...failure, retry_status: { type: "exhausted" } },
-				})
-			}
-			const context = decodeSessionExtendedContext(details.system_context_json)
-			const idle = append("idle", {
-				type: "session.status_idle",
-				turn,
-				stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
-				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-				usage: context.turn_usage,
-			})
-			runtimeStore.patchDetails({
-				open_model_request_id: null,
-				interrupted: false,
-				system_context_json: JSON.stringify({
-					...context,
-					preview: {
-						...EMPTY_PREVIEW_STATE,
-						stopped_request_id: openRequestId ?? context.preview.stopped_request_id,
-					},
-					turn_completed_at: {
-						...context.turn_completed_at,
-						[String(turn)]: context.turn_completed_at?.[String(turn)] ?? idle.createdAt,
-					},
-				}),
-			})
-			enqueueOutbox(
-				"idle_webhook",
+			const closed = closeSegmentInTx(
+				snapshot,
+				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
-					sessionId: meta.sessionId,
-					workspaceId: meta.tenantId,
-					seq: idle.seq,
-					occurred_at: idle.createdAt,
+					usage: EMPTY_MODEL_USAGE,
+					isError: !stopped,
+					...(stopped ? {} : { error: { ...failure, retry: "exhausted" } }),
+					status: {
+						type: "idle",
+						payload: {
+							stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
+							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
+						},
+					},
 				},
 				atMs,
 			)
-			return { sessionId: meta.sessionId, events }
+			return { sessionId: meta.sessionId, events: closed.events }
 		})
 
 	const submitUserInput = async (
@@ -3815,6 +4117,8 @@ FROM session_meta WHERE id=1`,
 	return {
 		...runtimeStore,
 		commitToolAnswer,
+		deleteOutboxRow,
+		endTurnSegment,
 		failRunningTurn,
 		migrationReport,
 		initSession,

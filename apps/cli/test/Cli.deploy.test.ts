@@ -576,6 +576,11 @@ describe("checkfu deploy", () => {
 					env: { CHECKFU_CONFIG_DIR: "/config" },
 					message: "cannot be sent in an HTTP header",
 				},
+				{
+					files: { ...checkout },
+					env: { ...deployEnv, CHECKFU_API_KEY: "fifteen-letters" },
+					message: "CHECKFU_API_KEY needs at least 16 characters",
+				},
 			]
 			for (const { files, env, message } of cases) {
 				const calls: Array<ReadonlyArray<string>> = []
@@ -597,11 +602,13 @@ describe("checkfu deploy", () => {
 			const cli = yield* makeTestServer()
 			const files = virtualFiles(checkout)
 			yield* cli.run(["deploy", "--yes"], {
-				env: { ...deployEnv, CHECKFU_API_KEY: "key#with$&" },
+				env: { ...deployEnv, CHECKFU_API_KEY: "key#with$&-and-more" },
 				files,
 				spawn: fakeAlchemy([]),
 			})
-			expect(yield* readDotEnvValue(files[ENV_FILE] ?? "", "CHECKFU_API_KEY")).toBe("key#with$&")
+			expect(yield* readDotEnvValue(files[ENV_FILE] ?? "", "CHECKFU_API_KEY")).toBe(
+				"key#with$&-and-more",
+			)
 		}),
 	)
 
