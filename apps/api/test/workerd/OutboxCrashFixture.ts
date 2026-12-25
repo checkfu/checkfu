@@ -189,7 +189,10 @@ const probeLive = OutboxWakeProbe.make(
 					webhookEvents: {
 						publish: ({ event_id, event_type }) =>
 							Effect.suspend(() => {
-								if (event_type !== "session.status_idled") {
+								if (
+									event_type !== "session.status_idled" &&
+									event_type !== "session.status_terminated"
+								) {
 									return Effect.void
 								}
 								attempts += 1
@@ -386,6 +389,8 @@ export type WaitingTurnsStep =
 	/** Queued as v0.0.9 does: always for the next turn, whatever already waits. */
 	| { readonly sendOnOldRelease: string; readonly actor: string }
 	| { readonly takeBack: string }
+	/** Ends the running turn and claims the next one from the queue. */
+	| { readonly claimNext: true }
 
 export interface TurnRun {
 	readonly turn: number
@@ -455,6 +460,11 @@ const waitingTurnsLive = WaitingTurnsProbe.make(
 						for (const step of steps) {
 							if ("takeBack" in step) {
 								yield* session.cancelPendingInput(step.takeBack)
+								continue
+							}
+							if ("claimNext" in step) {
+								yield* session.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+								yield* session.drainPendingInputs({ runId: "run_next" })
 								continue
 							}
 							const text = "send" in step ? step.send : step.sendOnOldRelease
@@ -655,7 +665,10 @@ export default OutboxCrashWorker.make(
 						10,
 					)
 					return HttpServerResponse.jsonUnsafe({
-						webhooks: yield* probes("ending-reply").publishedWebhooks(),
+						webhooks: [
+							...(yield* probes("ending-reply").publishedWebhooks()),
+							...(yield* probes("ending-failure").publishedWebhooks()),
+						],
 						terminated: listed.map((row) => row.id),
 					})
 				}
