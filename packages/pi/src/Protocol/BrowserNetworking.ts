@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema"
-import { isLocalOrPrivateHost, NonEmptyString } from "./ProtocolSchemas.ts"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
+import { NonEmptyString } from "./ProtocolSchemas.ts"
 import type { EnvironmentNetworking } from "./ProtocolSchemas.ts"
 
 const BARE_HOSTNAME =

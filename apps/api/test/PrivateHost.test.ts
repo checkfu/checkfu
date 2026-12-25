@@ -1,4 +1,3 @@
-import { isLocalOrPrivateHost as piRefuses } from "../../../packages/pi/src/Protocol/ProtocolSchemas.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import { expect, it } from "vitest"
 
@@ -26,18 +25,13 @@ const PRIVATE = [
 ]
 const PUBLIC = ["example.com", "EXAMPLE.com.", "8.8.8.8", "[2606:4700::1111]", "2606:4700::1111"]
 
-// @checkfu/pi ships without @checkfu/sdk, so it carries its own copy of this rule.
-it("gives the same answer in the SDK and in Pi for local, private and public hosts", () => {
+it("refuses local and private hosts and takes public ones", () => {
 	for (const [hosts, refused] of [
 		[PRIVATE, true],
 		[PUBLIC, false],
 	] as const) {
 		for (const host of hosts) {
-			expect({ host, sdk: isLocalOrPrivateHost(host), pi: piRefuses(host) }).toEqual({
-				host,
-				sdk: refused,
-				pi: refused,
-			})
+			expect({ host, refused: isLocalOrPrivateHost(host) }).toEqual({ host, refused })
 		}
 	}
 })

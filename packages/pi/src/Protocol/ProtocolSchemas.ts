@@ -1,8 +1,5 @@
-import * as Option from "effect/Option"
-import * as Result from "effect/Result"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import * as Schema from "effect/Schema"
-import * as IpNetwork from "effect/net/IpNetwork"
-import * as NetAddress from "effect/net/NetAddress"
 import { BROWSER_TOOL_NAMES } from "./BrowserTools.ts"
 import { BUILTIN_TOOL_NAMES, BuiltinToolName, Prewarm } from "./BuiltinTools.ts"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "./Limits.ts"
@@ -86,81 +83,6 @@ export const EnvironmentNetworking = Schema.Union([
 	}),
 ])
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
-
-const reservedIpv4 = [
-	"0.0.0.0/8",
-	"10.0.0.0/8",
-	"100.64.0.0/10",
-	"127.0.0.0/8",
-	"169.254.0.0/16",
-	"172.16.0.0/12",
-	"192.0.0.0/24",
-	"192.0.2.0/24",
-	"192.168.0.0/16",
-	"198.18.0.0/15",
-	"198.51.100.0/24",
-	"203.0.113.0/24",
-	"224.0.0.0/3",
-].map(IpNetwork.fromStringUnsafe)
-
-const ipv6GlobalUnicast = IpNetwork.fromStringUnsafe("2000::/3")
-const reservedIpv6 = [
-	"2001::/32",
-	"2001:2::/48",
-	"2001:10::/28",
-	"2001:20::/28",
-	"2001:db8::/32",
-	"2002::/16",
-].map(IpNetwork.fromStringUnsafe)
-
-const isPublicAddress = (ip: NetAddress.IpAddress): boolean => {
-	const address = NetAddress.isIpv6Address(ip)
-		? Option.getOrElse(NetAddress.fromIpv4Mapped(ip), () => ip)
-		: ip
-	return NetAddress.isIpv4Address(address)
-		? !reservedIpv4.some((range) => IpNetwork.contains(range, address))
-		: IpNetwork.contains(ipv6GlobalUnicast, address) &&
-				!reservedIpv6.some((range) => IpNetwork.contains(range, address))
-}
-
-const isPublicIpAddress = (ip: string): boolean => {
-	const trimmed = ip.trim().toLowerCase()
-	const bare = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1) : trimmed
-	if (
-		bare.includes("%") ||
-		(bare.includes(":") && bare.includes(".") && !bare.startsWith("::ffff:"))
-	) {
-		return false
-	}
-	const parsed = NetAddress.ipFromString(bare)
-	return Result.isSuccess(parsed) && isPublicAddress(parsed.success)
-}
-
-/** Returns true when a hostname refers to a local, private, reserved, or non-public host. */
-export const isLocalOrPrivateHost = (hostname: string): boolean => {
-	const lower = hostname.toLowerCase().replace(/\.+$/u, "")
-	if (lower.length === 0) {
-		return true
-	}
-	if (
-		lower === "localhost" ||
-		lower.endsWith(".localhost") ||
-		lower.endsWith(".local") ||
-		lower.endsWith(".localdomain") ||
-		lower.endsWith(".internal") ||
-		lower.endsWith(".arpa")
-	) {
-		return true
-	}
-	if ((lower.startsWith("[") && lower.endsWith("]")) || lower.includes(":")) {
-		return !isPublicIpAddress(lower)
-	}
-	const ipv4 = NetAddress.ipv4FromString(lower)
-	if (Result.isSuccess(ipv4)) {
-		return !isPublicAddress(ipv4.success)
-	}
-	return !lower.includes(".")
-}
 
 const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20

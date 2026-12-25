@@ -2,8 +2,8 @@ import { readdirSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 
-// @checkfu/pi ships without @checkfu/sdk, so it carries its own copy of what both enforce. The API
-// validates with one copy and the agent loop with the other.
+// @checkfu/pi carries its own copy of what both enforce. The API validates with one copy and the
+// agent loop with the other.
 const exportsOf = async (directory: string) => {
 	const root = new URL(directory, import.meta.url)
 	const files = readdirSync(root).filter((file) => file.endsWith(".ts"))
