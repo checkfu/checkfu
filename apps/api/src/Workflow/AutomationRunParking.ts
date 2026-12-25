@@ -27,6 +27,10 @@ import type {
 } from "./AutomationRunRecords.ts"
 import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
 
+/** A child's events belong to the chain of Automations that its parent is part of. */
+const chainOf = ({ platform_origin }: StoredRunTrigger) =>
+	platform_origin === undefined ? {} : { platform_origin }
+
 const childStartFailure = (
 	automationId: string,
 	status: Exclude<StartAutomationRunResult["status"], "started">,
@@ -179,6 +183,7 @@ export const makeParkingSteps =
 						trigger_type: "manual",
 						slot_id: `child:${params.runId}/${waitId}`,
 						delivery: { source: "manual", body: request.body },
+						...chainOf(params.trigger),
 					},
 					{
 						parent_run_id: params.runId,
@@ -421,6 +426,7 @@ export const makeParkingSteps =
 							trigger_type: "manual",
 							slot_id: `child:${params.runId}/${forkWaitId}/${branch.name}`,
 							delivery: { source: "manual", body: childRequest.body },
+							...chainOf(params.trigger),
 						},
 						{
 							parent_run_id: params.runId,
