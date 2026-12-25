@@ -8,7 +8,7 @@ import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Component, Head, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -23,6 +23,8 @@ import {
 import type { RunFailureGroup, RunIndexRow } from "../effect-ui/RunIndexReads.ts"
 import { runCost, seconds } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
+
+const ListHeading = Html.ref("Runs.listHeading", "h2")
 
 const styles = stylex.create({
 	page: { display: "grid", gap: space.lg },
@@ -50,6 +52,8 @@ const runsPath = (search: Search) => hrefWith("/runs", search)
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
+	/** Follows a link that leaves the page with its own row or button, so the list takes the focus. */
+	ShowList: { href: Schema.String },
 	Refresh: {},
 	More: {},
 })
@@ -81,6 +85,11 @@ export const Runs = Html.component({
 		init: () => null,
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			ShowList: ($, { href }) =>
+				$.run(
+					Navigate.make({ href }),
+					HtmlCommand.focus(ListHeading, () => Component.noop),
+				),
 			Refresh: ($) => $.run(RefreshRunIndex.make({})),
 			More: ($) => $.loadMore("runs"),
 		},
@@ -99,7 +108,7 @@ export const Runs = Html.component({
 			const link = (href: string) => Message.Navigate({ href })
 			const filtered = (next: Search) => {
 				const href = runsPath(next)
-				return { href, message: link(href) }
+				return { href, message: link(href), show: Message.ShowList({ href }) }
 			}
 			const filtering =
 				search.status !== undefined ||
@@ -145,7 +154,9 @@ export const Runs = Html.component({
 										),
 								search.error_type === undefined ? null : Chip(h, search.error_type, "red"),
 								search.within === undefined ? null : Chip(h, "Last 30 days", "neutral"),
-								actionLink(h, "/runs", link("/runs"), "outline").children("Clear filters"),
+								actionLink(h, "/runs", Message.ShowList({ href: "/runs" }), "outline").children(
+									"Clear filters",
+								),
 							),
 				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-failures" }).children(
 					h.h2
@@ -167,13 +178,13 @@ export const Runs = Html.component({
 										key: "error",
 										heading: "Error type",
 										cell: ({ key }) => {
-											const { href, message } = filtered({
+											const { href, show } = filtered({
 												status: "failed",
 												...agent,
 												...(key === null ? {} : { error_type: key }),
 												within: "30d",
 											})
-											return routeLink(h, href, message)
+											return routeLink(h, href, show)
 												.attrs(sx(ui.underlined, ui.medium))
 												.children(key ?? "No error recorded")
 										},
@@ -195,7 +206,8 @@ export const Runs = Html.component({
 				),
 				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-list" }).children(
 					h.h2
-						.attrs({ id: "run-list", ...sx(ui.medium) })
+						.ref(ListHeading)
+						.attrs({ id: "run-list", tabindex: "-1", ...sx(ui.medium) })
 						.children(`Runs in the last ${search.within === undefined ? 90 : 30} days`),
 					error === undefined ? null : Callout(h, "error", [error.message]),
 					result === undefined
@@ -226,11 +238,11 @@ export const Runs = Html.component({
 										key: "agent",
 										heading: "Agent",
 										cell: (row) => {
-											const { href, message } = filtered({
+											const { href, show } = filtered({
 												...(search.status === undefined ? {} : { status: search.status }),
 												agent_id: row.agent_id,
 											})
-											return routeLink(h, href, message)
+											return routeLink(h, href, show)
 												.attrs(sx(ui.underlined))
 												.attr("aria-label", `Filter to agent ${agentName(row.agent_id)}`)
 												.children(`${agentName(row.agent_id)} v${row.agent_version}`)
