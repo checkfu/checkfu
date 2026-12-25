@@ -41,6 +41,7 @@ import {
 	hasAutomationSessionInputs,
 	IncomingAutomationEvent,
 	incomingEventText,
+	isWorkflowParked,
 	nextPlatformAutomationOrigin,
 	overrideAutomationSessionInputs,
 	renderStartingMessage,
@@ -2075,6 +2076,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											turn: sent.turn,
 											agent: sent.agent,
 											since: sent.since,
+											criteria: sent.criteria,
 										}
 									: undefined
 							const sessionPrefix = params.isInlineBranch
@@ -2109,11 +2111,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							let turn = opened.turn
 							const sessionId = opened.session_id
 							const criteria = node.criteria
-							const trace: Array<CriteriaAttemptRecord> = []
-							let attempt = 1
+							const trace: Array<CriteriaAttemptRecord> = [...(resumed?.criteria ?? [])]
+							let sentAt = resumed?.since
 							for (;;) {
+								const attempt = trace.length + 1
 								const nowMs = yield* Clock.currentTimeMillis
-								const since = (trace.length === 0 ? resumed?.since : undefined) ?? nowMs
+								const since = sentAt ?? nowMs
 								yield* patchPosition((cur) => ({
 									...cur,
 									active_session: {
@@ -2123,13 +2126,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										visit,
 										agent: opened.agent,
 										since,
+										...(trace.length === 0 ? {} : { criteria: trace }),
 									},
 								}))
 								// in a piece driven inside the run's object, a step asks after its turn and
-								// rings the object again while it runs; a revision's turn is waited on
+								// rings the object again while it runs
 								const timeoutSeconds = node.timeout ?? 3600
-								const pieced =
-									(yield* LocalAutomationRun)?.runId === params.runId && trace.length === 0
+								const pieced = (yield* LocalAutomationRun)?.runId === params.runId
 								const reply = yield* readSettledAgentTurn(
 									sessionId,
 									turn,
@@ -2143,7 +2146,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									parkedForWait = true
 									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 								}
-								yield* patchPosition((cur) => ({ ...cur, active_session: null }))
 								if (reply.exit !== "done" || criteria === undefined) {
 									return {
 										...reply,
@@ -2309,6 +2311,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										workspace_id: params.workspaceId,
 										automationId: params.automationId,
 										text: revisionMessage,
+										event_id: `workflow-revision/${params.runId}/${nodeVisitKey(id, visit)}/${attempt}`,
 									}),
 									(result) => result.status === "concurrency_limited",
 									node.timeout ?? 3600,
@@ -2335,10 +2338,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										},
 									}
 								}
-								attempt += 1
 								turn = sent.turn
+								sentAt = undefined
 							}
-						}),
+						}).pipe(
+							Effect.tap((result) =>
+								isWorkflowParked(result)
+									? Effect.void
+									: patchPosition((cur) => ({ ...cur, active_session: null })),
+							),
+						),
 					consolidate: (step, node) =>
 						Effect.gen(function* () {
 							const model = Option.getOrUndefined(modelOpt)

@@ -224,6 +224,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 				visit: Schema.optionalKey(Schema.Finite),
 				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
 				since: Schema.optionalKey(Schema.Finite),
+				criteria: AutomationRunStep.fields.criteria,
 			}),
 		),
 	),
@@ -429,6 +430,8 @@ export interface StoredRunPosition {
 		readonly agent?: { readonly id: string; readonly version: number }
 		/** When the turn was sent, which its step's timeout counts from. */
 		readonly since?: number
+		/** How the turns before this one met the step's criteria; this one revises the last. */
+		readonly criteria?: AutomationRunStep["criteria"]
 	} | null
 	/** The batch step whose items' Sessions run; any drive takes it up from its kept items. */
 	readonly active_batch?: { readonly node: string; readonly visit: number } | null
