@@ -119,6 +119,25 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		}
 	})
 
+	it.each([
+		["delete agent", "agents_archiveAgent"],
+		["delete session", "sessions_deleteSession"],
+		["edit agent", "agents_updateAgent"],
+		["undo agent change", "agents_rollbackAgent"],
+		["start a session", "sessions_createSession"],
+		["session logs", "sessions_listEvents"],
+		["create cron job", "automations_createAutomation"],
+		["retry run", "automationRuns_rerun"],
+		["add a secret", "vaults_createVault"],
+		["set a spending limit", "budgets_getBudget"],
+		["activity log", "audit_listAuditRecords"],
+		["list users", "people_list"],
+		["errors", "issues_list"],
+	])("answers %s with %s", async (query, name) => {
+		const { result } = await callServedTool("search", { query, limit: 1 })
+		expect(result.structuredContent).toMatchObject({ endpoints: [{ name }] })
+	})
+
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {
 		const names = async (query: string, path_prefix = "") => {
 			const { result } = await callServedTool("search", { query, path_prefix, limit: 10 })

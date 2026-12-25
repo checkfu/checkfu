@@ -260,6 +260,35 @@ const QUERY_FILLER = new Set([
 	"with",
 ])
 
+/** Words people use, in the singular, and the catalog's words for the same thing. */
+const QUERY_SYNONYMS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+	["activity", ["audit"]],
+	["add", ["create"]],
+	["changed", ["audit"]],
+	["cost", ["usage"]],
+	["cron", ["automation"]],
+	["delete", ["archive"]],
+	["edit", ["update"]],
+	["error", ["issue"]],
+	["limit", ["budget"]],
+	["log", ["event", "audit"]],
+	["remove", ["delete", "archive"]],
+	["reply", ["message"]],
+	["retry", ["rerun"]],
+	["schedule", ["automation", "create"]],
+	["secret", ["credential", "vault"]],
+	["spend", ["budget", "usage"]],
+	["spending", ["budget", "usage"]],
+	["start", ["create"]],
+	["transcript", ["event"]],
+	["undo", ["rollback", "restore"]],
+	["user", ["people"]],
+	["who", ["audit"]],
+])
+
+const synonymsOf = (term: string): ReadonlyArray<string> =>
+	QUERY_SYNONYMS.get(term) ?? QUERY_SYNONYMS.get(term.replace(/s$/u, "")) ?? []
+
 /** The words of a query that can match an endpoint. */
 const queryTerms = (query: string): ReadonlyArray<string> =>
 	query
@@ -269,12 +298,14 @@ const queryTerms = (query: string): ReadonlyArray<string> =>
 
 /**
  * How many of the query's terms an endpoint matches, and how well: a term in its name counts most, then in its
- * title or path, then only in its description, and a name whose operation words the terms all name comes first.
+ * title or path, then only in its description. A synonym counts one less than the word itself. A name whose
+ * operation words the terms all name, along with its group, comes first.
  */
 const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>) => {
 	const [group = "", operation = ""] = tool.name.split("_", 2)
 	const operationWords = wordsOf(operation)
-	const nameWords = [...wordsOf(group), ...operationWords]
+	const groupWords = wordsOf(group)
+	const nameWords = [...groupWords, ...operationWords]
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
 	const haystack = `${tool.name} ${tool.title} ${tool.path} ${tool.description}`.toLowerCase()
 	const weight = (term: string) =>
@@ -285,8 +316,12 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 				: haystack.includes(term)
 					? 1
 					: 0
-	const weights = terms.map(weight)
-	const named = operationWords.every((word) => terms.some((term) => namesWord(term, word)))
+	const weights = terms.map((term) =>
+		Math.max(weight(term), ...synonymsOf(term).map((synonym) => weight(synonym) - 1)),
+	)
+	const spoken = terms.flatMap((term) => [term, ...synonymsOf(term)])
+	const isSpoken = (word: string) => spoken.some((term) => namesWord(term, word))
+	const named = groupWords.some(isSpoken) && operationWords.every(isSpoken)
 	return {
 		matched: weights.filter((each) => each > 0).length + (named ? 1 : 0),
 		weight: weights.reduce<number>((total, each) => total + each, 0),
