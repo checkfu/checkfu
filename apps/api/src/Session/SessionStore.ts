@@ -190,6 +190,8 @@ const SessionTimeUsageOutboxPayload = Schema.Struct({
 	durationMs: Schema.Int,
 	occurredAt: Schema.Int,
 })
+/** Decoded outbox payload of a tool call's machine time or a turn's running time. */
+type SessionTimeUsageOutboxPayload = typeof SessionTimeUsageOutboxPayload.Type
 
 /** Decodes a stored time usage outbox payload. */
 export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(

@@ -37,6 +37,7 @@ export const OutputFile = Schema.Struct({
 export type OutputFile = typeof OutputFile.Type
 
 const OutputSkipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
+type OutputSkipped = typeof OutputSkipped.Type
 
 export const OutputsListing = Schema.Union([
 	Schema.Struct({
