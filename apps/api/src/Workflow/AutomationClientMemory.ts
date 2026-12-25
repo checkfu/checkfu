@@ -198,6 +198,7 @@ export const makeAutomationClientMemory = (
 				getModelSpend: () => withCapturedClock(Effect.suspend(() => c().getModelSpend())),
 				reportBudgetSpend: (report) =>
 					withCapturedClock(Effect.suspend(() => c().reportBudgetSpend(report))),
+				getBudgetUse: () => withCapturedClock(Effect.suspend(() => c().getBudgetUse())),
 				endRun: (finish) => withCapturedClock(Effect.suspend(() => c().endRun(finish))),
 				settled: () => withCapturedClock(Effect.suspend(() => c().settled())),
 				getDetails: () => withCapturedClock(Effect.suspend(() => c().getDetails())),
