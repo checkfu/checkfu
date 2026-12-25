@@ -11546,7 +11546,7 @@ export class EffectRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
 		options: WithResponseRequestOptions<never>,

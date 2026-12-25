@@ -1592,7 +1592,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "runs_create",
 		title: "Run a prompt without keeping a session",
 		description:
-			"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+			"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 		method: "POST",
 		path: "/v1/runs",
 		readOnly: false,
@@ -2509,7 +2509,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/workspaces/{workspace_id}",
 		readOnly: false,
-		body: '{ name?: string | null, description?: string | null, metadata?: Record<string, string | null> | null, admission?: { new_work: "allowed" | "paused", reason?: string | null, stop_running_work?: boolean }, limits?: { requests_per_minute?: 3000 | 15000 | 60000, max_running_sessions?: integer }, event_archive_after_turns?: integer | null }',
+		body: '{ name?: string | null, description?: string | null, metadata?: Record<string, string | null> | null, admission?: { new_work: "allowed" | "paused", reason?: string | null, stop_running_work?: boolean }, limits?: { requests_per_minute?: 3000 | 15000 | 60000, max_running_sessions?: integer, when_full?: "reject" | "queue" }, event_archive_after_turns?: integer | null }',
 		idempotent: false,
 		destructive: true,
 	},

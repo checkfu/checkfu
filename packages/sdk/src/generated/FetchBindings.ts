@@ -3972,7 +3972,7 @@ export class RunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -10143,6 +10143,7 @@ export type JsonWorkspaceStatus = "active" | "archived" | "erasing" | "erased"
 export type JsonWorkspaceLimits = {
 	readonly requests_per_minute: 3000 | 15_000 | 60_000
 	readonly max_running_sessions: number
+	readonly when_full: "reject" | "queue"
 }
 export type JsonWorkspaceEventArchiveAfterTurns = number | null
 export type JsonCreateWorkspaceBodyInput = {
@@ -10167,6 +10168,7 @@ export type JsonUpdateWorkspaceBodyInput = {
 		| {
 				readonly requests_per_minute?: 3000 | 15_000 | 60_000 | undefined
 				readonly max_running_sessions?: number | undefined
+				readonly when_full?: "reject" | "queue" | undefined
 		  }
 		| undefined
 	readonly event_archive_after_turns?: number | null | undefined

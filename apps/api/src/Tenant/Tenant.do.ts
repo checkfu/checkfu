@@ -404,6 +404,7 @@ export type TenantObjectShape = {
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
+			readonly when_full?: "reject" | "queue"
 		}
 		readonly event_archive_after_turns?: number | null
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
