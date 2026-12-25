@@ -63,12 +63,15 @@ export {
 } from "./AutomationPolling.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
-import { WORKSPACE_DEFAULT_MODEL, WORKSPACE_FAST_MODEL, WorkspaceModel } from "./WorkspaceModel.ts"
+import {
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
+	WorkspaceModel as WorkspaceModelSchema,
+} from "./WorkspaceModel.ts"
 export {
 	ConcreteModelId,
 	WORKSPACE_DEFAULT_MODEL,
 	WORKSPACE_FAST_MODEL,
-	WorkspaceModel,
 	isWorkspaceModelAlias,
 } from "./WorkspaceModel.ts"
 export type { WorkspaceModelAlias } from "./WorkspaceModel.ts"
@@ -257,6 +260,9 @@ export const AgentModelWithCredential = Schema.Struct({
 	}),
 })
 export type AgentModelWithCredential = typeof AgentModelWithCredential.Type
+
+export const WorkspaceModel = WorkspaceModelSchema
+export type WorkspaceModel = typeof WorkspaceModel.Type
 
 export const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20
