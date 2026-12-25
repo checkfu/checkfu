@@ -32,6 +32,7 @@ import {
 } from "../SelfHosted/SessionAllowlists.ts"
 import { EGRESS_ALIAS, scopedEgressNetwork } from "../SelfHosted/EgressNetwork.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
+import { MAX_HOST_MOUNTS, resolveHostMounts } from "../SelfHosted/HostMounts.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { checkoutRoot } from "../Standalone.ts"
 import { makeWorkClient } from "../SelfHosted/Work.ts"
@@ -136,6 +137,13 @@ export const runnerCommand = Command.make(
 			),
 			Flag.optional,
 		),
+		mount: Flag.String("mount").pipe(
+			Flag.withMetavar("PATH:NAME[:rw]"),
+			Flag.withDescription(
+				`Folder of this machine every session sees at /mnt/host/NAME, read-only unless :rw follows (up to ${MAX_HOST_MOUNTS} times)`,
+			),
+			Flag.atMost(MAX_HOST_MOUNTS),
+		),
 		memory: Flag.String("memory").pipe(
 			Flag.withMetavar("SIZE"),
 			Flag.withDefault(DEFAULT_CONTAINER_LIMITS.memory),
@@ -166,6 +174,22 @@ export const runnerCommand = Command.make(
 				}
 				if (flags.proxyPort < 0 || flags.proxyPort > 65_535) {
 					return yield* configError("--proxy-port must be between 0 and 65535.")
+				}
+				const hostMounts = yield* resolveHostMounts(flags.mount)
+				// Docker on a Mac or Windows already writes a mounted folder as the person running it.
+				const writeAs =
+					process.platform === "linux" && hostMounts.some(({ access }) => access === "read_write")
+						? process.getuid?.()
+						: undefined
+				if (writeAs === 0) {
+					return yield* configError(
+						"--mount with :rw needs a runner that does not run as root, so sessions do not write as root.",
+					)
+				}
+				if (writeAs !== undefined && flags.readOnlyRoot) {
+					return yield* configError(
+						"--mount with :rw cannot be used with --read-only-root: the container's user takes your user id.",
+					)
 				}
 				const environmentId = yield* Schema.decodeEffect(EnvironmentId)(flags.environment).pipe(
 					Effect.mapError(() => configError("--environment must be an environment ID.")),
@@ -230,6 +254,8 @@ export const runnerCommand = Command.make(
 					...(platform === undefined ? {} : { platform }),
 					environmentId,
 					runnerId,
+					hostMounts,
+					...(writeAs === undefined ? {} : { writeAs }),
 					limits: {
 						memory: flags.memory,
 						pids: flags.pidsLimit,
@@ -244,6 +270,13 @@ export const runnerCommand = Command.make(
 						network,
 					},
 				})
+				yield* machines.removeOutdated.pipe(
+					Effect.mapError((error) =>
+						configError(
+							`Could not remove the machines an earlier runner left with other folders: ${error.message}`,
+						),
+					),
+				)
 				const stop = yield* Deferred.make<void>()
 				const stdio = yield* Stdio.Stdio
 				const log = (line: string) =>
@@ -256,6 +289,11 @@ export const runnerCommand = Command.make(
 					)
 				yield* log(
 					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? "each session's container on its own internal network, whose only way out is the proxy" : `containers on your network ${ownNetwork}`}). Press Ctrl-C to stop.`,
+				)
+				yield* Effect.forEach(hostMounts, ({ name, source, access }) =>
+					log(
+						`Every session sees ${source} at /mnt/host/${name}, ${access === "read_only" ? "read-only" : "and can write to it"}.`,
+					),
 				)
 				yield* withSigintHandler(
 					() => {
