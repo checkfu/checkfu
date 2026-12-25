@@ -32,9 +32,11 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import {
@@ -42,6 +44,7 @@ import {
 	configError,
 	failure,
 	formatApiErrorEnvelope,
+	formatClientError,
 	httpFailure,
 	interrupted,
 	networkFailure,
@@ -90,18 +93,73 @@ export const explicitBaseUrl = (
 
 type LoadSaved<R> = Effect.Effect<Option.Option<SavedConnection>, CliFailure, R>
 
+type AddressSource = "flag" | "env" | "saved" | "default"
+
+const resolveAddress = <R = never>(
+	baseUrlFlag: Option.Option<string>,
+	loadSaved: LoadSaved<R>,
+): Effect.Effect<{ readonly url: string; readonly from: AddressSource }, CliFailure, R> =>
+	Effect.gen(function* () {
+		const explicit = yield* explicitBaseUrl(baseUrlFlag)
+		if (Option.isSome(explicit)) {
+			return {
+				url: yield* normalizeApiUrl(explicit.value),
+				from: Option.isSome(baseUrlFlag) ? "flag" : "env",
+			}
+		}
+		const saved = yield* loadSaved
+		return Option.isSome(saved)
+			? { url: yield* savedApiUrl(saved.value), from: "saved" }
+			: { url: DEFAULT_API_URL, from: "default" }
+	})
+
 export const resolveBaseUrl = <R = never>(
 	baseUrlFlag: Option.Option<string>,
 	loadSaved: LoadSaved<R> = Effect.succeedNone,
 ): Effect.Effect<string, CliFailure, R> =>
-	Effect.gen(function* () {
-		const explicit = yield* explicitBaseUrl(baseUrlFlag)
-		if (Option.isSome(explicit)) {
-			return yield* normalizeApiUrl(explicit.value)
-		}
-		const saved = yield* loadSaved
-		return Option.isSome(saved) ? yield* savedApiUrl(saved.value) : DEFAULT_API_URL
-	})
+	resolveAddress(baseUrlFlag, loadSaved).pipe(Effect.map(({ url }) => url))
+
+interface ServerInUse {
+	readonly url: string
+	readonly from: AddressSource
+	readonly keyFrom: "env" | "saved"
+}
+
+/** The server this command's client talks to, for the line under an error it causes. */
+export const ServerInUse = Context.Reference<Ref.Ref<Option.Option<ServerInUse>>>(
+	"@checkfu/cli/ServerInUse",
+	{ defaultValue: () => Ref.makeUnsafe(Option.none()) },
+)
+
+const ADDRESS_SOURCE: Record<AddressSource, string> = {
+	flag: "from --base-url",
+	env: "from CHECKFU_BASE_URL",
+	saved: "the saved server",
+	default: "the default address, because no server is set",
+}
+
+/** Which server a failure is about, where its address or key came from, and what to run next. */
+export const serverHint = (
+	failure: CliFailure,
+	{ url, from, keyFrom }: ServerInUse,
+): string | undefined => {
+	switch (failure.server) {
+		case undefined:
+			return undefined
+		case "unreachable":
+			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
+				from === "flag" || from === "env"
+					? "Correct the address and run the command again."
+					: `Run \`${LOGIN_COMMAND}\` to use another one.`
+			}`
+		case "refused_key":
+			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
+				keyFrom === "env"
+					? "It refused the key in CHECKFU_API_KEY. Export a key of that server."
+					: `It refused the saved key. Run \`${COMMAND} --base-url ${url} login\` to save a new one.`
+			}`
+	}
+}
 
 const MISSING_API_KEY = `Missing CHECKFU_API_KEY. Run \`${COMMAND} deploy\` or \`${LOGIN_COMMAND}\` to save one, or export CHECKFU_API_KEY.`
 
@@ -171,7 +229,11 @@ const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 		}
 	}).pipe(
 		Effect.scoped,
-		Effect.mapError((error) => networkFailure(`${baseUrl} is not reachable: ${error.message}`)),
+		Effect.mapError((error) =>
+			HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError"
+				? formatClientError(error)
+				: networkFailure(`${baseUrl} is not reachable: ${error.message}`),
+		),
 		Effect.timeoutOrElse({
 			duration: VERIFY_TIMEOUT,
 			orElse: () => Effect.fail(networkFailure(`${baseUrl} did not answer in time.`)),
@@ -305,8 +367,10 @@ export const makeCheckfuClient = <R = never>(
 > =>
 	Effect.gen(function* () {
 		const loadSavedOnce = yield* Effect.cached(loadSaved)
-		const baseUrl = yield* resolveBaseUrl(baseUrlFlag, loadSavedOnce)
+		const { url: baseUrl, from } = yield* resolveAddress(baseUrlFlag, loadSavedOnce)
 		const apiKey = yield* resolveApiKey(baseUrl, loadSavedOnce)
+		const keyFrom = Option.isSome(yield* optionalConfigString("CHECKFU_API_KEY")) ? "env" : "saved"
+		yield* Ref.set(yield* ServerInUse, Option.some({ url: baseUrl, from, keyFrom }))
 		const workspace = yield* resolveWorkspaceId(undefined).pipe(
 			Effect.mapError((error) => configError(error.message)),
 		)

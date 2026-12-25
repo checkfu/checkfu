@@ -3,7 +3,12 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { allProviders, resolveModelSpecifier } from "@checkfu/pi/providers"
+import {
+	allProviders,
+	loadModelTables,
+	offeredModelIds,
+	resolveModelSpecifier,
+} from "@checkfu/pi/providers"
 import { catalogModelFacts } from "@checkfu/pi/usage"
 import {
 	ProviderCredentialRegistry,
@@ -13,6 +18,7 @@ import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
 	replacementForRetired,
+	resolveCatalogModel,
 	retirementOf,
 	suggestedCatalogModelIds,
 } from "../Pi/PiCatalog.ts"
@@ -48,6 +54,20 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					if (!known.has(provider)) {
 						for (const id of ids) {
 							listed.add(`${provider}/${id}`)
+						}
+					}
+				}
+			}
+			const cataloged = allProviders(providers).filter(
+				({ id, source }) => source === "catalog" && providerIds.has(id),
+			)
+			if (cataloged.length > 0) {
+				yield* Effect.promise(() => loadModelTables(cataloged.map(({ id }) => id)))
+				for (const spec of cataloged) {
+					for (const modelId of offeredModelIds(spec)) {
+						const id = `${spec.id}/${modelId}`
+						if (resolveCatalogModel(id, providers) !== null) {
+							listed.add(id)
 						}
 					}
 				}

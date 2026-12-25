@@ -43,7 +43,11 @@ import { MAX_PROCESS_WAKES } from "./ProcessWakeLimit.ts"
 import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
-import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
+import {
+	DEFAULT_SESSION_DETAILS,
+	decodeSessionDetails,
+	makeSessionRuntimeStore,
+} from "./SessionRuntimeStore.ts"
 import {
 	decodeSessionExtendedContext,
 	decodeSessionRuntimeJson,
@@ -566,6 +570,8 @@ export interface SubmitUserInputRequest extends RunSettings {
 	readonly maxPending: number
 	readonly expectedTenantId?: string
 	readonly eventPayload?: unknown
+	/** Messages the same new turn reads before this one, stored with it. They can only start a turn, never wait. */
+	readonly earlier?: ReadonlyArray<{ readonly inputId: string; readonly eventPayload: unknown }>
 	/** The running turn the harness already admitted this input into; recorded in that turn when it still runs. */
 	readonly steeredTurn?: number
 	/** An idle session waits for a running slot, so the input queues instead of starting a turn. */
@@ -592,6 +598,7 @@ export type SubmitUserInputResult =
 			readonly state: SessionCoreState
 			readonly details: SessionDetailsRecord
 			readonly priorInputs: ReadonlyArray<SessionPendingInputPayload>
+			readonly earlierEvents: ReadonlyArray<SessionEventRow>
 			readonly event: SessionEventRow | null
 	  }
 	| {
@@ -1096,25 +1103,6 @@ const decodeStepSummary = (row: SqlRow): JournalStepSummary => ({
 	compactionSummary: rowNullableString(row, "compaction_summary"),
 })
 
-const DEFAULT_SNAPSHOT_DETAILS: SessionDetailsRecord = {
-	title: null,
-	metadata_json: "{}",
-	overrides_json: "{}",
-	resources_json: "[]",
-	system_context_json: "{}",
-	runtime_json: null,
-	archived: false,
-	archived_at: null,
-	deleted: false,
-	initial_messages_remaining: 0,
-	model_spend_limit_json: null,
-	open_model_request_id: null,
-	model_requests_started: 0,
-	awaiting_ids_json: "[]",
-	asked_calls: 0,
-	interrupted: false,
-}
-
 const decodeMeta = (row: SqlRow): SessionMeta => ({
 	sessionId: rowString(row, "session_id"),
 	tenantId: rowString(row, "tenant_id"),
@@ -1130,28 +1118,6 @@ const decodeMeta = (row: SqlRow): SessionMeta => ({
 	createdAt: rowNumber(row, "created_at"),
 	updatedAt: rowNumber(row, "updated_at"),
 })
-
-const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
-	rowNullableNumber(row, "details_present") === null
-		? DEFAULT_SNAPSHOT_DETAILS
-		: {
-				title: rowNullableString(row, "title"),
-				metadata_json: rowString(row, "metadata_json"),
-				overrides_json: rowString(row, "overrides_json"),
-				resources_json: rowString(row, "resources_json"),
-				system_context_json: rowString(row, "system_context_json"),
-				runtime_json: rowNullableString(row, "runtime_json"),
-				archived: rowNumber(row, "archived") !== 0,
-				archived_at: rowNullableNumber(row, "archived_at"),
-				deleted: rowNumber(row, "deleted") !== 0,
-				initial_messages_remaining: rowNumber(row, "initial_messages_remaining"),
-				model_spend_limit_json: rowNullableString(row, "model_spend_limit_json"),
-				open_model_request_id: rowNullableString(row, "open_model_request_id"),
-				model_requests_started: rowNumber(row, "model_requests_started"),
-				awaiting_ids_json: rowString(row, "awaiting_ids_json"),
-				asked_calls: rowNumber(row, "asked_calls"),
-				interrupted: rowNumber(row, "interrupted") !== 0,
-			}
 
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
@@ -2325,7 +2291,8 @@ export const makeSessionStore = (
 			})
 		}
 		return {
-			append: () => insertEvent(input, payloadJson, rawBytes.byteLength, spilloverR2Key),
+			append: (turn = input.turn) =>
+				insertEvent({ ...input, turn }, payloadJson, rawBytes.byteLength, spilloverR2Key),
 			stagedKey: spilloverR2Key,
 		}
 	}
@@ -3660,7 +3627,10 @@ FROM session_meta WHERE id=1`,
 				? {}
 				: { unpricedAcks: rowNumber(row, "unpriced_acks") }),
 			state: decodeSessionCoreState(rowString(row, "state_json")),
-			details: decodeJoinedDetails(row),
+			details:
+				rowNullableNumber(row, "details_present") === null
+					? DEFAULT_SESSION_DETAILS
+					: decodeSessionDetails(row),
 		}
 	}
 
@@ -4228,7 +4198,7 @@ FROM session_meta WHERE id=1`,
 					readonly bytes: number
 			  }
 			| undefined
-		let stagedSpilloverKey: string | null = null
+		const stagedKeys: Array<string> = []
 		if (input.eventPayload !== undefined) {
 			const rawJson = JSON.stringify(input.eventPayload)
 			const rawBytes = textEncoder.encode(rawJson)
@@ -4285,7 +4255,7 @@ FROM session_meta WHERE id=1`,
 				}
 				spilloverR2Key = `${sessionSpilloverPrefix(preMeta.tenantId, preMeta.sessionId)}${input.inputId}.json`
 				await options.spillover.put(spilloverR2Key, rawBytes)
-				stagedSpilloverKey = spilloverR2Key
+				stagedKeys.push(spilloverR2Key)
 				const decodedMeta = decodeSpilloverMetaFields(input.eventPayload)
 				const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
 				payloadJson = JSON.stringify({
@@ -4305,6 +4275,20 @@ FROM session_meta WHERE id=1`,
 
 		let result: SubmitUserInputResult
 		try {
+			const earlier: Array<Awaited<ReturnType<typeof prepareEvent>>> = []
+			for (const { inputId, eventPayload } of input.earlier ?? []) {
+				const prepared = await prepareEvent({
+					eventId: inputId,
+					turn: 0,
+					type: "user.message",
+					payload: eventPayload,
+					...(input.automationId === undefined ? {} : { automationId: input.automationId }),
+				})
+				earlier.push(prepared)
+				if (prepared.stagedKey !== null) {
+					stagedKeys.push(prepared.stagedKey)
+				}
+			}
 			result = sql.transaction(() => {
 				const snapshot = getSnapshot()
 				if (snapshot === null) {
@@ -4416,6 +4400,7 @@ FROM session_meta WHERE id=1`,
 						)
 						recordRunStarted(input.runId, transition.state.turn, ts)
 						replaceStatusSyncOutbox(meta, transition.state, ts)
+						const earlierEvents = earlier.map(({ append }) => append(transition.state.turn))
 						const event = insertUserMessageEvent(transition.state.turn)
 						storeRunSettings(input, transition.state.turn, transition.state.turn)
 						return {
@@ -4425,9 +4410,14 @@ FROM session_meta WHERE id=1`,
 							state: transition.state,
 							details,
 							priorInputs,
+							earlierEvents,
 							event,
 						}
 					}
+				}
+
+				if (earlier.length > 0) {
+					throw new Error("Messages that share a turn can only start one")
 				}
 
 				if (
@@ -4491,19 +4481,19 @@ FROM session_meta WHERE id=1`,
 				}
 			})
 		} catch (error) {
-			if (stagedSpilloverKey !== null) {
-				await bestEffortDeleteSpillover(options?.spillover, [stagedSpilloverKey])
+			if (stagedKeys.length > 0) {
+				await bestEffortDeleteSpillover(options?.spillover, stagedKeys)
 			}
 			throw error
 		}
 		if (
-			stagedSpilloverKey !== null &&
+			stagedKeys.length > 0 &&
 			(result.status === "not_found" ||
 				result.status === "archived" ||
 				result.status === "paused" ||
 				result.status === "queue_full")
 		) {
-			await bestEffortDeleteSpillover(options?.spillover, [stagedSpilloverKey])
+			await bestEffortDeleteSpillover(options?.spillover, stagedKeys)
 		}
 		return result
 	}

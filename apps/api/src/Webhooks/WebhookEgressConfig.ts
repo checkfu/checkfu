@@ -5,6 +5,7 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import { optionalConfigString } from "../Secrets.ts"
 
 export const WEBHOOK_EGRESS_URL_ENV = "CHECKFU_WEBHOOK_EGRESS_URL"
 export const WEBHOOK_EGRESS_TOKEN_ENV = "CHECKFU_WEBHOOK_EGRESS_TOKEN"
@@ -19,17 +20,6 @@ export interface WebhookEgressConfig {
 	readonly egressToken: Redacted.Redacted<string> | null
 	readonly localRuntime: boolean
 }
-
-const optionalTrimmedString = (name: string): Config.Config<string | null> =>
-	Config.option(Config.String(name)).pipe(
-		Config.map((value) =>
-			value.pipe(
-				Option.map((raw) => raw.trim()),
-				Option.filter((trimmed) => trimmed.length > 0),
-				Option.getOrNull,
-			),
-		),
-	)
 
 const optionalTrimmedSecret = (name: string): Config.Config<Redacted.Redacted<string> | null> =>
 	Config.option(Config.Redacted(name)).pipe(
@@ -95,7 +85,7 @@ export const apiWorkerWebhookEgressProps = Effect.gen(function* () {
 	const stage = yield* Effect.serviceOption(Stage)
 	const localRuntime = alchemyContext.value.dev
 	const allowLoopbackHttp = localRuntime && !(Option.isSome(stage) && stage.value === "production")
-	const rawUrl = yield* optionalTrimmedString(WEBHOOK_EGRESS_URL_ENV)
+	const rawUrl = yield* optionalConfigString(WEBHOOK_EGRESS_URL_ENV)
 	const token = yield* optionalTrimmedSecret(WEBHOOK_EGRESS_TOKEN_ENV)
 	const env: Record<string, string | Redacted.Redacted<string>> = {}
 	if (localRuntime) {
@@ -111,11 +101,11 @@ export const apiWorkerWebhookEgressProps = Effect.gen(function* () {
 }).pipe(Effect.orDie)
 
 export const readWebhookEgressConfig: Effect.Effect<WebhookEgressConfig> = Effect.gen(function* () {
-	const runtimeStage = yield* optionalTrimmedString("ALCHEMY_STAGE")
-	const localSignal = yield* optionalTrimmedString(WEBHOOK_LOCAL_RUNTIME_ENV)
+	const runtimeStage = yield* optionalConfigString("ALCHEMY_STAGE")
+	const localSignal = yield* optionalConfigString(WEBHOOK_LOCAL_RUNTIME_ENV)
 	const localRuntime = localSignal === WEBHOOK_LOCAL_RUNTIME_VALUE
 	const allowLoopbackHttp = localRuntime && runtimeStage !== "production"
-	const rawUrl = yield* optionalTrimmedString(WEBHOOK_EGRESS_URL_ENV)
+	const rawUrl = yield* optionalConfigString(WEBHOOK_EGRESS_URL_ENV)
 	const egressToken = yield* optionalTrimmedSecret(WEBHOOK_EGRESS_TOKEN_ENV)
 	const egressUrl = rawUrl === null ? null : parseWebhookEgressUrl(rawUrl, { allowLoopbackHttp })
 	return { egressUrl, egressToken, localRuntime }

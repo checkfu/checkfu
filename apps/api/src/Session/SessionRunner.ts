@@ -2005,7 +2005,24 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const sendInitialMessages: SessionRunnerService["sendInitialMessages"] = (input) =>
 		Effect.gen(function* () {
-			if (input.messages.length === 0) {
+			const messages = input.messages.map((message, index) => ({
+				...message,
+				id: message.event_id ?? submittedSessionEventId(input.session_id, `evt_initial_${index}`),
+				payload: {
+					type: "user.message",
+					content: message.blocks ?? [{ type: "text", text: message.text }],
+					...(message.images !== undefined && message.images.length > 0
+						? { images: message.images }
+						: {}),
+					...(message.incoming_event === undefined
+						? {}
+						: { incoming_event: message.incoming_event }),
+					...(message.actor === undefined ? {} : { actor: message.actor }),
+					...(message.traceparent === undefined ? {} : { traceparent: message.traceparent }),
+				},
+			}))
+			const last = messages.at(-1)
+			if (last === undefined) {
 				return { started: false, turn: 0 }
 			}
 			const started = yield* withSessionLock(
@@ -2020,8 +2037,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (details.deleted || details.archived || state.status === "terminated") {
 						return null
 					}
-					if (state.turn > 0 || state.status !== "idle") {
-						return { alreadyStarted: true as const, turn: state.turn }
+					if (state.turn > 0 || state.status !== "idle" || (yield* stub.countPendingInputs()) > 0) {
+						const stored = yield* stub.getRunForEvent(last.id)
+						return stored === null
+							? "overtaken"
+							: { alreadyStarted: true as const, turn: stored.turn }
 					}
 					const turnCtx = yield* readTurnStartContext(
 						input.workspace_id,
@@ -2037,67 +2057,52 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (turnCtx.limited !== null) {
 						return { limited: turnCtx.limited }
 					}
-					const { output } = input
-					if (output !== undefined) {
-						yield* updateExtendedContext(input.session_id, (cur) => ({
-							...cur,
-							output_contracts: { [String(state.turn + 1)]: output },
-						}))
-					}
-					// The messages are stored before the turn that reads them starts, and the receipts after.
-					const turn = state.turn + 1
-					const batch: Array<QueuedTurnMessage> = []
-					const receipts: Array<{ readonly eventId: string; readonly event: SessionEventRow }> = []
-					for (const [idx, msg] of input.messages.entries()) {
-						const eventId =
-							msg.event_id ?? submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
-						const event = yield* appendAndPublish(input.session_id, {
-							...(input.automationId === undefined ? {} : { automationId: input.automationId }),
-							eventId,
-							turn,
-							type: "user.message",
-							payload: {
-								type: "user.message",
-								content: msg.blocks ?? [{ type: "text", text: msg.text }],
-								...(msg.images !== undefined && msg.images.length > 0
-									? { images: msg.images }
-									: {}),
-								...(msg.incoming_event === undefined ? {} : { incoming_event: msg.incoming_event }),
-								...(msg.actor === undefined ? {} : { actor: msg.actor }),
-								...(msg.traceparent === undefined ? {} : { traceparent: msg.traceparent }),
-							},
-						})
-						if (msg.event_id !== undefined) {
-							receipts.push({ eventId: msg.event_id, event })
-						}
-						batch.push({
-							text: msg.text,
-							images: msg.images ?? [],
-							event_id: eventId,
-							turn,
-						})
-					}
-					const transition = yield* stub.applyAction({
-						type: "start_turn",
+					const submitted = yield* stub.submitUserInput({
 						runId: yield* nextUuid(),
+						expectedTenantId: input.workspace_id,
+						inputId: last.id,
+						...(input.automationId === undefined ? {} : { automationId: input.automationId }),
+						text: last.text,
+						images: last.images ?? [],
+						maxPending: MAX_PENDING_USER_MESSAGES,
+						eventPayload: last.payload,
+						earlier: messages
+							.slice(0, -1)
+							.map(({ id, payload }) => ({ inputId: id, eventPayload: payload })),
+						...(input.output === undefined ? {} : { output: input.output }),
 					})
-					if (!transition.turnStarted) {
+					if (submitted.status !== "started") {
 						yield* releaseRunningClaim(
 							input.workspace_id,
 							input.session_id,
 							turnCtx.runningClaimSeq,
 						)
-						return { alreadyStarted: true as const, turn: transition.state.turn }
+						return "turn" in submitted
+							? { alreadyStarted: true as const, turn: submitted.turn }
+							: null
 					}
-					for (const { eventId, event } of receipts) {
-						yield* stub.claimIdempotency({
-							key_hash: `runner:evt:${eventId}`,
-							fingerprint: eventId,
-							result_json: JSON.stringify({ event, turn, started: true }),
-						})
+					const { turn } = submitted
+					const events = [
+						...submitted.earlierEvents,
+						...(submitted.event === null ? [] : [submitted.event]),
+					]
+					for (const event of events) {
+						yield* bus.publish(input.session_id, event)
+						if (messages.some(({ event_id }) => event_id === event.eventId)) {
+							yield* stub.claimIdempotency({
+								key_hash: `runner:evt:${event.eventId}`,
+								fingerprint: event.eventId,
+								result_json: JSON.stringify({ event, turn, started: true }),
+							})
+						}
 					}
-					// Another model can be chosen until the turn is claimed, so the runtime is read after.
-					const runtime = decodeSessionRuntimeJson((yield* stub.getDetails()).runtime_json)
+					const batch = messages.map(({ id, text, images }): QueuedTurnMessage => ({
+						text,
+						images: images ?? [],
+						event_id: id,
+						turn,
+					}))
+					const runtime = decodeSessionRuntimeJson(submitted.details.runtime_json)
 					const runRow = yield* appendAndPublish(input.session_id, {
 						eventId: submittedSessionEventId(input.session_id, `running:${turn}`),
 						turn,
@@ -2125,6 +2130,25 @@ export const makeSessionRunner = Effect.gen(function* () {
 			)
 			if (started === null) {
 				return { started: false, turn: 0 }
+			}
+			if (started === "overtaken") {
+				// Another message took the first turn, so these are sent as any later message is.
+				let turn = 0
+				for (const { id, payload: _payload, ...message } of messages) {
+					const sent = yield* sendUserMessage({
+						...message,
+						event_id: id,
+						session_id: input.session_id,
+						workspace_id: input.workspace_id,
+						...(input.automationId === undefined ? {} : { automationId: input.automationId }),
+						...(id !== last.id || input.output === undefined ? {} : { output: input.output }),
+					})
+					if (sent.status === "concurrency_limited") {
+						return { started: false, turn: 0, concurrency_limited: { limit: sent.limit } }
+					}
+					turn = sent.status === "ok" ? sent.turn : 0
+				}
+				return { started: false, turn }
 			}
 			if ("limited" in started) {
 				return { started: false, turn: 0, concurrency_limited: { limit: started.limited } }

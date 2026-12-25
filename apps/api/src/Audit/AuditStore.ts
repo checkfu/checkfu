@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { randomId } from "../Http/HttpHelpers.ts"
+import { idempotentId } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AuditFilter } from "../Tenant/TenantStore.ts"
 
@@ -226,6 +227,11 @@ export const appendWorkspaceAudit = (input: {
 	readonly action: AuditAction
 	readonly actor_id?: string
 	readonly resource_id: string
+	/**
+	 * Tells this change of the resource from the others with the same action. The log keeps one record
+	 * per change, so a request sent again after it was cut writes the record it still misses.
+	 */
+	readonly change?: string
 	readonly detail?: Readonly<Record<string, CanonicalJsonValue>>
 }) =>
 	Effect.gen(function* () {
@@ -244,7 +250,16 @@ export const appendWorkspaceAudit = (input: {
 		const tenant = tenants.forTenant(input.workspace_id)
 		const detailJson = canonicalJson(input.detail ?? {})
 		const actorId = input.actor_id ?? (yield* AuditActor)
-		const recordId = AuditRecordId.make(yield* randomId(random, "aud"))
+		const recordId = AuditRecordId.make(
+			input.change === undefined
+				? yield* randomId(random, "aud")
+				: yield* idempotentId(digest, "aud", [
+						input.workspace_id,
+						input.action,
+						input.resource_id,
+						input.change,
+					]),
+		)
 
 		for (let attempt = 0; attempt < 5; attempt += 1) {
 			const head = yield* tenant.getAuditChainHead(input.workspace_id)
@@ -277,6 +292,9 @@ export const appendWorkspaceAudit = (input: {
 				occurred_at_ms: occurredAtMs,
 			})
 			if (appended.ok) {
+				if (appended.repeated === true) {
+					return
+				}
 				yield* store.insert({
 					id: recordId,
 					workspace_id: input.workspace_id,

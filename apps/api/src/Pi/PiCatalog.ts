@@ -29,7 +29,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { optionalSecret } from "../Secrets.ts"
+import { optionalConfigString, optionalSecret } from "../Secrets.ts"
 export {
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
@@ -48,17 +48,6 @@ export {
 export const LOCAL_DEV_SIGNAL_ENV = "CHECKFU_LOCAL_DEV"
 /** Sentinel value written to `LOCAL_DEV_SIGNAL_ENV` during local development. */
 export const LOCAL_DEV_SIGNAL_VALUE = "local-dev"
-
-const optionalConfigString = (name: string): Config.Config<string | null> =>
-	Config.option(Config.String(name)).pipe(
-		Config.map((value) =>
-			value.pipe(
-				Option.map((raw) => raw.trim()),
-				Option.filter((trimmed) => trimmed.length > 0),
-				Option.getOrNull,
-			),
-		),
-	)
 
 const optionalRawConfigString = (name: string): Config.Config<string | null> =>
 	Config.option(Config.String(name)).pipe(

@@ -50,7 +50,8 @@ const KeepFocus = Mount.make(
 			if (rule !== null) {
 				yield* Effect.acquireUseRelease(
 					Effect.sync(() => rule.keepFocus(main)),
-					({ forget }) => Stream.runForEach(changes, () => Effect.sync(forget)),
+					// The stream begins with the page that is already drawn.
+					({ forget }) => Stream.runForEach(Stream.drop(changes, 1), () => Effect.sync(forget)),
 					({ stop }) => Effect.sync(stop),
 				)
 			}

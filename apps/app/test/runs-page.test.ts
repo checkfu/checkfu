@@ -102,6 +102,9 @@ it("shows failures by error type and lists the runs one of them names", async ()
 	expect(within(failures).getByText("3")).toBeDefined()
 	expect(within(failures).getByText("4.2 s")).toBeDefined()
 	expect(within(failures).getByText("No error recorded").closest("a")).toBeNull()
+	expect(page.getByRole("link", { name: "Workflow runs" }).getAttribute("href")).toBe(
+		"/automations/runs",
+	)
 	const runs = await page.findByRole("table", { name: "Runs" })
 	await within(runs).findByText("Completed")
 	expect(within(runs).getByText("0.4 s")).toBeDefined()

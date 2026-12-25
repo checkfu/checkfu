@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
+import { PageHeader } from "@checkfu/ui/collection"
 import { Effect, Schema } from "effect"
 import { BrowserHost, Html } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
 import { FocusOnMount } from "../src/effect-ui/FocusOnMount.ts"
 import { keepFocus } from "../src/effect-ui/KeepFocus.ts"
-import { click, mountRoute, mountView, stubApi } from "./native-dom.ts"
+import { click, mountRoute, mountView, settle, stubApi } from "./native-dom.ts"
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -169,3 +170,124 @@ it.each([{ preserveFormFocus: true }, { onlyWhenUnfocused: true }])(
 		}
 	},
 )
+
+it("leaves the focus on the page title when a control of the page asks for a free focus", async () => {
+	const Page = Html.component({
+		name: "Page",
+		model: Schema.Null,
+		message: Schema.Never,
+		restore: false,
+	}).make({
+		init: () => null,
+		update: {},
+		view: (h) =>
+			h.main.children(
+				PageHeader(h, {
+					title: "Webhooks",
+					focus: true,
+					actions: [
+						h.button
+							.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+							.children("Add webhook"),
+					],
+				}),
+			),
+	})
+	const page = await mountView("/", (container) =>
+		BrowserHost.mountEffect(Page, Effect.succeed({}), container),
+	)
+	const title = page.getByRole("heading", { name: "Webhooks" })
+	expect(document.activeElement).toBe(title)
+	await afterFrames()
+	expect(document.activeElement).toBe(title)
+})
+
+it("lets the answer to a request take the focus, however soon it comes after the button went off", async () => {
+	const view = document.defaultView
+	if (view === null) {
+		throw new Error("No window.")
+	}
+	const queued: Array<FrameRequestCallback> = []
+	const frames = vi
+		.spyOn(view, "requestAnimationFrame")
+		.mockImplementation((run) => queued.push(run))
+	const frame = async () => {
+		await settle()
+		for (const run of queued.splice(0)) {
+			run(0)
+		}
+	}
+	const main = document.createElement("main")
+	const button = document.createElement("button")
+	main.append(button)
+	document.body.append(main)
+	const { stop } = keepFocus(main)
+	try {
+		button.focus()
+		// A browser takes the focus from a button that goes off; this DOM leaves it there.
+		button.blur()
+		button.disabled = true
+		await frame()
+		expect(document.activeElement).toBe(document.body)
+		button.disabled = false
+		const answer = document.createElement("h2")
+		answer.tabIndex = -1
+		main.append(answer)
+		view.requestAnimationFrame(() => {
+			if (document.activeElement === document.body) {
+				answer.focus()
+			}
+		})
+		await frame()
+		await frame()
+		await frame()
+		expect(document.activeElement).toBe(answer)
+	} finally {
+		frames.mockRestore()
+		stop()
+		main.remove()
+	}
+})
+
+it("keeps a focus that was placed before the rule had loaded", async () => {
+	let load = () => {}
+	const asked = new Promise<void>((resolve) => {
+		load = resolve
+	})
+	const rule = await import("../src/effect-ui/KeepFocus.ts")
+	vi.doMock("../src/effect-ui/KeepFocus.ts", async () => {
+		await asked
+		return rule
+	})
+	try {
+		const { rowOf } = await members()
+		const ben = await rowOf("ben")
+		const remove = within(ben).getByRole("button", { name: "Remove" })
+		remove.focus()
+		load()
+		await vi.dynamicImportSettled()
+		await afterFrames()
+		await click(remove)
+		await within(ben).findByRole("button", { name: "Cancel" })
+		await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+		expect(ben.contains(document.activeElement)).toBe(true)
+	} finally {
+		vi.doUnmock("../src/effect-ui/KeepFocus.ts")
+	}
+})
+
+it("goes to the last row when the button below a list goes away", async () => {
+	const main = document.createElement("main")
+	main.innerHTML = "<ul><li>First</li><li>Last</li></ul><button>Load more</button>"
+	document.body.append(main)
+	const { stop } = keepFocus(main)
+	try {
+		const more = main.querySelector("button")
+		more?.focus()
+		more?.remove()
+		await waitFor(() => expect(document.activeElement?.textContent).toBe("Last"))
+	} finally {
+		stop()
+		main.remove()
+	}
+})

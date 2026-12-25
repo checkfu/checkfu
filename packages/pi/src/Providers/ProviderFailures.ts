@@ -27,6 +27,7 @@ interface ProviderFailureInput {
 	/** The provider's own error type or code, when its answer was read apart from the error text. */
 	readonly errorType?: string | undefined
 	readonly errorMessage?: string | undefined
+	readonly retryAfterMs?: number | undefined
 	readonly provider: string
 }
 
@@ -49,6 +50,9 @@ const BILLING_TEXT =
 	/(?<![\w-])(?:credits?|billing|quota)(?![\w-])|insufficient[_ ](?:funds|balance|quota)|payment[_ ]required/i
 const RATE_LIMIT_BILLING_TEXT = /(?<![\w-])(?:credits?|billing)(?![\w-])|insufficient_quota/i
 const OVERLOADED_TEXT = /overloaded/i
+/** What the provider SDKs and the Workers runtime say when a response stops before its end. */
+const BROKEN_OFF_TEXT =
+	/^terminated$|\bstream ended (?:before|without)\b|^network connection lost\.?$/i
 
 const isHttpStatus = (status: number | undefined): status is number =>
 	status !== undefined && Number.isInteger(status) && status >= 100 && status <= 599
@@ -177,6 +181,17 @@ const failureKind = (
 	return { error_type: "model_request_failed_error", retryable: status === 408 || status >= 500 }
 }
 
+/** Says a wait of a minute or more; a shorter one is over before anyone reads it. */
+const askedToWait = (ms: number | undefined): string => {
+	const minutes = Math.ceil((ms ?? 0) / 60_000)
+	if (ms === undefined || ms < 60_000) {
+		return ""
+	}
+	const hours = Math.ceil(minutes / 60)
+	const wait = minutes >= 120 ? `${hours} hours` : minutes === 1 ? "1 minute" : `${minutes} minutes`
+	return ` (asks to wait ${wait})`
+}
+
 const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure => {
 	const status = isHttpStatus(input.status)
 		? input.status
@@ -188,8 +203,15 @@ const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure =
 		return { ...kind, message: PROVIDER_FAILURE_MESSAGE }
 	}
 	const name = findProvider(input.provider)?.name ?? input.provider
-	const head = status === undefined ? `${name} request failed` : `${name} returned ${status}`
-	return { ...kind, message: text.length === 0 ? `${head}.` : `${head}: ${text}` }
+	const head =
+		status !== undefined
+			? `${name} returned ${status}`
+			: BROKEN_OFF_TEXT.test(text)
+				? `${name}'s answer broke off before it was complete`
+				: `${name} request failed`
+	const wait = askedToWait(input.retryAfterMs)
+	const end = text.length === 0 && wait === "" ? "." : ""
+	return { ...kind, message: `${head}${text.length === 0 ? "" : `: ${text}`}${wait}${end}` }
 }
 
 const PROVIDER_STATUS_DIAGNOSTIC = "checkfu.provider_status"
@@ -286,6 +308,7 @@ export const providerFailureOf = (message: AssistantMessage): ProviderFailure =>
 		status: typeof status === "number" ? status : undefined,
 		errorType: typeof type === "string" ? type : undefined,
 		errorMessage: message.errorMessage,
+		retryAfterMs: providerRetryAfterMs(message),
 		provider: message.provider,
 	})
 }
