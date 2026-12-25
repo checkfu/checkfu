@@ -94,6 +94,55 @@ describe("transcript view", () => {
 			"Waiting for a running session of this workspace to finish. Place in line: 3.",
 		)
 	})
+	it("says which turn took a waiting message, and which mounts left with an agent version", async () => {
+		const at = {
+			created_at: "2026-11-24T00:00:00.000Z",
+			processed_at: "2026-11-24T00:00:00.000Z",
+		}
+		const html = await renderTranscript([
+			{
+				id: "evt_1",
+				seq: 1,
+				type: "user.message_steered",
+				steered_event_id: "evt_0",
+				turn: 4,
+				...at,
+			},
+			{
+				id: "evt_2",
+				seq: 2,
+				type: "session.agent_updated",
+				from_version: 1,
+				to_version: 3,
+				removed_resources: [
+					{
+						type: "memory_store",
+						id: "sesrsc_1",
+						memory_store_id: "memstore_1",
+						access: "read_write",
+						name: "Notes",
+					},
+				],
+				...at,
+			},
+			{
+				id: "evt_3",
+				seq: 3,
+				type: "session.agent_updated",
+				from_version: 3,
+				to_version: 2,
+				removed_resources: [],
+				...at,
+			},
+		])
+		const text = html.replaceAll(/<[^>]+>/gu, "")
+		expect(text).toContain("A waiting message was handed to turn 4.")
+		expect(text).toContain(
+			"Moved from version 1 to version 3 of the agent. No longer mounted: Notes.",
+		)
+		expect(text).toContain("Moved from version 3 to version 2 of the agent.")
+		expect(text.match(/No longer mounted/gu)).toHaveLength(1)
+	})
 	it("marks only the replies reported as incomplete", async () => {
 		const html = await renderTranscript([reply(1, false), reply(2, true)])
 		expect(html.match(/This reply is incomplete\./gu)).toHaveLength(1)
