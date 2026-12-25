@@ -1440,6 +1440,8 @@ export const makeSessionObjectController = (
 						resource_id: event.sessionId,
 						occurred_at: event.occurred_at,
 						workspace_id: WorkspaceId.make(event.workspaceId),
+						// Automations start only for a turn that saved a file, and only a named turn reaches them.
+						...(event.saved_files === true ? { turn: event.turn } : {}),
 					})
 					.pipe(
 						Effect.provideService(PreloadedWebhookFirstPage, page),

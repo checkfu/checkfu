@@ -7917,6 +7917,7 @@ export type JsonAutomationPlatformTrigger = {
 	readonly event:
 		| "session.status_idled"
 		| "session.status_terminated"
+		| "session.outputs_recorded"
 		| "automation_run.succeeded"
 		| "automation_run.failed"
 		| "automation_run.skipped"
@@ -8592,6 +8593,7 @@ export type JsonAutomationPlatformTriggerInput = {
 	readonly event:
 		| "session.status_idled"
 		| "session.status_terminated"
+		| "session.outputs_recorded"
 		| "automation_run.succeeded"
 		| "automation_run.failed"
 		| "automation_run.skipped"

@@ -3893,7 +3893,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "d0c8a248632be4c387156ee7749fd33d38577af6eb3c17150fb5f9976817925b"
+						"schemaHash": "3e88e0e3de9a8629e77ad98bb3b0d07392ac86428b64f614e978697062d353fa"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4006,7 +4006,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12541,7 +12541,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "8f59e15e8041ff0347000eb5dd4265dd3470cd9e5e6d2393f255e490457ff580"
+					"schemaHash": "db1141a7a4b5ccfcac52f5ee9060ac8b935a512c00d797c37e14449581918efd"
 				},
 				"responses": {
 					"201": {
@@ -12610,7 +12610,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12690,7 +12690,7 @@
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "544df7e930cd0a98cf756cef7c01a7818b87488a743c6607ffed61d121d38342"
+					"schemaHash": "3d8f6e6956d3556bb7b4db198c946d4860d70edc106c01f59c2c5256b2a4c182"
 				},
 				"responses": {
 					"200": {
@@ -12759,7 +12759,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12886,7 +12886,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13197,7 +13197,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13462,7 +13462,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22581,7 +22581,7 @@
 					"vault_ids"
 				],
 				"required": ["name"],
-				"schemaHash": "0dcd3db0032b05a958069bb8b5f06be4507d9241d7fd9b027727a700c170b290"
+				"schemaHash": "377a85dbb8cfd978d9a7b500bbf8ff33d6db7a9cc4b5dbffe45f361bc3b188ac"
 			},
 			"AutomationDraftResource": {
 				"fields": ["automation_id", "draft", "revision", "type"],
@@ -23006,7 +23006,7 @@
 					"type",
 					"vault_ids"
 				],
-				"schemaHash": "07746728899be42696c74dba7523e85be4854bf043de4e97b45e1fae530d2e7e"
+				"schemaHash": "6aa20319e89388deeddeb1ffda264de0cf702036cbde431926d878739e7828f0"
 			},
 			"AutomationWorkflowUsage": {
 				"fields": ["metered_runs", "steps", "tool_calls"],
@@ -38471,7 +38471,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "0a6049308b22024c0c7091b187de7364aafee84bd795a1aad812f1aff6d6fadc"
+			"schemaHash": "66ac86f9493600fa3c338b9d6a2aa5d42663548bfbe886a68ef86869480fce7b"
 		},
 		"budget": {
 			"fields": [
