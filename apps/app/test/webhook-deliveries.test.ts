@@ -822,3 +822,36 @@ it("finds a webhook event by what it tells and keeps the chosen ones in the list
 		await page.unmount()
 	}
 })
+
+it("changes the events of a webhook and keeps its secret", async () => {
+	let shown: JsonWebhook = { ...webhook, event_types: ["automation_run.failed"] }
+	const sent = stubApi(({ path, method, body }) => {
+		if (path === endpointPath && method !== "GET") {
+			shown = { ...shown, ...(body as Partial<JsonWebhook>) }
+		}
+		return path === endpointPath
+			? { body: shown }
+			: { body: path === "/auth/session" ? {} : { data: [], next_page: null } }
+	})
+	const page = await mountRoute("/webhooks/" + webhook.id)
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Edit events" }))
+		expect(await page.findByLabelText("automation_run.failed")).toHaveProperty("checked", true)
+		fireEvent.click(page.getByLabelText("session.status_idled"))
+		await page.findByText("Events (2)")
+		fireEvent.click(page.getByRole("button", { name: "Save events" }))
+		await waitFor(() =>
+			expect(page.getByRole("region", { name: "Receives" }).textContent).toContain(
+				"Eventsautomation_run.failed, session.status_idled",
+			),
+		)
+		expect(page.queryByRole("button", { name: "Save events" })).toBeNull()
+		expect(
+			sent
+				.filter(({ path, method }) => path === endpointPath && method !== "GET")
+				.map(({ body }) => body),
+		).toEqual([{ event_types: ["automation_run.failed", "session.status_idled"] }])
+	} finally {
+		await page.unmount()
+	}
+})
