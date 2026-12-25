@@ -66,6 +66,26 @@ describe("error codes a client branches on", () => {
 						ERROR_CODES.workspacePathNotSaved,
 					])
 
+					expect((yield* call("POST", `/v1/sessions/${session.id}/archive`)).status).toBe(200)
+					const endedSession = {
+						status: 409,
+						body: {
+							error: {
+								code: ERROR_CODES.resourceArchived,
+								resource_id: session.id,
+								message: `Session ${session.id} is archived. Create a new session to go on.`,
+							},
+						},
+					}
+					expect(
+						yield* call("POST", `/v1/sessions/${session.id}/events`, {
+							events: [{ type: "user.message", content: [{ type: "text", text: "Hello" }] }],
+						}),
+					).toMatchObject(endedSession)
+					expect(
+						yield* call("POST", `/v1/sessions/${session.id}`, { title: "Renamed" }),
+					).toMatchObject(endedSession)
+
 					expect((yield* call("POST", `/v1/agents/${agent.id}/archive`)).status).toBe(200)
 					const archived = yield* call("POST", `/v1/agents/${agent.id}`, {
 						version: 1,
