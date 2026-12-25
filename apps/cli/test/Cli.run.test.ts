@@ -1,13 +1,17 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as Net from "node:net"
 import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
+import { FirstAnswerLimit } from "../src/Client.ts"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
 	AUTH_EXIT_CODE,
 	NOT_FOUND_EXIT_CODE,
+	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
@@ -45,6 +49,33 @@ const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name
 		}),
 		Effect.map(listedAgents),
 	)
+
+/** The URL of a socket that takes each connection and never writes to it. */
+const silentServer = Effect.acquireRelease(
+	Effect.promise(
+		() =>
+			new Promise<{ readonly server: Net.Server; readonly open: Set<Net.Socket> }>((resolve) => {
+				const open = new Set<Net.Socket>()
+				const server = Net.createServer((socket) => {
+					open.add(socket)
+					socket.on("error", () => undefined)
+				})
+				server.listen(0, "127.0.0.1", () => resolve({ server, open }))
+			}),
+	),
+	({ server, open }) =>
+		Effect.sync(() => {
+			for (const socket of open) {
+				socket.destroy()
+			}
+			server.close()
+		}),
+).pipe(
+	Effect.map(({ server }) => {
+		const address = server.address()
+		return `http://127.0.0.1:${typeof address === "object" ? address?.port : address}/`
+	}),
+)
 
 describe("checkfu run", () => {
 	it.live("keeps agent_ values on the ID path even when a name matches", () =>
@@ -723,6 +754,88 @@ describe("checkfu run", () => {
 					expect(unsure.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
 					expect(unsure.stderr).not.toContain("was created for this run")
 				}
+			}),
+		),
+	)
+
+	it.live.each([
+		["finding the agent", "GET /v1/agents", "The prompt was not sent"],
+		["creating the session", "POST /v1/sessions", "The prompt was not sent"],
+		["starting the run", "/runs", "The prompt may still be running"],
+	] as const)(
+		"ends in time when the server takes the connection and stays silent: %s",
+		([, silentAt, says]) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const silent = yield* silentServer
+					const result = yield* cli
+						.run(["run", "--timeout", "2", "hello"], {
+							env: { CHECKFU_API_KEY: TEST_API_KEY },
+							interceptFetch: (next, request) =>
+								`${request.method} ${new URL(request.url).pathname}`.endsWith(silentAt)
+									? fetch(silent, { method: request.method, signal: request.signal })
+									: next(request),
+						})
+						.pipe(Effect.timeout("6 seconds"))
+					expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(result.stderr).toContain("within 2 seconds")
+					expect(result.stderr).toContain(says)
+				}),
+			),
+	)
+
+	it.live("gives up on a silent server, and says that a write may have been done", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const silent = yield* silentServer
+				let requests = 0
+				const run = (...args: Array<string>) =>
+					cli
+						.run(args, {
+							env: { CHECKFU_API_KEY: TEST_API_KEY },
+							interceptFetch: (_, request) => {
+								requests++
+								return fetch(silent, { method: request.method, signal: request.signal })
+							},
+						})
+						.pipe(
+							Effect.provideService(FirstAnswerLimit, Duration.millis(300)),
+							Effect.timeout("6 seconds"),
+						)
+				const read = yield* run("agents", "list")
+				expect(read.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(read.stderr).toContain("The server did not answer within 300ms (GET ")
+				expect(read.stderr).not.toContain("It may have been done")
+				const create = ["agents", "create", "--name", "A", "--model", "gpt-4o-mini"]
+				const write = yield* run(...create)
+				expect(write.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
+				const keyed = yield* run(...create, "--idempotency-key", "mine")
+				expect(keyed.stderr).toContain("with the same --idempotency-key")
+				expect(requests).toBe(3)
+			}),
+		),
+	)
+
+	it.live("gives a large body the time its upload needs", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const result = yield* cli
+					.run(["agents", "create", "--name", "A", "--model", "gpt-4o-mini"], {
+						stdin: JSON.stringify({ system: "x".repeat(64 * 1024) }),
+						env: { CHECKFU_API_KEY: TEST_API_KEY },
+						interceptFetch: async (next, request) => {
+							await new Promise<void>((done) => {
+								setTimeout(done, 600)
+							})
+							return next(request)
+						},
+					})
+					.pipe(Effect.provideService(FirstAnswerLimit, Duration.millis(300)))
+				expect(result.exitCode, result.stderr).toBe(0)
 			}),
 		),
 	)

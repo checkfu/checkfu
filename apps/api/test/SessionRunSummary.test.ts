@@ -879,7 +879,7 @@ describe("run summaries", () => {
 		}
 	})
 
-	it("ranks non-null samples in a fixed number of statements for up to 100 groups", () => {
+	it("ranks non-null samples in a fixed number of statements for up to 101 groups", () => {
 		const { sql, close } = makeTestDoSql()
 		try {
 			let calls = 0
@@ -935,7 +935,7 @@ describe("run summaries", () => {
 					const groups = tenant.groupRunIndex(filter, "agent")
 					counts.push(calls)
 					expect(groups).toEqual(
-						Array.from({ length: Math.min(100, n) }, (_, i) => ({
+						Array.from({ length: n }, (_, i) => ({
 							key: "agnt_" + String(i + 1).padStart(3, "0"),
 							runs: 4,
 							completed: 4,

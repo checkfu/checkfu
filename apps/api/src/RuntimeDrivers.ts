@@ -119,6 +119,7 @@ export const automationDrivers = (
 					resourceId: event.resource_id,
 					resourceType: event.resource_type,
 					occurredAt: event.occurred_at,
+					...(event.turn === undefined ? {} : { originTurn: event.turn }),
 				}),
 			)
 		}),

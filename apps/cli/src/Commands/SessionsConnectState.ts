@@ -1,3 +1,5 @@
+import { droppedMessages } from "@checkfu/sdk/DroppedMessages"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	emptySessionFold,
 	foldSessionEvent,
@@ -234,8 +236,13 @@ export const cancelMessageSend = (state: ConnectState): ConnectState =>
 			}
 		: state
 
-/** Waits for a message sent here where it went: in the turn it was handed to or waits for, or nowhere when it was taken back. */
-const moveMessage = (state: ConnectState, id: string, to: number | null): ConnectState => {
+/** Waits for a message sent here where it went: in the turn it was handed to or waits for, or nowhere when it was taken back or dropped. */
+const moveMessage = (
+	state: ConnectState,
+	id: string,
+	to: number | null,
+	why = "its message was taken back before it ran.",
+): ConnectState => {
 	const from = state.messageTurns.get(id)
 	if (from === undefined) {
 		return state.sendInFlight
@@ -267,11 +274,7 @@ const moveMessage = (state: ConnectState, id: string, to: number | null): Connec
 		targetTurn: Math.max(0, ...messageTurns.values()),
 		firstSubmittedTurnFailure:
 			to === null
-				? recordFirstFailure(
-						state.firstSubmittedTurnFailure,
-						from,
-						"its message was taken back before it ran.",
-					)
+				? recordFirstFailure(state.firstSubmittedTurnFailure, from, why)
 				: state.firstSubmittedTurnFailure,
 	}
 }
@@ -398,6 +401,24 @@ export const applySessionEvent = (
 			const baseState = seen
 			if (!baseState.trackPipedTurns || event.error.retry_status.type === "retrying") {
 				return { state: baseState, duplicate: false, shouldWakeWaiter: false }
+			}
+			if (event.error.type === ERROR_CODES.admissionTimeout) {
+				const next = droppedMessages(event.error.message).reduce(
+					(moved, id) =>
+						moveMessage(
+							moved,
+							id,
+							null,
+							"its message waited too long for a running slot and was dropped.",
+						),
+					baseState,
+				)
+				return {
+					state: next,
+					duplicate: false,
+					shouldWakeWaiter:
+						next.targetTurn !== baseState.targetTurn && settledTurnOf(next) >= next.targetTurn,
+				}
 			}
 			return {
 				state: {

@@ -17,12 +17,12 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	recordModelRequests,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	replayAnswersExtension,
 	replayGateExtension,
 	replayLog,
-	recordModelRequests,
 	runPiDurableTurn,
 	steerPiDurableTurn,
 	withAskUser,
@@ -99,6 +99,7 @@ import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
+import { acceptsModelRequest } from "../../src/Session/SessionState.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
@@ -649,24 +650,18 @@ export const makePiDurableTestLayer = (
 			: parseCustomProvidersManifest(envOverrides[CUSTOM_PROVIDERS_ENV], {
 					allowLoopbackHttp: envOverrides.CHECKFU_LOCAL_DEV === "local-dev",
 				})
-	const meter = (conversation: string, scripted: ReturnType<typeof makeScriptedPiModels>) => {
-		const sessionId = canonicalSessionOf(conversation) ?? conversation
+	/** Counts each model call against budgets and usage, as a session does on the server. */
+	const meteredRecorder = (sessionId: string) => {
 		const session = () => sessionClientMem.controllerFor(sessionId)
-		return recordModelRequests(
-			scripted,
-			sessionId,
-			() => enteredTurns.get(conversation) ?? 1,
-			() => ({ type: "catalog", source: "test", explicitlyFree: false }),
-			makeModelUsageRecorder({
-				begin: (input) => Effect.runPromise(session().beginModelUsage(input)),
-				settle: async (input) => {
-					const settled = await Effect.runPromise(session().settleModelUsage(input))
-					// No alarm fires here by itself, and the usage row waits three seconds for one.
-					await session().fireAlarm(Date.now() + 3000)
-					return settled
-				},
-			}),
-		)
+		return makeModelUsageRecorder({
+			begin: (input) => Effect.runPromise(session().beginModelUsage(input)),
+			settle: async (input) => {
+				const settled = await Effect.runPromise(session().settleModelUsage(input))
+				// No alarm fires here by itself, and the usage row waits three seconds for one.
+				await session().fireAlarm(Date.now() + 3000)
+				return settled
+			},
+		})
 	}
 	const open = async (
 		sessionId: string,
@@ -674,10 +669,33 @@ export const makePiDurableTestLayer = (
 	): Promise<SessionObject> => {
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
-		const scripted = makeScriptedPiModels(handler, customProviders)
-		const models = metered ? meter(sessionId, scripted) : scripted
-		const backend = await createInMemoryPiDurableBackend(
+		const models = makeScriptedPiModels(handler, customProviders)
+		// As on the server, a model is asked only for what the session admits. Only `metered` records it. A test
+		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
+		const session = canonicalSessionOf(sessionId) ?? sessionId
+		const admitted = recordModelRequests(
 			models,
+			session,
+			() => sessionClientMem.storeFor(session).getSnapshot()?.state.turn ?? 1,
+			() =>
+				metered
+					? { type: "catalog", source: "test", explicitlyFree: false }
+					: { type: "unknown", reason: "price_unavailable" },
+			metered
+				? meteredRecorder(session)
+				: {
+						begin: async (request) => {
+							const state = sessionClientMem.storeFor(session).getSnapshot()?.state
+							if (state !== undefined && state.turn > 0 && !acceptsModelRequest(state, request)) {
+								throw new Error("The session does not admit this model request.")
+							}
+							return undefined
+						},
+						settle: async () => undefined,
+					},
+		)
+		const backend = await createInMemoryPiDurableBackend(
+			admitted,
 			undefined,
 			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
