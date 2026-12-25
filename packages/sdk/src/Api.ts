@@ -5343,6 +5343,62 @@ export const SessionEvent = Schema.Union([
 /** Decoded union type of all persisted session wire events. */
 export type SessionEvent = typeof SessionEvent.Type
 
+/** An event of a type added to the API after this client version, with the event as sent under `raw`. */
+export const UnknownSessionEvent = Schema.Struct({
+	type: Schema.Literal("unknown_event"),
+	id: NonEmptyString,
+	seq: NonNegativeInt,
+	event_type: NonEmptyString,
+	raw: Schema.JsonObject,
+})
+/** Decoded type of an event whose type this client version does not know. */
+export type UnknownSessionEvent = typeof UnknownSessionEvent.Type
+
+/**
+ * How an event of a later type is read. It refuses a type this version knows, so a known event with a broken
+ * shape fails instead of passing as unknown.
+ */
+const LaterSessionEvent = Schema.StructWithRest(
+	Schema.Struct({
+		type: NonEmptyString.check(
+			Schema.makeFilter((type: string) => !Object.hasOwn(SessionEventFields, type), {
+				expected: "an event type this version does not know",
+				toJsonSchema: () => ({ "x-forge-later-event": true }),
+			}),
+		),
+		id: NonEmptyString,
+		seq: NonNegativeInt,
+	}),
+	[Schema.Record(Schema.String, Schema.Json)],
+).pipe(
+	Schema.decodeTo(UnknownSessionEvent, {
+		decode: SchemaGetter.transform((raw) => ({
+			type: "unknown_event" as const,
+			id: raw.id,
+			seq: raw.seq,
+			event_type: raw.type,
+			raw,
+		})),
+		encode: SchemaGetter.transform((event) => ({
+			...event.raw,
+			type: event.event_type,
+			id: event.id,
+			seq: event.seq,
+		})),
+	}),
+)
+
+/**
+ * A session event as a client reads it from a page or a stream: one of the known events, or an event of a type
+ * a later release added, so a client keeps reading when the server is newer than it is. Generated types and
+ * the API document write its first member only, the events that exist.
+ */
+export const SessionEventOrLater = Schema.Union([SessionEvent, LaterSessionEvent]).annotate({
+	knownFirst: true,
+})
+/** Decoded type of a session event read by a client. */
+export type SessionEventOrLater = typeof SessionEventOrLater.Type
+
 const SessionPreviewType = Schema.Literals(["agent.message", "agent.thinking"])
 /** Union of session event types that support incremental streaming previews. */
 export type SessionPreviewType = typeof SessionPreviewType.Type
@@ -5391,7 +5447,7 @@ const listResponse = <A extends Schema.Top>(resource: A) =>
 	})
 
 /** Paginated response schema for listing session events. */
-export const ListSessionEventsResponse = listResponse(SessionEvent)
+export const ListSessionEventsResponse = listResponse(SessionEventOrLater)
 /** Decoded paginated response type for listing session events. */
 export type ListSessionEventsResponse = typeof ListSessionEventsResponse.Type
 
