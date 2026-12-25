@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { SessionId } from "@checkfu/domain/Session"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ConcreteModelId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
 import { ObjectUpdating } from "../src/Placement.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
@@ -267,7 +267,7 @@ describe("subagent_start", () => {
 		expect(unset.recorded.map(({ sessionId }) => sessionId)).toEqual(["sess_childone"])
 		expect(unset).toMatchObject({ forked: [], opened: [], sent: [] })
 
-		const model = { id: "gpt-6-luna", provider_credential_id: null }
+		const model = { id: ConcreteModelId.make("gpt-6-luna"), provider_credential_id: null }
 		const set = await start({ default_fast_model: model })
 		expect(set.reply.is_error, set.reply.text).toBe(false)
 		expect(set.opened[0]).toMatchObject({ model: "workspace-fast", workspace_model: model })
