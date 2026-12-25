@@ -2497,7 +2497,7 @@ export const walkGraph = <R>(
 		const targetOf = (step: AutomationRunStep): string | null | undefined => {
 			const node = graph.nodes[step.node]
 			if (step.exit === null) {
-				return node?.type === "end" ? null : undefined
+				return node?.type === "end" || node?.type === "agent" ? null : undefined
 			}
 			if (node === undefined || !("then" in node)) {
 				return null
@@ -2549,6 +2549,9 @@ export const walkGraph = <R>(
 				return { kind: "completed", steps, ...(result === undefined ? {} : { result }) }
 			}
 			if (node?.type === "agent") {
+				if (step.exit === null) {
+					return { kind: "agent", steps }
+				}
 				if (step.exit === "done") {
 					const text =
 						step.output !== undefined && isRecord(step.output) ? step.output["text"] : undefined
