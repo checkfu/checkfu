@@ -88,21 +88,32 @@ const missingFile = ({ path, at_commit }: WorkspaceFileQuery) =>
 		{ code: ERROR_CODES.workspacePathNotSaved },
 	)
 
-/** The file's tree path and entry, or 404 when the save, or the named commit, holds no file there. */
-const savedFileEntry = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
+/** The tree path and entry the save, or the named commit, holds at a path, or 404 when it holds none. */
+const savedEntry = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
 	Effect.gen(function* () {
 		const treePath = yield* treePathOf(query.path)
 		const entry =
 			treePath === ""
 				? null
 				: yield* saved.repo.entryAtRef(saved.refName, treePath, query.at_commit)
-		return entry === null || isDirectoryMode(entry.mode)
-			? yield* missingFile(query)
-			: { treePath, entry }
+		return entry === null ? yield* missingFile(query) : { treePath, entry }
 	})
 
+/** The saved file at a path, or 404 when there is none or a directory. */
+const savedFileEntry = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
+	Effect.filterOrElse(
+		savedEntry(saved, query),
+		({ entry }) => !isDirectoryMode(entry.mode),
+		() => missingFile(query),
+	)
+
+/** Refuses to change a path the save does not hold with 404, and a directory with 409. */
 export const requireSavedFile = (saved: SavedWorkspace, path: string) =>
-	savedFileEntry(saved, { path })
+	Effect.flatMap(savedEntry(saved, { path }), ({ entry }) =>
+		isDirectoryMode(entry.mode)
+			? reject(409, `${path} is a directory. Delete or move its files one by one.`)
+			: Effect.void,
+	)
 
 const savedFileBytes = (saved: SavedWorkspace, query: WorkspaceFileQuery, treePath: string) =>
 	Effect.flatMap(saved.repo.readFileAtRef(saved.refName, treePath, query.at_commit), (file) =>
