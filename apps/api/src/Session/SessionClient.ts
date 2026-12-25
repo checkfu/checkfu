@@ -156,7 +156,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			beginPublish: (fork) => call("beginPublish", (s) => s.beginPublish(fork)),
 			finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
 			abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
-			abandonOpen: () => call("abandonOpen", (s) => s.abandonOpen()),
+			abandonOpen: (opener) => call("abandonOpen", (s) => s.abandonOpen(opener)),
 			beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 			driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
 			settleArchiveWebhook: () => call("settleArchiveWebhook", (s) => s.settleArchiveWebhook()),
