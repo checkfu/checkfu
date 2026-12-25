@@ -8,6 +8,7 @@ import { InboundChannels } from "../src/Incoming/InboundChannels.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
 import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { MAX_INLINE_TOOL_RESULT_BYTES } from "../src/Session/SessionStore.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { EnvironmentLayerObjects } from "../src/Workspace/EnvironmentLayerObjects.ts"
@@ -495,6 +496,58 @@ it(
 		)
 	},
 )
+
+it("leaves no stored bytes of a deleted workspace under any key", { timeout: 60_000 }, async () => {
+	await inWorld((call, world) =>
+		Effect.gen(function* () {
+			const stored = () =>
+				Object.fromEntries(
+					Object.entries({
+						files: world.fileStore.objects,
+						artifacts: world.artifactStore.objects,
+						events: world.sessionClient.spilloverObjects,
+						repositories: world.repoClient.r2Objects,
+						layers: world.layerObjects,
+					}).map(([kind, objects]) => [kind, [...objects.keys()].toSorted()]),
+				)
+			const fill = (name: string) =>
+				Effect.gen(function* () {
+					const made = yield* populate(call, name)
+					yield* upload(call, made.headers)
+					world.layerObjects.add(`env-layers/${made.environment_id}/plan/base/manifest.json`)
+					const session = world.sessionClient.storeFor(made.session).getMeta()
+					yield* world.sessionClient.service.forSession(made.session).appendEvent({
+						eventId: `evt_large_${name}`,
+						turn: 1,
+						type: "agent.tool_result",
+						payload: { output: "z".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+					})
+					const workspace = world.repoClient.storeFor(session.lineageId)
+					workspace.ensureLineage(session.tenantId, session.lineageId)
+					yield* Effect.promise(async () => {
+						await workspace.applyFileChanges({
+							refName: session.refName,
+							author: "test",
+							message: "save",
+							writes: [{ path: "workspace/a.txt", bytes: new TextEncoder().encode(name) }],
+						})
+						await workspace.flushR2Outbox()
+						await world.repoClient.storeFor(made.lineage).flushR2Outbox()
+					})
+					return made.workspace
+				})
+			yield* fill("Kept")
+			const before = stored()
+			const gone = yield* fill("Gone")
+			for (const [kind, keys] of Object.entries(stored())) {
+				expect(keys.length, kind).toBeGreaterThan(before[kind]?.length ?? 0)
+			}
+
+			expect((yield* call("DELETE", `/v1/workspaces/${gone}`)).status).toBe(200)
+			expect(stored()).toEqual(before)
+		}),
+	)
+})
 
 it(
 	"erases the setup layers of a deleted workspace's Environments and of no other",
