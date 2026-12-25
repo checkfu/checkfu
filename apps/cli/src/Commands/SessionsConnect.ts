@@ -715,6 +715,11 @@ const showWaitingCalls = (sessionId: string, calls: SessionFold, inputIsPiped: b
 				printed.set(toolUseId, { call, whole })
 			}
 		}
+		if (!inputIsPiped && waiting.size > 0) {
+			yield* writeStderrLine(
+				`  Any other message, even "yes", cancels the call${waiting.size === 1 ? "" : "s"}.`,
+			)
+		}
 		return printed
 	})
 
