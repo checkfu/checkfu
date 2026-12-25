@@ -398,5 +398,36 @@
 			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "refusal" } }
 		],
 		"result": { "text": "I cannot.", "stop_reason": "refusal", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "leaves a call of a tool it does not have to another client",
+		"events": [
+			{ "type": "session.status_running", "turn": 2 },
+			{
+				"type": "agent.custom_tool_use",
+				"id": "mine",
+				"tool_use_id": "mine",
+				"name": "add",
+				"input": { "a": 1, "b": 2 }
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "theirs",
+				"tool_use_id": "theirs",
+				"name": "ship",
+				"input": {}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "requires_action", "event_ids": ["mine", "theirs"] }
+			}
+		],
+		"result": {
+			"text": "",
+			"stop_reason": "requires_action",
+			"pending_ids": ["theirs"],
+			"tool_runs": [{ "call_id": "mine", "is_error": false, "output": "3" }]
+		}
 	}
 ]

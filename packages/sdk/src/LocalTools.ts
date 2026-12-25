@@ -344,7 +344,8 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
  * Sends a prompt to a session and answers its custom tool calls with in-process tools, following
  * the session's event stream until the turn ends. Pass a `Checkfu` client.
  *
- * A turn can also wait for something no local tool answers, such as an approval. It then returns
+ * A turn can also wait for something no local tool answers, such as an approval or a custom tool that
+ * is not in `tools` and may belong to another client. It then returns
  * with `stopReason: "requires_action"`, unless `onRequiresAction` is given: that is told the waiting
  * calls once each, and the turn is followed until someone answers them.
  */
@@ -370,7 +371,7 @@ export const runWithLocalTools = async (
 	const pendingCalls: Array<{
 		readonly callId: string
 		readonly eventId: string | undefined
-		readonly name: string
+		readonly tool: ErasedLocalToolDefinition
 		readonly input: LocalToolJsonValue
 	}> = []
 	let channel: SessionToolChannel | undefined
@@ -418,29 +419,23 @@ export const runWithLocalTools = async (
 			if (call.eventId !== undefined) {
 				answeredCallIds.add(call.eventId)
 			}
-			const tool = toolMap.get(call.name)
 			let output: string
 			let isError = false
-			if (tool === undefined) {
+			try {
+				output = stringifyToolResult(
+					await call.tool.execute(call.input, {
+						sessionId: options.sessionId,
+						callId: call.callId,
+						signal: options.signal,
+					}),
+				)
+			} catch (error) {
+				options.signal?.throwIfAborted()
 				isError = true
-				output = `Unknown local tool "${call.name}".`
-			} else {
-				try {
-					output = stringifyToolResult(
-						await tool.execute(call.input, {
-							sessionId: options.sessionId,
-							callId: call.callId,
-							signal: options.signal,
-						}),
-					)
-				} catch (error) {
-					options.signal?.throwIfAborted()
-					isError = true
-					output = error instanceof Error ? error.message : String(error)
-				}
+				output = error instanceof Error ? error.message : String(error)
 			}
 			options.signal?.throwIfAborted()
-			toolRuns.push({ callId: call.callId, toolName: call.name, isError, output })
+			toolRuns.push({ callId: call.callId, toolName: call.tool.name, isError, output })
 			const result = {
 				type: "user.custom_tool_result",
 				custom_tool_use_id: call.callId,
@@ -576,15 +571,12 @@ export const runWithLocalTools = async (
 				}
 			} else if (event.type === "agent.custom_tool_use") {
 				const callId = customToolCallId(event)
-				if (
-					callId !== undefined &&
-					event.name !== undefined &&
-					event.mcp_server_name === undefined
-				) {
+				const tool = event.name === undefined ? undefined : toolMap.get(event.name)
+				if (callId !== undefined && tool !== undefined && event.mcp_server_name === undefined) {
 					pendingCalls.push({
 						callId,
 						eventId: event.id,
-						name: event.name,
+						tool,
 						input: event.input ?? null,
 					})
 				}
