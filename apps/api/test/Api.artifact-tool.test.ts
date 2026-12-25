@@ -1505,6 +1505,41 @@ describe("saving the next version of a mounted artifact", () => {
 			}),
 		))
 
+	it(
+		"refuses a save once it cannot remember another copy that other sessions replaced",
+		{ timeout: 90_000 },
+		() =>
+			withSessions((apiFetch, { createSessionWith, workspaceFiles, saveTo }) =>
+				Effect.gen(function* () {
+					const shared = Array.from({ length: 128 }, (_, index) => `shared-${index}.md`)
+					const { id } = yield* createFolder(
+						apiFetch,
+						["mine.md", ...shared].map((path) => ({ path, content: "0" })),
+					)
+					const mine = yield* createSessionWith([writable(id)])
+					const theirs = yield* createSessionWith([writable(id)])
+					const files = workspaceFiles(mine.id)
+					const others = workspaceFiles(theirs.id)
+					// Eight rounds of 128 replaced files are the 1,024 copies a session remembers.
+					for (let round = 1; round <= 8; round += 1) {
+						for (const path of shared) {
+							others.set(`/workspace/out/${path}`, String(round))
+						}
+						expect(yield* saveTo(theirs.id, "/workspace/out")).toContain(`version ${2 * round}`)
+						files.set("/workspace/out/mine.md", String(round))
+						expect(yield* saveTo(mine.id, "/workspace/out")).toContain(`version ${2 * round + 1}`)
+					}
+					others.set("/workspace/out/shared-7.md", "9")
+					expect(yield* saveTo(theirs.id, "/workspace/out")).toContain("version 18")
+					files.set("/workspace/out/mine.md", "9")
+					const refused = yield* saveTo(mine.id, "/workspace/out")
+					expect(refused).toContain("Nothing was saved.")
+					expect(refused).toContain("put an old one back: shared-7.md.")
+					expect((yield* readFolder(apiFetch, id)).version).toBe(18)
+				}),
+			),
+	)
+
 	it("looks at the newest version again when one is added while the files are being stored", () =>
 		withSessions(
 			(apiFetch, { createSessionWith, workspaceFiles, artifactFiles, fileStore, saveTo }) =>

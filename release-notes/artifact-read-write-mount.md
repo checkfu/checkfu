@@ -4,7 +4,7 @@ An artifact mounted in a session can now be opened for saving. Give the resource
 
 Nothing is saved on its own: only a `save_artifact` call makes a version, and every earlier version stays readable.
 
-When another session saved a version in between, files that only one side changed are all kept. If both changed the same file, the save names it and saves nothing. A directory that still holds an older copy of a file another session replaced does not put that copy back.
+When another session saved a version in between, files that only one side changed are all kept. If both changed the same file, the save names it and saves nothing. A directory that still holds an older copy of a file another session replaced does not put that copy back. A session remembers 1,024 such copies; a save that would need more is refused and names the files.
 
 Every session that mounts the artifact with `read_write` can replace its files, because only changes made at the same time are refused. If your product serves named users, mount one artifact per user.
 

@@ -22,7 +22,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
-import { mergeArtifactChanges } from "./Artifacts/ArtifactMerge.ts"
+import { MAX_OLDER_COPIES, mergeArtifactChanges } from "./Artifacts/ArtifactMerge.ts"
 import { ArtifactStore } from "./Artifacts/ArtifactStore.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
@@ -292,6 +292,13 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 				{ base: base.files, current: newest.files, older: mount.older_copies ?? [] },
 				{ files, remove },
 			)
+			const unheld = merged.older.slice(MAX_OLDER_COPIES)
+			if (unheld.length > 0) {
+				return yield* reject(
+					409,
+					`Nothing was saved. Other sessions replaced or removed more copies of files in ${saveTo} than this session can remember, ${MAX_OLDER_COPIES}, so it could put an old one back: ${[...new Set(unheld.map(({ path }) => path))].join(", ")}. To go on, mount the artifact in a new session.`,
+				)
+			}
 			if (merged.conflicts.length > 0) {
 				return yield* reject(
 					409,
