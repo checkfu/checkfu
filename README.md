@@ -28,7 +28,7 @@ checkfu run "Reply with just the word hello."
 
 Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
-If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-5.4 "Reply with just the word hello."` with an OpenAI key.
+If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-6.2-sol "Reply with just the word hello."` with an OpenAI key.
 
 ## Build an agent in TypeScript
 
@@ -40,7 +40,7 @@ export CHECKFU_BASE_URL='https://<api-worker>.workers.dev'
 export CHECKFU_API_KEY='...'
 ```
 
-Save the example as `quickstart.mts`. Choose a `model` your deployment supports (for example, `openai/gpt-5.4` with an OpenAI key), then run `npx tsx quickstart.mts`.
+Save the example as `quickstart.mts`. Choose a `model` your deployment supports (for example, `openai/gpt-6.2-sol` with an OpenAI key), then run `npx tsx quickstart.mts`.
 
 ```ts
 import Checkfu from "@checkfu/sdk"
@@ -111,7 +111,7 @@ Every Agent runs on **Pi Durable** inside Cloudflare Durable Objects and works w
 | Provider | Credentials | Example model |
 | :--- | :--- | :--- |
 | `anthropic` | `ANTHROPIC_API_KEY` or Vault credential | `anthropic/claude-sonnet-5-5` |
-| `openai` | `OPENAI_API_KEY` or Vault credential | `openai/gpt-5.4` |
+| `openai` | `OPENAI_API_KEY` or Vault credential | `openai/gpt-6.2-sol` |
 | `openrouter` | `OPENROUTER_API_KEY` or Vault credential | `openrouter/anthropic/claude-sonnet-5.5` |
 | `cloudflare-ai-gateway` | `CLOUDFLARE_GATEWAY_ID` (Workers AI binding or HTTPS) | `cloudflare-ai-gateway/claude-sonnet-5-5` |
 | `cloudflare-workers-ai` | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` | `cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017` |

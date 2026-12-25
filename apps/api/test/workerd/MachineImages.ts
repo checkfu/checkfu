@@ -132,9 +132,10 @@ export const buildMachineImages = async () => {
 	await Promise.all(imageBuild("sandbox", sandbox))
 }
 
-// CI runners start with an empty Docker cache. A local daemon usually holds the images already.
+// The workflow's setup asks for the images in a job whose tests use them: a CI runner starts with an
+// empty Docker cache. A local daemon usually holds the images already.
 export default async () => {
-	if (process.env["GITHUB_ACTIONS"] === "true") {
+	if (process.env["CHECKFU_MACHINE_IMAGES"] === "true") {
 		await buildMachineImages()
 	}
 }

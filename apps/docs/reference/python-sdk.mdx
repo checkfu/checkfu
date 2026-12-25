@@ -7,6 +7,8 @@ Use Python 3.12 or newer. From the repository root, run `python -m pip install .
 
 To select a [Workspace](/concepts/workspaces), pass `workspace="ws_123"` to `Checkfu` or `AsyncCheckfu`. Otherwise both clients read `CHECKFU_WORKSPACE` at startup. Leave both unset for `ws_default`. A blank selection raises `ValueError`. The selection applies to all requests, including event streams.
 
+The package is typed: an editor completes every method, and `mypy --strict` finds a wrong method name or a missing path value. Bodies and results are plain dictionaries.
+
 ## Send a message
 
 ```python
@@ -14,7 +16,7 @@ from contextlib import closing
 from checkfu import Checkfu
 
 with Checkfu() as client:
-    agent = client.agents.create(body={"name": "Reviewer", "model": "gpt-4o-mini"})
+    agent = client.agents.create(body={"name": "Reviewer", "model": "openai/gpt-6-luna"})
     session = client.sessions.create(body={"agent": agent["id"]})
     client.sessions.events.send(session["id"], body={"events": [{
         "type": "user.message",

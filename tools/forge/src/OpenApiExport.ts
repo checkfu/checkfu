@@ -106,10 +106,24 @@ export const withAccess = <Id extends string, Groups extends HttpApiGroup.Constr
 	return { ...spec, paths }
 }
 
+const GrowingField = Schema.StructWithRest(
+	Schema.Struct({ allOf: Schema.Tuple([Schema.Struct({ enum: Schema.Json })]) }),
+	[Schema.Record(Schema.String, Schema.Json)],
+)
+const isGrowingField = Schema.is(GrowingField)
+
+/** Effect puts the values a growing field has today inside `allOf`; code generators read `enum` beside `type`. */
+const listed = ({ allOf: [known], ...rest }: typeof GrowingField.Type): Schema.JsonObject => ({
+	...rest,
+	...known,
+})
+const listedValues = (_key: string, value: Schema.Json): Schema.Json =>
+	isGrowingField(value) ? listed(value) : value
+
 const buildOpenApiJson = <Id extends string, Groups extends HttpApiGroup.Constraint>(
 	api?: HttpApi.HttpApi<Id, Groups>,
 ): string =>
-	`${JSON.stringify(api === undefined ? withWebhooks(withAccess(CheckfuApi, OpenApi.fromApi(CheckfuApi, { includeAnnotationKey }))) : OpenApi.fromApi(api, { includeAnnotationKey }), null, 2)}\n`
+	`${JSON.stringify(api === undefined ? withWebhooks(withAccess(CheckfuApi, OpenApi.fromApi(CheckfuApi, { includeAnnotationKey }))) : OpenApi.fromApi(api, { includeAnnotationKey }), listedValues, 2)}\n`
 
 export const exportDeterministicOpenApiJson = <
 	Id extends string,

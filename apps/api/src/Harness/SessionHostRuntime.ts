@@ -12,7 +12,7 @@ import type { SessionHostOptions } from "./SessionHostWorker.ts"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
 import { traceCustody } from "../Webhooks/TraceCustody.ts"
-import { CustodyCipher } from "../Connection/CustodyCipher.ts"
+import { CustodyCipher, checkedSweep } from "../Connection/CustodyCipher.ts"
 import { apiWorkerWebhookEgressProps } from "../Webhooks/WebhookEgressConfig.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { allowLoopbackMcp, mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
@@ -408,9 +408,19 @@ export const sessionHostRoutes = (
 					),
 				),
 			rewrapVaultSecrets: (vaultId, direction) =>
-				Effect.orDie(connection(vaultId).rewrapSecrets(direction)),
+				connection(vaultId)
+					.rewrapSecrets(direction)
+					.pipe(
+						Effect.map((result) => checkedSweep(cipher, result)),
+						Effect.orDie,
+					),
 			rewrapWorkspaceTokens: (sessionId, direction) =>
-				Effect.orDie(workspace(sessionId).rewrapRepositoryTokens(direction)),
+				workspace(sessionId)
+					.rewrapRepositoryTokens(direction)
+					.pipe(
+						Effect.map((result) => checkedSweep(cipher, result)),
+						Effect.orDie,
+					),
 		})
 	})
 
