@@ -375,7 +375,7 @@ export const AutomationDOLive = AutomationDO.make(
 									Effect.runPromiseWith(context)(deliverPage(decodePlatformPage(job.payloadJson))),
 								[REVISION_JOB]: () =>
 									Effect.runPromiseWith(context)(
-										store().serializeRevision(reconcileRevision(store(), tenants)),
+										store().serializeRevision(Effect.asVoid(reconcileRevision(store(), tenants))),
 									),
 								[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
 								[SCHEDULE_JOB]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
