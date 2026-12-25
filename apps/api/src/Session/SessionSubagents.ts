@@ -12,9 +12,11 @@ import { SessionRunner } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
+import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
 	MAX_SUBAGENT_SESSIONS,
+	OneSubagent,
 	SubagentToolArguments,
 } from "../Workspace/SubagentTools.ts"
 
@@ -35,7 +37,9 @@ export const SubagentRequest = Schema.Union([
 	withOp("read", SubagentToolArguments.subagent_read),
 	withOp("message", SubagentToolArguments.subagent_message),
 	withOp("wait", SubagentToolArguments.subagent_wait),
-	withOp("stop", SubagentToolArguments.subagent_stop),
+	withOp("diff", OneSubagent),
+	withOp("merge", OneSubagent),
+	withOp("stop", OneSubagent),
 	withOp("list", SubagentToolArguments.subagent_list),
 ])
 /** Decoded request of one subagent tool. */
@@ -46,6 +50,10 @@ export const SubagentReply = Schema.Struct({
 	text: Schema.String,
 	is_error: Schema.Boolean,
 	subagent_session_id: Schema.optionalKey(Schema.String),
+	/** The subagent whose saved files the caller's workspace reads itself. */
+	workspace: Schema.optionalKey(
+		Schema.Struct({ subagent_id: Schema.String, ref_name: Schema.String }),
+	),
 })
 /** Decoded reply of one subagent tool. */
 export type SubagentReply = typeof SubagentReply.Type
@@ -236,19 +244,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					// A subagent spends from what is left of its parent's model spend limit, its other subagents' spend counted.
 					const parentLimit = parentSnapshot.state.spend.limitMicroUsd
 					if (parentLimit !== undefined) {
-						const childrenSpent = yield* Effect.forEach(
-							children,
-							(child) =>
-								Effect.map(
-									sessions.forSession(child.sessionId).getSnapshot(),
-									(snapshot) => snapshot?.state.spend.settledMicroUsd ?? 0,
-								),
-							{ concurrency: 8 },
-						)
 						const left =
 							parentLimit -
 							parentSnapshot.state.spend.settledMicroUsd -
-							childrenSpent.reduce((sum, spent) => sum + spent, 0)
+							(yield* subagentsSettledSpend(sessions, children))
 						if (left <= 0) {
 							return failed(
 								"This session's model spend limit is spent, its subagents' spend counted, so no subagent starts.",
@@ -298,6 +297,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 								}
 							: { mcp_server_credentials: [] }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
+						...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
 						machine_credentials: ext.machine_credentials,
 						vault_ids: ext.vault_ids,
 						lineage_id: meta.lineageId,
@@ -369,6 +369,24 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						)
 					: failed(`The message was not delivered: ${sent.status}.`)
 			}
+			case "diff":
+			case "merge": {
+				if (childOf(request.subagent_id) === undefined) {
+					return unknownChild(request.subagent_id)
+				}
+				const child = yield* sessions.forSession(request.subagent_id).getSnapshot()
+				if (child === null || child.details.deleted || child.meta.lineageId !== meta.lineageId) {
+					return failed(`The workspace of subagent ${request.subagent_id} is gone.`)
+				}
+				return {
+					...answered(
+						child.state.status === "running"
+							? `Subagent ${request.subagent_id} is still running, so this covers only what it had saved by its last ended turn.`
+							: "",
+					),
+					workspace: { subagent_id: request.subagent_id, ref_name: child.meta.refName },
+				}
+			}
 			case "stop": {
 				if (childOf(request.subagent_id) === undefined) {
 					return unknownChild(request.subagent_id)
@@ -378,7 +396,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					workspace_id: workspaceId,
 					event_id: `subagent_stop_${turn}_${taskId}`,
 				})
-				return stopped.status === "ok" || stopped.status === "not_running"
+				return stopped.status === "ok"
 					? answered(`Subagent ${request.subagent_id} is stopped.`)
 					: failed(`Subagent ${request.subagent_id} could not be stopped: ${stopped.status}.`)
 			}

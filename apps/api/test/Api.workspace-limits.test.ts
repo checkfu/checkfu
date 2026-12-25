@@ -29,6 +29,7 @@ const limitsOf = (body: unknown) =>
 			limits: Schema.Struct({
 				requests_per_minute: Schema.Finite,
 				max_running_sessions: Schema.Finite,
+				when_full: Schema.String,
 			}),
 		}),
 	)(body).limits
@@ -94,6 +95,7 @@ it("lets only the root key change a workspace's limits", { timeout: 30_000 }, as
 				expect(limitsOf((yield* call("GET", path)).body)).toEqual({
 					requests_per_minute: 3000,
 					max_running_sessions: 100,
+					when_full: "reject",
 				})
 				const key = yield* call("POST", "/v1/api_keys", { name: "alpha", workspace_id: workspace })
 				const named = { ...AUTH_HEADERS, authorization: `Bearer ${secretOf(key.body)}` }
@@ -106,10 +108,12 @@ it("lets only the root key change a workspace's limits", { timeout: 30_000 }, as
 				expect(limitsOf(raised.body)).toEqual({
 					requests_per_minute: 60_000,
 					max_running_sessions: 100,
+					when_full: "reject",
 				})
 				expect(limitsOf((yield* call("POST", path, { limits })).body)).toEqual({
 					requests_per_minute: 60_000,
 					max_running_sessions: 1,
+					when_full: "reject",
 				})
 				const defaultPath = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
 				const fixedRate = { limits: { requests_per_minute: 15_000 } }
@@ -313,7 +317,12 @@ it(
 					const refused = yield* call("GET", "/v1/agents", undefined, headers)
 					expect(refused).toMatchObject({
 						status: 429,
-						body: { error: { code: "workspace_rate_limited" } },
+						body: {
+							error: {
+								code: "workspace_rate_limited",
+								message: `Workspace ${workspace} made more than 15000 requests in the last minute. Try again in 60 seconds.`,
+							},
+						},
 						retryAfter: "60",
 					})
 					expect((yield* call("GET", "/v1/agents")).status).toBe(200)

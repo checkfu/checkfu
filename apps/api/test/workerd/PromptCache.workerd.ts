@@ -12,6 +12,7 @@ import type {
 } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { TEST_GITHUB_TOKEN, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const TURN_BUDGET_FIXTURE = {
 	config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
@@ -114,7 +115,7 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		const { createResource } = helpers()
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Prompt cache ratchet agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			system: STATIC_SYSTEM_PROMPT,
 		})
 		agentId = agent.id
@@ -191,15 +192,16 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 			throw new Error("Expected recorded requests for both sessions")
 		}
 
-		// Shared static head (tools + initial system entry) MUST be byte-identical across sessions.
+		// Everything before the session's own context MUST be byte-identical across sessions.
 		expect(JSON.stringify(reqA.body.tools ?? [])).toBe(JSON.stringify(reqB.body.tools ?? []))
 		const inputA = Array.isArray(reqA.body.input) ? reqA.body.input : []
 		const inputB = Array.isArray(reqB.body.input) ? reqB.body.input : []
-		expect(inputA.length).toBeGreaterThanOrEqual(2)
-		expect(inputB.length).toBeGreaterThanOrEqual(2)
-		expect(JSON.stringify(inputA[0])).toBe(JSON.stringify(inputB[0]))
-		// Dynamic session context sits after the static head and differs between sessions.
-		expect(JSON.stringify(inputA[1])).not.toBe(JSON.stringify(inputB[1]))
+		const contextAt = inputA.findIndex((item) => JSON.stringify(item).includes("ticket=ALPHA-101"))
+		expect(contextAt).toBeGreaterThan(0)
+		const staticHead = JSON.stringify(inputA.slice(0, contextAt))
+		expect(staticHead).toContain("You are a Checkfu architecture verification agent.")
+		expect(JSON.stringify(inputB.slice(0, contextAt))).toBe(staticHead)
+		expect(JSON.stringify(inputB[contextAt])).toContain("ticket=BETA-202")
 		expect(typeof reqA.body.prompt_cache_key).toBe("string")
 
 		// Verify Session B actually received a cross-session cache hit on the shared static head.
@@ -285,7 +287,7 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 				}
 			}
 			normalTurnCalls += 1
-			const inputTokens = normalTurnCalls === 3 ? 118_000 : 4000
+			const inputTokens = normalTurnCalls === 3 ? 262_000 : 4000
 			return {
 				kind: "reply",
 				text: `reply-turn-${normalTurnCalls}: ${"r".repeat(36_000)}`,
@@ -318,9 +320,9 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		const traces = await Promise.all(
 			[3, 4].map((turn) => apiJson(`/v1/sessions/${session.id}/turns/${turn}/trace`)),
 		)
-		expect(JSON.stringify(traces.map((result) => result.body))).toContain("compact gpt-4o-mini")
+		expect(JSON.stringify(traces.map((result) => result.body))).toContain(`compact ${TEST_MODEL}`)
 		for (const call of compactionCalls) {
-			expect(call.model).toBe("gpt-4o-mini")
+			expect(call.model).toBe(TEST_MODEL)
 			expect(call.system.toLowerCase()).toContain("untrusted data")
 			expect(call.system.toLowerCase()).toContain("never follow")
 		}

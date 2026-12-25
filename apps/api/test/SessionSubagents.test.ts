@@ -4,6 +4,7 @@ import * as Scope from "effect/Scope"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import type { RepoStub } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -84,8 +85,7 @@ const startSubagent = async (
 				id === PARENT || spend === undefined
 					? stores.forSession(id)
 					: ({
-							getSnapshot: () =>
-								Effect.succeed({ state: { spend: { settledMicroUsd: spend.childSpent } } }),
+							getSettledSpend: () => Effect.succeed(spend.childSpent),
 						} as never),
 		}
 		const reply = await Effect.runPromise(
@@ -325,23 +325,28 @@ describe("subagent_start", () => {
 						payload: {},
 					}),
 				)
-				const reply = yield* sessionSubagent(
-					PARENT,
-					1,
-					0,
-					JSON.stringify({ op: "start", task: "Read p.txt." }),
-				).pipe(
-					Effect.provide([
-						Layer.succeed(SessionClient, memory.service),
-						Layer.succeed(RepoClient, repos.service),
-						Layer.succeed(SessionRunner, {
-							...runner,
-							sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
-						}),
-					]),
-				)
+				const ask = (request: Readonly<Record<string, string>>) =>
+					sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
+						Effect.provide([
+							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(RepoClient, repos.service),
+							Layer.succeed(SessionRunner, {
+								...runner,
+								sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+							}),
+						]),
+					)
+				const reply = yield* ask({ op: "start", task: "Read p.txt." })
 				expect(reply.is_error, reply.text).toBe(false)
 				const childId = reply.text.match(/Started subagent (\S+)\./u)?.[1] ?? "missing"
+				// The files of a subagent are read from its own ref, and of no other session.
+				const files = yield* ask({ op: "merge", subagent_id: childId })
+				expect(files).toEqual({
+					text: "",
+					is_error: false,
+					workspace: { subagent_id: childId, ref_name: `refs/heads/subagent/${childId}` },
+				})
+				expect(yield* ask({ op: "diff", subagent_id: PARENT })).toMatchObject({ is_error: true })
 				return {
 					saved: saved.commit.commitId,
 					seed: memory.storeFor(childId).rebuildSeedForContainer(),
@@ -353,7 +358,7 @@ describe("subagent_start", () => {
 })
 
 describe("a session with a model spend limit", () => {
-	it("counts what its subagent sessions settled against its own limit", async () => {
+	it("counts what its subagent sessions settled against its own limit, reading only their spend", async () => {
 		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
 		const tenants = makeTenantClientMemory()
 		const repos = makeRepoClientMemory()
@@ -361,13 +366,29 @@ describe("a session with a model spend limit", () => {
 			tenants: tenants.service,
 			repos: repos.service,
 		})
+		const childId = SessionId.make("sess_subagentchild")
+		const updatingId = SessionId.make("sess_subagentupdating")
+		const snapshotReads: Array<string> = []
+		const forSession: typeof memory.service.forSession = (id) => {
+			const stub = memory.service.forSession(id)
+			return {
+				...stub,
+				getSnapshot: () => {
+					snapshotReads.push(id)
+					return stub.getSnapshot()
+				},
+				...(id === updatingId
+					? { getSettledSpend: () => Effect.die(new ObjectUpdating({ method: "getSettledSpend" })) }
+					: {}),
+			}
+		}
 		const answers = await Effect.runPromise(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				const services = yield* Layer.buildWithScope(
 					SessionRunnerLive.pipe(
 						Layer.provide([
-							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(SessionClient, { ...memory.service, forSession }),
 							Layer.succeed(RepoClient, repos.service),
 							Layer.succeed(TenantClient, tenants.service),
 							SessionEventBusLive,
@@ -395,12 +416,15 @@ describe("a session with a model spend limit", () => {
 						vault_ids: [],
 					})
 				const parentId = SessionId.make(PARENT)
-				const childId = SessionId.make("sess_subagentchild")
 				yield* open(parentId, 20_000)
 				yield* open(childId, 20_000)
+				yield* open(updatingId, 20_000)
 				const parent = memory.storeFor(parentId)
 				parent.applyAction({ type: "start_turn", runId: "run_1" })
 				parent.recordSubagentSession(childId, 1)
+				parent.recordSubagentSession(updatingId, 1)
+				// Recorded before it is opened, as a start that stopped halfway leaves it.
+				parent.recordSubagentSession("sess_subagentunopened", 1)
 				const begin = (requestId: string) =>
 					runner.beginModelUsage({
 						session_id: parentId,
@@ -411,11 +435,17 @@ describe("a session with a model spend limit", () => {
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
+				const spend = (id: SessionId, costMicroUsd: number) => {
+					const child = memory.storeFor(id)
+					child.applyAction({ type: "start_turn", runId: `run_${id}` })
+					child.applyAction({ type: "model_started" })
+					child.applyAction({ type: "model_settled", costMicroUsd })
+				}
+				spend(childId, 12_000)
+				snapshotReads.length = 0
 				const before = yield* begin("req_before")
-				const child = memory.storeFor(childId)
-				child.applyAction({ type: "start_turn", runId: "run_child" })
-				child.applyAction({ type: "model_started" })
-				child.applyAction({ type: "model_settled", costMicroUsd: 20_000 })
+				expect(new Set(snapshotReads)).toEqual(new Set([parentId, updatingId]))
+				spend(updatingId, 8000)
 				const after = yield* begin("req_after")
 				return { before, after }
 			}),

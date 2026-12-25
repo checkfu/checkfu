@@ -45,7 +45,7 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 
 - Pass `access: "read_only"` on the resource to allow `git fetch` and read-only API/GraphQL calls while blocking pushes and mutations.
 - `checkout` takes a branch, a commit (`{ type: "commit", sha }`) or a pull request (`{ type: "pull_request", number: 12 }`). A pull request's newest commit is checked out on the local branch `pull/12`, also when it comes from a fork. Pushing that branch creates a branch in the mounted repository; it does not update the pull request.
-- The Environment must permit `github.com` (default `unrestricted` networking allows it; under `limited` networking, add `github.com` to `allowed_hosts`). See [Environments](/concepts/environments).
+- The Environment must permit `github.com` (default `unrestricted` networking allows it; under `limited` networking, add `github.com` to `allowed_hosts`, and `api.github.com` if the agent uses `gh` or the GitHub API). See [Environments](/concepts/environments).
 
 ## Commit as the agent
 
@@ -68,9 +68,16 @@ Checkfu injects the token at the egress proxy for:
 - REST calls under `api.github.com/repos/<owner>/<repo>`
 - `api.github.com/graphql` and `api.github.com/user` (when exactly one mounted repository carries a token)
 
-Inside the container, `GH_TOKEN` is set to a random per-start placeholder so the `gh` CLI works seamlessly (for example, `gh pr create`).
+Inside the container, `GH_TOKEN` is set to a placeholder, never the token, so the `gh` CLI works (for example, `gh pr create`).
 
-`git` and REST requests to other repositories never receive the real token. GraphQL requests do not name their repository in the address, so one that receives the token can reach whatever the token can reach: any repository it covers can be read, and changed when the mount is `read_write`. Mount with a fine-grained token limited to the one repository. Requests that change the token's own account (`PATCH /user`) are refused.
+`git` and REST requests to other repositories never receive the real token. Requests that change the token's own account (`PATCH /user`) are refused.
+
+### Use a token for one repository
+
+A token reaches everything it was issued for, and the mount does not narrow that for GraphQL. A GraphQL request does not name its repository in the address, so the agent can read any repository the token covers, and change it when the mount is `read_write`. Give each mount a token for that repository only:
+
+- **Fine-grained personal access token**: in GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens** and generate one. Under **Repository access**, choose **Only select repositories** and pick the repository. Give it **Contents** (read and write), and **Pull requests** (read and write) when the agent opens pull requests.
+- **GitHub App installation token**: name the repository when you create the token, with `{"repositories": ["api"]}` as the body of `POST /app/installations/{installation_id}/access_tokens`. Without it, the token covers every repository the installation can reach.
 
 ## Automations and Vault credentials
 

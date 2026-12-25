@@ -59,6 +59,10 @@ const isProviderOutage = (message: AssistantMessage): boolean =>
 	providerFailureOf(message).retryable &&
 	(providerFailureStatus(message) !== undefined || isRetryableAssistantError(message))
 
+/** The session could not be asked, so no provider saw the request: another model would not help, waiting does. */
+const isUnsent = (message: AssistantMessage): boolean =>
+	message.stopReason === "error" && providerFailureOf(message).error_type === "harness_unavailable"
+
 const isModelMissing = (message: AssistantMessage): boolean =>
 	message.stopReason === "error" &&
 	providerFailureStatus(message) === 404 &&
@@ -73,8 +77,8 @@ const isRetryableNotFound = (
 
 /**
  * The wait before retrying `message`, the failed attempt numbered `attempt`, or undefined when it is not retried:
- * only a failure classified retryable, with an HTTP status or a transient transport error, is. A 404 also is, once,
- * when the session's model had `answeredBefore`.
+ * only a failure classified retryable, with an HTTP status or a transient transport error, is. A request that never
+ * reached the session also is, and once a 404, when the session's model had `answeredBefore`.
  */
 export const modelRetryDelayMs = (
 	message: AssistantMessage,
@@ -84,7 +88,11 @@ export const modelRetryDelayMs = (
 ): number | undefined => {
 	if (
 		attempt > policy.maxRetries ||
-		!(isProviderOutage(message) || isRetryableNotFound(message, attempt, answeredBefore))
+		!(
+			isProviderOutage(message) ||
+			isUnsent(message) ||
+			isRetryableNotFound(message, attempt, answeredBefore)
+		)
 	) {
 		return undefined
 	}
@@ -193,7 +201,7 @@ export const retryTransientModelFailures = (
 							continue
 						}
 						if (event.type === "error") {
-							const available = streamed ? undefined : backup?.after(model)
+							const available = streamed || isUnsent(event.error) ? undefined : backup?.after(model)
 							const delay = streamed
 								? undefined
 								: modelRetryDelayMs(

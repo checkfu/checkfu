@@ -406,6 +406,12 @@ export const CustomTool = Schema.Struct({
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
 	url: Schema.optionalKey(CustomToolUrl),
+	deferred: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false.",
+		}),
+	),
 })
 export type CustomTool = typeof CustomTool.Type
 
@@ -671,6 +677,15 @@ export const BUILTIN_TOOL_NAMES = [
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type
 export const BUILTIN_TOOL_SERVER = "builtin"
+/** The tools an Agent with subagents gets besides the built-in ones. */
+export const SUBAGENT_TOOL_NAMES = [
+	"subagent_start",
+	"subagent_read",
+	"subagent_message",
+	"subagent_wait",
+	"subagent_stop",
+	"subagent_list",
+] as const
 
 export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
@@ -685,7 +700,25 @@ export const AgentToolset = Schema.Struct({
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
+		Schema.Array(
+			Schema.Struct({
+				name: BuiltinToolName,
+				...PermissionConfig.fields,
+				take_replies: Schema.optionalKey(
+					Schema.Boolean.annotate({
+						description:
+							"Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false.",
+					}),
+				),
+			}).check(
+				Schema.makeFilter(
+					({ name, take_replies }) =>
+						take_replies === undefined ||
+						name === "send_channel_message" ||
+						`take_replies is a setting of send_channel_message, not ${name}.`,
+				),
+			),
+		)
 			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
 			.annotate({
 				description:
@@ -1484,6 +1517,28 @@ export const EnvironmentRunnerKey = Schema.Struct({
 })
 export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
+/** A folder of a runner's machine that its sessions see. */
+export const RunnerMount = Schema.Struct({
+	name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u)).annotate({
+		description: "The folder is at /mnt/host/<name> in the machine",
+	}),
+	access: MemoryAccess,
+})
+export type RunnerMount = typeof RunnerMount.Type
+/** The folders a runner gives its sessions. */
+export const RunnerMounts = Schema.Array(RunnerMount).check(Schema.isMaxLength(8))
+export type RunnerMounts = typeof RunnerMounts.Type
+
+/** The runner that serves a self_hosted environment now. */
+export const EnvironmentRunner = Schema.Struct({
+	mounts: RunnerMounts.annotate({
+		description:
+			"Folders of its machine the runner was started with. Every session of the environment sees them.",
+	}),
+	seen_at: Schema.DateTimeUtc.annotate({ description: "When the runner last called" }),
+})
+export type EnvironmentRunner = typeof EnvironmentRunner.Type
+
 export const RunnerWorkItem = Schema.Struct({
 	id: Schema.String.annotate({ description: "Work item ID" }),
 	session_id: Schema.String.annotate({
@@ -1570,6 +1625,12 @@ export const EnvironmentSnapshot = Schema.Struct({
 			description: "Latest setup build, included when retrieving a cloud environment with setup.",
 		}),
 	),
+	runner: Schema.optionalKey(Schema.NullOr(EnvironmentRunner)).pipe(
+		Schema.annotateKey({
+			description:
+				"The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last.",
+		}),
+	),
 	id: EnvironmentId,
 	type: Schema.Literal("environment"),
 	version: PositiveInt,
@@ -1647,21 +1708,35 @@ export type ImageInputBlock = typeof ImageInputBlock.Type
 export const InputBlock = Schema.Union([TextBlock, ImageInputBlock])
 export type InputBlock = typeof InputBlock.Type
 
-export const StopReason = Schema.Struct({
-	type: Schema.Literals([
-		"end_turn",
-		"interrupted",
-		"retries_exhausted",
-		"budget_reached",
-		"budget_unavailable",
-		"refusal",
-		"tool_limit",
-	]),
-})
+/**
+ * The values a response field has today, open to ones a later release adds: a client passes a new value on
+ * instead of failing the whole response. Its type and its JSON schema still name the known values. For
+ * responses only; a request keeps the strict list, so a typo is refused.
+ */
+export const mayGrow = <const L extends ReadonlyArray<string>>(known: Schema.Literals<L>) =>
+	Schema.String.check(
+		Schema.makeFilter(() => true, {
+			...known.ast.annotations,
+			toJsonSchema: () => ({ enum: known.literals }),
+			knownValues: known.ast,
+		}),
+	) as Schema.Codec<L[number], string>
+
+const StopReasonType = Schema.Literals([
+	"end_turn",
+	"interrupted",
+	"retries_exhausted",
+	"budget_reached",
+	"budget_unavailable",
+	"refusal",
+	"tool_limit",
+])
+
+export const StopReason = Schema.Struct({ type: mayGrow(StopReasonType) })
 export type StopReason = typeof StopReason.Type
 
 export const IdleStopReason = Schema.Struct({
-	type: Schema.Literals([...StopReason.fields.type.literals, "requires_action"]),
+	type: mayGrow(Schema.Literals([...StopReasonType.literals, "requires_action"])),
 })
 export type IdleStopReason = typeof IdleStopReason.Type
 
@@ -1749,7 +1824,7 @@ export const TraceParent = Schema.String.check(
 export type TraceParent = typeof TraceParent.Type
 
 export const RetryStatus = Schema.Struct({
-	type: Schema.Literals(["retrying", "exhausted", "terminal"]),
+	type: mayGrow(Schema.Literals(["retrying", "exhausted", "terminal"])),
 })
 export type RetryStatus = typeof RetryStatus.Type
 
@@ -1885,7 +1960,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": {},
+	"user.interrupt": { actor: Schema.optionalKey(Actor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",
@@ -2050,7 +2125,7 @@ export const SessionEventFields = {
 		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
 	},
 	"session.machine_used": {
-		reason: MachineUseReason,
+		reason: mayGrow(MachineUseReason),
 		machine: MachineTime,
 	},
 } as const
@@ -2263,6 +2338,12 @@ export const ArtifactMount = Schema.Struct({
 	manifest: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 	name: Schema.String,
 	mount_path: ArtifactMountPath,
+	access: Schema.optionalKey(
+		Schema.Literal("read_write").annotate({
+			description:
+				"Present when the session may save new versions of the artifact. Each save moves this mount to the version it made.",
+		}),
+	),
 })
 export type ArtifactMount = typeof ArtifactMount.Type
 
@@ -2320,7 +2401,7 @@ export const SkillMountPath = MountPath.check(
 export const skillMountPath = (name: string): string => `${SKILL_MOUNT_ROOT}/${name}`
 
 export const SkillMount = Schema.Struct({
-	...ArtifactMount.fields,
+	...Struct.omit(ArtifactMount.fields, ["access"]),
 	type: Schema.Literal("skill"),
 	name: SkillName,
 	description: SkillDescription,
@@ -2332,10 +2413,16 @@ const GitHubRepositoryMount = GitHubRepositoryResource.mapFields((fields) => ({
 	...fields,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
 }))
+const StoredArtifactMount = ArtifactMount.mapFields((fields) => ({
+	...fields,
+	older_copies: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String })),
+	),
+}))
 export const SessionMount = Schema.Union([
 	GitHubRepositoryMount,
 	MemoryStoreResource,
-	ArtifactMount,
+	StoredArtifactMount,
 	SkillMount,
 	FileMount,
 ])
@@ -2351,7 +2438,9 @@ export const memoryStoresOf = (
 ): ReadonlyArray<MemoryStoreResource> =>
 	resources.filter((resource) => resource.type === "memory_store")
 
-export const artifactsOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<ArtifactMount> =>
+export const artifactsOf = (
+	resources: ReadonlyArray<SessionMount>,
+): ReadonlyArray<typeof StoredArtifactMount.Type> =>
 	resources.filter((resource) => resource.type === "artifact")
 
 export const skillsOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<SkillMount> =>
@@ -2490,7 +2579,7 @@ export const SessionSnapshot = Schema.Struct({
 	}),
 	id: SessionId,
 	type: Schema.Literal("session"),
-	status: SessionStatus,
+	status: mayGrow(SessionStatus),
 	requires_action: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description: "Whether a turn is waiting for a tool approval or result.",
@@ -3585,9 +3674,15 @@ export const MemoryStoreParams = Schema.Struct({
 
 export const ArtifactMountParams = Schema.Struct({
 	type: Schema.Literal("artifact"),
-	artifact_id: ResourceId.annotate({ description: "Artifact whose files to mount, read-only" }),
+	artifact_id: ResourceId.annotate({ description: "Artifact whose files to mount" }),
 	version: Schema.optionalKey(
 		PositiveInt.annotate({ description: "Version to mount (default: the current version)" }),
+	),
+	access: Schema.optionalKey(
+		Schema.Literals(["read_only", "read_write"]).annotate({
+			description:
+				"read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel.",
+		}),
 	),
 	mount_path: Schema.optionalKey(
 		ArtifactPath.check(
@@ -4140,10 +4235,16 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 		description: "Named public HTTPS servers used by workflow tools.",
 	})
 
+export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
+	description:
+		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+})
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 
@@ -4263,8 +4364,14 @@ export const WorkspaceLimits = Schema.Struct({
 	}),
 	max_running_sessions: WorkspaceMaxRunningSessions.annotate({
 		description:
-			"Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited.",
+			"Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full.",
 	}),
+	when_full: Schema.Literals(["reject", "queue"])
+		.annotate({
+			description:
+				"What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed("reject"))),
 })
 export type WorkspaceLimits = typeof WorkspaceLimits.Type
 
@@ -4422,6 +4529,46 @@ export type BudgetAction = typeof BudgetAction.Type
 export const BudgetStatus = Schema.Literals(["active", "paused", "archived"])
 export type BudgetStatus = typeof BudgetStatus.Type
 
+/** What a change to a budget would do, as a dry run answers it. */
+export const BudgetEffect = Schema.Struct({
+	daily_average_units: Schema.optionalKey(
+		Schema.NullOr(NonNegativeInt).annotate({
+			description:
+				"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
+		}),
+	),
+	reaches_limit_at: Schema.optionalKey(
+		Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description:
+				"When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away.",
+		}),
+	),
+	blocks_now: Schema.Boolean.annotate({
+		description: "Whether the budget would refuse model requests as soon as the change is saved.",
+	}),
+	running_session_count: NonNegativeInt.annotate({
+		description:
+			"Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true.",
+	}),
+	running_automation_run_count: NonNegativeInt.annotate({
+		description:
+			"Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions.",
+	}),
+	running_sessions: Schema.optionalKey(
+		Schema.Array(SessionId).annotate({
+			description:
+				"The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list.",
+		}),
+	),
+	running_automation_runs: Schema.optionalKey(
+		Schema.Array(Schema.String).annotate({
+			description:
+				"The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list.",
+		}),
+	),
+})
+export type BudgetEffect = typeof BudgetEffect.Type
+
 export const Budget = Schema.Struct({
 	id: BudgetId,
 	type: Schema.Literal("budget"),
@@ -4443,6 +4590,9 @@ export const Budget = Schema.Struct({
 		description:
 			"A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends",
 	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+	effect: Schema.optionalKey(BudgetEffect).annotate({
+		description: "What the change would do. Present only in the answer to an update with dry_run.",
+	}),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),

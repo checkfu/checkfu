@@ -6,6 +6,7 @@ import Checkfu from "@checkfu/sdk"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const { values } = parseArgs({
 	options: {
@@ -80,7 +81,6 @@ try {
 	const worker = await startAlchemyDev(model.baseUrl, "http://127.0.0.1:1", undefined, {
 		anthropicBaseUrl: model.baseUrl,
 		openRouterBaseUrl: model.baseUrl,
-		deepSeekBaseUrl: model.baseUrl,
 		startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
 		signal: shutdown.signal,
 	})
@@ -99,7 +99,7 @@ try {
 		try {
 			const agent = await client.agents.create({
 				name: "Local Canvas planner",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				...(system === undefined ? {} : { system }),
 				replies_only: true,
 				mcp_servers: [],

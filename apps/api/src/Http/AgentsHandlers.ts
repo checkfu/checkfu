@@ -155,6 +155,8 @@ export const IsSupportedAgentModel = Context.Reference<(modelId: string) => bool
 	{ defaultValue: () => defaultIsSupportedModel },
 )
 
+const LIST_MODELS = "GET /v1/models lists the models you can use."
+
 const unsupportedModel = (model: AgentModelWithCredential, emptyCreate = false) =>
 	Effect.gen(function* () {
 		const replacement = yield* replacementForRetired(model.id)
@@ -170,7 +172,7 @@ const unavailableModel = (model: AgentModelWithCredential, emptyCreate: boolean)
 		400,
 		model.id.length > MAX_MODEL_ID_LENGTH
 			? `Model id must be at most ${MAX_MODEL_ID_LENGTH} characters.`
-			: `Unsupported model "${model.id}".`,
+			: `Unsupported model "${model.id}". ${LIST_MODELS}`,
 		emptyCreate ? { code: ERROR_CODES.agentModelUnavailable } : undefined,
 	)
 
@@ -611,7 +613,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					customProviders: yield* providersForModel(listed.model.id, customProviders, workspaceId),
 				})
 				if (target === null) {
-					return yield* reject(400, `${named} uses an unsupported model "${listed.model.id}".`)
+					return yield* reject(
+						400,
+						`${named} uses an unsupported model "${listed.model.id}". ${LIST_MODELS}`,
+					)
 				}
 				names.add(listed.name)
 				pinned.push({ agent_id: entry.agent_id, version: listed.version })
@@ -733,7 +738,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			if (updated.status === "not_found") {
-				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+				return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 			}
 			if (updated.status === "archived") {
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
@@ -807,7 +812,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			} = payload
 			const head = yield* tenant.getAgentV2(id)
 			if (head === null || head.workspace_id !== workspaceId) {
-				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+				return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 			}
 			if (head.status !== "active") {
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
@@ -1552,7 +1557,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						}),
 					})
 					if (saved.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (saved.status === "archived") {
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
@@ -1573,7 +1578,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspace)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspace) {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (head.status !== "active") {
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
@@ -1597,7 +1602,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const id = params.agent_id
 					const head = yield* tenants.forTenant(workspaceId).getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					const draft = decodeAgentDraft(head.draft_json)
 					if (draft === null) {
@@ -1624,7 +1629,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (head.status === "archived") {
 						return render(head)
@@ -1640,7 +1645,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						expected_version: version ?? null,
 					})
 					if (archived.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
 						return yield* reject(409, "Agent version does not match.")
