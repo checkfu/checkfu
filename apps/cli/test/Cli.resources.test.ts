@@ -269,6 +269,28 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("refuses a wrong flag at once while a stdin pipe stays open", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const url = ["--url", "https://hooks.example.com/checkfu"]
+				const types = ["--event-types", '["nonsense"]']
+				for (const [args, field] of [
+					[["webhooks", "create", ...url, ...types], "event_types[0]"],
+					[["webhooks", "create", ...types], "event_types[0]"],
+					[["sessions", "create", "--agent", '{"type":"agent"}'], "agent.id"],
+					[["sessions:events", "send", "--session-id", "sess_1", "--event", "[1"], "--event[0]"],
+				] as const) {
+					const result = yield* cli
+						.run([...args], { stdin: Stream.never, stdinIsTerminal: false })
+						.pipe(Effect.timeout("1500 millis"))
+					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(field)
+					expect(result.stderr).not.toContain("Waiting for")
+				}
+			}),
+		),
+	)
 	it.live("names the closest webhook event type before all of them", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -292,20 +314,13 @@ describe("CLI help, errors, and resource commands", () => {
 		),
 	)
 	it.live(
-		"says what it is waiting for when flags are wrong and an empty stdin pipe stays open",
+		"says what it is waiting for when flags are incomplete and an empty stdin pipe stays open",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const cli = yield* makeTestServer()
 					const result = yield* cli.run(
-						[
-							"webhooks",
-							"create",
-							"--url",
-							"https://example.com/hook",
-							"--event-types",
-							'["nope"]',
-						],
+						["webhooks", "create", "--url", "https://example.com/hook"],
 						{
 							stdin: Stream.fromEffect(
 								Effect.succeed(new Uint8Array()).pipe(Effect.delay("2500 millis")),
