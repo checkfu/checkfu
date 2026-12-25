@@ -1,0 +1,99 @@
+import type { AskUserInput } from "@checkfu/pi/session-protocol"
+import { describe, expect, it } from "vitest"
+import { readTypedAnswer } from "../src/Commands/SessionsConnectAnswer.ts"
+import type { WaitingCall } from "../src/Commands/SessionsConnectAnswer.ts"
+
+const deploy: WaitingCall = {
+	awaits: "confirmation",
+	name: "deploy",
+	server: "docs",
+	input: { target: "prod" },
+}
+const lookup: WaitingCall = {
+	awaits: "result",
+	name: "lookup",
+	server: undefined,
+	input: { id: 1 },
+}
+const question = (input: Partial<AskUserInput>): WaitingCall => ({
+	awaits: "result",
+	name: "ask_user",
+	server: undefined,
+	input: { question: "Which?", ...input },
+})
+const options = [
+	{ label: "One", value: "one" },
+	{ label: "Two", value: "two" },
+]
+
+const read = (line: string, calls: Record<string, WaitingCall>, waiting = Object.keys(calls)) =>
+	readTypedAnswer(line, new Set(waiting), new Map(Object.entries(calls)))
+
+describe("answers typed in sessions connect", () => {
+	it("leaves other lines to be sent as messages", () => {
+		for (const line of ["allow", "/allowed", "please /allow it", "/interrupt"]) {
+			expect(read(line, { sevt_a: deploy })).toBeUndefined()
+		}
+	})
+
+	it("answers the one call that waits", () => {
+		expect(read("/allow", { sevt_a: deploy })).toMatchObject({
+			event: { type: "user.tool_confirmation", tool_use_id: "sevt_a", result: "allow" },
+		})
+		expect(read("/deny not on a Friday", { sevt_a: deploy })).toMatchObject({
+			event: { tool_use_id: "sevt_a", result: "deny", deny_message: "not on a Friday" },
+		})
+		expect(read("/answer found it", { sevt_a: lookup })).toMatchObject({
+			event: {
+				type: "user.custom_tool_result",
+				custom_tool_use_id: "sevt_a",
+				content: [{ type: "text", text: "found it" }],
+			},
+		})
+	})
+
+	it("needs the id when several calls wait", () => {
+		const calls = { sevt_a: deploy, sevt_b: deploy }
+		expect(read("/allow", calls)).toMatchObject({
+			_tag: "refuse",
+			reason: expect.stringContaining("/allow sevt_b (docs: deploy)"),
+		})
+		expect(read("/deny sevt_b too risky", calls)).toMatchObject({
+			event: { tool_use_id: "sevt_b", result: "deny", deny_message: "too risky" },
+		})
+	})
+
+	it("does not allow a call that replaced the shown one, or one that was never shown", () => {
+		expect(read("/allow", { sevt_a: deploy, sevt_b: deploy }, ["sevt_b"])).toMatchObject({
+			_tag: "refuse",
+		})
+		expect(read("/allow sevt_a", { sevt_a: deploy, sevt_b: deploy }, ["sevt_b"])).toMatchObject({
+			_tag: "refuse",
+		})
+		expect(read("/allow", {}, ["sevt_b"])).toMatchObject({ _tag: "refuse" })
+		expect(read("/allow sevt_b", {}, ["sevt_b"])).toMatchObject({ _tag: "refuse" })
+		expect(read("/allow", {})).toMatchObject({ _tag: "refuse" })
+	})
+
+	it("refuses a mistyped id and an answer of the wrong kind", () => {
+		expect(read("/deny sevt_typo no", { sevt_a: deploy })).toMatchObject({ _tag: "refuse" })
+		expect(read("/allow if it is safe", { sevt_a: deploy })).toMatchObject({ _tag: "refuse" })
+		expect(read("/answer yes", { sevt_a: deploy })).toMatchObject({ _tag: "refuse" })
+		expect(read("/allow", { sevt_a: lookup })).toMatchObject({ _tag: "refuse" })
+	})
+
+	it("answers a question with an option or with text, as the question allows", () => {
+		expect(read("/answer two", { sevt_q: question({ options }) })).toMatchObject({
+			event: { type: "user.answer", question_id: "sevt_q", selection: ["two"] },
+		})
+		expect(read("/answer three", { sevt_q: question({ options }) })).toMatchObject({
+			_tag: "refuse",
+		})
+		expect(
+			read("/answer one, two", { sevt_q: question({ options, multi_select: true }) }),
+		).toMatchObject({ event: { selection: ["one", "two"] } })
+		expect(read("/answer blue", { sevt_q: question({}) })).toMatchObject({
+			event: { selection: [], text: "blue" },
+		})
+	})
+})
