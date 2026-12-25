@@ -735,7 +735,11 @@ const admission = <E, R>(
 			bodyLimit,
 		)
 		if (oversized) {
-			return yield* errorResponse(413, "payload_too_large", "Request body is too large.")
+			return yield* errorResponse(
+				413,
+				"payload_too_large",
+				`Request body exceeds ${MAX_MCP_BODY_BYTES} bytes.`,
+			)
 		}
 		const version = request.headers["mcp-protocol-version"]
 		const legacy =
