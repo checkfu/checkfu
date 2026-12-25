@@ -1716,7 +1716,17 @@ export const makeSessionObjectController = (
 			if (pendingCount === 0 || awaitingAdmission()) {
 				return
 			}
-			await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+			try {
+				await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+			} catch (error) {
+				// The next look comes after the usual tick, not after the growing wait of a failed job.
+				await runEffect(
+					Effect.logWarning("A waiting message was not started", {
+						sessionId: meta.sessionId,
+						error,
+					}),
+				)
+			}
 			const afterState = currentStore.getState()
 			if (afterState.status === "idle" && currentStore.countPendingInputs() > 0) {
 				await scheduleRecoveryAlarm(nowMs + recoveryTickMs)

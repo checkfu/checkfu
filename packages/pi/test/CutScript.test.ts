@@ -124,7 +124,7 @@ const afterCut = async (cut: {
 					execute: () => {
 						ran.push("order")
 						ordered()
-						return new Promise(() => {})
+						return new Promise<never>(() => {})
 					},
 				}),
 			],

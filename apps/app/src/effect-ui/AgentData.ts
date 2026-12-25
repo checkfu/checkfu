@@ -1,4 +1,5 @@
 import { workspacesRetrieve } from "@checkfu/sdk/fetch"
+import type { FetchResult } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -175,26 +176,40 @@ export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	)
 }
 
-/** The models that agents on "workspace-default" and "workspace-fast" run on now, null when none is set. */
+// The SDK's own check brings its whole schema module into a page's code.
+export const WorkspaceModelAlias = Schema.Literals(["workspace-default", "workspace-fast"])
+/** A model a workspace names and the saved key it uses, each empty when there is none. */
+export const WorkspaceModelChoice = Schema.Struct({ id: Schema.String, credential: Schema.String })
+
+export const workspaceModelChoices = ({
+	default_model,
+	default_fast_model,
+}: Pick<FetchResult<"workspaces.retrieve">, "default_model" | "default_fast_model">) => {
+	const choice = (model: typeof default_model) => ({
+		id: model?.id ?? "",
+		credential: model?.provider_credential_id ?? "",
+	})
+	return {
+		"workspace-default": choice(default_model),
+		"workspace-fast": choice(default_fast_model),
+	}
+}
+
+/** The models that agents on "workspace-default" and "workspace-fast" run on now. */
 export class WorkspaceModels extends Query.Service<WorkspaceModels>()("dashboard/WorkspaceModels", {
 	success: Schema.Struct({
-		"workspace-default": Schema.NullOr(Schema.String),
-		"workspace-fast": Schema.NullOr(Schema.String),
+		"workspace-default": WorkspaceModelChoice,
+		"workspace-fast": WorkspaceModelChoice,
 	}),
 	error: CollectionError,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
-			try: async () => {
-				const { default_model, default_fast_model } = await apiRequest(workspacesRetrieve, {
-					path: { workspace_id: getActiveWorkspaceId() },
-				})
-				return {
-					"workspace-default": default_model?.id ?? null,
-					"workspace-fast": default_fast_model?.id ?? null,
-				}
-			},
+			try: async () =>
+				workspaceModelChoices(
+					await apiRequest(workspacesRetrieve, { path: { workspace_id: getActiveWorkspaceId() } }),
+				),
 			catch: collectionError,
 		}),
 	)

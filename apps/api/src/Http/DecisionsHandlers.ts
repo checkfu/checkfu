@@ -21,7 +21,7 @@ import { budgetRefusalStatus, makeBudgetedJudgment } from "../Judgment/BudgetedJ
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { requireDecisionModels } from "./AutomationGraphValidation.ts"
-import { handled, reject } from "./HttpHelpers.ts"
+import { handled, reject, rejectWorkspacePaused } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const DECISION_NODE = AutomationNodeId.make("decision")
@@ -47,8 +47,9 @@ export const DecisionsLive = HttpApiBuilder.group(CheckfuApi, "decisions", (hand
 			yield* Effect.serviceOption(Judgment),
 			() => JudgmentUnresolved,
 		)
+		const tenants = yield* TenantClient
 		const budgeted = makeBudgetedJudgment({
-			tenants: yield* TenantClient,
+			tenants,
 			random: yield* SecureRandom.SecureRandom,
 			webhookEvents: Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents)),
 		})
@@ -56,6 +57,9 @@ export const DecisionsLive = HttpApiBuilder.group(CheckfuApi, "decisions", (hand
 		return handlers.handle("create", ({ payload }) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
+				if (yield* tenants.workspacePaused(workspaceId)) {
+					return yield* rejectWorkspacePaused(workspaceId)
+				}
 				const model = payload.model ?? DEFAULT_DECIDE_MODEL
 				for (const [index, { input }] of payload.decisions.entries()) {
 					if (utf8.encode(input).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {

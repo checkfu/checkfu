@@ -189,6 +189,7 @@ it.effect("restores the same alarm identities in separate Worker graphs", () =>
 					resumeAfterWait: ({ waitId }) => record(waitId),
 					resumeInterruptedRun: ({ runId }) => record(runId),
 					settleExhaustedRun: ({ runId }) => record(runId),
+					announceWait: ({ runId }) => record(runId),
 					settleRun: ({ runId }) => record(runId),
 					startRun: ({ scheduled_at }) =>
 						Effect.as(record(String(scheduled_at)), {
@@ -228,6 +229,7 @@ it.effect("restores the same alarm identities in separate Worker graphs", () =>
 			})
 			yield* runs.resumeInterruptedRun!({ runId: "run_2" })
 			yield* runs.settleExhaustedRun!({ runId: "run_3" })
+			yield* runs.announceWait!({ runId: "run_4" })
 			yield* poller.poll({ ...tick, pollingJson: null })
 			yield* mcp.recover(DEFAULT_WORKSPACE_ID, "sub_1")
 			yield* dispatch(event)
@@ -242,7 +244,7 @@ it.effect("restores the same alarm identities in separate Worker graphs", () =>
 			}),
 		)
 		yield* Effect.provide(replay, a)
-		const ids = ["1000", "wait_1", "run_2", "run_3", "auto_1", "sub_1", "evt_1"]
+		const ids = ["1000", "wait_1", "run_2", "run_3", "run_4", "auto_1", "sub_1", "evt_1"]
 		expect(calls).toEqual(["A", "B", "A"].flatMap((name) => ids.map((id) => `${name}:${id}`)))
 	}),
 )

@@ -250,6 +250,7 @@ export const AutomationClientLive = Layer.effect(
 				listSteps: (limit) => call("listSteps", (s) => s.listSteps(limit)),
 				getWait: (waitId) => call("getWait", (s) => s.getWait(waitId)),
 				openWait: (input) => call("openWait", (s) => s.openWait(input)),
+				announced: () => call("announced", (s) => s.announced()).pipe(whenUpdating(Effect.void)),
 				resolveWait: (waitId, signalPayloadJson) =>
 					call("resolveWait", (s) => s.resolveWait(waitId, signalPayloadJson)),
 				openForkBranch: (branchId, forkNodeId) =>
@@ -387,6 +388,7 @@ export const makeAutomationClientFromStores = (
 			listSteps: (limit) => runSync(() => s().listSteps(limit)),
 			getWait: (waitId) => runSync(() => s().getWait(waitId)),
 			openWait: (input) => runSync(() => s().openWait(input)),
+			announced: () => Effect.void,
 			resolveWait: (waitId, signalPayloadJson) =>
 				runSync(() => s().resolveWait(waitId, signalPayloadJson, false)),
 			openForkBranch: (branchId, forkNodeId) =>

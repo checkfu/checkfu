@@ -732,9 +732,9 @@ const EVENT_SEQUENCE = "event-sequence"
 const EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const MAX_EVENTS = 1000
 const EVENT_SWEEP = 8
-// A workspace's channels are listed from one object of this class that holds only their IDs.
 /** What refused a version can be repaired outside the agent, so the same version is tried again after this time. */
 const REFUSED_MOVE_RETRY_MS = 60 * 60 * 1000
+// A workspace's channels are listed from one object of this class that holds only their IDs.
 const ENROLLED = "enrolled:"
 const enrolledKey = (id: string) => `${ENROLLED}${id}`
 /** A revoked channel, kept in the directory so that its object is erased with the workspace. */

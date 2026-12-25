@@ -191,6 +191,17 @@ it(
 					expect(yield* paused.post(path, payload), path).toMatchObject(PAUSED)
 				}
 				const session = `/v1/sessions/${paused.sessionId}`
+				const decisions = [{ input: "Paid.", question: { type: "yes_no", ask: "Was it paid?" } }]
+				for (const [path, payload] of [
+					[`${session}/compact`, {}],
+					["/v1/decisions", { decisions }],
+				] as const) {
+					expect(yield* paused.post(path, payload), path).toMatchObject(PAUSED)
+					expect(
+						(yield* open.post(path.replace(paused.sessionId, open.sessionId), payload)).body,
+						path,
+					).not.toMatchObject(PAUSED.body)
+				}
 				expect((yield* call("GET", session, undefined, paused.headers)).body).toMatchObject({
 					status: "idle",
 					turn: 0,

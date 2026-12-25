@@ -123,8 +123,8 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
   -d '{"admission": {"new_work": "paused", "reason": "maintenance"}}'
 ```
 
-- While `paused`, new Session turns, Automation starts/resumes, connect-link submissions, incoming deliveries, and new Linux machine boots return `409 workspace_paused` (nothing is queued). A one-time Automation run that comes due starts once, within 15 minutes after the resume. In-flight turns finish; reads, cancels, interrupts, tool answers, and config changes still work.
-- Messages that already wait in a Session, and scheduled messages that come due, stay waiting and run after you resume the workspace, within 30 seconds and up to `max_running_sessions` at a time. A repeating message is sent once, whatever number of its times passed.
+- While `paused`, new Session turns, `compact` requests, `POST /v1/decisions`, Automation starts/resumes, connect-link submissions, incoming deliveries, and new Linux machine boots return `409 workspace_paused` (nothing is queued). A one-time Automation run that comes due starts once, within 15 minutes after the resume. In-flight turns finish, and an Automation run that is already going still gets its decisions; reads, cancels, interrupts, tool answers, and config changes still work.
+- Messages that already wait in a Session, and scheduled messages that come due, stay waiting and run after you resume the workspace. Each Session looks for a free slot every 30 seconds, and Sessions in the admission queue go first, so with `max_running_sessions` reached a waiting turn can start later. A repeating message is sent once, whatever number of its times passed.
 - Add `"stop_running_work": true` to interrupt every running turn and cancel every queued, running, or waiting Automation run asynchronously. Poll the workspace until `admission.stop.status` changes from `"in_progress"` to `"completed"`.
 - Send `"new_work": "allowed"` to resume (cannot be combined with `stop_running_work`).
 

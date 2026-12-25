@@ -135,6 +135,8 @@ export interface AutomationRunExecutorService {
 	readonly resumeInterruptedRun: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Settles a run its recovery strikes failed: its slot, listing, event and parent. */
 	readonly settleExhaustedRun: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Tells the others that a run waits, if it still does; safe to repeat. */
+	readonly announceWait: (input: { readonly runId: string }) => Effect.Effect<void>
 	/** Tells the others what an ended run still owes them; each part is safe to repeat. */
 	readonly settleRun: (input: {
 		readonly runId: string

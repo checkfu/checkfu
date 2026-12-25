@@ -2894,6 +2894,16 @@ describe("Messages scheduled for later", () => {
 			)
 			const finish = Latch.makeUnsafe(true)
 			const asked: Array<string> = []
+			let reachable = true
+			const tenants: typeof tenantMem.service = {
+				...tenantMem.service,
+				workspaceAdmission: (id) =>
+					Effect.suspend(() =>
+						reachable
+							? tenantMem.service.workspaceAdmission(id)
+							: Effect.die(new Error("The workspace does not answer.")),
+					),
+			}
 			const open = (id: string) => {
 				const db = databases.get(id)
 				if (db === undefined) {
@@ -2903,7 +2913,7 @@ describe("Messages scheduled for later", () => {
 					sql: makeNodeDoSql(db),
 					alarmPlatform: NOOP_ALARM,
 					now: () => clockMs,
-					tenants: tenantMem.service,
+					tenants,
 					repos: repoMem.service,
 					harness: {
 						...makeStubHarness((args) =>
@@ -2952,6 +2962,9 @@ describe("Messages scheduled for later", () => {
 				update,
 				pause: (paused: boolean) => update({ admission: { paused, reason: "" } }),
 				erase: tenantMem.service.directory.beginWorkspaceErasure(WORKSPACE_ID),
+				setReachable: (next: boolean) => {
+					reachable = next
+				},
 				skip: (ms: number) => {
 					clockMs += ms
 				},
@@ -3093,6 +3106,39 @@ describe("Messages scheduled for later", () => {
 							yield* world.tick
 						}
 						expect(world.asked).toEqual(restarts ? [text] : [])
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				world.close()
+			}
+		})
+
+		it("starts a waiting message on the next tick after a long time in which its workspace did not answer", async () => {
+			const world = makeWorld([sessionId])
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(
+							world.rpc.layer,
+							world.repoLayer,
+							yield* Effect.scope,
+						)
+						yield* world.createWorkspace
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* world
+							.object(sessionId)
+							.scheduleUserMessage(messageDue("later", world.now() + 1000))
+						world.setReachable(false)
+						for (let n = 0; n < 5; n++) {
+							yield* world.tick
+						}
+						expect(world.asked).toEqual([])
+						expect(yield* world.object(sessionId).countPendingInputs()).toBe(1)
+
+						world.setReachable(true)
+						yield* world.tick
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(world.asked).toEqual([text])
 					}).pipe(Effect.scoped),
 				)
 			} finally {

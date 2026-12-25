@@ -1,0 +1,366 @@
+[
+	{
+		"name": "answers only the calls of its own turn that still wait",
+		"events": [
+			{
+				"type": "agent.custom_tool_use",
+				"id": "other",
+				"tool_use_id": "other",
+				"name": "add",
+				"input": {
+					"a": 1,
+					"b": 2
+				}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 1,
+				"stop_reason": {
+					"type": "requires_action",
+					"event_ids": ["other"]
+				}
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "Before."
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 1,
+				"stop_reason": {
+					"type": "end_turn"
+				}
+			},
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "closed",
+				"tool_use_id": "closed",
+				"name": "add",
+				"input": {
+					"a": 1,
+					"b": 2
+				}
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "mine",
+				"tool_use_id": "mine",
+				"name": "add",
+				"input": {
+					"a": 1,
+					"b": 2
+				}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "requires_action",
+					"event_ids": ["mine"]
+				}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "requires_action",
+					"event_ids": ["mine"]
+				}
+			},
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "It is 3."
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "end_turn"
+				}
+			}
+		],
+		"result": {
+			"text": "It is 3.",
+			"stop_reason": "end_turn",
+			"pending_ids": [],
+			"tool_runs": [
+				{
+					"call_id": "mine",
+					"is_error": false,
+					"output": "3"
+				}
+			]
+		}
+	},
+	{
+		"name": "sends the error of a tool that fails",
+		"events": [
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "bad",
+				"tool_use_id": "bad",
+				"name": "fail",
+				"input": {
+					"a": 1,
+					"b": 2
+				}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "requires_action",
+					"event_ids": ["bad"]
+				}
+			},
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "It failed."
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "end_turn"
+				}
+			}
+		],
+		"result": {
+			"text": "It failed.",
+			"stop_reason": "end_turn",
+			"pending_ids": [],
+			"tool_runs": [
+				{
+					"call_id": "bad",
+					"is_error": true,
+					"output": "No such order"
+				}
+			]
+		}
+	},
+	{
+		"name": "leaves an approval and an MCP server's request for input to a person",
+		"events": [
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "mine",
+				"tool_use_id": "mine",
+				"name": "add",
+				"input": {
+					"a": 1,
+					"b": 2
+				}
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "form",
+				"tool_use_id": "form",
+				"name": "add",
+				"input": {
+					"a": 1,
+					"b": 2
+				},
+				"mcp_server_name": "docs"
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "requires_action",
+					"event_ids": ["mine", "approval", "form"]
+				}
+			}
+		],
+		"result": {
+			"text": "",
+			"stop_reason": "requires_action",
+			"pending_ids": ["approval", "form"],
+			"tool_runs": [
+				{
+					"call_id": "mine",
+					"is_error": false,
+					"output": "3"
+				}
+			]
+		}
+	},
+	{
+		"name": "skips a call another client answered before the pause",
+		"events": [
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "mine",
+				"tool_use_id": "mine",
+				"name": "add",
+				"input": {
+					"a": 1,
+					"b": 2
+				}
+			},
+			{
+				"type": "user.custom_tool_result",
+				"custom_tool_use_id": "mine",
+				"content": []
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "requires_action",
+					"event_ids": ["mine"]
+				}
+			},
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "Theirs."
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "end_turn"
+				}
+			}
+		],
+		"result": {
+			"text": "Theirs.",
+			"stop_reason": "end_turn",
+			"pending_ids": [],
+			"tool_runs": []
+		}
+	},
+	{
+		"name": "follows a message handed to the running turn",
+		"events": [
+			{
+				"type": "user.message_steered",
+				"steered_event_id": "msg_2",
+				"turn": 1
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "Both done."
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 1,
+				"stop_reason": {
+					"type": "end_turn"
+				}
+			}
+		],
+		"result": {
+			"text": "Both done.",
+			"stop_reason": "end_turn",
+			"pending_ids": [],
+			"tool_runs": []
+		}
+	},
+	{
+		"name": "ends with an archived session and leaves out the earlier turn's text",
+		"events": [
+			{
+				"type": "session.status_running",
+				"turn": 1
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "Busy."
+					}
+				]
+			},
+			{
+				"type": "session.archived"
+			}
+		],
+		"result": {
+			"text": "",
+			"stop_reason": "archived",
+			"pending_ids": [],
+			"tool_runs": []
+		}
+	},
+	{
+		"name": "refuses to wait for a message that was taken back",
+		"events": [
+			{
+				"type": "user.message_cancelled",
+				"cancelled_event_id": "msg_2"
+			}
+		],
+		"error": "before its turn started"
+	},
+	{
+		"name": "refuses to wait for a message that was dropped from the queue",
+		"events": [
+			{
+				"type": "session.status_running",
+				"turn": 1
+			},
+			{
+				"type": "session.error",
+				"error": {
+					"type": "admission_timeout",
+					"message": "Dropped."
+				}
+			}
+		],
+		"error": "waited too long for a running slot"
+	}
+]
