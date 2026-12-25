@@ -268,6 +268,14 @@ describe("Moving a session to another agent version", () => {
 				expect(
 					log.body.data.find(({ type }) => type === "session.agent_updated")?.removed_resources,
 				).toEqual(removed)
+				const using = (id: string) =>
+					Effect.map(call<Page<Named>>("GET", `/v1/sessions?memory_store_id=${id}`), ({ body }) =>
+						body.data.map((session) => session.id),
+					)
+				expect(yield* using(before)).toEqual([])
+				for (const id of [shared, after, own]) {
+					expect(yield* using(id)).toEqual([opened.body.id])
+				}
 				const second = mounted(moved.body)
 				expect(new Set(second.keys())).toEqual(new Set([shared, after, own]))
 				expect(second.get(own)).toBe(first.get(own))
@@ -383,6 +391,48 @@ describe("Moving a session to another agent version", () => {
 				const cleared = yield* context(id)
 				expect(cleared).toMatchObject({ run_spend_limits: { "6": 500 } })
 				expect(cleared).not.toHaveProperty("model_spend_limit_micro_usd")
+			}),
+		)
+	}, 30_000)
+
+	it("answers two requests for the same move alike, keeps what each one changes, and moves the session once", async () => {
+		await withApi(({ call, beforeNextWrite }) =>
+			Effect.gen(function* () {
+				const services = yield* Effect.context<Effect.Services<ReturnType<typeof sendRequest>>>()
+				const agent = yield* call<Named>("POST", "/v1/agents", {
+					name: "Helper",
+					model: "gpt-4o-mini",
+				})
+				yield* call("POST", `/v1/agents/${agent.body.id}`, { system: "Answer in German." })
+				yield* call("POST", `/v1/agents/${agent.body.id}`, { system: "Answer in Gaelic." })
+				const environment = yield* call<Named>("POST", "/v1/environments", { name: "Env" })
+				const opened = yield* call<Session>("POST", "/v1/sessions", {
+					agent: { type: "agent", id: agent.body.id, version: 1 },
+					environment_id: environment.body.id,
+				})
+				const path = `/v1/sessions/${opened.body.id}`
+				const first = (change: unknown) =>
+					beforeNextWrite(
+						Effect.asVoid(call("POST", path, change)).pipe(Effect.provideContext(services)),
+					)
+
+				first({ agent_version: 2, metadata: { ticket: "7" } })
+				const second = yield* call<Session>("POST", path, { agent_version: 2, title: "Moved" })
+				expect(second).toMatchObject({
+					status: 200,
+					body: { title: "Moved", metadata: { ticket: "7" }, agent: { version: 2 } },
+				})
+				expect(second.body).not.toHaveProperty("removed_resources")
+				const log = yield* call<Page<SessionEvent>>("GET", `${path}/events?limit=100`)
+				expect(log.body.data.filter(({ type }) => type === "session.agent_updated")).toHaveLength(1)
+
+				first({ agent_version: 3 })
+				const other = yield* call("POST", path, { agent_version: 1, title: "Lost" })
+				expect(other.status).toBe(409)
+				expect((yield* call<Session>("GET", path)).body).toMatchObject({
+					title: "Moved",
+					agent: { version: 3 },
+				})
 			}),
 		)
 	}, 30_000)

@@ -3,7 +3,7 @@ import { InboundBindingType } from "./InboundSources.ts"
 import { PositiveInt, ResourceId } from "./SchemaPrimitives.ts"
 import { SessionStatusIdle } from "./SessionEventNames.ts"
 
-export const AUTOMATION_PLATFORM_EVENTS = [
+const ACCEPTED_PLATFORM_EVENTS = [
 	"session.status_idled",
 	"session.status_terminated",
 	"automation_run.succeeded",
@@ -22,6 +22,16 @@ export const AUTOMATION_PLATFORM_EVENTS = [
 	"file.deleted",
 ] as const
 
+type AcceptedPlatformEvent = (typeof ACCEPTED_PLATFORM_EVENTS)[number]
+// Files written for an earlier release may name these two. An artifact is not published, so nothing sends them.
+type UnsentPlatformEvent = "artifact.published" | "artifact.unpublished"
+
+/** The platform events that start a run of an Automation waiting for them. */
+export const AUTOMATION_PLATFORM_EVENTS = ACCEPTED_PLATFORM_EVENTS.filter(
+	(event): event is Exclude<AcceptedPlatformEvent, UnsentPlatformEvent> =>
+		event !== "artifact.published" && event !== "artifact.unpublished",
+)
+
 const dedupeReference = /^\{\{\s*trigger\.body((?:\.[A-Za-z_][A-Za-z0-9_-]*)+)\s*\}\}$/u
 
 export const AutomationTriggerDedupe = Schema.String.check(
@@ -30,7 +40,7 @@ export const AutomationTriggerDedupe = Schema.String.check(
 )
 
 export const AutomationPlatformTrigger = Schema.Struct({
-	event: Schema.Union([Schema.Literals(AUTOMATION_PLATFORM_EVENTS), SessionStatusIdle]),
+	event: Schema.Union([Schema.Literals(ACCEPTED_PLATFORM_EVENTS), SessionStatusIdle]),
 	dedupe: Schema.optionalKey(AutomationTriggerDedupe),
 })
 
@@ -39,7 +49,7 @@ export const AutomationPlatformTriggers = Schema.Array(AutomationPlatformTrigger
 		(triggers) => new Set(triggers.map(({ event }) => event)).size === triggers.length,
 		{ title: "Each platform event must appear at most once." },
 	),
-	Schema.isMaxLength(AUTOMATION_PLATFORM_EVENTS.length),
+	Schema.isMaxLength(ACCEPTED_PLATFORM_EVENTS.length),
 )
 
 const AutomationCredentialReference = Schema.Struct({

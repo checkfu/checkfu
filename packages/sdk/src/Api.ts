@@ -146,6 +146,7 @@ import {
 	AutomationNodeId,
 	AutomationNodes,
 	AutomationOnceSchedule,
+	MessageRepeat,
 	AutomationRunError,
 	AutomationRunFirstTurnStatus,
 	AutomationRunOutcome,
@@ -3511,6 +3512,12 @@ export const SendSessionEventsBody = Schema.Struct({
 						description: `When the message is sent: a time up to 30 days ahead. Until then it waits in the session's inputs, where it can be cancelled, and starts no turn. At most ${MAX_SCHEDULED_USER_MESSAGES} wait.`,
 					}),
 				),
+				repeat: Schema.optionalKey(
+					MessageRepeat.annotate({
+						description:
+							"Sends the message again and again, first at the next time that matches. It waits in the session's inputs under one ID with the time it is sent next, and cancelling that input ends it, as archiving or deleting the session does. Each message sent has an ID of its own. Times missed while the service could not run are sent once, and a time is skipped while the message before it still waits for its turn. A message that comes due while a turn waits for an approval or another answer ends that turn, as any message sent then does. It counts as one scheduled message. Not with scheduled_for, and not with a session token.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -4983,8 +4990,14 @@ export const UserMessageEventReceipt = Schema.Struct({
 	queued: Schema.Boolean,
 	content: SessionEventFields["user.message"].content,
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
-		.annotate({ description: "When a scheduled message is sent; null for one sent now." })
+		.annotate({
+			description:
+				"When a scheduled message is sent, or a repeating one is sent next; null for one sent now.",
+		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	repeat: Schema.optionalKey(
+		MessageRepeat.annotate({ description: "When a repeating message is sent. Absent on others." }),
+	),
 	queue_reason: Schema.optionalKey(
 		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit"])).annotate({
 			description:
@@ -5009,9 +5022,12 @@ export const SessionQueuedInput = Schema.Struct({
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
 		.annotate({
 			description:
-				"When a scheduled message is sent; null for one waiting behind the running turn.",
+				"When a scheduled message is sent, or a repeating one is sent next; null for one waiting behind the running turn.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	repeat: Schema.optionalKey(
+		MessageRepeat.annotate({ description: "When a repeating message is sent. Absent on others." }),
+	),
 	queue_reason: Schema.optionalKey(
 		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit", "held"])).annotate({
 			description:
@@ -5147,6 +5163,14 @@ export const UserMessageSteeredSessionEvent = wireSessionEvent(
 ).annotate({
 	description:
 		"A queued user.message was handed to the running turn, which reads it before its next model call. The message no longer waits for a turn of its own.",
+})
+/** Wire schema for a `user.message_requeued` session event. */
+export const UserMessageRequeuedSessionEvent = wireSessionEvent(
+	"user.message_requeued",
+	SessionEventFields["user.message_requeued"],
+).annotate({
+	description:
+		"A user.message that was handed to the running turn came too late for that turn's answer, or the turn ended without one. The message waits for a later turn. It comes before the ending turn's session.status_idle.",
 })
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
@@ -5325,6 +5349,7 @@ export const SessionEvent = Schema.Union([
 	UserInterruptSessionEvent,
 	UserMessageCancelledSessionEvent,
 	UserMessageSteeredSessionEvent,
+	UserMessageRequeuedSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,

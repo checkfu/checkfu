@@ -164,6 +164,17 @@ export const automationScheduleProblem = (
 	return cronProblem(schedule.expression, schedule.timezone, graph)
 }
 
+/** Why a session's message cannot repeat at these times, or null when it can. Each one starts a turn. */
+export const messageRepeatProblem = (expression: string, timezone: string): string | null => {
+	const reading = readCron(expression, timezone)
+	if (reading._tag === "Unusable") {
+		return reading.problem
+	}
+	return reading.cron.minutes.size === 1
+		? null
+		: `A repeating message is sent at most once per clock hour; "${expression}" matches more than one minute.`
+}
+
 export const isUsableAutomationSchedule = (
 	schedule: AutomationSchedule | null,
 	graph?: string,

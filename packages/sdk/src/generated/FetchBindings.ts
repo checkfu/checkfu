@@ -9919,6 +9919,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly while_running?: "queue" | "steer" | undefined
 				readonly admission?: "reject" | "queue" | undefined
 				readonly scheduled_for?: string | undefined
+				readonly repeat?: { readonly expression: string; readonly timezone: string } | undefined
 		  }
 		| {
 				readonly id?: string | undefined
@@ -10373,6 +10374,15 @@ export type JsonUserMessageSteeredSessionEvent = {
 	readonly steered_event_id: string
 	readonly turn: number
 }
+export type JsonUserMessageRequeuedSessionEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "user.message_requeued"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly requeued_event_id: string
+	readonly turn: number
+}
 export type JsonUserToolConfirmationSessionEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10645,6 +10655,7 @@ export type JsonSessionEvent =
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
 	| JsonUserMessageSteeredSessionEvent
+	| JsonUserMessageRequeuedSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -10686,6 +10697,7 @@ export type JsonSessionStreamEvent =
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
 	| JsonUserMessageSteeredSessionEvent
+	| JsonUserMessageRequeuedSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -16782,6 +16794,7 @@ export interface PromiseOperationTypes {
 						| "user.interrupt"
 						| "user.message_cancelled"
 						| "user.message_steered"
+						| "user.message_requeued"
 						| "user.tool_confirmation"
 						| "user.custom_tool_result"
 						| "session.status_running"
@@ -16857,6 +16870,15 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly steered_event_id: string
+						readonly turn: number
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "user.message_requeued"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly requeued_event_id: string
 						readonly turn: number
 				  }
 				| {
@@ -17161,6 +17183,7 @@ export interface PromiseOperationTypes {
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly scheduled_for: string | null
+						readonly repeat?: { readonly expression: string; readonly timezone: string }
 						readonly queue_reason?: "running_turn" | "running_session_limit" | null
 						readonly queue_position?: number | null
 				  }
@@ -17218,6 +17241,7 @@ export interface PromiseOperationTypes {
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
 				readonly scheduled_for: string | null
+				readonly repeat?: { readonly expression: string; readonly timezone: string }
 				readonly queue_reason?: "running_turn" | "running_session_limit" | "held" | null
 				readonly queue_position?: number | null
 			}>

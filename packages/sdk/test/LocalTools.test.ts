@@ -8,6 +8,24 @@ import type {
 	LocalToolSessionClient,
 } from "../src/LocalTools.ts"
 import type { SessionToolChannel } from "../src/SessionSocket.ts"
+import localToolsCases from "./local-tools-cases.json"
+
+// The Python SDK's tests read the same cases.
+const sharedCases: ReadonlyArray<{
+	readonly name: string
+	readonly events: ReadonlyArray<LocalToolEvent>
+	readonly error?: string
+	readonly result?: {
+		readonly text: string
+		readonly stop_reason: string
+		readonly pending_ids: ReadonlyArray<string>
+		readonly tool_runs: ReadonlyArray<{
+			readonly call_id: string
+			readonly is_error: boolean
+			readonly output: string
+		}>
+	}
+}> = localToolsCases
 
 type Push = (...events: ReadonlyArray<LocalToolEvent>) => void
 
@@ -135,6 +153,58 @@ describe("runWithLocalTools", () => {
 		input: { a: 1, b: 2 },
 	})
 	const options = { sessionId: "ses_1", prompt: "next", tools: [addTool] }
+	it.each(sharedCases)("$name", async ({ events, error, result: expected }) => {
+		const session = fakeSession(
+			(event, push) => {
+				if (event.type === "user.message") {
+					push(...events)
+				}
+			},
+			[],
+			undefined,
+			queued,
+		)
+		const run = runWithLocalTools(session.client, {
+			sessionId: "ses_1",
+			prompt: "Add.",
+			tools: [
+				{ ...addTool, name: "add" },
+				defineTool({
+					name: "fail",
+					description: "Fails",
+					inputSchema: { type: "object" },
+					execute: () => {
+						throw new Error("No such order")
+					},
+				}),
+			],
+			signal: AbortSignal.timeout(2000),
+		})
+		if (expected === undefined) {
+			await expect(run).rejects.toThrow(error)
+			return
+		}
+		const result = await run
+		expect({
+			text: result.text,
+			stop_reason: result.stopReason,
+			pending_ids: result.pendingIds,
+			tool_runs: result.toolRuns.map(({ callId, isError, output }) => ({
+				call_id: callId,
+				is_error: isError,
+				output,
+			})),
+		}).toEqual(expected)
+		expect(session.sent.slice(1)).toEqual(
+			expected.tool_runs.map((answered) => ({
+				type: "user.custom_tool_result",
+				custom_tool_use_id: answered.call_id,
+				is_error: answered.is_error,
+				content: [{ type: "text", text: answered.output }],
+			})),
+		)
+	})
+
 	it("waits for the queued turn across reconnects and answers only its outstanding calls", async () => {
 		const session = fakeSession(
 			(event, push) => {
@@ -277,51 +347,6 @@ describe("runWithLocalTools", () => {
 		const result = await runWithLocalTools(session.client, { ...options, onRequiresAction })
 		expect(result).toMatchObject({ text: "approved", stopReason: "end_turn", pendingIds: [] })
 		expect(onRequiresAction.mock.calls).toEqual([[["approval"]]])
-	})
-
-	it("stops when the queued message is cancelled", async () => {
-		const session = fakeSession(
-			(_event, push) =>
-				push(
-					{ type: "user.message_cancelled", cancelled_event_id: "msg_2" },
-					{ type: "session.archived" },
-				),
-			[],
-			undefined,
-			queued,
-		)
-		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/cancelled/)
-	})
-
-	it("stops when the queued message waited too long and was dropped", async () => {
-		const session = fakeSession(
-			(_event, push) =>
-				push({ type: "session.error", turn: 1, error: { type: "admission_timeout" } }),
-			[],
-			undefined,
-			queued,
-		)
-		await expect(
-			runWithLocalTools(session.client, { ...options, signal: AbortSignal.timeout(2000) }),
-		).rejects.toThrow(/waited too long/)
-	})
-
-	it("follows a queued message into the running turn it was handed to", async () => {
-		const session = fakeSession(
-			(_event, push) =>
-				push(
-					{ type: "user.message_steered", steered_event_id: "msg_2", turn: 1 },
-					reply("both answered"),
-					{ ...idle("end_turn"), turn: 1 },
-				),
-			[{ ...running(1), seq: 5 }],
-			undefined,
-			queued,
-		)
-		expect(await runWithLocalTools(session.client, options)).toMatchObject({
-			text: "both answered",
-			stopReason: "end_turn",
-		})
 	})
 
 	it.each([

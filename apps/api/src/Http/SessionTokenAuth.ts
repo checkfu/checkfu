@@ -85,11 +85,15 @@ export const sessionTokenSteering = Effect.map(SessionTokenGrant, (grant) =>
 )
 
 /**
- * Refuses the events a session token may not send: system messages, events outside its scopes, and events
- * that name anyone but its own person.
+ * Refuses the events a session token may not send: system messages, messages that repeat after the token
+ * has expired, events outside its scopes, and events that name anyone but its own person.
  */
 export const authorizeSessionTokenEvents = (
-	events: ReadonlyArray<{ readonly type: string; readonly actor?: string }>,
+	events: ReadonlyArray<{
+		readonly type: string
+		readonly actor?: string
+		readonly repeat?: unknown
+	}>,
 ) =>
 	Effect.gen(function* () {
 		const grant = yield* SessionTokenGrant
@@ -99,6 +103,12 @@ export const authorizeSessionTokenEvents = (
 		for (const [index, event] of events.entries()) {
 			if (event.type === "system.message") {
 				return yield* reject(403, "A session token cannot send system.message events.")
+			}
+			if (event.repeat !== undefined) {
+				return yield* reject(
+					403,
+					`events[${index}] sets repeat, which a session token cannot; use an API key.`,
+				)
 			}
 			yield* requireSessionTokenScope(
 				grant,

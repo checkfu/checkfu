@@ -9,7 +9,7 @@ import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { Command, Component, Mount, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import { fillSteps, registrationLabel } from "../channel-setup.ts"
 import {
@@ -126,6 +126,7 @@ class ReloadChannel extends Command.Service<ReloadChannel>()("dashboard/ReloadAg
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+const UpdatesButton = Html.ref("ChannelDetail.updates", "button")
 const revokeConfirmationId = "channel-revoke-confirmation"
 
 export const ChannelDetail = Html.component({
@@ -193,8 +194,14 @@ export const ChannelDetail = Html.component({
 					: $.evolve({ busy: true, error: null }).run(
 							SetAgentUpdates.make({ id: $.props.id, updates }),
 						),
-			Updated: ($) => $.evolve({ busy: false }),
-			Failed: ($, { error }) => $.evolve({ busy: false, confirm: false, error }),
+			Updated: ($) =>
+				$.evolve({ busy: false }).run(HtmlCommand.focus(UpdatesButton, () => Component.noop)),
+			Failed: ($, { error }) => {
+				const failed = $.evolve({ busy: false, confirm: false, error })
+				return $.model.confirm
+					? failed
+					: failed.run(HtmlCommand.focus(UpdatesButton, () => Component.noop))
+			},
 		},
 		view: (h, model) => {
 			const { back } = h.props
@@ -356,7 +363,8 @@ export const ChannelDetail = Html.component({
 /** What open conversations run once the agent has a newer version, and the last one that could not move there. */
 function agentUpdates(h: Html.H<typeof Message.Type>, channel: AgentChannel, busy: boolean) {
 	const follows = channel.agent_updates === "follow"
-	const refused = channel.refused_agent_update
+	// The service keeps the last refusal, but a channel that keeps its versions asks no conversation to move.
+	const refused = follows ? channel.refused_agent_update : undefined
 	const href = `/sessions/${encodeURIComponent(refused?.session_id ?? "")}`
 	return h.div.attrs({ "aria-labelledby": "channel-updates", ...sx(styles.panel) }).children(
 		h.h2.attr("id", "channel-updates").attrs(sx(ui.label)).children("Agent versions"),
@@ -375,12 +383,16 @@ function agentUpdates(h: Html.H<typeof Message.Type>, channel: AgentChannel, bus
 						.attrs(sx(ui.underlined))
 						.children("Open session"),
 				]),
-		h.div.attrs(sx(styles.row)).children(
-			Button(h, { size: "sm", variant: "outline" })
-				.disabled(busy)
-				.on("click", Message.SetUpdates({ updates: follows ? "keep" : "follow" }))
-				.children(follows ? "Keep open conversations on their version" : "Follow the agent"),
-		),
+		h.div
+			.key("change")
+			.attrs(sx(styles.row))
+			.children(
+				Button(h, { size: "sm", variant: "outline" })
+					.ref(UpdatesButton)
+					.disabled(busy)
+					.on("click", Message.SetUpdates({ updates: follows ? "keep" : "follow" }))
+					.children(follows ? "Keep open conversations on their version" : "Follow the agent"),
+			),
 	)
 }
 

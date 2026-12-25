@@ -234,68 +234,69 @@ jobs:
       # 13, so it has its own leg; harness-automations ran 21, and its recipe files moved out.
       # 2026-12-13: workerd-rest passed its 22 minutes with four new files, so crash-recovery has its own leg.
       # 2026-12-24: four new OutboxCrash tests take crash-recovery to about 17 minutes.
+      # Longest first: five legs run at a time, in this order, and a long leg that starts last runs on alone.
       matrix:
         leg:
-          - name: self-hosted
-            group: self-hosted
-            timeout: 20
-            jobTimeout: 40
-          - name: workflow-workerd
-            group: workflow-workerd
-            timeout: 16
-          - name: workflow-restarts
-            group: workflow-restarts
-          # One ten-minute wait that only the run's own alarms may finish.
-          - name: workflow-long-delay
-            group: workflow-long-delay
-            timeout: 24
-            jobTimeout: 40
-          - name: examples
-            group: examples
-          - name: provider-turns
-            group: provider-turns
-            timeout: 16
-          - name: project
-            group: project
+          - name: workerd-rest
+            group: workerd-rest
             mode: --full
-            timeout: 20
-            jobTimeout: 35
-          - name: workflow-tools
-            group: workflow-tools
-            timeout: 20
-            jobTimeout: 35
-          - name: machines
-            group: machines
-            mode: --full
-          - name: coding-sdk-mcp
-            group: coding-sdk-mcp
-            timeout: 16
-          - name: coding-cli-yaml
-            group: coding-cli-yaml
-          - name: harness-automations
-            group: harness-automations
-            timeout: 20
-            jobTimeout: 35
-          - name: harness-recipes
-            group: harness-recipes
-            timeout: 14
-          - name: harness-connections
-            group: harness-connections
+            timeout: 22
           - name: crash-recovery
             group: crash-recovery
             mode: --full
             timeout: 26
             jobTimeout: 41
-          - name: workerd-rest
-            group: workerd-rest
+          - name: workflow-tools
+            group: workflow-tools
+            timeout: 20
+            jobTimeout: 35
+          - name: project
+            group: project
             mode: --full
-            timeout: 22
+            timeout: 20
+            jobTimeout: 35
+          # One ten-minute wait that only the run's own alarms may finish.
+          - name: workflow-long-delay
+            group: workflow-long-delay
+            timeout: 24
+            jobTimeout: 40
+          - name: workflow-workerd
+            group: workflow-workerd
+            timeout: 16
+          - name: provider-turns
+            group: provider-turns
+            timeout: 16
+          - name: workflow-restarts
+            group: workflow-restarts
           - name: tool-contract
             group: tool-contract
             timeout: 30
             jobTimeout: 45
+          - name: harness-automations
+            group: harness-automations
+            timeout: 20
+            jobTimeout: 35
+          - name: machines
+            group: machines
+            mode: --full
+          - name: harness-recipes
+            group: harness-recipes
+            timeout: 14
+          - name: coding-sdk-mcp
+            group: coding-sdk-mcp
+            timeout: 16
+          - name: examples
+            group: examples
           - name: sandboxes
             group: sandboxes
+          - name: harness-connections
+            group: harness-connections
+          - name: self-hosted
+            group: self-hosted
+            timeout: 20
+            jobTimeout: 40
+          - name: coding-cli-yaml
+            group: coding-cli-yaml
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
