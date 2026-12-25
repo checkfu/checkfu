@@ -1,7 +1,13 @@
 import { withRuntimeDrivers, automationDrivers } from "../../src/RuntimeDrivers.ts"
 import * as Schema from "effect/Schema"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { AutomationId, McpEventRegistration } from "@checkfu/domain/Automation"
+import {
+	AutomationId,
+	McpEventRegistration,
+	automationRunId,
+	decodeAutomationPolling,
+	encodeAutomationPolling,
+} from "@checkfu/domain/Automation"
 import {
 	CredentialId,
 	MAX_VAULT_CREDENTIALS,
@@ -38,6 +44,7 @@ import { AutomationDOLive } from "../../src/Workflow/Automation.do.ts"
 import { AutomationClient, AutomationClientLive } from "../../src/Workflow/AutomationClient.ts"
 import { AutomationRunDOLive } from "../../src/Workflow/AutomationRun.do.ts"
 import { AutomationRunExecutor } from "../../src/Workflow/AutomationRunExecutorService.ts"
+import { encodeAutomationScheduleJson } from "../../src/Workflow/AutomationRunRecords.ts"
 import type { AutomationRunExecutorService } from "../../src/Workflow/AutomationRunExecutorService.ts"
 
 type AlarmCounterShape = {
@@ -193,14 +200,23 @@ const automationClientLayer = AutomationClientLive.pipe(
 const unavailableRunExecutor = () =>
 	Effect.die(new Error("Unexpected AutomationRunExecutor call in ScheduleArmingFixture."))
 
-const readPoll = (url: string) => fetch(url)
+const visit = (url: string) => fetch(url)
 
 const fixtureExecutorLayer = Layer.effect(
 	AutomationRunExecutor,
 	Effect.gen(function* () {
 		const automations = yield* AutomationClient
+		const visitProvider = Effect.fnUntraced(function* (path: string) {
+			const provider = yield* Config.String("OAUTH_PROVIDER_URL").pipe(Effect.orDie)
+			yield* Effect.promise(() => visit(`${provider}/${path}`))
+		})
 		return {
-			startRun: unavailableRunExecutor,
+			startRun: ({ automation_id }) =>
+				Effect.as(visitProvider("run"), {
+					status: "started" as const,
+					run_id: automationRunId(automation_id, 1),
+					run_number: 1,
+				}),
 			resolveWait: unavailableRunExecutor,
 			resumeAfterWait: unavailableRunExecutor,
 			resumeInterruptedRun: unavailableRunExecutor,
@@ -213,10 +229,13 @@ const fixtureExecutorLayer = Layer.effect(
 			recoverRun: unavailableRunExecutor,
 			// Each poll reads the test's provider, which can hold it, and asks for no other poll of its own.
 			pollAutomation: ({ pollingJson, scheduledAt }) =>
-				Effect.gen(function* () {
-					const provider = yield* Config.String("OAUTH_PROVIDER_URL").pipe(Effect.orDie)
-					yield* Effect.promise(() => readPoll(`${provider}/${pollingJson}`))
-					return { type: "arm", dueAt: scheduledAt + 3_600_000 } as const
+				Effect.suspend(() => {
+					const polling = decodeAutomationPolling(pollingJson ?? undefined)
+					const label = polling && "cursor_parameter" in polling ? polling.cursor_parameter : ""
+					return Effect.as(visitProvider(label ?? ""), {
+						type: "arm" as const,
+						dueAt: scheduledAt + 3_600_000,
+					})
 				}),
 			fireMcpEvent: (input) =>
 				Effect.gen(function* () {
@@ -419,12 +438,49 @@ export default ScheduleArmingFixture.make(
 						})
 					}
 					case "/polling": {
-						const automation = automations.forAutomation(callbackConfiguration.automation_id)
-						if ((yield* automation.getConfig()) === null) {
-							yield* configureFixtures
+						const { automation_id, workspace_id } = callbackConfiguration
+						const automation = automations.forAutomation(automation_id)
+						const definition = {
+							name: "Fixture workflow",
+							description: null,
+							agent_id: "",
+							agent_version: 0,
+							environment_id: "",
+							text: "",
+							schedule_json: encodeAutomationScheduleJson({
+								type: "once",
+								at: (yield* Clock.currentTimeMillis) + 1000,
+							}),
+							graph_json: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+							polling_json: encodeAutomationPolling({
+								url: "https://example.com/items",
+								every_seconds: 60,
+								cursor_parameter: yield* request.text,
+							}),
+							platform_config_json: null,
+							session_inputs_json: "{}",
 						}
-						yield* automation.patchDetails({ polling_json: yield* request.text })
-						yield* automation.armPolling((yield* Clock.currentTimeMillis) + 250)
+						const written =
+							(yield* automation.getConfig()) === null
+								? yield* automation.create({
+										automationId: automation_id,
+										workspace: workspace_id,
+										parentSessionId: null,
+										scheduleCron: null,
+										metadata: "{}",
+										definition,
+										marks: {},
+									})
+								: yield* automation.publishRevision({
+										workspace: workspace_id,
+										revision: 1,
+										allowArchived: false,
+										scheduleCron: null,
+										definition: { ...definition, schedule_json: null },
+									})
+						if (written.kind !== "created" && written.kind !== "committed") {
+							return HttpServerResponse.empty({ status: 409 })
+						}
 						return HttpServerResponse.empty({ status: 202 })
 					}
 					default:
