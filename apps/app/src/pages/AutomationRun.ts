@@ -38,6 +38,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey } from "../effect-ui/SessionCache.ts"
 import { signInSearch } from "../return-to.ts"
 import { capturesOutputs } from "../session-capture.ts"
+import { usd } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 
@@ -480,10 +481,18 @@ export const AutomationRun = Html.component({
 			const result = run === undefined ? undefined : runResult(run)
 			const retainedOutputs =
 				run?.stored_outputs_available === true ||
-				run?.steps?.some(({ stored_output }) => stored_output?.preview !== undefined) === true
+				run?.result !== undefined ||
+				run?.steps?.some(
+					({ output, stored_output }) => (output ?? stored_output?.preview) !== undefined,
+				) === true
 			const storedOutputs =
 				run?.stored_outputs_available !== undefined ||
 				run?.steps?.some(({ stored_output }) => stored_output !== undefined)
+			const finished =
+				run !== undefined &&
+				run.status !== "queued" &&
+				run.status !== "running" &&
+				run.status !== "waiting"
 			const showFailedStep = () => {
 				if (run?.status !== "failed" || run.steps?.at(-1)?.error === undefined) {
 					return null
@@ -755,6 +764,14 @@ export const AutomationRun = Html.component({
 											: [runSourceLabel(run.trigger.type, run.incoming)],
 									),
 									...Description(h, "Recorded", [time(run.created_at)]),
+									...(run.budget === undefined
+										? []
+										: Description(h, "Model spend", [
+												`${usd(run.budget.spent_micro_usd)} of ${usd(run.budget.limit_micro_usd)}`,
+												run.budget.unpriced_requests === 0
+													? null
+													: `, ${run.budget.unpriced_requests} unpriced`,
+											])),
 									...(run.recovered_from === undefined
 										? []
 										: Description(h, "Recovered from", [
@@ -834,17 +851,14 @@ export const AutomationRun = Html.component({
 												),
 											])),
 								]),
-								run.trigger.type === "schedule" && !storedOutputs
+								run.trigger.type === "schedule" && !storedOutputs && !finished
 									? null
 									: RunDelivery(h, {
 											key: run.id,
 											props: {
 												run: run.id,
 												retainedOutputs,
-												finished:
-													run.status !== "queued" &&
-													run.status !== "running" &&
-													run.status !== "waiting",
+												finished,
 											},
 										}),
 								run.steps === undefined || run.steps.length === 0

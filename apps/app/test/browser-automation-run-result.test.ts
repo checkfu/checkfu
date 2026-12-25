@@ -55,6 +55,16 @@ it.skipIf(!required && !chrome)(
 							return run.status === "succeeded" ? run : null
 						}, "the persisted workflow result")
 						expect(saved.result).toBe(report)
+						const check = await owner.automations.create({
+							name: "Check the reading room",
+							start: "finish",
+							nodes: { finish: { type: "end", result: "Room checked" } },
+						})
+						const { id: checkId } = await owner.automations.run(check.id)
+						const checked = await until(async () => {
+							const run = await owner.automationRuns.retrieve(checkId)
+							return run.status === "succeeded" ? run : null
+						}, "the run without an input")
 
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
@@ -119,6 +129,20 @@ it.skipIf(!required && !chrome)(
 											`navigator.clipboard.readText().then(text => text === ${JSON.stringify(report)})`,
 										),
 									"the exact saved result copied to the clipboard",
+								)
+								await send("Page.navigate", {
+									url: `${origin}/automations/${check.id}/runs/${checked.run}`,
+								})
+								await text("Room checked")
+								await click("Delivery input", "summary")
+								await text("No stored delivery.")
+								await click("Delete stored outputs")
+								await text("Delete this run’s input, step outputs, result,")
+								await click("Delete outputs")
+								await text("Stored outputs deleted.")
+								await until(
+									() => evaluate<boolean>(`!${result}`),
+									"the deleted result to leave the page",
 								)
 							}),
 						)

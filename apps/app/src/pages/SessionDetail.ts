@@ -11,6 +11,7 @@ import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
+import { CONNECTION_LOST } from "../dashboard-fetch.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionOrigin } from "../session-origin.ts"
@@ -358,6 +359,8 @@ const hasReply = (model: typeof Model.Type) =>
 	model.readingImages ||
 	draftedAnswer(model.answers) !== undefined
 
+const unlessLost = (error: string | null) => (error === CONNECTION_LOST ? null : error)
+
 export const SessionDetail = Html.component({
 	name: "SessionDetail",
 	props: Schema.Struct({
@@ -641,7 +644,12 @@ export const SessionDetail = Html.component({
 					return $.run(refresh)
 				case "Captured":
 				case "Recovered":
-					return $.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
+					return $.evolve({
+						recovery: model.recovery + 1,
+						sendError: unlessLost(model.sendError),
+						interruptError: unlessLost(model.interruptError),
+						archiveError: unlessLost(model.archiveError),
+					}).run(RefreshSessionOutputs.make())
 				case "SignedOut":
 					return requestSignIn()
 				case "RetrySession":
