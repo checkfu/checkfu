@@ -765,14 +765,17 @@ for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 			expect(rows.map((row) => row.type)).toEqual([
 				"session.status_running",
 				...(openRequestId === null ? [] : ["span.model_request_end"]),
-				"session.error",
+				...(cause === "recovery_strike" ? ["session.error"] : []),
 				"session.status_idle",
 			])
-			expect(JSON.parse(rows.at(-2)!.payloadJson)).toMatchObject({
-				error: { type: cause === "recovery_strike" ? "recovery_exhausted" : "harness_unavailable" },
-			})
+			if (cause === "recovery_strike") {
+				expect(JSON.parse(rows.at(-2)!.payloadJson)).toMatchObject({
+					error: { type: "recovery_exhausted" },
+				})
+			}
 			expect(JSON.parse(rows.at(-1)!.payloadJson)).toMatchObject({
 				usage,
+				stop_reason: { type: cause === "recovery_strike" ? "retries_exhausted" : "interrupted" },
 				...(openRequestId === null ? {} : { event_ids: ["call"] }),
 			})
 			expect(rows.at(-1)?.eventId).toBe(submittedSessionEventId("sess_1", "idle:1:2"))

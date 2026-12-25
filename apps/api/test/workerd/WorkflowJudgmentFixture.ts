@@ -3,7 +3,9 @@ import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
-export const startJudgmentProvider = async (respond: (body: string) => object) => {
+export const startJudgmentProvider = async (
+	respond: (body: string) => object | Promise<object>,
+) => {
 	const calls: Array<{
 		readonly endpoint: string | Array<string> | undefined
 		readonly authorization: string | undefined
@@ -12,16 +14,15 @@ export const startJudgmentProvider = async (respond: (body: string) => object) =
 	}> = []
 	const provider = createServer((request, response) => {
 		void text(request).then(
-			(body) => {
+			async (body) => {
 				calls.push({
 					endpoint: request.headers["x-fixture-provider-url"],
 					authorization: request.headers.authorization,
 					gateway: request.headers["cf-aig-gateway-id"],
 					body,
 				})
-				response
-					.writeHead(200, { "content-type": "application/json" })
-					.end(JSON.stringify(respond(body)))
+				const answer = await respond(body)
+				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer))
 			},
 			() => response.writeHead(400).end(),
 		)

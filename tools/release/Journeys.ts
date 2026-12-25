@@ -44,6 +44,7 @@ const workerdGroups = {
 	"self-hosted": workerd(undefined, ["SelfHostedRunner"]),
 	"harness-automations": workerd(undefined, [
 		"HarnessAutomations",
+		"RunBudget",
 		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
 	]),
@@ -59,7 +60,7 @@ const workerdGroups = {
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
 	]),
-	"tool-contract": workerd(undefined, ["ToolContract"]),
+	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
 		"ProviderCredentials",
 		"VaultKeyRotation",
@@ -87,7 +88,7 @@ const workerdGroups = {
 		"WebhookFanout",
 	]),
 	// Products built on the public SDK, run against the whole stack.
-	examples: workerd(undefined, ["ExampleAssistant"]),
+	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart"]),
 	sandboxes: workerd(undefined, [
 		"Sandboxes",
 		"PlatformSandboxes",

@@ -6,7 +6,7 @@ import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
+import { isObjectUpdating, orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
@@ -32,12 +32,39 @@ import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 export type TenantStub = TenantObjectShape
 
 /** A file is deleted from the moment its lifetime ends, also before the tenant's alarm has run. */
+const fileAt = (file: TenantFileRecord, nowMs: number): TenantFileRecord =>
+	file.status === "ready" && file.expires_at !== null && file.expires_at <= nowMs
+		? { ...file, status: "deleted" }
+		: file
+
 const untilExpired = (file: TenantFileRecord | null) =>
-	Effect.map(Clock.currentTimeMillis, (nowMs): TenantFileRecord | null =>
-		file?.status === "ready" && file.expires_at !== null && file.expires_at <= nowMs
-			? { ...file, status: "deleted" }
-			: file,
+	Effect.map(Clock.currentTimeMillis, (nowMs) => (file === null ? null : fileAt(file, nowMs)))
+
+const eachUntilExpired = (files: ReadonlyArray<TenantFileRecord>) =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => files.map((file) => fileAt(file, nowMs)))
+
+/** The files the workspace has of those asked for, by id, in one call. */
+export const readFiles = (
+	tenant: TenantStub,
+	ids: ReadonlyArray<string>,
+): Effect.Effect<ReadonlyMap<string, TenantFileRecord>> => {
+	if (ids.length === 0) {
+		return Effect.succeed(new Map())
+	}
+	const asked = [...new Set(ids)]
+	return tenant.getFiles(asked).pipe(
+		// A workspace object still on the previous release reads one file at a time.
+		Effect.catchDefect((defect) =>
+			isObjectUpdating(defect)
+				? Effect.map(
+						Effect.forEach(asked, (id) => tenant.getFile(id), { concurrency: 8 }),
+						(files) => files.flatMap((file) => (file === null ? [] : [file])),
+					)
+				: Effect.die(defect),
+		),
+		Effect.map((files) => new Map(files.map((file) => [file.id, file]))),
 	)
+}
 
 /** Service interface for resolving per-tenant `TenantDO` stubs and cross-workspace directory lookups. */
 export interface TenantClientService {
@@ -556,6 +583,11 @@ const makeTenantClientLayer = <E, R>(
 							call("getFile", (s) => s.getFile(id)),
 							untilExpired,
 						),
+					getFiles: (ids) =>
+						Effect.flatMap(
+							call("getFiles", (s) => s.getFiles(ids)),
+							eachUntilExpired,
+						),
 					reserveFile: (input) => call("reserveFile", (s) => s.reserveFile(input)),
 					expireFileReservation: (id, reservation) =>
 						call("expireFileReservation", (s) => s.expireFileReservation(id, reservation)),
@@ -1049,6 +1081,7 @@ export const makeTenantClientFromStores = (
 			deleteAutomationDirectory: (automationId) =>
 				Effect.sync(() => s().deleteAutomationDirectory(automationId)),
 			getFile: (id) => Effect.suspend(() => untilExpired(s().getFile(id))),
+			getFiles: (ids) => Effect.suspend(() => eachUntilExpired(s().getFiles(ids))),
 			reserveFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().reserveFile({ ...input, now_ms: nowMs }),

@@ -11286,6 +11286,12 @@
 				"operationId": "sessions.messageAgent",
 				"parameters": [
 					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					},
+					{
 						"in": "path",
 						"name": "agent_id",
 						"required": true,
@@ -30048,6 +30054,12 @@
 					"type": "ID"
 				},
 				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
+				},
+				{
 					"name": "input",
 					"aliases": [],
 					"required": false,
@@ -38414,7 +38426,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "47cee2d3c87c22a8432dc8697ea0b3fb668a199ac74f45ffb6984576c877d3ac"
+				"schemaHash": "16df15b51ae01a848766714c3c144e30afaceb6d6a01f9de7d52616a30d4b716"
 			},
 			"search": {
 				"readOnly": true,

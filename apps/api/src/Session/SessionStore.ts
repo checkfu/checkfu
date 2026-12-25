@@ -13,7 +13,6 @@ import {
 	submittedSessionEventId,
 	addModelUsage,
 	HARNESS_UNAVAILABLE,
-	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
 import type { RunBudgetReport } from "../Workflow/AutomationStore.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
@@ -1077,7 +1076,6 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
-/** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 /** The highest turn number after a turn that a message left when it was handed to that turn; one row, null when none did. */
 const HANDED_OVER_TURN =
 	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message_steered')"
@@ -1089,6 +1087,7 @@ const nextTurn = (lastTurn: number, handedOver: SqlRow | undefined): number =>
 		(handedOver === undefined ? null : rowNullableNumber(handedOver, "handed_over")) ?? 0,
 	) + 1
 
+/** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
 	sql: DoSql,
 	options?: {
@@ -3651,7 +3650,12 @@ FROM session_meta WHERE id=1`,
 				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
 			}
 			const replied = ending.type === "replied" ? ending : undefined
-			const failed = ending.type === "failed" && spendStop === null ? ending : undefined
+			const failed =
+				ending.type === "failed" &&
+				spendStop === null &&
+				!(interrupted && ending.error.type === HARNESS_UNAVAILABLE)
+					? ending
+					: undefined
 			const stopReason: StopReason = {
 				type:
 					spendStop ??
@@ -3759,29 +3763,35 @@ FROM session_meta WHERE id=1`,
 					return null
 				}
 				applyActionInTx(
-					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "error" },
+					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "interrupted" },
 					atMs,
 				)
 			}
 			const cancelledIds = cancelPendingCalls(turn)
-			const failure =
-				cause === "recovery_strike"
-					? {
-							type: "recovery_exhausted",
-							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
-						}
-					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
+			const failed = cause === "recovery_strike" && !stopped
+			const interrupted = !failed && !stopped
 			const closed = closeSegmentInTx(
 				snapshot,
 				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
 					usage: EMPTY_MODEL_USAGE,
 					isError: !stopped,
-					...(stopped ? {} : { error: { ...failure, retry: "exhausted" } }),
+					...(failed
+						? {
+								error: {
+									type: "recovery_exhausted",
+									message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
+									retry: "exhausted",
+								},
+							}
+						: {}),
 					status: {
 						type: "idle",
 						payload: {
-							stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
+							stop_reason: {
+								type: stopped ? "budget_reached" : failed ? "retries_exhausted" : "interrupted",
+							},
+							...(interrupted ? { interrupted_by_user: true } : {}),
 							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 						},
 					},

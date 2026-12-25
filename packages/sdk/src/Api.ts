@@ -9360,6 +9360,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("messageAgent", "/v1/agents/:agent_id/message", {
 			params: { agent_id: ResourceId },
+			headers: IdempotencyHeaders,
 			payload: MessageAgentBody,
 			success: AgentMessageResource,
 			error: BodyErrors,
@@ -9367,7 +9368,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Message an agent")
 			.annotate(
 				OpenApi.Description,
-				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out.",
+				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",

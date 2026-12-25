@@ -987,6 +987,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (previous !== undefined) {
 				yield* Fiber.interrupt(previous).pipe(Effect.ignore)
 			}
+			yield* Effect.logWarning("Turn ended without its agent runtime, which could not be reached", {
+				sessionId,
+				turn,
+			})
 			const holder: TurnFiberHolder = { fiber: undefined }
 			const attempt = Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
@@ -1041,7 +1045,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					const stopped = (yield* stub.getState()).lastStopReason === "budget_reached"
-					return { type: stopped ? ("budget_reached" as const) : ("retries_exhausted" as const) }
+					return { type: stopped ? ("budget_reached" as const) : ("interrupted" as const) }
 				}),
 			)
 			if (abandoned === null) {

@@ -424,6 +424,7 @@ const decodeRequestsPerMinute = (value: number): WorkspaceRequestsPerMinute =>
 const decodeWorkspaceModel = Schema.decodeUnknownSync(Schema.fromJsonString(WorkspaceModel))
 const readWorkspaceModel = (text: string | null) =>
 	text === null ? null : decodeWorkspaceModel(text)
+/** Whether two default models are the same model with the same saved credential. */
 export const sameWorkspaceModel = (a: WorkspaceModel | null, b: WorkspaceModel | null) =>
 	a?.id === b?.id && a?.provider_credential_id === b?.provider_credential_id
 

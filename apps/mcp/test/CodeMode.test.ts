@@ -35,6 +35,24 @@ describe("Code Mode MCP", () => {
 		expect(bytes).toBeLessThan(6 * 1024)
 	})
 
+	it("tells a client to retry an unanswered message with its idempotency_key", async () => {
+		const message = { agent_id: "agent_1", input: "Hello" }
+		const lost = () => ({ status: 502, body: "" })
+		const keyed = await callServedTool("message", { ...message, idempotency_key: "msg-1" }, lost)
+		expect(keyed.calls).toEqual([
+			{ method: "POST", path: "/v1/agents/agent_1/message", body: { input: "Hello" } },
+		])
+		expect(errorText(keyed.result)).toContain(
+			"Retry this tool with the same arguments and idempotency_key.",
+		)
+		expect(errorText((await callServedTool("message", message, lost)).result)).toContain(
+			"Read the resource to confirm the result before retrying.",
+		)
+		const refused = await callServedTool("message", { ...message, idempotency_key: "a\nb" })
+		expect(errorText(refused.result)).toContain("invalid_request_error")
+		expect(refused.calls).toEqual([])
+	})
+
 	it("delegates a coding task and collects its change with the named tools alone", async () => {
 		const task = { type: "coding_task", id: "sess_task", status: "completed" }
 		const args = {
