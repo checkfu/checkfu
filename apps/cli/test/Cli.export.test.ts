@@ -234,9 +234,9 @@ describe("checkfu export (KIR-876)", () => {
 					expect(exported).toHaveLength(2)
 					expect(new Set(exported.map(({ id }) => id)).size).toBe(2)
 					expect(exported.map(({ file }) => file)).toContain("./agents/duplicate.yaml")
-					expect(exported.some(({ file, id }) => file === `./agents/duplicate-${id}.yaml`)).toBe(
-						true,
-					)
+					expect(
+						exported.some(({ file, id }) => file === `./agents/duplicate-${id.slice(-8)}.yaml`),
+					).toBe(true)
 					const lock = path.join(target, "checkfu-lock.json")
 					const preview = rows(
 						yield* cli.run(["apply", "--lock-file", lock, "--dry-run", target], { fileSystem }),

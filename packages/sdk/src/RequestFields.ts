@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate"
 import type * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaIssue from "effect/SchemaIssue"
@@ -176,6 +177,45 @@ const fieldMessage = (
 	}
 }
 
-/** Describe a missing, unexpected or unrecognized request field using its declared siblings and path. */
-export const requestSchemaMessage = (error: Schema.SchemaError) =>
-	fieldMessage(error.issue, []) ?? formatIssue(error.issue)
+/** The one allowed text that `sent` misspells, at the place the issue is about. */
+const closestLiteral = (issue: SchemaIssue.Issue, sent: unknown): string | undefined => {
+	switch (issue._tag) {
+		case "Encoding":
+			return closestLiteral(issue.issue, sent)
+		case "Pointer":
+			return closestLiteral(
+				issue.issue,
+				issue.path.reduce<unknown>(
+					(value, key) => (Predicate.hasProperty(value, key) ? value[key] : undefined),
+					sent,
+				),
+			)
+		case "Composite":
+		case "AnyOf": {
+			const [inner, ...more] = issue.issues
+			if (inner !== undefined) {
+				return more.length === 0 ? closestLiteral(inner, sent) : undefined
+			}
+			if (issue._tag === "Composite" || typeof sent !== "string") {
+				return undefined
+			}
+			const [match, ...others] = issue.ast.types.flatMap((type) =>
+				SchemaAST.isLiteral(type) &&
+				typeof type.literal === "string" &&
+				closeSpelling(sent, type.literal)
+					? [type.literal]
+					: [],
+			)
+			return others.length === 0 ? match : undefined
+		}
+		default:
+			return undefined
+	}
+}
+
+/** Describe a missing, unexpected or unrecognized request field using its declared siblings and path. With the value that was sent, name the allowed text it misspells first. */
+export const requestSchemaMessage = (error: Schema.SchemaError, sent?: unknown) => {
+	const message = fieldMessage(error.issue, []) ?? formatIssue(error.issue)
+	const close = closestLiteral(error.issue, sent)
+	return close === undefined ? message : `Did you mean ${JSON.stringify(close)}? ${message}`
+}

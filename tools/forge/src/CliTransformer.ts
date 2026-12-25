@@ -408,7 +408,10 @@ const collectMethodFlags = (
 				...(intSpec?.min !== undefined ? { min: intSpec.min } : {}),
 				...(intSpec?.max !== undefined ? { max: intSpec.max } : {}),
 			})
-		} else if (literals !== undefined) {
+		} else if (
+			literals !== undefined &&
+			!literals.every((value) => value === "true" || value === "false")
+		) {
 			pushFlag({
 				propName: field.name.camel(),
 				flagName,
@@ -419,7 +422,7 @@ const collectMethodFlags = (
 				description: field.description,
 				literals,
 			})
-		} else if (isBooleanScalar(field.type)) {
+		} else if (literals !== undefined || isBooleanScalar(field.type)) {
 			pushFlag({
 				propName: field.name.camel(),
 				flagName,

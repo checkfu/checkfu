@@ -103,7 +103,9 @@ const decodeWithTop = (
 	Schema.decodeUnknownEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(
 		raw,
 		options,
-	).pipe(Effect.mapError((err) => usageError(`Invalid ${label}: ${requestSchemaMessage(err)}`)))
+	).pipe(
+		Effect.mapError((err) => usageError(`Invalid ${label}: ${requestSchemaMessage(err, raw)}`)),
+	)
 
 const parseTextOrObjectFlag = (
 	raw: string,
