@@ -5,10 +5,10 @@ import { AppFrame } from "@checkfu/ui/app-frame"
 import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { STORAGE_KEY } from "@checkfu/ui/theme-script"
-import { Command, Component, Head, Query, Router, UiSchema } from "effect/ui"
+import { Command, Component, Head, Mount, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage } from "../api.ts"
 import { signedIn } from "../session-early.ts"
@@ -22,7 +22,6 @@ import {
 	navigationIcon,
 	renderCoreRoute,
 } from "./CoreDashboard.ts"
-import { KeepFocus } from "./KeepFocus.ts"
 import { followsLink, hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
@@ -39,6 +38,24 @@ const ScreenPreloader = Component.lazy("ScreenPreloader", () =>
 
 const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
 	import("./DashboardPageFinder.ts").then((module) => module.DashboardPageFinder),
+)
+
+/** Keeps the focus near a control that goes away. A new page places the focus itself. */
+const KeepFocus = Mount.make(
+	"dashboard/KeepFocus",
+	{ args: { page: Schema.String } },
+	(main: HTMLElement, _args, changes) =>
+		Effect.gen(function* () {
+			const rule = yield* Effect.promise(() => import("./KeepFocus.ts").catch(() => null))
+			if (rule !== null) {
+				yield* Effect.acquireUseRelease(
+					Effect.sync(() => rule.keepFocus(main)),
+					({ forget }) => Stream.runForEach(changes, () => Effect.sync(forget)),
+					({ stop }) => Effect.sync(stop),
+				)
+			}
+			return Component.noop
+		}),
 )
 
 const Theme = Schema.Literals(["light", "dark"])
