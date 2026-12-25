@@ -299,6 +299,8 @@ export interface SessionRunnerService {
 		readonly event_id?: string
 		/** What the message does when a turn is running; it queues unless told to steer. */
 		readonly while_running?: "queue" | "steer"
+		/** Queues a steering message when the running turn is not for the message's actor. */
+		readonly steers_own_turn_only?: true
 		/** What the message does at the workspace's running-session limit; it is refused unless told to queue. */
 		readonly admission?: "reject" | "queue"
 		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
@@ -2181,7 +2183,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						snapshot.state.turn > 0 &&
 						!snapshot.details.archived &&
 						!snapshot.details.interrupted &&
-						(input.images ?? []).length === 0
+						(input.images ?? []).length === 0 &&
+						(input.steers_own_turn_only !== true ||
+							(yield* stub.getTurnActor(snapshot.state.turn)) === (input.actor ?? null))
 					) {
 						const turn = snapshot.state.turn
 						const runtime = decodeSessionRuntimeJson(snapshot.details.runtime_json)

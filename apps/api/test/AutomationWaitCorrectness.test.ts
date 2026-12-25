@@ -337,6 +337,48 @@ const makeIsolatedExecutor = (
 		return { executor, close, tenantMem }
 	})
 
+/** Runs `body` with an executor that the cluster's alarms drive too, then closes both. */
+const withExecutor = (
+	cluster: ReturnType<typeof makeSharedAutomationCluster>,
+	readNow: () => number,
+	body: (iso: Effect.Success<ReturnType<typeof makeIsolatedExecutor>>) => Effect.Effect<void>,
+	options: {
+		readonly client?: AutomationClientService
+		readonly harness?: Harness["Service"]
+		readonly http?: WorkflowHttp["Service"]
+	} = {},
+): Promise<void> =>
+	Effect.runPromise(
+		withVirtualClock(
+			Effect.gen(function* () {
+				const iso = yield* makeIsolatedExecutor(
+					Layer.succeed(AutomationClient, options.client ?? cluster.client),
+					readNow,
+					options.harness,
+					options.http,
+				)
+				cluster.setDriver(iso.executor)
+				yield* body(iso).pipe(
+					Effect.ensuring(Effect.sync(() => cluster.setDriver(undefined))),
+					Effect.ensuring(iso.close()),
+				)
+			}),
+			readNow,
+		),
+	).finally(cluster.close)
+
+const startByHand = (executor: AutomationRunExecutor["Service"], automationId: AutomationId) =>
+	executor
+		.startRun({ automation_id: automationId, workspace_id: WORKSPACE_ID, trigger_type: "manual" })
+		.pipe(
+			Effect.map((started) => {
+				if (started.status !== "started") {
+					throw new Error(`Expected ${automationId} to start a run, not ${started.status}`)
+				}
+				return started
+			}),
+		)
+
 const registerAutomation = (
 	store: AutomationStore,
 	automationId: AutomationId,
@@ -385,15 +427,7 @@ describe("Automation waits and alarm re-drive correctness", () => {
 				withVirtualClock(
 					Effect.gen(function* () {
 						const isoA = yield* makeIsolatedExecutor(cluster.layer, () => clockMs)
-						const started = yield* isoA.executor.startRun({
-							automation_id: automationId,
-							workspace_id: WORKSPACE_ID,
-							trigger_type: "manual",
-						})
-						expect(started.status).toBe("started")
-						if (started.status !== "started") {
-							throw new Error("Expected delay run to start")
-						}
+						const started = yield* startByHand(isoA.executor, automationId)
 						const runEntry = cluster.getRunEntry(started.run_id)
 						yield* waitUntil(() => {
 							const pos = parseRunPosition(runEntry.controller.store.getDetails().position_json)
@@ -482,15 +516,7 @@ describe("Automation waits and alarm re-drive correctness", () => {
 							const isoB = yield* makeIsolatedExecutor(cluster.layer, () => clockMs)
 							cluster.setDriver(isoB.executor)
 							try {
-								const started = yield* isoA.executor.startRun({
-									automation_id: automationId,
-									workspace_id: WORKSPACE_ID,
-									trigger_type: "manual",
-								})
-								expect(started.status).toBe("started")
-								if (started.status !== "started") {
-									throw new Error("Expected approval run to start")
-								}
+								const started = yield* startByHand(isoA.executor, automationId)
 								const runEntry = cluster.getRunEntry(started.run_id)
 								yield* waitUntil(() => {
 									const pos = parseRunPosition(runEntry.controller.store.getDetails().position_json)
@@ -606,15 +632,7 @@ describe("Automation waits and alarm re-drive correctness", () => {
 						const isoB = yield* makeIsolatedExecutor(cluster.layer, () => clockMs)
 						cluster.setDriver(isoB.executor)
 						try {
-							const started = yield* isoA.executor.startRun({
-								automation_id: parentAutoId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							expect(started.status).toBe("started")
-							if (started.status !== "started") {
-								throw new Error("Expected parent run to start")
-							}
+							const started = yield* startByHand(isoA.executor, parentAutoId)
 							const childRunId = automationRunId(childAutoId, 1)
 							const parentEntry = cluster.getRunEntry(started.run_id)
 							const childEntry = cluster.getRunEntry(childRunId)
@@ -702,15 +720,7 @@ describe("Automation waits and alarm re-drive correctness", () => {
 						const isoB = yield* makeIsolatedExecutor(cluster.layer, () => clockMs)
 						cluster.setDriver(isoB.executor)
 						try {
-							const started = yield* isoA.executor.startRun({
-								automation_id: autoId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							expect(started.status).toBe("started")
-							if (started.status !== "started") {
-								throw new Error("Expected parallel run to start")
-							}
+							const started = yield* startByHand(isoA.executor, autoId)
 							const parentEntry = cluster.getRunEntry(started.run_id)
 							let waitingBranchId: string | undefined
 
@@ -800,14 +810,7 @@ describe("Automation waits and alarm re-drive correctness", () => {
 				withVirtualClock(
 					Effect.gen(function* () {
 						const isoA = yield* makeIsolatedExecutor(cluster.layer, () => clockMs)
-						const started = yield* isoA.executor.startRun({
-							automation_id: automationId,
-							workspace_id: WORKSPACE_ID,
-							trigger_type: "manual",
-						})
-						if (started.status !== "started") {
-							throw new Error("Expected run to start")
-						}
+						const started = yield* startByHand(isoA.executor, automationId)
 						const runEntry = cluster.getRunEntry(started.run_id)
 						yield* waitUntil(
 							() => runEntry.controller.store.getRun()?.status === "waiting",
@@ -957,6 +960,7 @@ const silencingClient = (
 		forRun: (runId) => hang(client.forRun(runId)),
 	}
 	return {
+		client: wrapped,
 		layer: Layer.succeed(AutomationClient, wrapped),
 		hold: hang,
 		silenced: () => silentUpTo >= 0,
@@ -1016,56 +1020,39 @@ describe("Automation run recovery after its driver goes silent", () => {
 				}),
 		}
 
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(client.layer, () => clockMs, harness)
-						seedAgent(iso.tenantMem, clockMs, "agnt_silent", "env_silent")
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected run to start")
-							}
-							const runEntry = cluster.getRunEntry(started.run_id)
-							const activeSession = () =>
-								parseRunPosition(runEntry.controller.store.getDetails().position_json)
-									.active_session ?? null
-							// the drive sends the step's turn, then its Worker request runs out of time
-							yield* waitUntil(client.silenced, "agent step to send its turn")
-							expect(activeSession()).not.toBeNull()
-							yield* waitUntil(() => turns === 1, "the session to run its turn on its own")
-							expect(runEntry.controller.store.getRun()?.status).toBe("running")
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_silent", "env_silent")
+					const started = yield* startByHand(iso.executor, automationId)
+					const runEntry = cluster.getRunEntry(started.run_id)
+					const activeSession = () =>
+						parseRunPosition(runEntry.controller.store.getDetails().position_json).active_session ??
+						null
+					// the drive sends the step's turn, then its Worker request runs out of time
+					yield* waitUntil(client.silenced, "agent step to send its turn")
+					expect(activeSession()).not.toBeNull()
+					yield* waitUntil(() => turns === 1, "the session to run its turn on its own")
+					expect(runEntry.controller.store.getRun()?.status).toBe("running")
 
-							// a recovery tick later, the run object's alarm finds it silent
-							client.speak()
-							clockMs += RECOVERY_TICK_INTERVAL_MS
-							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+					// a recovery tick later, the run object's alarm finds it silent
+					client.speak()
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
 
-							yield* waitUntil(
-								() => runEntry.controller.store.getRun()?.status === "completed",
-								"recovery to finish the run from the turn its session ran",
-							)
-							expect(
-								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
-							).toMatchObject({ public_status: "succeeded", result: "KIR-2 is the only issue." })
-							expect(turns).toBe(1)
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+					yield* waitUntil(
+						() => runEntry.controller.store.getRun()?.status === "completed",
+						"recovery to finish the run from the turn its session ran",
+					)
+					expect(
+						parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+					).toMatchObject({ public_status: "succeeded", result: "KIR-2 is the only issue." })
+					expect(turns).toBe(1)
+				}),
+			{ client: client.client, harness },
+		)
 	})
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
@@ -1101,57 +1088,40 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 		cluster.setRunWrapper(cut.hold)
 
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, undefined, http)
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected run to start")
-							}
-							const runEntry = cluster.getRunEntry(started.run_id)
-							const run = () => runEntry.controller.store.getRun()
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, automationId)
+					const runEntry = cluster.getRunEntry(started.run_id)
+					const run = () => runEntry.controller.store.getRun()
 
-							// the first piece never returns
-							void runEntry.controller.fireAlarm(clockMs)
-							yield* waitUntil(cut.silenced, "the piece to record its action and be cut")
-							yield* waitUntil(() => sends === 1, "the action to be sent")
+					// the first piece never returns
+					void runEntry.controller.fireAlarm(clockMs)
+					yield* waitUntil(cut.silenced, "the piece to record its action and be cut")
+					yield* waitUntil(() => sends === 1, "the action to be sent")
 
-							// the platform rings the alarm whose invocation was cut again, and the ring
-							// leaves the action as it stands
-							cut.speak()
-							clockMs += 2000
-							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
-							expect(sends).toBe(1)
-							expect(run()).toMatchObject({ status: "running", strikeTimestamps: [] })
+					// the platform rings the alarm whose invocation was cut again, and the ring
+					// leaves the action as it stands
+					cut.speak()
+					clockMs += 2000
+					yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+					expect(sends).toBe(1)
+					expect(run()).toMatchObject({ status: "running", strikeTimestamps: [] })
 
-							// the run has been silent for its recovery interval
-							clockMs += RECOVERY_TICK_INTERVAL_MS
-							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
-							expect(sends).toBe(2)
-							expect(run()).toMatchObject({ status: "completed", strikeTimestamps: [clockMs] })
-							expect(parseRunOutcome(run()?.outputsJson ?? "")).toMatchObject({
-								public_status: "succeeded",
-								result: "fetched",
-							})
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+					// the run has been silent for its recovery interval
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+					expect(sends).toBe(2)
+					expect(run()).toMatchObject({ status: "completed", strikeTimestamps: [clockMs] })
+					expect(parseRunOutcome(run()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "fetched",
+					})
+				}),
+			{ http },
+		)
 	})
 
 	/**
@@ -1352,47 +1322,27 @@ describe("Automation run recovery after its driver goes silent", () => {
 					return { ...run, settled: () => failOnce("clearing its settlement", run.settled()) }
 				},
 			}
-			try {
-				await Effect.runPromise(
-					withVirtualClock(
-						Effect.gen(function* () {
-							const iso = yield* makeIsolatedExecutor(
-								Layer.succeed(AutomationClient, cutClient),
-								() => clockMs,
-							)
-							cluster.setDriver(iso.executor)
-							try {
-								const started = yield* iso.executor.startRun({
-									automation_id: automationId,
-									workspace_id: WORKSPACE_ID,
-									trigger_type: "manual",
-								})
-								if (started.status !== "started") {
-									throw new Error("Expected the run to start")
-								}
-								const entry = cluster.getRunEntry(started.run_id)
-								yield* waitUntil(() => cuts === 1, "the settle to be cut")
-								expect(entry.controller.store.getRun()?.status).toBe("completed")
-								expect(entry.listAlarmJobs().map((job) => job.job_id)).toEqual([RUN_SETTLE_JOB_ID])
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const started = yield* startByHand(executor, automationId)
+						const entry = cluster.getRunEntry(started.run_id)
+						yield* waitUntil(() => cuts === 1, "the settle to be cut")
+						expect(entry.controller.store.getRun()?.status).toBe("completed")
+						expect(entry.listAlarmJobs().map((job) => job.job_id)).toEqual([RUN_SETTLE_JOB_ID])
 
-								clockMs += RECOVERY_TICK_INTERVAL_MS
-								yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
-								expect(entry.controller.store.getRun()?.status).toBe("completed")
-								expect(entry.listAlarmJobs()).toEqual([])
-								expect(store.activeRunCount()).toBe(0)
-								const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
-								expect(stats.workflow_usage).toMatchObject({ steps: 1 })
-							} finally {
-								cluster.setDriver(undefined)
-								yield* iso.close()
-							}
-						}),
-						() => clockMs,
-					),
-				)
-			} finally {
-				cluster.close()
-			}
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+						expect(entry.controller.store.getRun()?.status).toBe("completed")
+						expect(entry.listAlarmJobs()).toEqual([])
+						expect(store.activeRunCount()).toBe(0)
+						const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+						expect(stats.workflow_usage).toMatchObject({ steps: 1 })
+					}),
+				{ client: cutClient },
+			)
 		})
 	}
 
@@ -1414,46 +1364,28 @@ describe("Automation run recovery after its driver goes silent", () => {
 			start: "done",
 			nodes: { done: { type: "end", result: "ok" } },
 		})
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(
-							Layer.succeed(AutomationClient, {
-								...cluster.client,
-								forRun: (runId) => wrap(cluster.client.forRun(runId)),
-							}),
-							() => clockMs,
-						)
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected the run to start")
-							}
-							const entry = cluster.getRunEntry(started.run_id)
-							yield* waitUntil(() => store.activeRunCount() === 0, "the run to end")
-							yield* body({
-								executor: iso.executor,
-								store,
-								runId: started.run_id,
-								entry,
-							})
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, automationId)
+					const entry = cluster.getRunEntry(started.run_id)
+					yield* waitUntil(() => store.activeRunCount() === 0, "the run to end")
+					yield* body({
+						executor,
+						store,
+						runId: started.run_id,
+						entry,
+					})
+				}),
+			{
+				client: {
+					...cluster.client,
+					forRun: (runId) => wrap(cluster.client.forRun(runId)),
+				},
+			},
+		)
 	}
 
 	it("leaves an automation on when a settlement that already paused it is delivered again", async () => {
@@ -1538,84 +1470,62 @@ describe("Automation run recovery after its driver goes silent", () => {
 				}
 			},
 		}
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(
-							Layer.succeed(AutomationClient, client),
-							() => clockMs,
-						)
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: parentId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected the parent to start")
-							}
-							const runId = automationRunId(childId, 1)
-							const child = cluster.getRunEntry(runId)
-							const parent = cluster.getRunEntry(started.run_id)
-							yield* waitUntil(
-								() => child.controller.store.getRun()?.status === "waiting",
-								"the child to wait",
-							)
-							// the child's agent became unavailable: its run ends and its Automation has to pause
-							yield* cluster.client.forRun(runId).endRun({
-								status: "failed",
-								outputsJson: JSON.stringify({
-									public_status: "failed",
-									error: { type: "agent_unavailable", message: "The agent is gone." },
-								}),
-								error: "The agent is gone.",
-								positionJson: "{}",
-								settlement: {
-									public_status: "failed",
-									pause_reason: "agent_unavailable",
-									usage: { steps: 1, tool_calls: 0 },
-								},
-							})
-							const ring = Effect.suspend(() => {
-								clockMs += 3_600_000
-								return Effect.promise(() =>
-									child.controller.fireAlarm(clockMs).catch(() => undefined),
-								)
-							})
-							yield* ring
-							yield* waitUntil(
-								() => parent.controller.store.getRun()?.status === "completed",
-								"the parent to go on",
-							)
-							expect(
-								parseRunOutcome(parent.controller.store.getRun()?.outputsJson ?? "")?.result,
-							).toBe("child-failed")
-							expect(childStore.getConfig()?.status).toBe("active")
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, parentId)
+					const runId = automationRunId(childId, 1)
+					const child = cluster.getRunEntry(runId)
+					const parent = cluster.getRunEntry(started.run_id)
+					yield* waitUntil(
+						() => child.controller.store.getRun()?.status === "waiting",
+						"the child to wait",
+					)
+					// the child's agent became unavailable: its run ends and its Automation has to pause
+					yield* cluster.client.forRun(runId).endRun({
+						status: "failed",
+						outputsJson: JSON.stringify({
+							public_status: "failed",
+							error: { type: "agent_unavailable", message: "The agent is gone." },
+						}),
+						error: "The agent is gone.",
+						positionJson: "{}",
+						settlement: {
+							public_status: "failed",
+							pause_reason: "agent_unavailable",
+							usage: { steps: 1, tool_calls: 0 },
+						},
+					})
+					const ring = Effect.suspend(() => {
+						clockMs += 3_600_000
+						return Effect.promise(() => child.controller.fireAlarm(clockMs).catch(() => undefined))
+					})
+					yield* ring
+					yield* waitUntil(
+						() => parent.controller.store.getRun()?.status === "completed",
+						"the parent to go on",
+					)
+					expect(parseRunOutcome(parent.controller.store.getRun()?.outputsJson ?? "")?.result).toBe(
+						"child-failed",
+					)
+					expect(childStore.getConfig()?.status).toBe("active")
 
-							yield* ring
-							updated = true
-							yield* ring
-							expect([
-								childStore.getConfig()?.status,
-								childStore.getDetails().pause_reason,
-							]).toEqual(["paused", "agent_unavailable"])
-							expect(child.listAlarmJobs()).toEqual([])
-							// a settlement delivered three times counts its run at most once
-							const stats = yield* readAutomationStats(cluster.client.forAutomation(childId))
-							expect(stats.workflow_usage?.steps ?? 0).toBeLessThanOrEqual(1)
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+					yield* ring
+					updated = true
+					yield* ring
+					expect([childStore.getConfig()?.status, childStore.getDetails().pause_reason]).toEqual([
+						"paused",
+						"agent_unavailable",
+					])
+					expect(child.listAlarmJobs()).toEqual([])
+					// a settlement delivered three times counts its run at most once
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(childId))
+					expect(stats.workflow_usage?.steps ?? 0).toBeLessThanOrEqual(1)
+				}),
+			{ client },
+		)
 	})
 
 	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {
@@ -2156,50 +2066,33 @@ describe("Automation runs that keep one session", () => {
 					}
 				}),
 		}
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
-						seedAgent(iso.tenantMem, clockMs, "agnt_keyed", "env_keyed")
-						cluster.setDriver(iso.executor)
-						try {
-							for (const firing of [1, 2]) {
-								const started = yield* iso.executor.startRun({
-									automation_id: automationId,
-									workspace_id: WORKSPACE_ID,
-									trigger_type: "manual",
-								})
-								if (started.status !== "started") {
-									throw new Error("Expected run to start")
-								}
-								const runEntry = cluster.getRunEntry(started.run_id)
-								const status = () => runEntry.controller.store.getRun()?.status
-								for (let piece = 0; piece < 40 && status() === "running"; piece += 1) {
-									clockMs = Math.max(
-										clockMs,
-										runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)
-											?.due_at ?? clockMs,
-									)
-									yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
-									yield* Effect.sleep("10 millis")
-								}
-								expect(status()).toBe("completed")
-								expect(ran).toHaveLength(firing)
-							}
-							const keyed = yield* keyedSessionId("triage-thread", WORKSPACE_ID)
-							expect(ran).toEqual([keyed, keyed])
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_keyed", "env_keyed")
+					for (const firing of [1, 2]) {
+						const started = yield* startByHand(iso.executor, automationId)
+						const runEntry = cluster.getRunEntry(started.run_id)
+						const status = () => runEntry.controller.store.getRun()?.status
+						for (let piece = 0; piece < 40 && status() === "running"; piece += 1) {
+							clockMs = Math.max(
+								clockMs,
+								runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)?.due_at ??
+									clockMs,
+							)
+							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+							yield* Effect.sleep("10 millis")
 						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+						expect(status()).toBe("completed")
+						expect(ran).toHaveLength(firing)
+					}
+					const keyed = yield* keyedSessionId("triage-thread", WORKSPACE_ID)
+					expect(ran).toEqual([keyed, keyed])
+				}),
+			{ harness },
+		)
 	})
 })
 
@@ -2216,74 +2109,57 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 			}),
 		)
 
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
-						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected run to start")
-							}
-							const runEntry = cluster.getRunEntry(started.run_id)
-							const status = () => runEntry.controller.store.getRun()?.status
-							const driveDueAt = () =>
-								runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)?.due_at
-							// each ring is one invocation of the run object's alarm, and returns
-							const ring = () =>
-								Effect.promise(() => {
-									clockMs = Math.max(clockMs, driveDueAt() ?? clockMs)
-									return runEntry.controller.fireAlarm(clockMs)
-								})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+					const started = yield* startByHand(iso.executor, automationId)
+					const runEntry = cluster.getRunEntry(started.run_id)
+					const status = () => runEntry.controller.store.getRun()?.status
+					const driveDueAt = () =>
+						runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)?.due_at
+					// each ring is one invocation of the run object's alarm, and returns
+					const ring = () =>
+						Effect.promise(() => {
+							clockMs = Math.max(clockMs, driveDueAt() ?? clockMs)
+							return runEntry.controller.fireAlarm(clockMs)
+						})
 
-							// the start request only rings the run's alarm
-							expect(driveDueAt()).toBe(clockMs)
-							expect(turns.list_issues).toBe(0)
+					// the start request only rings the run's alarm
+					expect(driveDueAt()).toBe(clockMs)
+					expect(turns.list_issues).toBe(0)
 
-							// two pieces return while the listing turn runs on
-							const sentAt = clockMs
-							yield* ring()
-							yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
-							yield* ring()
-							expect(status()).toBe("running")
-							expect(driveDueAt()).toBeGreaterThan(clockMs)
+					// two pieces return while the listing turn runs on
+					const sentAt = clockMs
+					yield* ring()
+					yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
+					yield* ring()
+					expect(status()).toBe("running")
+					expect(driveDueAt()).toBeGreaterThan(clockMs)
 
-							finishListing()
-							for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
-								yield* ring()
-								yield* Effect.sleep("10 millis")
-							}
-							expect(status()).toBe("completed")
-							expect(
-								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
-							).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
-							expect(turns).toEqual({ list_issues: 1, post_list: 1 })
-							// the step began when its turn was sent, not when a later piece took it up:
-							// it reads as long as its turn ran
-							const listed = runEntry.controller.store
-								.listSteps()
-								.map((step) => StepTimes(step.outputJson ?? "{}"))
-								.find((step) => step.node === "list_issues")
-							expect(listed?.started_at).toBe(sentAt)
-							expect(listed?.finished_at).toBeGreaterThan(sentAt)
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+					finishListing()
+					for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
+						yield* ring()
+						yield* Effect.sleep("10 millis")
+					}
+					expect(status()).toBe("completed")
+					expect(
+						parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+					).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
+					expect(turns).toEqual({ list_issues: 1, post_list: 1 })
+					// the step began when its turn was sent, not when a later piece took it up:
+					// it reads as long as its turn ran
+					const listed = runEntry.controller.store
+						.listSteps()
+						.map((step) => StepTimes(step.outputJson ?? "{}"))
+						.find((step) => step.node === "list_issues")
+					expect(listed?.started_at).toBe(sentAt)
+					expect(listed?.finished_at).toBeGreaterThan(sentAt)
+				}),
+			{ harness },
+		)
 	})
 
 	it.each([
@@ -2344,76 +2220,63 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 			)
 			cluster.setRunWrapper(cut.hold)
 
-			try {
-				await Effect.runPromise(
-					withVirtualClock(
-						Effect.gen(function* () {
-							const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
-							seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
-							cluster.setDriver(iso.executor)
-							try {
-								const started = yield* iso.executor.startRun({
-									automation_id: automationId,
-									workspace_id: WORKSPACE_ID,
-									trigger_type: "manual",
-									delivery: {
-										source: "manual",
-										body: JSON.stringify({
-											tickets: Array.from({ length: 9 }, (_, index) => `ticket ${index}`),
-										}),
-									},
-								})
-								if (started.status !== "started") {
-									throw new Error("Expected run to start")
-								}
-								const runEntry = cluster.getRunEntry(started.run_id)
-								const status = () => runEntry.controller.store.getRun()?.status
-								const ring = () =>
-									Effect.promise(() => {
-										clockMs += 2000
-										return runEntry.controller.fireAlarm(clockMs)
-									})
-								// pieces return one after another until one is cut and never returns
-								for (let piece = 0; piece < 60 && !cut.silenced(); piece += 1) {
-									let returned = false
-									void runEntry.controller.fireAlarm((clockMs += 2000)).then(() => {
-										returned = true
-									})
-									yield* waitUntil(
-										() => returned || cut.silenced(),
-										"the piece to return or be cut",
-									)
-									yield* Effect.sleep("10 millis")
-								}
-								expect(cut.silenced()).toBe(true)
-								cut.speak()
-								for (let piece = 0; piece < 60 && status() === "running"; piece += 1) {
-									yield* ring()
-									yield* Effect.sleep("20 millis")
-								}
-								expect(status()).toBe("completed")
-								expect(
-									parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
-								).toMatchObject({ public_status: "succeeded", result: "9 of 9" })
-								expect(turns.size).toBe(9)
-								expect([...turns.values()].every((count) => count === 1)).toBe(true)
-								expect(most).toBeLessThanOrEqual(3)
-								expect(
-									runEntry.controller.store
-										.listBatchItems({ node: "file", visit: 1, limit: 20 })
-										.map(({ index, state }) => [index, state.type]),
-								).toEqual(Array.from({ length: 9 }, (_, index) => [index, "done"]))
-							} finally {
-								cluster.setDriver(undefined)
-								yield* iso.close()
-							}
-						}),
-						() => clockMs,
-					),
-				)
-			} finally {
-				cluster.close()
-			}
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				(iso) =>
+					Effect.gen(function* () {
+						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						const started = yield* iso.executor.startRun({
+							automation_id: automationId,
+							workspace_id: WORKSPACE_ID,
+							trigger_type: "manual",
+							delivery: {
+								source: "manual",
+								body: JSON.stringify({
+									tickets: Array.from({ length: 9 }, (_, index) => `ticket ${index}`),
+								}),
+							},
+						})
+						if (started.status !== "started") {
+							throw new Error("Expected run to start")
+						}
+						const runEntry = cluster.getRunEntry(started.run_id)
+						const status = () => runEntry.controller.store.getRun()?.status
+						const ring = () =>
+							Effect.promise(() => {
+								clockMs += 2000
+								return runEntry.controller.fireAlarm(clockMs)
+							})
+						// pieces return one after another until one is cut and never returns
+						for (let piece = 0; piece < 60 && !cut.silenced(); piece += 1) {
+							let returned = false
+							void runEntry.controller.fireAlarm((clockMs += 2000)).then(() => {
+								returned = true
+							})
+							yield* waitUntil(() => returned || cut.silenced(), "the piece to return or be cut")
+							yield* Effect.sleep("10 millis")
+						}
+						expect(cut.silenced()).toBe(true)
+						cut.speak()
+						for (let piece = 0; piece < 60 && status() === "running"; piece += 1) {
+							yield* ring()
+							yield* Effect.sleep("20 millis")
+						}
+						expect(status()).toBe("completed")
+						expect(
+							parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+						).toMatchObject({ public_status: "succeeded", result: "9 of 9" })
+						expect(turns.size).toBe(9)
+						expect([...turns.values()].every((count) => count === 1)).toBe(true)
+						expect(most).toBeLessThanOrEqual(3)
+						expect(
+							runEntry.controller.store
+								.listBatchItems({ node: "file", visit: 1, limit: 20 })
+								.map(({ index, state }) => [index, state.type]),
+						).toEqual(Array.from({ length: 9 }, (_, index) => [index, "done"]))
+					}),
+				{ harness },
+			)
 		},
 	)
 
@@ -2457,52 +2320,42 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 					}
 				}),
 		}
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
-						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-								delivery: {
-									source: "manual",
-									body: JSON.stringify({
-										tickets: Array.from({ length: 1000 }, (_, index) => index),
-									}),
-								},
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected run to start")
-							}
-							const runEntry = cluster.getRunEntry(started.run_id)
-							const status = () => runEntry.controller.store.getRun()?.status
-							for (let piece = 0; piece < 200 && status() === "running"; piece += 1) {
-								// past the turn's ring, and past the tick that frees the workspace's running slots
-								clockMs += 15_000
-								yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
-							}
-							expect(status()).toBe("completed")
-							expect(
-								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
-							).toMatchObject({ public_status: "succeeded", result: "1000 of 1000" })
-							expect(turns).toBe(1000)
-							expect(most).toBeLessThanOrEqual(50)
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+					const started = yield* iso.executor.startRun({
+						automation_id: automationId,
+						workspace_id: WORKSPACE_ID,
+						trigger_type: "manual",
+						delivery: {
+							source: "manual",
+							body: JSON.stringify({
+								tickets: Array.from({ length: 1000 }, (_, index) => index),
+							}),
+						},
+					})
+					if (started.status !== "started") {
+						throw new Error("Expected run to start")
+					}
+					const runEntry = cluster.getRunEntry(started.run_id)
+					const status = () => runEntry.controller.store.getRun()?.status
+					for (let piece = 0; piece < 200 && status() === "running"; piece += 1) {
+						// past the turn's ring, and past the tick that frees the workspace's running slots
+						clockMs += 15_000
+						yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+					}
+					expect(status()).toBe("completed")
+					expect(
+						parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+					).toMatchObject({ public_status: "succeeded", result: "1000 of 1000" })
+					expect(turns).toBe(1000)
+					expect(most).toBeLessThanOrEqual(50)
+				}),
+			{ harness },
+		)
 	}, 120_000)
 
 	it("rings less often as an agent's turn runs on, setting the alarm at most once a piece", async () => {
@@ -2525,14 +2378,7 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
 						cluster.setDriver(iso.executor)
 						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected run to start")
-							}
+							const started = yield* startByHand(iso.executor, automationId)
 							const runEntry = cluster.getRunEntry(started.run_id)
 							const driveDueAt = () =>
 								runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)?.due_at
@@ -2587,53 +2433,36 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 		)
 		cluster.setRunWrapper(cut.hold)
 
-		try {
-			await Effect.runPromise(
-				withVirtualClock(
-					Effect.gen(function* () {
-						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
-						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
-						cluster.setDriver(iso.executor)
-						try {
-							const started = yield* iso.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("Expected run to start")
-							}
-							const runEntry = cluster.getRunEntry(started.run_id)
-							const status = () => runEntry.controller.store.getRun()?.status
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			(iso) =>
+				Effect.gen(function* () {
+					seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+					const started = yield* startByHand(iso.executor, automationId)
+					const runEntry = cluster.getRunEntry(started.run_id)
+					const status = () => runEntry.controller.store.getRun()?.status
 
-							// the first piece never returns
-							void runEntry.controller.fireAlarm(clockMs)
-							yield* waitUntil(cut.silenced, "the piece to send its turn and be cut")
-							yield* waitUntil(() => turns.list_issues === 1, "the listing turn to run")
+					// the first piece never returns
+					void runEntry.controller.fireAlarm(clockMs)
+					yield* waitUntil(cut.silenced, "the piece to send its turn and be cut")
+					yield* waitUntil(() => turns.list_issues === 1, "the listing turn to run")
 
-							// the platform rings the alarm whose invocation was cut again
-							cut.speak()
-							for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
-								clockMs += 2000
-								yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
-								yield* Effect.sleep("10 millis")
-							}
-							expect(status()).toBe("completed")
-							expect(
-								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
-							).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
-							expect(turns).toEqual({ list_issues: 1, post_list: 1 })
-						} finally {
-							cluster.setDriver(undefined)
-							yield* iso.close()
-						}
-					}),
-					() => clockMs,
-				),
-			)
-		} finally {
-			cluster.close()
-		}
+					// the platform rings the alarm whose invocation was cut again
+					cut.speak()
+					for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
+						clockMs += 2000
+						yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+						yield* Effect.sleep("10 millis")
+					}
+					expect(status()).toBe("completed")
+					expect(
+						parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+					).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
+					expect(turns).toEqual({ list_issues: 1, post_list: 1 })
+				}),
+			{ harness },
+		)
 	})
 
 	// A piece can be cut on either side of the stretch in which the run keeps its step's session:
@@ -2671,68 +2500,51 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 			})
 			cluster.setRunWrapper(cut.hold)
 
-			try {
-				await Effect.runPromise(
-					withVirtualClock(
-						Effect.gen(function* () {
-							const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
-							seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
-							cluster.setDriver(iso.executor)
-							try {
-								const started = yield* iso.executor.startRun({
-									automation_id: automationId,
-									workspace_id: WORKSPACE_ID,
-									trigger_type: "manual",
-								})
-								if (started.status !== "started") {
-									throw new Error("Expected run to start")
-								}
-								const runEntry = cluster.getRunEntry(started.run_id)
-								const status = () => runEntry.controller.store.getRun()?.status
-								// a ring whose piece may be cut, and then never returns
-								const ring = () => {
-									void runEntry.controller.fireAlarm(clockMs)
-									return Effect.sleep("20 millis")
-								}
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				(iso) =>
+					Effect.gen(function* () {
+						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						const started = yield* startByHand(iso.executor, automationId)
+						const runEntry = cluster.getRunEntry(started.run_id)
+						const status = () => runEntry.controller.store.getRun()?.status
+						// a ring whose piece may be cut, and then never returns
+						const ring = () => {
+							void runEntry.controller.fireAlarm(clockMs)
+							return Effect.sleep("20 millis")
+						}
 
-								// the listing turn is sent, and runs for half a minute
-								const sentAt = clockMs
-								yield* ring()
-								yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
-								clockMs += 30_000
-								finishListing()
-								for (let piece = 0; piece < 20 && !cut.silenced(); piece += 1) {
-									yield* ring()
-								}
-								expect(cut.silenced()).toBe(true)
-								expect(status()).toBe("running")
+						// the listing turn is sent, and runs for half a minute
+						const sentAt = clockMs
+						yield* ring()
+						yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
+						clockMs += 30_000
+						finishListing()
+						for (let piece = 0; piece < 20 && !cut.silenced(); piece += 1) {
+							yield* ring()
+						}
+						expect(cut.silenced()).toBe(true)
+						expect(status()).toBe("running")
 
-								// the platform rings the alarm whose invocation was cut again
-								cut.speak()
-								for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
-									clockMs += 2000
-									yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
-									yield* Effect.sleep("10 millis")
-								}
-								expect(status()).toBe("completed")
-								expect(turns).toEqual({ list_issues: 1, post_list: 1 })
-								const listed = runEntry.controller.store
-									.listSteps()
-									.map((step) => StepTimes(step.outputJson ?? "{}"))
-									.find((step) => step.node === "list_issues")
-								expect(listed?.started_at).toBe(sentAt)
-								expect(listed?.finished_at).toBeGreaterThanOrEqual(sentAt + 30_000)
-							} finally {
-								cluster.setDriver(undefined)
-								yield* iso.close()
-							}
-						}),
-						() => clockMs,
-					),
-				)
-			} finally {
-				cluster.close()
-			}
+						// the platform rings the alarm whose invocation was cut again
+						cut.speak()
+						for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
+							clockMs += 2000
+							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+							yield* Effect.sleep("10 millis")
+						}
+						expect(status()).toBe("completed")
+						expect(turns).toEqual({ list_issues: 1, post_list: 1 })
+						const listed = runEntry.controller.store
+							.listSteps()
+							.map((step) => StepTimes(step.outputJson ?? "{}"))
+							.find((step) => step.node === "list_issues")
+						expect(listed?.started_at).toBe(sentAt)
+						expect(listed?.finished_at).toBeGreaterThanOrEqual(sentAt + 30_000)
+					}),
+				{ harness },
+			)
 		},
 	)
 })
@@ -2782,14 +2594,7 @@ for (const pieces of [false, true]) {
 						Effect.gen(function* () {
 							const init = yield* makeIsolatedExecutor(cluster.layer, now)
 							cluster.setDriver(init.executor)
-							const started = yield* init.executor.startRun({
-								automation_id: automationId,
-								workspace_id: WORKSPACE_ID,
-								trigger_type: "manual",
-							})
-							if (started.status !== "started") {
-								throw new Error("not started")
-							}
+							const started = yield* startByHand(init.executor, automationId)
 							const entry = cluster.getRunEntry(started.run_id)
 							const store = entry.controller.store
 							if (pieces) {

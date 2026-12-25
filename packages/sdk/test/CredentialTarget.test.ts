@@ -382,3 +382,18 @@ describe("an environment's allowed hosts", () => {
 		).toMatchObject({ allowed_hosts: ["example.com", "api.example:8443", "plain.example"] })
 	})
 })
+
+describe("a credential's allowed hosts", () => {
+	it("says what it expected instead of an address", () => {
+		expect(() =>
+			Schema.decodeUnknownSync(CreateCredentialBody)({
+				auth: {
+					type: "environment_variable",
+					name: "MY_KEY",
+					allowed_hosts: ["https://api.example/v1"],
+					token: "test-value",
+				},
+			}),
+		).toThrow("Expected a host name")
+	})
+})

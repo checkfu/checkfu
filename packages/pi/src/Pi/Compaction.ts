@@ -8,7 +8,6 @@ import type {
 	TextContent,
 } from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
-import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
 import {
 	AgentDoc,
@@ -25,8 +24,8 @@ import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 const COMPACTION_DEFAULT_MAX_ITEM_CHARS = 8000
 /** Minimum character floor when iteratively halving an overflowing compaction item. */
 const COMPACTION_MIN_ITEM_CHARS = 512
-/** Default fraction of the model context window reserved for the kept recent transcript tail. */
-const COMPACTION_DEFAULT_TAIL_FRACTION = 0.3
+/** Fraction of the model context window reserved for the kept recent transcript tail. */
+const COMPACTION_TAIL_FRACTION = 0.3
 /** Hard upper bound on tokens retained in the recent transcript tail during compaction. */
 export const COMPACTION_MAX_TAIL_TOKENS = 20_000
 
@@ -66,31 +65,9 @@ export const clipCompactionItem = (text: string, maxChars: number): string => {
  * Computes the bounded kept-tail budget in tokens directly from the model's context window:
  * at most 30% of `contextWindowTokens`, hard-capped at `COMPACTION_MAX_TAIL_TOKENS`.
  */
-export const compactionTailBudgetTokens = (
-	contextWindowTokens: number,
-	tailFraction?: number,
-	maxTailTokens?: number,
-): number => {
+export const compactionTailBudgetTokens = (contextWindowTokens: number): number => {
 	const safeWindow = Math.max(0, Number.isFinite(contextWindowTokens) ? contextWindowTokens : 0)
-	const boundedFraction = Math.max(
-		0,
-		Math.min(
-			COMPACTION_DEFAULT_TAIL_FRACTION,
-			tailFraction !== undefined && Number.isFinite(tailFraction)
-				? tailFraction
-				: COMPACTION_DEFAULT_TAIL_FRACTION,
-		),
-	)
-	const boundedCap = Math.max(
-		0,
-		Math.min(
-			COMPACTION_MAX_TAIL_TOKENS,
-			maxTailTokens !== undefined && Number.isFinite(maxTailTokens)
-				? Math.floor(maxTailTokens)
-				: COMPACTION_MAX_TAIL_TOKENS,
-		),
-	)
-	return Math.min(Math.floor(safeWindow * boundedFraction), boundedCap)
+	return Math.min(Math.floor(safeWindow * COMPACTION_TAIL_FRACTION), COMPACTION_MAX_TAIL_TOKENS)
 }
 
 /**
@@ -110,43 +87,17 @@ export const maxChunkCharsForWindow = (
 }
 
 /** Normalized role and text content pair representing one transcript item for compaction. */
-export interface CompactionTranscriptEntry {
+interface CompactionTranscriptEntry {
 	readonly role: string
 	readonly content: string
 }
 
 /** Payload passed to a compaction summarizer callback for one transcript chunk. */
-export interface CompactionSummarizeInput {
+interface CompactionSummarizeInput {
 	readonly systemPrompt: string
 	readonly previousSummary: string
 	readonly chunk: string
 	readonly items: ReadonlyArray<string>
-}
-
-/** Configuration options for chunk-folding transcript compaction. */
-export interface CompactTranscriptOptions<
-	TEntry extends CompactionTranscriptEntry = CompactionTranscriptEntry,
-> {
-	readonly entries: ReadonlyArray<TEntry>
-	readonly contextWindowTokens: number
-	readonly summarize: (input: CompactionSummarizeInput) => Promise<string>
-	readonly initialSummary?: string
-	readonly maxItemChars?: number
-	readonly maxChunkChars?: number
-	readonly tailFraction?: number
-	readonly maxTailTokens?: number
-	readonly shouldHalveOnError?: (error: unknown) => boolean
-}
-
-/** Outcome of compacting a transcript, including the folded summary and kept tail entries. */
-export interface CompactTranscriptResult<
-	TEntry extends CompactionTranscriptEntry = CompactionTranscriptEntry,
-> {
-	readonly summary: string
-	readonly keptEntries: ReadonlyArray<TEntry>
-	readonly compactedCount: number
-	readonly chunksSummarized: number
-	readonly splitsPerformed: number
 }
 
 const formatEntry = (entry: CompactionTranscriptEntry): string =>
@@ -176,12 +127,6 @@ const chunkItems = (
 	return chunks
 }
 
-interface FoldEntriesResult {
-	readonly summary: string
-	readonly chunksSummarized: number
-	readonly splitsPerformed: number
-}
-
 const foldEntries = async (options: {
 	readonly entries: ReadonlyArray<CompactionTranscriptEntry>
 	readonly initialSummary: string
@@ -189,7 +134,7 @@ const foldEntries = async (options: {
 	readonly maxChunkChars: number
 	readonly summarize: (input: CompactionSummarizeInput) => Promise<string>
 	readonly shouldHalveOnError: (error: unknown) => boolean
-}): Promise<FoldEntriesResult> => {
+}): Promise<string> => {
 	const effectiveMaxItemChars = Math.max(1, Math.trunc(options.maxItemChars))
 	const effectiveMaxChunkChars = Math.max(1, Math.trunc(options.maxChunkChars))
 	const clipped = options.entries.map((entry) =>
@@ -198,35 +143,29 @@ const foldEntries = async (options: {
 	const chunks = chunkItems(clipped, effectiveMaxChunkChars)
 
 	let summary = options.initialSummary
-	let chunksSummarized = 0
-	let splitsPerformed = 0
 
 	const summarizeItems = async (
 		items: ReadonlyArray<string>,
 		currentSummary: string,
 	): Promise<string> => {
 		try {
-			const nextSummary = await options.summarize({
+			return await options.summarize({
 				systemPrompt: COMPACTION_SYSTEM_PROMPT,
 				previousSummary: currentSummary,
 				chunk: items.join("\n\n"),
 				items,
 			})
-			chunksSummarized += 1
-			return nextSummary
 		} catch (error) {
 			if (!options.shouldHalveOnError(error)) {
 				throw error
 			}
 			if (items.length > 1) {
-				splitsPerformed += 1
 				const midpoint = Math.floor(items.length / 2)
 				const leftSummary = await summarizeItems(items.slice(0, midpoint), currentSummary)
 				return summarizeItems(items.slice(midpoint), leftSummary)
 			}
 			const only = items[0]
 			if (only !== undefined && only.length > COMPACTION_MIN_ITEM_CHARS) {
-				splitsPerformed += 1
 				const reduced = clipCompactionItem(
 					only,
 					Math.max(COMPACTION_MIN_ITEM_CHARS, Math.floor(only.length / 2)),
@@ -243,79 +182,7 @@ const foldEntries = async (options: {
 		summary = await summarizeItems(chunk, summary)
 	}
 
-	return { summary, chunksSummarized, splitsPerformed }
-}
-
-/**
- * Compacts an older prefix of `entries` while keeping a bounded recent tail derived
- * directly from `contextWindowTokens`, folding summaries forward across chunks and
- * halving rejected chunks down to a single clipped item floor.
- */
-export const compactTranscript = async <
-	TEntry extends CompactionTranscriptEntry = CompactionTranscriptEntry,
->(
-	options: CompactTranscriptOptions<TEntry>,
-): Promise<CompactTranscriptResult<TEntry>> => {
-	const {
-		entries,
-		contextWindowTokens,
-		summarize,
-		initialSummary = "",
-		maxItemChars = COMPACTION_DEFAULT_MAX_ITEM_CHARS,
-		maxChunkChars = maxChunkCharsForWindow(contextWindowTokens),
-		tailFraction,
-		maxTailTokens,
-		shouldHalveOnError = () => true,
-	} = options
-
-	const tailBudgetTokens = compactionTailBudgetTokens(
-		contextWindowTokens,
-		tailFraction,
-		maxTailTokens,
-	)
-	let splitIndex = entries.length
-	let tailTokens = 0
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i]
-		if (entry === undefined) {
-			continue
-		}
-		const tokens = estimateTextTokens(formatEntry(entry))
-		if (tailTokens + tokens > tailBudgetTokens) {
-			break
-		}
-		tailTokens += tokens
-		splitIndex = i
-	}
-
-	const olderEntries = entries.slice(0, splitIndex)
-	const keptEntries = entries.slice(splitIndex)
-	if (olderEntries.length === 0) {
-		return {
-			summary: initialSummary,
-			keptEntries,
-			compactedCount: 0,
-			chunksSummarized: 0,
-			splitsPerformed: 0,
-		}
-	}
-
-	const folded = await foldEntries({
-		entries: olderEntries,
-		initialSummary,
-		maxItemChars,
-		maxChunkChars,
-		summarize,
-		shouldHalveOnError,
-	})
-
-	return {
-		summary: folded.summary,
-		keptEntries,
-		compactedCount: olderEntries.length,
-		chunksSummarized: folded.chunksSummarized,
-		splitsPerformed: folded.splitsPerformed,
-	}
+	return summary
 }
 
 class CompactionChunkOverflowError extends Error {
@@ -580,7 +447,7 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 					const thinkingLevel = agent?.thinkingLevel
 
 					try {
-						const folded = await foldEntries({
+						const summary = await foldEntries({
 							entries,
 							initialSummary,
 							maxItemChars: COMPACTION_DEFAULT_MAX_ITEM_CHARS,
@@ -622,7 +489,7 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 								return extractSummaryOrThrow(response)
 							},
 						})
-						return { kind: "summary", summary: folded.summary }
+						return { kind: "summary", summary }
 					} catch (error) {
 						if (context.abortSignal?.aborted === true) {
 							throw error
