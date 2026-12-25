@@ -231,7 +231,7 @@ function entry<M>(
 		case "agent.thinking":
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
 		case "user.interrupt":
-			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
+			return h.p.attrs(sx(ui.controlHint)).children("The turn was interrupted.")
 		case "session.error": {
 			const { type, message, mcp_server_name: server } = event.error
 			const account =
