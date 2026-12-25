@@ -1323,7 +1323,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							withNotSavedMemory(
 								await commandThenMemory(
 									() => machine.command(["bash", "-c", command], { cwd, seconds: timeout }, signal),
-									async (result) => withNotSavedMemory(result, await machineMounts.save(signal)),
+									async (result) =>
+										withNotSavedMemory(result, await machineMounts.saveAndTell(signal)),
 									signal,
 								),
 								unsaved,

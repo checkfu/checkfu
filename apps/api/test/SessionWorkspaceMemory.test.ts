@@ -201,6 +201,17 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
 	})
 
+	it("name a change that the end of a turn could not save in the next command's result", async () => {
+		using session = await sessionWithMemory("sess_memory_turn_end")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "mine")
+		session.store.set("/a.md", "theirs")
+		await session.endTurn()
+		expect(session.store.get("/a.md")).toBe("theirs")
+		expect(JSON.stringify((await session.bash("true")).content)).toContain("notes/a.md")
+		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
+	})
+
 	it("keep the memories of a store that is no longer mounted", async () => {
 		using session = await sessionWithMemory("sess_memory_unmounted")
 		await session.bash("true")

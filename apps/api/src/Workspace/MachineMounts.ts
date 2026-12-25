@@ -46,6 +46,7 @@ export const makeMachineMounts = (options: {
 		}
 	}
 	let users = 0
+	/** What the last command's result said was not saved. */
 	let told: ReadonlyArray<string> = []
 	/** Whether the last refresh was left out because the folders held changes that may still be saved. */
 	let keptOnce = false
@@ -116,13 +117,16 @@ export const makeMachineMounts = (options: {
 	}
 
 	/** Saves what changed in the machine's memory folders, answering why each other file was not. */
-	const save = async (signal?: AbortSignal): Promise<ReadonlyArray<string>> => {
-		told = (await inTurn(() => saveMemory(signal))).notSaved
-		return told
-	}
+	const save = async (signal?: AbortSignal): Promise<ReadonlyArray<string>> =>
+		(await inTurn(() => saveMemory(signal))).notSaved
 
 	return {
 		save,
+		/** Saves after a command whose result tells the answer, so the next command does not repeat it. */
+		saveAndTell: async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
+			told = await save(signal)
+			return told
+		},
 		/** Runs `work` with the mounts in place; it is told which earlier memory changes were not saved. */
 		use: async <A>(
 			signal: AbortSignal,
