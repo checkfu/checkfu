@@ -1639,7 +1639,7 @@ const SessionAgentReference = Schema.Union([
 
 const AutomationAgentReference = AgentReference.annotate({
 	description:
-		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
+		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
 })
 
 const MessageInput = Schema.Array(InputBlock)
@@ -3289,7 +3289,7 @@ export const CreateBatchRunBody = Schema.Struct({
 	),
 	agent: AutomationAgentReference.annotate({
 		description:
-			'The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile.',
+			'The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type "agent", id, and a version or profile.',
 	}),
 	environment_id: ResourceId.annotate({ description: "The Environment of each item's Session." }),
 	prompt: AutomationBatchNode.fields.prompt,
@@ -3409,7 +3409,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	agent: Schema.optionalKey(
 		Schema.NullOr(AgentReference).annotate({
 			description:
-				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it.',
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type "agent", id, and version. Send null to clear it.',
 		}),
 	),
 	environment_id: Schema.optionalKey(

@@ -16,6 +16,7 @@ import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.t
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantWorkspaceRecord } from "../src/Tenant/TenantControlPlaneStore.ts"
+import type { TenantAgentRecord } from "../src/Tenant/TenantResourceStore.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
@@ -150,13 +151,17 @@ const versionOf = (id: string, version: number, model: string) =>
 					replies_only: false,
 				}
 			: null
-const reviewerOn = (model: string, workspace: Partial<TenantWorkspaceRecord> = {}) =>
+const reviewerOn = (
+	model: string,
+	workspace: Partial<TenantWorkspaceRecord> = {},
+	head: Partial<TenantAgentRecord> = { version: 3 },
+) =>
 	Layer.succeed(TenantClient, {
 		directory: { getWorkspace: () => Effect.succeed(workspace) },
 		forTenant: () => ({
 			getAgentV2: (id: string) =>
 				Effect.succeed(
-					id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
+					id === "agnt_reviewer" ? { workspace_id: "default", status: "active", ...head } : null,
 				),
 			getAgentVersionV2: (id: string, version: number) =>
 				Effect.succeed(versionOf(id, version, model)),
@@ -283,6 +288,20 @@ describe("subagent_start", () => {
 			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
 		})
 		expect(unknown.opened).toEqual([])
+	})
+
+	it("runs a listed agent's baseline while an experiment tries a newer version", async () => {
+		const { reply, opened } = await startSubagent(
+			[],
+			{ task: "Review the change.", agent: "reviewer" },
+			reviewerOn(
+				"openrouter/review",
+				{},
+				{ version: 4, experiment: { id: "exp_1", baseline: 3, share: 10 } },
+			),
+		)
+		expect(reply.is_error, reply.text).toBe(false)
+		expect(opened[0]).toMatchObject({ agent_id: "agnt_reviewer", agent_version: 3 })
 	})
 
 	it("starts no subagent on a workspace model that is not set, and records and copies nothing for it", async () => {
