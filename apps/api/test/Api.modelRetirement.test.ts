@@ -2,9 +2,14 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
+import * as TestClock from "effect/testing/TestClock"
 import type { ModelRetirement } from "@checkfu/pi/providers"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { CUSTOM_PROVIDER_CATALOG_ENV, ModelRetirements } from "../src/Pi/PiCatalog.ts"
+import {
+	CUSTOM_PROVIDER_CATALOG_ENV,
+	ModelRetirements,
+	replacementForRetired,
+} from "../src/Pi/PiCatalog.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -225,6 +230,25 @@ it("shows the day a model retires ahead of it while the model stays usable, and 
 		await closeAll()
 	}
 }, 30_000)
+
+it.effect("refuses a model only once its last day has ended in every time zone", () =>
+	Effect.gen(function* () {
+		const at = (time: string) =>
+			Effect.andThen(TestClock.setTime(Date.parse(time)), replacementForRetired("claude-sonnet-5"))
+		expect(yield* at("2027-01-14T12:00:00Z")).toBeUndefined()
+		expect(yield* at("2027-01-15T11:59:59Z")).toBeUndefined()
+		expect(yield* at("2027-01-15T12:00:00Z")).toBe("claude-sonnet-5-5")
+	}).pipe(
+		Effect.provideService(ModelRetirements, [
+			{
+				provider: "anthropic",
+				model: "claude-sonnet-5",
+				replacedBy: "claude-sonnet-5-5",
+				retiresOn: "2027-01-14",
+			},
+		]),
+	),
+)
 
 it("keeps a model of the same name that another provider serves", async () => {
 	const { layer, closeAll } = makePiDurableTestLayer(

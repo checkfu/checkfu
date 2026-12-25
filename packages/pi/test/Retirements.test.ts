@@ -25,4 +25,16 @@ describe("model retirements", () => {
 		expect(modelRetirement("openai/claude-3-opus-20240229")).toBeUndefined()
 		expect(modelRetirement("claude-opus-5-5")).toBeUndefined()
 	})
+
+	it("leaves a model of the same name on a gateway or a cloud alone", () => {
+		expect(modelRetirement("gpt-4o")).toBeDefined()
+		for (const model of [
+			"openrouter/openai/gpt-4o",
+			"cloudflare-ai-gateway/gpt-4o",
+			"cloudflare-ai-gateway/openai/gpt-4o",
+			"cloudflare-workers-ai/gpt-4o",
+		]) {
+			expect(modelRetirement(model), model).toBeUndefined()
+		}
+	})
 })
