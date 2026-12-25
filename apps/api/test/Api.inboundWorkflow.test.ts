@@ -4810,18 +4810,25 @@ it(
 			expect(events).toEqual([failure("reply_refused", stored)])
 
 			outcomes.push(
-				...Array.from({ length: 6 }, () => ({ status: "throttled", retryAfterMs: 1 }) as const),
+				...Array.from({ length: 11 }, () => ({ status: "throttled", retryAfterMs: 1 }) as const),
 			)
 			yield* post(binding.path, yield* signedNumberText("wamid.bGltaXRlZA==", "Limited secret"))
-			yield* until(() => events.length === 2)
+			yield* until(() => attempts.length === 2)
+			const now = Date.now
+			let skipped = 0
+			const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
+			yield* until(() => {
+				skipped += 5 * 60_000
+				return events.length === 2
+			}).pipe(Effect.ensuring(Effect.sync(() => clock.mockRestore())))
 			expect(events.at(-1)).toEqual(failure("reply_throttled", stored))
-			expect(attempts).toHaveLength(7)
+			expect(attempts).toHaveLength(12)
 
 			outcomes.push({ status: "uncertain" })
 			yield* post(binding.path, yield* signedNumberText("wamid.bG9zdA==", "Lost secret"))
 			yield* until(() => events.length === 3)
 			expect(events.at(-1)).toEqual(failure("reply_unconfirmed", stored))
-			expect(attempts).toHaveLength(8)
+			expect(attempts).toHaveLength(13)
 
 			expect((yield* api("POST", `/v1/agents/${binding.agent_id}/archive`)).status).toBe(200)
 			yield* post(

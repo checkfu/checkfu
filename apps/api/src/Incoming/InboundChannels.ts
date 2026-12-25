@@ -726,12 +726,19 @@ const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
 				})
 	return summary === null ? notice : `${notice}\n${summary}`
 }
-const MAX_REPLY_ATTEMPTS = 5
+/** With the doubling waits, about 18 minutes. */
+const MAX_REPLY_ATTEMPTS = 10
+const PROMPT_REPLY_ATTEMPTS = 5
 const REPLY_BACKOFF_MS = 2000
-const MAX_REPLY_BACKOFF_MS = 60_000
-/** The wait before a part the vendor put off is sent again: its own, or a doubling one. */
-const replyWaitMs = (attempts: number, asked: number | undefined) =>
-	asked ?? Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
+const MAX_REPLY_BACKOFF_MS = 5 * 60_000
+/**
+ * The wait before a part the vendor put off is sent again. The vendor's own wait replaces a doubling
+ * one at first, and later only lengthens it, so short ones do not use up every try in an outage.
+ */
+const replyWaitMs = (attempts: number, asked: number | undefined) => {
+	const doubling = Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
+	return attempts < PROMPT_REPLY_ATTEMPTS ? (asked ?? doubling) : Math.max(asked ?? 0, doubling)
+}
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
