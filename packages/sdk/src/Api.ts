@@ -339,6 +339,8 @@ import {
 	UsageGroupBy,
 	UsageSeriesGranularity,
 	UsageSeriesResponse,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
 	Workspace,
 	WorkspaceAdmissionReason,
 	WorkspaceDescription,
@@ -1051,7 +1053,9 @@ const ModelInput = Schema.Union([
 	ModelIdInput,
 	Schema.Struct({
 		...AgentModelWithCredential.fields,
-		id: ModelIdInput,
+		id: ModelIdInput.annotate({
+			description: `Model ID. "${WORKSPACE_DEFAULT_MODEL}" and "${WORKSPACE_FAST_MODEL}" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks.`,
+		}),
 		provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)),
 	}),
 ])
@@ -13207,6 +13211,14 @@ export const CreateWorkspaceBody = Schema.Struct({
 /** Decoded request body type for creating a new workspace. */
 export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 
+const WorkspaceModelInput = Schema.Struct({
+	id: ModelIdInput.annotate({ description: "Model ID, as an agent names one." }),
+	provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)).annotate({
+		description:
+			"The saved credential the model runs on. Null uses deployment credentials. Unset uses the one saved credential of the model's provider when the deployment has none.",
+	}),
+})
+
 /** Request body schema for updating a workspace's name, description, metadata, or admission. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
@@ -13250,6 +13262,16 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		}),
 	),
 	event_archive_after_turns: Schema.optionalKey(WorkspaceEventArchiveAfterTurns),
+	default_model: Schema.optionalKey(
+		Schema.NullOr(WorkspaceModelInput).annotate({
+			description: `The model of agents whose model is "${WORKSPACE_DEFAULT_MODEL}". Root API key only. Sessions that are open keep theirs. Null clears it, and such an agent then starts no session.`,
+		}),
+	),
+	default_fast_model: Schema.optionalKey(
+		Schema.NullOr(WorkspaceModelInput).annotate({
+			description: `The model of agents whose model is "${WORKSPACE_FAST_MODEL}", under the same rules as default_model.`,
+		}),
+	),
 })
 /** Decoded request body type for updating a workspace. */
 export type UpdateWorkspaceBody = typeof UpdateWorkspaceBody.Type

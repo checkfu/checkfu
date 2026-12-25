@@ -10338,7 +10338,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "f21093c2bea2e59b19209a984956ba7dda4b5807259b56067b6704836e8b167d"
+						"schemaHash": "06291956ee90999a59f3c5cd3ab0f2d8a474ed88b70c601d236c97c9744c28e5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10391,6 +10391,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -10416,7 +10418,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -20827,6 +20829,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -20852,7 +20856,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -20911,6 +20915,8 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"admission",
+						"default_fast_model",
+						"default_model",
 						"description",
 						"event_archive_after_turns",
 						"limits",
@@ -20918,7 +20924,7 @@
 						"name"
 					],
 					"requiredFields": [],
-					"schemaHash": "122356ca3c2504a2140d18655fa4661b1f2201d667b6a9b217d65d8b50d712ee"
+					"schemaHash": "fba38e220c0fed080e1e2c1ac83751f6bec53b798fad3ca3bba3adc60f487e02"
 				},
 				"responses": {
 					"200": {
@@ -20927,6 +20933,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -20952,7 +20960,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21013,6 +21021,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -21038,7 +21048,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21311,6 +21321,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -21336,7 +21348,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -25344,6 +25356,7 @@
 					"isSinglePathSegment",
 					"isTransientHttpError",
 					"isTransientHttpStatus",
+					"isWorkspaceModelAlias",
 					"LinearWebhookEvents",
 					"ListApiKeysResponse",
 					"ListAuditResponse",
@@ -25738,6 +25751,8 @@
 					"WorkflowSessionLink",
 					"WorkflowToolUrl",
 					"Workspace",
+					"WORKSPACE_DEFAULT_MODEL",
+					"WORKSPACE_FAST_MODEL",
 					"WORKSPACE_HEADER",
 					"WorkspaceAdmission",
 					"WorkspaceAdmissionReason",
@@ -25746,6 +25761,7 @@
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceMaxRunningSessions",
+					"WorkspaceModel",
 					"WorkspaceName",
 					"WorkspaceNewWork",
 					"WorkspaceRequestsPerMinute",
@@ -26218,6 +26234,8 @@
 					"WorkspaceMembersCreateParams",
 					"WorkspaceMembersSyncParams",
 					"WorkspaceMembersUpdateParams",
+					"WorkspaceModel",
+					"WorkspaceModelAlias",
 					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WorkspaceUpdateParams",
@@ -26975,6 +26993,7 @@
 					"isDecisionCredentialProvider",
 					"isNotBlank",
 					"isSinglePathSegment",
+					"isWorkspaceModelAlias",
 					"LinearWebhookEvents",
 					"ListApiKeysResponse",
 					"ListAuditResponse",
@@ -27324,6 +27343,8 @@
 					"WorkflowSessionLink",
 					"WorkflowToolUrl",
 					"Workspace",
+					"WORKSPACE_DEFAULT_MODEL",
+					"WORKSPACE_FAST_MODEL",
 					"WORKSPACE_HEADER",
 					"WorkspaceAdmission",
 					"WorkspaceAdmissionReason",
@@ -27332,6 +27353,7 @@
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceMaxRunningSessions",
+					"WorkspaceModel",
 					"WorkspaceName",
 					"WorkspaceNewWork",
 					"WorkspaceRequestsPerMinute",
@@ -27547,6 +27569,8 @@
 					"Workspace",
 					"WorkspaceId",
 					"WorkspaceLimits",
+					"WorkspaceModel",
+					"WorkspaceModelAlias",
 					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WritePrecondition"
@@ -37183,6 +37207,18 @@
 			"flags": [
 				{
 					"name": "admission",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "default-fast-model",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "default-model",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"

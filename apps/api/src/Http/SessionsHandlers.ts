@@ -76,6 +76,7 @@ import {
 	WorkspaceId,
 	TurnContext,
 	TurnCost,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -88,6 +89,11 @@ import type {
 import { AgentId } from "@checkfu/domain/Agent"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
+import {
+	agentInSession,
+	unsetWorkspaceModelMessage,
+	workspaceModelFor,
+} from "../Workspaces/WorkspaceModels.ts"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
@@ -711,6 +717,7 @@ const serializeSession = (
 		resources_added_at,
 		metadata,
 		overrides,
+		workspace_model,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
@@ -719,7 +726,7 @@ const serializeSession = (
 	...snapshot,
 	...sessionOverridesOf(decodeSessionOverrides(overrides)),
 	...resourceMetadataFields(metadata),
-	agent: pinnedAgent(agent),
+	agent: pinnedAgent(agentInSession(agent, workspace_model)),
 	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
 
@@ -1910,6 +1917,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return yield* reject(404, `Agent ${agentId} version ${version} not found.`)
 			})
 
+		const agentOfSession = (session: SessionViewSnapshot) =>
+			Effect.map(
+				resolvePinnedAgent(session.agent_id, session.agent_version, session.workspace_id),
+				(agent) => agentInSession(agent, session.workspace_model),
+			)
+
+		/** The workspace model a session of this agent takes; undefined when the agent names its own. */
+		const workspaceModelOf = ({ model }: AgentVersionSnapshot, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const named = yield* workspaceModelFor(tenants, workspaceId, model.id)
+				return named === undefined && isWorkspaceModelAlias(model.id)
+					? yield* reject(400, unsetWorkspaceModelMessage(model.id))
+					: named
+			})
+
 		const existing = (id: SessionId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2059,11 +2081,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		) =>
 			Effect.gen(function* () {
 				const session = existingSession ?? (yield* existing(id))
-				const pinned = yield* resolvePinnedAgent(
-					session.agent_id,
-					session.agent_version,
-					session.workspace_id,
-				)
+				const pinned = yield* agentOfSession(session)
 				const modelId =
 					session.runtime?.model.id ??
 					decodeSessionOverrides(session.overrides)?.model?.id ??
@@ -2249,11 +2267,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (!toolsAsked && model === undefined) {
 					return { overrides: encodeSessionOverrides(withChoices) ?? null }
 				}
-				const agent = yield* resolvePinnedAgent(
-					session.agent_id,
-					session.agent_version,
-					session.workspace_id,
-				)
+				const agent = yield* agentOfSession(session)
 				const selectedHarness = session.runtime?.harness ?? agent.harness
 				if (!isAgentHarness(selectedHarness)) {
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
@@ -2911,8 +2925,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? undefined
 						: (version, resolvedAgent) =>
 								Effect.gen(function* () {
-									const pinned =
+									const declared =
 										resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version, workspaceId))
+									const pinned = agentInSession(
+										declared,
+										yield* workspaceModelOf(declared, workspaceId),
+									)
 									if (!isAgentHarness(pinned.harness)) {
 										return yield* reject(400, `Agent ${agentId} has no available harness.`)
 									}
@@ -2937,8 +2955,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (exceeded !== undefined) {
 					return yield* reject(400, exceeded)
 				}
-				const pinnedReady =
+				const declaredAgent =
 					given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
+				const workspaceModel = yield* workspaceModelOf(declaredAgent, workspaceId)
+				const pinnedReady = agentInSession(declaredAgent, workspaceModel)
 				yield* refuseArchivedSubagents(pinnedReady, workspaceId)
 				if (overrideModel !== undefined) {
 					if (!isAgentHarness(pinnedReady.harness)) {
@@ -3006,6 +3026,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						environment_id: environmentId,
 						harness: pinnedReady.harness,
 						model: overrideModel?.id ?? pinnedReady.model.id,
+						...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 						agent_default_model_spend_limit_micro_usd:
 							pinnedReady.default_model_spend_limit_micro_usd ?? null,
 						title,
@@ -3894,11 +3915,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (current.status === "running") {
 						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
 					}
-					const agent = yield* resolvePinnedAgent(
-						current.agent_id,
-						current.agent_version,
-						workspaceId,
-					)
+					const agent = yield* agentOfSession(current)
 					yield* checkRuntime(DEFAULT_AGENT_HARNESS, model.id, agent, workspaceId)
 					if (current.runtime?.model.id === model.id) {
 						return yield* sessionView(current, agent)

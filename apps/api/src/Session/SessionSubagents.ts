@@ -295,6 +295,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							? {
 									overrides_json: details.overrides_json,
 									mcp_server_credentials: ext.mcp_server_credentials,
+									...(ext.workspace_model === undefined
+										? {}
+										: { workspace_model: ext.workspace_model }),
 								}
 							: { mcp_server_credentials: [] }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),

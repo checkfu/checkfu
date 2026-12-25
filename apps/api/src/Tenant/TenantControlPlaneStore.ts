@@ -6,6 +6,7 @@ import {
 import { makeDashboardStore } from "./TenantDashboard.ts"
 import { makeMembership } from "./TenantMembers.ts"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
+import { WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
@@ -19,7 +20,7 @@ import {
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 const WORKSPACE_COLUMNS =
-	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, queue_when_full, event_archive_after_turns, revision, created_at, updated_at, archived_at"
+	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, queue_when_full, event_archive_after_turns, default_model, default_fast_model, revision, created_at, updated_at, archived_at"
 const API_KEY_COLUMNS =
 	"id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes, member_id, created_by_member"
 const BUDGET_COLUMNS =
@@ -80,6 +81,8 @@ export type TenantWorkspaceRecord = {
 	readonly queue_when_full: boolean
 	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
 	readonly event_archive_after_turns: number | null
+	readonly default_model: WorkspaceModel | null
+	readonly default_fast_model: WorkspaceModel | null
 	readonly revision: number
 	readonly created_at: number
 	readonly updated_at: number
@@ -413,6 +416,12 @@ const decodeRequestsPerMinute = (value: number): WorkspaceRequestsPerMinute =>
 	WORKSPACE_REQUESTS_PER_MINUTE.find((tier) => tier === value) ??
 	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE
 
+const decodeWorkspaceModel = Schema.decodeUnknownSync(Schema.fromJsonString(WorkspaceModel))
+const readWorkspaceModel = (text: string | null) =>
+	text === null ? null : decodeWorkspaceModel(text)
+export const sameWorkspaceModel = (a: WorkspaceModel | null, b: WorkspaceModel | null) =>
+	a?.id === b?.id && a?.provider_credential_id === b?.provider_credential_id
+
 const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 	const rawStatus = rowString(row, "status")
 	const status: WorkspaceStatusValue =
@@ -435,6 +444,8 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		max_running_sessions: rowNumber(row, "max_running_sessions"),
 		queue_when_full: rowNumber(row, "queue_when_full") !== 0,
 		event_archive_after_turns: rowNullableNumber(row, "event_archive_after_turns"),
+		default_model: readWorkspaceModel(rowNullableString(row, "default_model")),
+		default_fast_model: readWorkspaceModel(rowNullableString(row, "default_fast_model")),
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
 		updated_at: rowNumber(row, "updated_at"),
@@ -712,6 +723,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					max_running_sessions: DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
 					queue_when_full: false,
 					event_archive_after_turns: null,
+					default_model: null,
+					default_fast_model: null,
 					revision: 1,
 					created_at: ts,
 					updated_at: ts,
@@ -734,6 +747,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		}
 		/** Undefined keeps the setting; null turns the archive off. */
 		readonly event_archive_after_turns?: number | null
+		/** Undefined keeps the model; null clears it. */
+		readonly default_model?: WorkspaceModel | null
+		readonly default_fast_model?: WorkspaceModel | null
 		readonly now_ms?: number
 	}): TenantWorkspaceMutationResult =>
 		sql.transaction(() => {
@@ -766,6 +782,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				input.event_archive_after_turns === undefined
 					? existing.event_archive_after_turns
 					: input.event_archive_after_turns
+			const defaultModel =
+				input.default_model === undefined ? existing.default_model : input.default_model
+			const defaultFastModel =
+				input.default_fast_model === undefined
+					? existing.default_fast_model
+					: input.default_fast_model
 			if (
 				nextName === existing.name &&
 				nextDescription === existing.description &&
@@ -774,7 +796,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				requestsPerMinute === existing.requests_per_minute &&
 				maxRunningSessions === existing.max_running_sessions &&
 				queueWhenFull === existing.queue_when_full &&
-				archiveAfterTurns === existing.event_archive_after_turns
+				archiveAfterTurns === existing.event_archive_after_turns &&
+				sameWorkspaceModel(defaultModel, existing.default_model) &&
+				sameWorkspaceModel(defaultFastModel, existing.default_fast_model)
 			) {
 				return { ok: true as const, workspace: existing }
 			}
@@ -784,7 +808,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const stopCompletedAt = paused ? existing.stop_completed_at : 0
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, queue_when_full = ?, event_archive_after_turns = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, queue_when_full = ?, event_archive_after_turns = ?, default_model = ?, default_fast_model = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
@@ -798,6 +822,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				maxRunningSessions,
 				queueWhenFull ? 1 : 0,
 				archiveAfterTurns,
+				defaultModel === null ? null : JSON.stringify(defaultModel),
+				defaultFastModel === null ? null : JSON.stringify(defaultFastModel),
 				nextRevision,
 				ts,
 				input.id,
@@ -818,6 +844,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					max_running_sessions: maxRunningSessions,
 					queue_when_full: queueWhenFull,
 					event_archive_after_turns: archiveAfterTurns,
+					default_model: defaultModel,
+					default_fast_model: defaultFastModel,
 					revision: nextRevision,
 					updated_at: ts,
 				},

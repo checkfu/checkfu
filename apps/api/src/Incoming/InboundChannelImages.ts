@@ -28,6 +28,7 @@ import { ModelImageSupport } from "../Session/ModelImageSupport.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { tenantAgentVersionToSnapshot } from "../Tenant/TenantResourceHelpers.ts"
+import { agentInSession } from "../Workspaces/WorkspaceModels.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 
@@ -187,7 +188,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		if (version === null) {
 			return null
 		}
-		const agent = tenantAgentVersionToSnapshot(version)
+		const agent = agentInSession(tenantAgentVersionToSnapshot(version), session.workspace_model)
 		const modelId =
 			session.runtime?.model.id ??
 			decodeSessionOverrides(session.overrides)?.model?.id ??

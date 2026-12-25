@@ -10138,6 +10138,10 @@ export type JsonWorkspaceLimits = {
 	readonly when_full: "reject" | "queue"
 }
 export type JsonWorkspaceEventArchiveAfterTurns = number | null
+export type JsonWorkspaceModel = {
+	readonly id: string
+	readonly provider_credential_id: string | null
+}
 export type JsonCreateWorkspaceBodyInput = {
 	readonly name: string
 	readonly description?: string | null | undefined
@@ -10164,6 +10168,14 @@ export type JsonUpdateWorkspaceBodyInput = {
 		  }
 		| undefined
 	readonly event_archive_after_turns?: number | null | undefined
+	readonly default_model?:
+		| { readonly id: string; readonly provider_credential_id?: string | null | undefined }
+		| null
+		| undefined
+	readonly default_fast_model?:
+		| { readonly id: string; readonly provider_credential_id?: string | null | undefined }
+		| null
+		| undefined
 }
 export type JsonSystemMessageSessionEvent = {
 	readonly id: string
@@ -18682,6 +18694,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -18711,6 +18725,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -18753,6 +18769,8 @@ export interface PromiseOperationTypes {
 				}
 				readonly limits: JsonWorkspaceLimits
 				readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+				readonly default_model: JsonWorkspaceModel | null
+				readonly default_fast_model: JsonWorkspaceModel | null
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -18784,6 +18802,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -18813,6 +18833,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -18842,6 +18864,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
