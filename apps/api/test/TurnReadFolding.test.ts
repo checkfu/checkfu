@@ -1339,7 +1339,33 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						})).status,
 					).toBe(200)
 					yield* Effect.promise(waitIdle)
-					expect(countOf("getSnapshot")).toBeGreaterThan(1)
+					// One for the message that was sent, and one for each of the turn's events but its two messages.
+					expect(countOf("getSnapshot")).toBe(5)
+					const turns = [1, 2, 3].flatMap((turn) =>
+						["start", "end"].map((edge) => ({
+							eventId: `evt_${edge}_${turn}`,
+							turn: 2,
+							type: `span.model_request_${edge}`,
+							payload: {
+								type: `span.model_request_${edge}`,
+								model_request_start_id: `req_${turn}`,
+							},
+						})),
+					)
+					for (const event of turns) {
+						yield* controllers.get(session.id)!.appendEvent(event)
+					}
+					rpcCounts.clear()
+					const ends = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events?types=span.model_request_end&limit=3&order=desc`,
+						headers: AUTH_HEADERS,
+					})
+					expect(yield* Effect.promise(() => ends.json())).toMatchObject({
+						data: [3, 2, 1].map((turn) => ({ start_event_id: `evt_start_${turn}` })),
+					})
+					// The page, and one search for the starts it leaves out.
+					expect(countOf("listEvents")).toBe(2)
 					yield* Effect.promise(() => deltaReader.cancel())
 
 					// Invalid cursor must reject before opening any SessionDO.subscribeEvents subscription.
