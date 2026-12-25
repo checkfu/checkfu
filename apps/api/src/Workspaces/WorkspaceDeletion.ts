@@ -43,8 +43,8 @@ export const WorkspaceDeletionStep = Schema.Struct({
 	]),
 	after: Schema.NullOr(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
 	step: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	/** Set by this release's walk. The release before it saved pages without one, after fewer phases. */
-	walk: Schema.optionalKey(Schema.Literal(2)),
+	/** 3 since the walk erases channels. A page saved with 2 or without one comes from a walk with fewer phases. */
+	walk: Schema.optionalKey(Schema.Literals([2, 3])),
 })
 export type WorkspaceDeletionStep = typeof WorkspaceDeletionStep.Type
 
@@ -53,7 +53,7 @@ export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceD
 	phase: "runs",
 	after: null,
 	step: 0,
-	walk: 2,
+	walk: 3,
 })
 
 export type WorkspaceDeletionServices =
@@ -92,7 +92,7 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 	})
 	yield* lifecycleBoundary(`workspace_delete.${step.phase}`, workspaceId)
 	yield* tenant.beginRecordErasure(workspaceId)
-	if (step.walk === undefined) {
+	if (step.walk !== 3) {
 		// Starts over with a later step: the scheduler drops one that is behind the page it runs.
 		return next("runs")
 	}

@@ -507,11 +507,9 @@ it(
 				world.artifactStore.setFailing(false)
 				expect((yield* tenants.directory.getWorkspace(workspace_id))?.status).toBe("erasing")
 				const page: WorkspaceDeletionStep = {
-					workspace_id,
+					...firstWorkspaceDeletionStep(workspace_id),
 					phase: "records",
-					after: null,
 					step: 4,
-					walk: 2,
 				}
 				const artifacts = yield* ArtifactStore
 				for (const after of [false, true]) {
