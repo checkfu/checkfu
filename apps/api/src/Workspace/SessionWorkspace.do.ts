@@ -825,6 +825,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
 					remove: (key) => runObject(artifactBucket.delete(key)),
+					head: (key) => runObject(artifactBucket.head(key)),
+					writeIf: (key, body, etag) =>
+						runObject(
+							artifactBucket
+								.put(key, body, {
+									onlyIf: etag === null ? { etagDoesNotMatch: "*" } : { etagMatches: etag },
+								})
+								.pipe(
+									Effect.map((written) => written?.etag ?? null),
+									Effect.tapCause((cause) =>
+										Effect.logWarning("Environment layer repair claim not written", cause),
+									),
+								),
+						),
 				})
 				const prepareSnapshot = async (
 					environmentId: string,
