@@ -12,8 +12,10 @@ import * as Schema from "effect/Schema"
 import { POLL_STATE_KEY, decodePollState } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
 import { stateRevision } from "./AutomationRuntimeStore.ts"
+import type { AutomationRunDetailsRecord } from "./AutomationRuntimeStore.ts"
 import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { AutomationRunMeta } from "./AutomationStore.ts"
 
@@ -325,27 +327,6 @@ const StoredScheduleSchema = Schema.Union([
 	}),
 ])
 
-const LightweightNodeSchema = Schema.Struct({
-	type: Schema.String,
-	result: Schema.optionalKey(Schema.String),
-	key: Schema.optionalKey(Schema.String),
-	value: Schema.optionalKey(Schema.Json),
-	for: Schema.optionalKey(Schema.Finite),
-	then: Schema.optionalKey(
-		Schema.Struct({
-			out: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		}),
-	),
-	branches: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-})
-export type LightweightNode = typeof LightweightNodeSchema.Type
-
-const LightweightGraphSchema = Schema.Struct({
-	start: Schema.String,
-	nodes: Schema.Record(Schema.String, LightweightNodeSchema),
-})
-export type LightweightGraph = typeof LightweightGraphSchema.Type
-
 const ResolveWaitPayloadSchema = Schema.Struct({
 	resolution: Schema.optionalKey(Schema.String),
 	token: Schema.optionalKey(Schema.String),
@@ -377,9 +358,6 @@ const decodeStoredScheduleJson = Schema.decodeUnknownOption(
 const decodeJsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 export const decodeSessionPositionJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(AutomationSessionPositionSchema),
-)
-export const decodeLightweightGraphJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(LightweightGraphSchema),
 )
 export const decodeResolveWaitPayload = Schema.decodeUnknownOption(ResolveWaitPayloadSchema)
 export const decodeChildRunOutcomeJson = Schema.decodeUnknownOption(
@@ -664,6 +642,123 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
 		...(parsed.next === undefined ? {} : { next: parsed.next }),
+	}
+}
+
+export const ERASED_MESSAGE = "The message was deleted with the run's delivery."
+
+/** A step as a deleted run keeps it: where it went, when, how large its output was, and what kind of error it met. */
+export const withoutStepContents = ({
+	output: _output,
+	stored_output,
+	error,
+	...step
+}: AutomationRunStep): AutomationRunStep => ({
+	...step,
+	...(stored_output === undefined
+		? {}
+		: { stored_output: { size_bytes: stored_output.size_bytes, sha256: stored_output.sha256 } }),
+	...(error === undefined ? {} : { error: { type: error.type, message: ERASED_MESSAGE } }),
+})
+
+const withoutJoinContents = (join: StoredPendingJoin): StoredPendingJoin => {
+	if (join.kind === "parallel") {
+		return {
+			...join,
+			branches: join.branches.map(({ reused_output: _output, start_error, ...branch }) => ({
+				...branch,
+				...(start_error === undefined
+					? {}
+					: { start_error: { ...start_error, message: ERASED_MESSAGE } }),
+			})),
+		}
+	}
+	return join.kind === "child"
+		? join
+		: {
+				...join,
+				prior_items: join.prior_items.map((item) =>
+					item.ok ? { ok: true, output: null } : { ...item, message: ERASED_MESSAGE },
+				),
+			}
+}
+
+/** Each run started with an Idempotency-Key has a row under this key on its automation. */
+export const RUN_IDEM_KEY = "$internal:run_idem"
+export const RUN_WITH_INPUT_SCOPE = "run-automation-with-input"
+
+const INPUT_DIGEST = "sha256:"
+
+/** What such a row keeps of the input, to tell a repeated request from another one. */
+export const runInputFingerprint = async (body: string): Promise<string> =>
+	`${INPUT_DIGEST}${await sha256Hex(body)}`
+
+/** v0.0.9 kept the input itself, which is JSON and so never starts this way. */
+export const isRunInputFingerprint = (fingerprint: string): boolean =>
+	fingerprint.startsWith(INPUT_DIGEST)
+
+/** A run as its deletion leaves it: no trigger body, output, result, answer or error message. */
+export const withoutRunContents = (
+	meta: Pick<AutomationRunMeta, "triggerJson" | "outputsJson" | "error">,
+	details: Pick<AutomationRunDetailsRecord, "position_json" | "progress_json">,
+) => {
+	const trigger = parseRunTrigger(meta.triggerJson)
+	const outcome = parseRunOutcome(meta.outputsJson)
+	const progress = parseRunProgress(details.progress_json)
+	const {
+		script_result: _script,
+		active_wait,
+		pending_join,
+		...position
+	} = parseRunPosition(details.position_json)
+	return {
+		meta: {
+			triggerJson: JSON.stringify(
+				trigger === null ? {} : { ...trigger, delivery: undefined, trigger_payload: undefined },
+			),
+			outputsJson: JSON.stringify(
+				outcome === null
+					? {}
+					: {
+							...outcome,
+							result: undefined,
+							...(outcome.error === undefined || outcome.error === null
+								? {}
+								: { error: { type: outcome.error.type, message: ERASED_MESSAGE } }),
+						},
+			),
+			// a run without an outcome has a fixed text here, which its settlement goes by
+			error: meta.error === null || outcome === null ? meta.error : ERASED_MESSAGE,
+		},
+		details: {
+			delivery_body: null,
+			progress_json: JSON.stringify({
+				...progress,
+				steps: progress.steps.map(withoutStepContents),
+				...(progress.inherited_steps === undefined
+					? {}
+					: { inherited_steps: progress.inherited_steps.map(withoutStepContents) }),
+				...(progress.branch_steps === undefined
+					? {}
+					: {
+							branch_steps: Object.fromEntries(
+								Object.entries(progress.branch_steps).map(([id, steps]) => [
+									id,
+									steps.map(withoutStepContents),
+								]),
+							),
+						}),
+			} satisfies StoredRunProgress),
+			position_json: JSON.stringify({
+				...position,
+				...(active_wait === undefined || active_wait === null
+					? {}
+					: { active_wait: { ...active_wait, message: null } }),
+				...(pending_join === undefined || pending_join === null
+					? {}
+					: { pending_join: withoutJoinContents(pending_join) }),
+			} satisfies StoredRunPosition),
+		},
 	}
 }
 

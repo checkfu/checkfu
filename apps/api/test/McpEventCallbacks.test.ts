@@ -521,6 +521,9 @@ it.live("starts one run for two copies of an event that arrive at once", () => {
 		expect(first.status).toBe("fired")
 		expect(copy).toEqual(first)
 		expect((yield* automation.getDetails()).runs_count).toBe(1)
+		expect(yield* automation.getMcpEventFiring("mcp_event_copied")).toMatchObject({
+			payload_json: "{}",
+		})
 	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 })
 

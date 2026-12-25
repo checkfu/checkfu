@@ -42,6 +42,7 @@ const TABLES = tablesOf({
 export type TableProvider = keyof typeof TABLES
 
 const loaded = new Map<string, ModelTable>()
+const offered = new Map<string, ReadonlyArray<string>>()
 
 /**
  * Loads the model tables of the named providers, each once per isolate. A model resolves
@@ -62,6 +63,7 @@ export const loadModelTables = async (providers: Iterable<string>): Promise<void
 					) ?? {},
 				).map(([id, model]) => [id, { ...model, baseUrl }] as const)
 				loaded.set(provider, { ...Object.fromEntries(delisted), ...listed })
+				offered.set(provider, Object.keys(listed))
 			}
 		}),
 	)
@@ -84,3 +86,13 @@ export const findListedModel = (spec: ProviderSpec, modelId: string): Model<Api>
 		? model
 		: undefined
 }
+
+// Google serves these only through its Interactions API, so no turn can run on them.
+const isInteractionsOnly = (provider: string, id: string) =>
+	provider === "google-gemini" && id.startsWith("deep-research-")
+
+/** The model IDs a catalog provider offers for turns now, once its table has loaded. A model that left the table still resolves. */
+export const offeredModelIds = (spec: ProviderSpec): ReadonlyArray<string> =>
+	(offered.get(spec.id) ?? []).filter(
+		(id) => findListedModel(spec, id) !== undefined && !isInteractionsOnly(spec.id, id),
+	)

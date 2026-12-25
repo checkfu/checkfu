@@ -117,7 +117,12 @@ export const makeStepRecording = ({
 						if (sourceBranchMeta === null) {
 							continue
 						}
-						const { steps } = parseRunProgress((yield* sourceBranchStub.getDetails()).progress_json)
+						const sourceBranchDetails = yield* sourceBranchStub.getDetails()
+						// deleted since: only the copy this run's source kept may be used
+						if (sourceBranchDetails.delivery_sealed) {
+							continue
+						}
+						const { steps } = parseRunProgress(sourceBranchDetails.progress_json)
 						if (sourceBranchMeta.status === "failed") {
 							failed.set(branchName, { run_id: sourceBranchRunId, steps })
 						} else if (sourceBranchMeta.status === "completed") {

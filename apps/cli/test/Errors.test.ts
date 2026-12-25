@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import {
 	AUTH_EXIT_CODE,
 	CONFLICT_EXIT_CODE,
@@ -27,6 +28,35 @@ describe("formatClientError", () => {
 		expect(failure.message).toBe(
 			`${start} (GET http://127.0.0.1:9/v1/agents). Check the address and your network.`,
 		)
+	})
+
+	it("says that a lost write may have been done", () => {
+		const reason = new HttpClientError.TransportError({
+			request: HttpClientRequest.post("http://127.0.0.1:9/v1/runs"),
+			cause: Object.assign(new TypeError("fetch failed"), { code: "ECONNRESET" }),
+		})
+		expect(formatClientError(new HttpClientError.HttpClientError({ reason })).message).toBe(
+			"The connection failed with ECONNRESET (POST http://127.0.0.1:9/v1/runs). Check the address and your network. It may have been done: look before you repeat it.",
+		)
+	})
+})
+
+describe("formatClientError after a gateway's answer", () => {
+	it.each([
+		["POST", 502, "HTTP 502 Bad Gateway. It may have been done: look before you repeat it."],
+		["POST", 504, "HTTP 504 Gateway Timeout. It may have been done: look before you repeat it."],
+		["POST", 503, "HTTP 503 Service Unavailable; try again."],
+		["GET", 502, "HTTP 502 Bad Gateway; try again."],
+	] as const)("tells what to do after a %s met %i", (method, status, said) => {
+		const request = HttpClientRequest.make(method)("http://127.0.0.1:9/v1/runs")
+		const reason = new HttpClientError.DecodeError({
+			request,
+			response: HttpClientResponse.fromWeb(request, new Response("", { status })),
+			description: "undeclared status code",
+		})
+		const failure = formatClientError(new HttpClientError.HttpClientError({ reason }))
+		expect(failure.message).toBe(`The API answered ${said}`)
+		expect(failure.exitCode).toBe(RETRY_EXIT_CODE)
 	})
 })
 

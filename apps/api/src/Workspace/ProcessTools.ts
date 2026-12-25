@@ -6,6 +6,7 @@ import {
 } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import type { ResultTaker } from "../Session/ProcessWakeLimit.ts"
+import { answered, failed } from "./ToolText.ts"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
@@ -239,15 +240,6 @@ export type MachineScript = (
 	options: { readonly cwd: string; readonly seconds: number },
 	signal: AbortSignal,
 ) => Promise<{ readonly ok: boolean; readonly output: string }>
-
-const failed = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
-	isError: true,
-})
-const answered = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
-	isError: false,
-})
 
 type Gone = "missing" | "stopped"
 
