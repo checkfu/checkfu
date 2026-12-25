@@ -5,6 +5,7 @@ import { MachineFailed } from "./Machines.ts"
 import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Schema from "effect/Schema"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
@@ -161,12 +162,15 @@ export type ContainerNetwork =
 	| {
 			readonly type: "per_session"
 			readonly join: (session: string) => Effect.Effect<string, MachineFailed>
+			readonly rejoin: (session: string) => Effect.Effect<void, MachineFailed>
 			readonly leave: (session: string) => Effect.Effect<void>
 	  }
 
 export interface DockerProxyConfig {
 	readonly url: string
 	readonly urlForSession?: (session: string) => string
+	/** Told the proxy URL of a container an earlier run of this runner started and that still runs. */
+	readonly onSessionFound?: (session: string, url: string) => void
 	readonly onSessionRemoved?: (session: string) => void
 	readonly onRemoveAll?: () => void
 	readonly noProxy?: string
@@ -246,6 +250,15 @@ export interface DockerMachines extends Machines {
 
 const MOUNTS_LABEL = "checkfu.mounts"
 
+const decodeContainerConfig = Schema.decodeUnknownEffect(
+	Schema.fromJsonString(
+		Schema.Struct({
+			Env: Schema.Array(Schema.String),
+			Labels: Schema.Record(Schema.String, Schema.String),
+		}),
+	),
+)
+
 export const dockerMachines = (options: {
 	readonly image: string
 	/** The image's platform, such as linux/amd64, which Docker emulates on another host; the host's own when left out. */
@@ -299,6 +312,8 @@ export const dockerMachines = (options: {
 			)
 
 		let execs = 0
+		/** Sessions whose machine this run started, found or removed. */
+		const settled = new Set<string>()
 		const ownLabels = [
 			`checkfu.runner=${options.runnerId}`,
 			`checkfu.environment=${options.environmentId}`,
@@ -318,9 +333,50 @@ export const dockerMachines = (options: {
 			)
 
 		const remove = (session: string) =>
-			Effect.map(docker(["rm", "-f", name(session)]), (ran) =>
-				missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran,
-			).pipe(Effect.ensuring(afterRemoval(session)))
+			Effect.suspend(() => {
+				settled.add(session)
+				return docker(["rm", "-f", name(session)])
+			}).pipe(
+				Effect.map((ran) => (missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran)),
+				Effect.ensuring(afterRemoval(session)),
+			)
+
+		/**
+		 * Gives a container that outlived the run that started it its way out again: the proxy takes
+		 * back the token the container was started with, and the forwarder joins its network. Only
+		 * after the session's allowlist is known, so not when the runner starts.
+		 */
+		const reconnect = (session: string) =>
+			Effect.gen(function* () {
+				const proxy = options.proxy
+				if (proxy?.onSessionFound === undefined || settled.has(session)) {
+					return
+				}
+				const inspected = yield* docker([
+					"inspect",
+					"--type",
+					"container",
+					"-f",
+					"{{json .Config}}",
+					name(session),
+				])
+				const { Env, Labels } = yield* decodeContainerConfig(text.decode(inspected.stdout))
+				const own = [...ownLabels, `checkfu.session=${session}`]
+				const labels = new Set(Object.entries(Labels).map(([key, value]) => `${key}=${value}`))
+				const url = Env.find((entry) => entry.startsWith("HTTP_PROXY="))
+				if (url === undefined || !own.every((label) => labels.has(label))) {
+					return
+				}
+				// The machine may have been removed, and its token revoked, while Docker answered.
+				if (settled.has(session)) {
+					return
+				}
+				proxy.onSessionFound(session, url.slice("HTTP_PROXY=".length))
+				if (network?.type === "per_session") {
+					yield* network.rejoin(session)
+				}
+				settled.add(session)
+			}).pipe(Effect.ignore)
 
 		const writeAs = (container: string): Effect.Effect<Ran, MachineFailed> =>
 			options.writeAs === undefined
@@ -368,6 +424,7 @@ export const dockerMachines = (options: {
 				} else if (state.stdoutTruncated || (running !== "true" && running !== "false")) {
 					return yield* new MachineFailed({ message: "docker inspect: invalid machine state" })
 				} else if (running === "true") {
+					yield* reconnect(session)
 					return { exitCode: 0, stdout: empty, stderr: empty }
 				}
 				if (state.exitCode === 0) {
@@ -376,6 +433,7 @@ export const dockerMachines = (options: {
 						return removed
 					}
 				}
+				settled.add(session)
 				const sessionNetwork =
 					options.proxy === undefined || network === undefined
 						? undefined
@@ -475,6 +533,7 @@ export const dockerMachines = (options: {
 					),
 				)
 			}).pipe(
+				(command) => Effect.andThen(reconnect(session), command),
 				Effect.flatMap((ran) =>
 					Effect.gen(function* () {
 						// The command's own stderr can say the same, so Docker is asked.

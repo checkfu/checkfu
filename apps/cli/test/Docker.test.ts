@@ -9,16 +9,18 @@ import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { readFileSync } from "node:fs"
+import { get } from "node:http"
 import {
 	describePlatform,
 	dockerMachines,
 	machinePlatform,
 	SANDBOX_IMAGE_PLATFORM,
 } from "../src/SelfHosted/Docker.ts"
+import { MachineFailed } from "../src/SelfHosted/Machines.ts"
 import type { Machines } from "../src/SelfHosted/Machines.ts"
 import type { ContainerLimits } from "../src/SelfHosted/Docker.ts"
-import { scopedEgressNetwork } from "../src/SelfHosted/EgressNetwork.ts"
-import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
+import { EGRESS_ALIAS, EGRESS_PORT, scopedEgressNetwork } from "../src/SelfHosted/EgressNetwork.ts"
+import { scopedRunnerEgressProxy, startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
 import { machineFailure, serve } from "../src/SelfHosted/Serve.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import type { WorkClient } from "../src/SelfHosted/Work.ts"
@@ -206,6 +208,264 @@ describe("two runners with one id on one Docker host", () => {
 				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 			)
 			expect(containers.size + networks.size).toBe(0)
+		}),
+	)
+})
+
+describe("a runner started again after it was killed", () => {
+	interface Container {
+		readonly args: ReadonlyArray<string>
+		readonly networks: Map<string, string | undefined>
+	}
+	const valuesOf = (args: ReadonlyArray<string>, flag: string) =>
+		args.flatMap((arg, at) => (args[at - 1] === flag ? [arg] : []))
+
+	/** A Docker daemon whose containers outlive the runner that started them. */
+	const daemon = () => {
+		const containers = new Map<string, Container>()
+		const networks = new Set<string>()
+		const answer = (args: ReadonlyArray<string>) => {
+			const ok = (stdout = "") => ({ exitCode: 0, stdoutChunks: [utf8.encode(stdout)] })
+			const refuse = (reason: string) => ({
+				exitCode: 1,
+				stderrChunks: [utf8.encode(`Error response from daemon: ${reason}`)],
+			})
+			const last = args.at(-1) ?? ""
+			if (args[0] === "network") {
+				const inUse = Array.from(containers.values()).some((one) => one.networks.has(last))
+				switch (args[1]) {
+					case "create":
+						return networks.has(last)
+							? refuse(`network with name ${last} already exists`)
+							: (networks.add(last), ok())
+					case "connect": {
+						const joining = containers.get(last)
+						const network = args.at(-2) ?? ""
+						if (joining === undefined || !networks.has(network) || joining.networks.has(network)) {
+							return refuse("cannot connect")
+						}
+						joining.networks.set(network, valuesOf(args, "--alias")[0])
+						return ok()
+					}
+					case "disconnect":
+						containers.get(last)?.networks.delete(args.at(-2) ?? "")
+						return ok()
+					case "rm":
+						return inUse ? refuse("network has active endpoints") : (networks.delete(last), ok())
+					default:
+						return ok(Array.from(networks).join("\n"))
+				}
+			}
+			const known = containers.get(last)
+			switch (args[0]) {
+				case "inspect":
+					return known === undefined
+						? refuse(`No such container: ${last}`)
+						: ok(
+								args.includes("{{.State.Running}}")
+									? "true"
+									: JSON.stringify({
+											Env: valuesOf(known.args, "-e"),
+											Labels: Object.fromEntries(
+												valuesOf(known.args, "--label").map((label) => label.split("=")),
+											),
+										}),
+							)
+				case "run":
+					containers.set(valuesOf(args, "--name")[0] ?? "", {
+						args,
+						networks: new Map(valuesOf(args, "--network").map((network) => [network, undefined])),
+					})
+					return ok()
+				case "rm":
+					args.forEach((name) => containers.delete(name))
+					return ok()
+				default:
+					return ok()
+			}
+		}
+		const spawner = ChildProcessSpawner.make((command) =>
+			command._tag === "StandardCommand"
+				? Effect.succeed(makeFakeHandle(answer(command.args.map(String))))
+				: Effect.die(new Error("expected command")),
+		)
+		return { containers, spawner }
+	}
+
+	/** A runner whose scope closes with the test: until then it is one that was killed. */
+	const runner = (runnerId = "host") =>
+		Effect.gen(function* () {
+			const proxy = yield* scopedRunnerEgressProxy({
+				baseUrl: "https://api.checkfu.example",
+				environmentId: "env_1",
+				runnerKey: Redacted.make("ckr_secret"),
+				allowedHosts: () => [],
+				containerHost: EGRESS_ALIAS,
+				containerPort: EGRESS_PORT,
+				requireSessionTokens: true,
+			})
+			const egress = yield* scopedEgressNetwork({
+				runnerId,
+				environmentId: "env_1",
+				image: "sandbox:test",
+				proxyHost: "host.docker.internal",
+				proxyPort: proxy.port,
+			})
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId,
+				proxy: {
+					url: proxy.containerUrl,
+					urlForSession: proxy.sessionContainerUrl,
+					onSessionFound: proxy.restoreSessionToken,
+					onSessionRemoved: proxy.revokeSession,
+					onRemoveAll: proxy.clearSessionTokens,
+					network: {
+						type: "per_session",
+						join: (session) =>
+							Effect.mapError(
+								egress.join(session),
+								({ message }) => new MachineFailed({ message }),
+							),
+						rejoin: (session) =>
+							Effect.mapError(
+								egress.rejoin(session),
+								({ message }) => new MachineFailed({ message }),
+							),
+						leave: egress.leave,
+					},
+				},
+			})
+			return { proxy, machines, forwarder: egress.forwarder }
+		})
+
+	const proxyOf = (container: Container | undefined) =>
+		new URL(
+			valuesOf(container?.args ?? [], "-e")
+				.find((entry) => entry.startsWith("HTTP_PROXY="))
+				?.slice("HTTP_PROXY=".length) ?? "http://none",
+		)
+
+	/** What the proxy answers a request with the container's own credentials: 403 is past the login. */
+	const ask = (port: number, { username, password }: URL) =>
+		Effect.promise(
+			() =>
+				new Promise<number | undefined>((resolve, reject) => {
+					get(
+						{
+							host: "127.0.0.1",
+							port,
+							path: "http://example.com/",
+							headers: {
+								"proxy-authorization": `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`,
+							},
+						},
+						(response) => {
+							response.resume()
+							resolve(response.statusCode)
+						},
+					).on("error", reject)
+				}),
+		)
+
+	it.effect.each(["start", "exec"] as const)(
+		"gives a container that still runs its way out again before its next %s",
+		(op) =>
+			Effect.gen(function* () {
+				const { containers, spawner } = daemon()
+				yield* Effect.gen(function* () {
+					const killed = yield* runner()
+					yield* killed.machines.start("ses_a")
+					const container = containers.get("checkfu-env_1-ses_a")
+					const url = proxyOf(container)
+					expect(yield* ask(killed.proxy.port, url)).toBe(403)
+
+					const again = yield* runner()
+					yield* op === "start"
+						? again.machines.start("ses_a")
+						: again.machines.exec("ses_a", {
+								argv: ["true"],
+								cwd: null,
+								env: {},
+								stdin: undefined,
+							})
+					expect(containers.get("checkfu-env_1-ses_a")).toBe(container)
+					expect(yield* ask(again.proxy.port, url)).toBe(403)
+					const forwarder = containers.get(again.forwarder)
+					expect(forwarder?.args.slice(-2)).toEqual([String(again.proxy.port), url.port])
+					const [network = ""] = container?.networks.keys() ?? []
+					expect(forwarder?.networks.get(network)).toBe(url.hostname)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				)
+			}),
+	)
+
+	it.effect("refuses a removed container's login, and one another session or runner holds", () =>
+		Effect.gen(function* () {
+			const { containers, spawner } = daemon()
+			yield* Effect.gen(function* () {
+				const killed = yield* runner()
+				yield* killed.machines.start("ses_a")
+				yield* killed.machines.start("ses_b")
+				const a = proxyOf(containers.get("checkfu-env_1-ses_a"))
+				const b = proxyOf(containers.get("checkfu-env_1-ses_b"))
+
+				const other = yield* runner("other-host")
+				yield* other.machines.start("ses_a")
+				expect(yield* ask(other.proxy.port, a)).toBe(407)
+
+				const again = yield* runner()
+				yield* again.machines.start("ses_a")
+				expect(yield* ask(again.proxy.port, a)).toBe(403)
+				expect(yield* ask(again.proxy.port, b)).toBe(407)
+
+				yield* again.machines.remove("ses_a")
+				yield* again.machines.start("ses_a")
+				expect(yield* ask(again.proxy.port, a)).toBe(407)
+				expect(yield* ask(again.proxy.port, proxyOf(containers.get("checkfu-env_1-ses_a")))).toBe(
+					403,
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+			)
+		}),
+	)
+
+	it.effect("does not take a login back while its container is being removed", () =>
+		Effect.gen(function* () {
+			const { containers, spawner } = daemon()
+			yield* Effect.gen(function* () {
+				const killed = yield* runner()
+				yield* killed.machines.start("ses_a")
+				const url = proxyOf(containers.get("checkfu-env_1-ses_a"))
+				const asked = yield* Deferred.make<void>()
+				const answer = yield* Deferred.make<void>()
+				const slow = ChildProcessSpawner.make((command) =>
+					Effect.tap(spawner.spawn(command), () =>
+						command._tag === "StandardCommand" && command.args.includes("{{json .Config}}")
+							? Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer))
+							: Effect.void,
+					),
+				)
+				const again = yield* Effect.provideService(
+					runner(),
+					ChildProcessSpawner.ChildProcessSpawner,
+					slow,
+				)
+				const starting = yield* Effect.forkChild(again.machines.start("ses_a"))
+				yield* Deferred.await(asked)
+				yield* again.machines.remove("ses_a")
+				yield* Deferred.succeed(answer, undefined)
+				yield* Fiber.join(starting)
+				expect(yield* ask(again.proxy.port, url)).toBe(407)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+			)
 		}),
 	)
 })

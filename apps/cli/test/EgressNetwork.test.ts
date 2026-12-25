@@ -11,6 +11,7 @@ import { createServer, connect } from "node:net"
 import type { Server } from "node:net"
 import {
 	EGRESS_ALIAS,
+	EGRESS_PORT,
 	FORWARD_SCRIPT,
 	scopedEgressNetwork,
 } from "../src/SelfHosted/EgressNetwork.ts"
@@ -98,7 +99,7 @@ describe("each session's internal network", () => {
 					FORWARD_SCRIPT,
 					"host.docker.internal",
 					"41234",
-					"41234",
+					String(EGRESS_PORT),
 				])
 				expect(calls).toHaveLength(3)
 
