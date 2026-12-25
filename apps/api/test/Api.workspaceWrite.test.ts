@@ -111,6 +111,8 @@ describe("Writing a file into a session's workspace", () => {
 							writes: [
 								{ path: "workspace", bytes: new Uint8Array(), mode: 0o4_0755 },
 								{ path: "workspace/a.txt", bytes: new TextEncoder().encode("a") },
+								{ path: "workspace/src", bytes: new Uint8Array(), mode: 0o4_0755 },
+								{ path: "workspace/src/b.txt", bytes: new TextEncoder().encode("b") },
 							],
 						}),
 					)
@@ -166,6 +168,19 @@ describe("Writing a file into a session's workspace", () => {
 					])
 
 					expect((yield* call("DELETE", "?path=/workspace/gone.txt")).status).toBe(404)
+					for (const folder of [
+						yield* call("DELETE", "?path=/workspace/src"),
+						yield* call("POST", "/move", { from: "/workspace/src", to: "/workspace/lib" }),
+					]) {
+						expect(folder).toMatchObject({
+							status: 409,
+							body: {
+								error: { message: expect.stringContaining("/workspace/src is a directory") },
+							},
+						})
+					}
+					expect((yield* call("GET", "/content?path=/workspace/src")).status).toBe(404)
+					expect(world.workspaceCalls.filter((each) => !each.startsWith("prepare"))).toEqual(calls)
 					expect((yield* call("DELETE", "?path=/workspace")).status).toBe(400)
 					expect(
 						(yield* call("DELETE", "?path=/workspace/a.txt&expected_commit=c_old")).status,
