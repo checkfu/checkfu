@@ -28,6 +28,8 @@ describe("subagent session tools", () => {
 			["subagent_read", { subagent_id: "sesn_1", after_seq: 4 }],
 			["subagent_message", { subagent_id: "sesn_1", text: "Also the folders." }],
 			["subagent_wait", { subagent_ids: ["sesn_1", "sesn_2"], timeout_seconds: 30 }],
+			["subagent_diff", { subagent_id: "sesn_1" }],
+			["subagent_merge", { subagent_id: "sesn_1" }],
 			["subagent_stop", { subagent_id: "sesn_1" }],
 			["subagent_list", {}],
 		] as const
@@ -49,7 +51,7 @@ describe("subagent session tools", () => {
 		const subagent = { id: "sesn_1", refName: "refs/heads/subagent/sesn_1", note: "" }
 		const bounds = async () => ({ base: "commit_start", head: "commit_child" })
 		const answer = await runSubagentTool(
-			"subagent_stop",
+			"subagent_merge",
 			{ subagent_id: "sesn_1" },
 			async () => ({
 				text: "",
@@ -97,6 +99,9 @@ describe("subagent session tools", () => {
 		expect(await mergeSubagent(subagent, { bounds, merge: async () => "busy" })).toMatchObject({
 			isError: true,
 		})
+		expect(
+			JSON.stringify(await mergeSubagent(subagent, { bounds, merge: async () => "no_commits" })),
+		).toContain("has no workspace agent")
 		const unchanged = await diffSubagent(subagent, {
 			bounds: async () => ({ base: "commit_start", head: "commit_start" }),
 			diff: () => Promise.reject(new Error("nothing to compare")),

@@ -371,7 +371,7 @@ class SessionsRuns[Result, Stream, Content]:
         "Retrieve a session run's diff"
 
 class Runs[Result, Stream, Content]:
-    def create(self, *, body: Mapping[str, Any]) -> Result:
+    def create(self, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
         "Run a prompt without keeping a session"
     def list(self, *, params: Mapping[str, Any] | None = ...) -> Result:
         "List runs across sessions"
@@ -420,6 +420,8 @@ class SessionsInputs[Result, Stream, Content]:
         "List queued messages"
     def cancel(self, session_id: str | int, input_id: str | int, /) -> Result:
         "Cancel a queued message"
+    def steer(self, session_id: str | int, input_id: str | int, /) -> Result:
+        "Steer the running turn with a queued message"
 
 class SessionsWorkspace[Result, Stream, Content]:
     def list_files(self, session_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:

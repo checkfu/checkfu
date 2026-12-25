@@ -52,6 +52,7 @@ import {
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
 import { SessionWorkspaces } from "../src/Workspace/SessionWorkspaces.ts"
 import type { SessionWorkspacesService } from "../src/Workspace/SessionWorkspaces.ts"
+import type { PreparedSession } from "../src/Workspace/WorkspaceStorageProxy.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -169,16 +170,19 @@ interface WorkspaceCounts {
 	prepare: number
 	checkpoint: number
 	listOutputs: number
+	/** What each preparation was told of its session. */
+	readonly told?: Array<PreparedSession | undefined>
 }
 
 const makeFakeWorkspaces = (
 	outputFile?: () => OutputSpec,
 	counts?: WorkspaceCounts,
 ): SessionWorkspacesService => ({
-	prepareWorkspace: (_s, _t, _r, config) =>
+	prepareWorkspace: (_s, _t, _r, config, _e, _g, session) =>
 		Effect.sync(() => {
 			if (counts !== undefined) {
 				counts.prepare += 1
+				counts.told?.push(session)
 			}
 			return { ok: true, environment_config: config, machine_credentials: [] }
 		}),
@@ -1614,6 +1618,30 @@ describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths"
 					wsCounts.prepare = wsCounts.checkpoint = 0
 					yield* sendTurn(c2, s2, 1, "repo")
 					expect([wsCounts.prepare, wsCounts.checkpoint]).toEqual([1, 1])
+				}),
+		)
+	})
+
+	it("tells the workspace where it saves and that no credential is bound, so it asks for neither", async () => {
+		const told: Array<PreparedSession | undefined> = []
+		const wsCounts: WorkspaceCounts = { prepare: 0, checkpoint: 0, listOutputs: 0, told }
+		await runDoFixture(
+			() => 1_760_100_000_000,
+			() => true,
+			({ seed, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					seed(DEFAULT_WORKSPACE_ID, "agnt_told", "env_told")
+					const c = makeCtrl({ onTurn: () => Effect.succeed("ok"), wsCounts })
+					const id = SessionId.make("sesn_told")
+					yield* open(c, id, DEFAULT_WORKSPACE_ID, "agnt_told", "env_told")
+					yield* sendTurn(c, id, 1, "t1")
+					const { tenantId, lineageId, refName } = yield* c.getMeta()
+					expect(told).toEqual([
+						{
+							storage: { tenantId, lineageId, refName, headCommitId: null },
+							machine_credentials: false,
+						},
+					])
 				}),
 		)
 	})

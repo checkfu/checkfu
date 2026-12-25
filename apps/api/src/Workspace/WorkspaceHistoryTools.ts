@@ -1,5 +1,6 @@
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { UNCOMMITTED } from "./WorkspaceShapes.ts"
 import type { WorkspaceRestore } from "./WorkspaceShapes.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
@@ -245,6 +246,8 @@ export const workspaceRestore = async (
 	return failed(
 		outcome.status === "busy"
 			? "A command is still running in the session's machine. Wait for it to finish, then restore again."
-			: `${decoded.commit_id} is not a saved commit of this workspace. List them with ${HISTORY_TOOL_NAME}; a workspace whose machine has not started has none.`,
+			: outcome.status !== "unknown_commit"
+				? `The workspace could not be saved as a commit, so nothing was restored. ${UNCOMMITTED[outcome.status]}`
+				: `${decoded.commit_id} is not a saved commit of this workspace. List them with ${HISTORY_TOOL_NAME}; a workspace whose machine has not started has none.`,
 	)
 }

@@ -1,3 +1,4 @@
+import { UNCOMMITTED } from "./WorkspaceShapes.ts"
 import type { MergeConflict } from "../Repo/RefMerge.ts"
 import type { MergeBounds, RefMerge } from "../Repo/RepoStore.ts"
 import { diffResult } from "./WorkspaceHistoryTools.ts"
@@ -60,7 +61,7 @@ export const mergeSubagent = async (
 	subagent: SubagentWorkspace,
 	steps: {
 		readonly bounds: Bounds
-		readonly merge: () => Promise<RefMerge | "busy" | undefined>
+		readonly merge: () => Promise<RefMerge | "busy" | keyof typeof UNCOMMITTED | undefined>
 	},
 ): Promise<WorkspaceToolResult> => {
 	const { base, head } = await steps.bounds()
@@ -68,7 +69,7 @@ export const mergeSubagent = async (
 		return nothingNew(subagent)
 	}
 	const merged = await steps.merge()
-	if (merged === undefined || merged === "busy") {
+	if (merged === undefined || typeof merged === "string") {
 		return {
 			content: [
 				{
@@ -76,7 +77,9 @@ export const mergeSubagent = async (
 					text:
 						merged === "busy"
 							? "A command is still running in the session's machine. Wait for it to finish, then merge again."
-							: "This workspace's files could not be saved, so nothing was merged.",
+							: merged === undefined
+								? "This workspace has no commit to merge into, so nothing was merged."
+								: `Your workspace could not be saved as a commit, so nothing was merged. ${UNCOMMITTED[merged]}`,
 				},
 			],
 			isError: true,
@@ -94,6 +97,10 @@ export const mergeSubagent = async (
 		...(conflicts.length === 0
 			? []
 			: [`${count(conflicts.length, "conflict")} to settle:`, ...conflicts.map(conflictLine)]),
+		commit !== null &&
+		conflicts.some(({ reason }) => reason === "not_text" || reason === "in_the_way")
+			? "A later merge does not offer a version that was not written again. Ask the subagent to save it under another name, then merge."
+			: "",
 		commit === null || commit.parentId === null
 			? ""
 			: `To undo the merge, call workspace_restore with commit_id ${commit.parentId}.`,

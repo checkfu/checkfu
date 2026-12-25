@@ -121,6 +121,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
+				steerPendingInput: w2("steerPendingInput", c.steerPendingInput),
 				listScheduledInputs: w0("listScheduledInputs", c.listScheduledInputs),
 				scheduleUserMessage: w1("scheduleUserMessage", c.scheduleUserMessage),
 				wakeForProcess: w1("wakeForProcess", c.wakeForProcess),
@@ -175,6 +176,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getDetails: w0("getDetails", c.getDetails),
 				patchDetails: w1("patchDetails", c.patchDetails),
 				selectRuntime: w1("selectRuntime", c.selectRuntime),
+				changeMount: w1("changeMount", c.changeMount),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
 				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
 				callToolUrl: w1("callToolUrl", c.callToolUrl),
@@ -211,6 +213,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				runnerOpenSession: w1("runnerOpenSession", c.runnerOpenSession),
 				runnerSendInitialMessages: w1("runnerSendInitialMessages", c.runnerSendInitialMessages),
 				runnerSendUserMessage: w1("runnerSendUserMessage", c.runnerSendUserMessage),
+				runnerSteerQueuedMessage: w1("runnerSteerQueuedMessage", c.runnerSteerQueuedMessage),
 				runnerSendSystemMessage: w1("runnerSendSystemMessage", c.runnerSendSystemMessage),
 				runnerSendUserInterrupt: w1("runnerSendUserInterrupt", c.runnerSendUserInterrupt),
 				runnerAnswerToolConfirmation: w1(
@@ -484,6 +487,72 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						yield* Scope.close(callerScope, Exit.void)
 					}
 				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("stops the run of a session made for one request and deletes it when the request never did", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_550_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const turnStarted = Latch.makeUnsafe(false)
+		const interrupted: Array<number> = []
+		const controller = makeSessionObjectController({
+			sql: makeNodeDoSql(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.andThen(turnStarted.open, Effect.never)),
+				interrupt: ({ turn }) => Effect.sync(() => void interrupted.push(turn)),
+			},
+		})
+		const rpc = makeSimulatedDoRpcClient(() => controller)
+		const sessionId = SessionId.make("sesn_in_do_ends")
+		const archiveAt = clockMs + 90_000
+		const deleteAt = clockMs + 24 * 60 * 60 * 1000
+		const fireAt = (atMs: number) =>
+			Effect.promise(() => {
+				clockMs = atMs
+				return controller.fireAlarm(atMs)
+			})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					yield* runner.openSession({
+						...makeOpenSessionInput(sessionId),
+						ends: { archive_at: archiveAt, delete_at: deleteAt },
+					})
+					const sent = yield* runner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "answer me",
+						event_id: "sevt_ends",
+					})
+					expect(sent.status).toBe("ok")
+					yield* turnStarted.await.pipe(Effect.timeout("2 seconds"))
+
+					yield* fireAt(archiveAt - 1)
+					expect(yield* controller.slot()).toBe("live")
+					expect((yield* controller.getState()).status).toBe("running")
+
+					yield* fireAt(archiveAt)
+					expect(yield* controller.slot()).toBe("archived")
+					expect((yield* controller.getState()).status).toBe("terminated")
+					expect(interrupted).toContain(1)
+
+					yield* fireAt(deleteAt - 1)
+					expect(yield* controller.slot()).toBe("archived")
+					yield* fireAt(deleteAt)
+					expect(yield* controller.slot()).toBe("deleted")
+				}).pipe(Effect.scoped),
 			)
 		} finally {
 			db.close()

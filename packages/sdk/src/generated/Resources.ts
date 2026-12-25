@@ -1772,6 +1772,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "listInputs">,
 		EndpointJsonBody<"sessions", "listInputs">
 	>
+	readonly "sessions.inputs.steer": OperationShape<
+		EndpointParams<"sessions", "steerInput">,
+		EndpointQuery<"sessions", "steerInput">,
+		RequestBody<"sessions", "steerInput">,
+		EndpointSuccess<"sessions", "steerInput">,
+		EndpointJsonSuccess<"sessions", "steerInput">,
+		EndpointJsonBody<"sessions", "steerInput">
+	>
 	readonly "sessions.outputs.history": OperationShape<
 		EndpointParams<"sessions", "listOutputHistory">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
@@ -11748,33 +11756,33 @@ export class EffectRunsResource {
 		)
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "createStatelessRun">, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "createStatelessRun">
 		| WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("runs.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.runs.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.sessions.createStatelessRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("sessions", "createStatelessRun", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -12188,6 +12196,52 @@ export class EffectSessionsInputsResource {
 			options,
 		)
 	}
+
+	/** Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later. */
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "steerInput">>, CheckfuSdkError>
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "steerInput">, CheckfuSdkError>
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "steerInput">
+		| WithResponse<EndpointSuccess<"sessions", "steerInput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "steerInput", {
+					session_id: sessionId,
+					input_id: inputId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.inputs.steer", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.inputs.steer",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.steerInput({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
 }
 
 export class EffectSessionsOutputsResource {
@@ -12287,7 +12341,7 @@ export class EffectSessionsOutputsResource {
 		})
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options: WithResponseRequestOptions<never>,
@@ -12996,7 +13050,7 @@ export class EffectSessionsRunsResource {
 		})
 	}
 
-	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. */
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message. */
 	retrieve(
 		sessionId: PathParam<"sessions", "getRun", "session_id">,
 		runId: PathParam<"sessions", "getRun", "run_id">,
@@ -13938,7 +13992,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
 	fork(
 		sessionId: PathParam<"sessions", "fork", "session_id">,
 		params: RequestBody<"sessions", "fork"> | undefined,

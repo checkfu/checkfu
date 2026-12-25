@@ -103,13 +103,13 @@ const activityListCommand = CommandMake(
 	{
 		from: FlagString("from").pipe(
 			FlagWithDescription(
-				"Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out.",
+				"Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); 31 days before to when left out.",
 			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
 			FlagWithDescription(
-				"Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out.",
+				"Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most 31 days after from; now when left out.",
 			),
 			FlagOptional,
 		),
@@ -2895,11 +2895,13 @@ const auditExportCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 	},
@@ -2992,11 +2994,13 @@ const auditListCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(
@@ -3452,19 +3456,27 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Only runs created after this time."),
+			FlagWithDescription(
+				"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Only runs created at or after this time."),
+			FlagWithDescription(
+				"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Only runs created before this time."),
+			FlagWithDescription(
+				"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Only runs created at or before this time."),
+			FlagWithDescription(
+				"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
@@ -12516,6 +12528,14 @@ const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -12568,11 +12588,16 @@ const runsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12695,11 +12720,15 @@ const runsListCommand = CommandMake(
 	"list",
 	{
 		from: FlagString("from").pipe(
-			FlagWithDescription("Runs that finished at or after this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Runs that finished before this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		sessionId: FlagString("session-id").pipe(
@@ -13239,7 +13268,9 @@ const sessionsForkCommand = CommandMake(
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagWithDescription(
+				"Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -13269,7 +13300,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14102,25 +14133,25 @@ const sessionsEventsListCommand = CommandMake(
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
@@ -14367,6 +14398,50 @@ const sessionsInputsListCommand = CommandMake(
 	),
 )
 
+const sessionsInputsSteerCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:inputs steer",
+	apiGroup: "sessions",
+	apiEndpoint: "steerInput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "inputId",
+			flagName: "input-id",
+			wireName: "input_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsInputsSteerCommand = CommandMake(
+	"steer",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		inputId: FlagString("input-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The ID of the queued message's user.message event"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInputsSteerCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+	),
+)
+
 const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:outputs history",
 	apiGroup: "sessions",
@@ -14466,7 +14541,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 	),
 	CommandWithExamples([
 		{
@@ -15304,7 +15379,7 @@ const sessionsRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 	),
 )
 
@@ -19218,6 +19293,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsInputsCancelCommand,
 				sessionsInputsListCommand,
+				sessionsInputsSteerCommand,
 				...(extras?.["sessions:inputs"] ?? ([] as const)),
 			]),
 		),

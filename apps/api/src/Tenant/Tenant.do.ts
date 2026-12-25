@@ -121,6 +121,7 @@ import type {
 	TenantWebhookPage,
 	TenantWebhookRotateResult,
 	TenantWebhookSubscriptionEntry,
+	TenantAdmissionPlace,
 	TenantBudgetStop,
 	TenantWorkspaceBudgetAction,
 	TenantWorkspaceBudgetMetric,
@@ -252,6 +253,17 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
+	/** Gives a run's Idempotency-Key to its first request; a repeat reads back that request's attempt. */
+	readonly claimRun: (
+		input: Parameters<TenantStore["claimRun"]>[0],
+	) => Effect.Effect<ReturnType<TenantStore["claimRun"]>>
+	readonly keyedRun: (keyHash: string) => Effect.Effect<ReturnType<TenantStore["keyedRun"]>>
+	/** Keeps the first answer of a run's Idempotency-Key and returns the one kept. */
+	readonly keepRunAnswer: (
+		input: Parameters<TenantStore["keepRunAnswer"]>[0],
+	) => Effect.Effect<ReturnType<TenantStore["keepRunAnswer"]>>
+	/** Frees the Idempotency-Key of a run that was refused. */
+	readonly releaseRun: (input: Parameters<TenantStore["releaseRun"]>[0]) => Effect.Effect<void>
 	readonly createExporter: (
 		...args: Parameters<TenantStore["createExporter"]>
 	) => Effect.Effect<ReturnType<TenantStore["createExporter"]>>
@@ -532,6 +544,8 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly seq: number
 	}) => Effect.Effect<void>
+	/** Where a session waits for a running slot; null when it does not. */
+	readonly admissionPlace: (sessionId: string) => Effect.Effect<TenantAdmissionPlace | null>
 	/** Takes a session out of the admission queue; true when it was waiting there. */
 	readonly leaveAdmissionQueue: (sessionId: string) => Effect.Effect<boolean>
 	/** Eval sets and runs: see TenantEvalStore. */
@@ -1371,6 +1385,14 @@ export const TenantDOLive = TenantDO.make(
 							await ensureRetentionAlarmArmed(row.finished_at)
 						}),
 					),
+				claimRun: (input) =>
+					withRetentionAlarm(
+						(nowMs) => store().claimRun(input, nowMs),
+						() => true,
+					),
+				keyedRun: (keyHash) => Effect.sync(() => store().keyedRun(keyHash)),
+				keepRunAnswer: (input) => Effect.sync(() => store().keepRunAnswer(input)),
+				releaseRun: (input) => Effect.sync(() => store().releaseRun(input)),
 				listFailureIssues: (filter, after, limit) =>
 					Effect.sync(() => store().listFailureIssues(filter, after, limit)),
 				getFailureIssue: (workspaceId, id) =>
@@ -1540,6 +1562,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 
 				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
+				admissionPlace: (sessionId) => Effect.sync(() => store().admissionPlace(sessionId)),
 				leaveAdmissionQueue: (sessionId) =>
 					Effect.sync(() => store().leaveAdmissionQueue(sessionId)),
 				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),

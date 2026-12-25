@@ -379,7 +379,7 @@ export const providerCredentialsRetrieve =
 export const providerCredentialsUpdate =
 	"providerCredentials.update POST /v1/provider_credentials/{credential_id} 24" as SdkFetchRoute<"providerCredentials.update">
 export const runsBatch = "runs.batch POST /v1/runs/batch 26" as SdkFetchRoute<"runs.batch">
-export const runsCreate = "runs.create POST /v1/runs 24" as SdkFetchRoute<"runs.create">
+export const runsCreate = "runs.create POST /v1/runs 26" as SdkFetchRoute<"runs.create">
 export const runsList =
 	"runs.list GET /v1/runs 0 from to session_id agent_id agent_version status stop_reason error_type actor handed_off group_by limit page" as SdkFetchRoute<"runs.list">
 export const sessionsArchive =
@@ -422,6 +422,8 @@ export const sessionsInputsCancel =
 	"sessions.inputs.cancel DELETE /v1/sessions/{session_id}/inputs/{input_id} 0" as SdkFetchRoute<"sessions.inputs.cancel">
 export const sessionsInputsList =
 	"sessions.inputs.list GET /v1/sessions/{session_id}/inputs 0" as SdkFetchRoute<"sessions.inputs.list">
+export const sessionsInputsSteer =
+	"sessions.inputs.steer POST /v1/sessions/{session_id}/inputs/{input_id}/steer 0" as SdkFetchRoute<"sessions.inputs.steer">
 export const sessionsOutputsHistory =
 	"sessions.outputs.history GET /v1/sessions/{session_id}/outputs/history 0 page limit order" as SdkFetchRoute<"sessions.outputs.history">
 export const sessionsOutputsRetrieve =

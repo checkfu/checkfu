@@ -28,11 +28,13 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
+import type { SessionMountChange } from "./SessionMountChange.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
+	SessionEnds,
 	SessionAction,
 	SessionCoreState,
 	SessionTransitionResult,
@@ -133,6 +135,22 @@ type RunnerSendUserMessageResult =
 			readonly awaiting_action?: true
 			readonly queue_length?: number
 	  }
+
+/** Wire-safe input payload for `SessionDO.runnerSteerQueuedMessage`. */
+export interface RunnerSteerQueuedMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly input_id: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSteerQueuedMessage`. Only `ok` moves the message. */
+export type RunnerSteerQueuedMessageResult =
+	| { readonly status: "ok"; readonly turn: number }
+	| { readonly status: "not_waiting" }
+	| { readonly status: "workspace_paused" }
+	| { readonly status: "needs_own_turn" }
+	| { readonly status: "other_sender" }
+	| { readonly status: "no_turn" }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
 interface RunnerSendSystemMessageInput {
@@ -286,6 +304,8 @@ export type SessionObjectShape = {
 			readonly pendingFork?: boolean
 			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
 			readonly opening?: boolean
+			/** Writes, with a new session, the jobs that archive it and delete it. */
+			readonly ends?: SessionEnds
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
@@ -303,6 +323,11 @@ export type SessionObjectShape = {
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	/** Removes a message still waiting behind the running turn or scheduled for later. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
+	/** Moves a waiting message to the running turn that was handed it; null when either is over. */
+	readonly steerPendingInput: (
+		inputId: string,
+		turn: number,
+	) => Effect.Effect<SessionEventRow | null>
 	/** Messages held for later, soonest first. */
 	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
 	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */
@@ -407,6 +432,8 @@ export type SessionObjectShape = {
 	readonly selectRuntime: (
 		next: Pick<SessionRuntime, "harness" | "model">,
 	) => Effect.Effect<RuntimeSelection>
+	/** Changes one mount and leaves the others as they are. Null once stored, or why it is refused. */
+	readonly changeMount: (change: SessionMountChange) => Effect.Effect<string | null>
 	readonly putToolConfirmation: (input: {
 		readonly id: string
 		readonly turn: number
@@ -541,6 +568,9 @@ export type SessionObjectShape = {
 	readonly runnerSendUserMessage: (
 		input: RunnerSendUserMessageInput,
 	) => Effect.Effect<RunnerSendUserMessageResult>
+	readonly runnerSteerQueuedMessage: (
+		input: RunnerSteerQueuedMessageInput,
+	) => Effect.Effect<RunnerSteerQueuedMessageResult>
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>

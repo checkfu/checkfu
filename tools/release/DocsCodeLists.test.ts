@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs"
-import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
+import { ChannelEvent } from "@checkfu/sdk/Api"
+import { AUTOMATION_PLATFORM_EVENTS } from "@checkfu/sdk/AutomationTriggers"
+import { AutomationComparison, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
 import { PACKAGE_REGISTRY_HOSTS } from "../../packages/authoring/src/EnvironmentSetup.ts"
 
@@ -80,4 +82,44 @@ it("lists the Dashboard's sections in the sidebar's groups and order", () => {
 		})
 	expect(sections).toContain("Work / Sessions")
 	expect(listed).toEqual(sections)
+})
+
+// The rows of the first table under a heading, without its header.
+const rowsUnder = (page: string, heading: string) =>
+	(
+		read(page)
+			.split(`\n${heading}\n`)[1]
+			?.split(/\n\| :-[^\n]*\n/u)[1]
+			?.split("\n\n")[0] ?? ""
+	).split("\n")
+
+it("lists every comparison a workflow condition takes in the workflow reference, and no other", () => {
+	const listed = rowsUnder(
+		"apps/docs/reference/automation-workflows.mdx",
+		"### Comparisons in `when`",
+	).flatMap((row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu))
+	expect(listed.sort(alphabetical)).toEqual(
+		[...AutomationComparison.fields.op.literals].sort(alphabetical),
+	)
+})
+
+it("lists the platform events that start an Automation as the API takes them", () => {
+	// The API takes these two names and nothing sends them, so the page leaves them out.
+	const neverSent = new Set<string>(["artifact.published", "artifact.unpublished"])
+	const listed = rowsUnder("apps/docs/concepts/automations.mdx", "### Platform events").flatMap(
+		(row) => captures(row, /`([a-z_]+\.[a-z_]+)`/gu),
+	)
+	expect(listed.sort(alphabetical)).toEqual(
+		AUTOMATION_PLATFORM_EVENTS.filter((event) => !neverSent.has(event)).sort(alphabetical),
+	)
+})
+
+it("gives every reason a channel event can carry a row on the Channels page, and no other", () => {
+	const listed = rowsUnder(
+		"apps/docs/concepts/channels.mdx",
+		"## Update, test, and inspect events",
+	).flatMap((row) => captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu))
+	expect(listed.sort(alphabetical)).toEqual(
+		[...ChannelEvent.fields.reason.schema.literals].sort(alphabetical),
+	)
 })

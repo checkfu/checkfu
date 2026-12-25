@@ -21,7 +21,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
-import { mergeArtifactChanges } from "./Artifacts/ArtifactMerge.ts"
+import { MAX_OLDER_COPIES, mergeArtifactChanges } from "./Artifacts/ArtifactMerge.ts"
 import { ArtifactStore } from "./Artifacts/ArtifactStore.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
@@ -263,7 +263,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			if (mount.access !== "read_write") {
 				return yield* reject(
 					403,
-					`${saveTo} is mounted read-only. Save the files as an artifact of this session with name instead.`,
+					`${saveTo} is mounted read-only. Save the files as an artifact of this session with name instead. To save to it, it has to be mounted with access read_write in a new session.`,
 				)
 			}
 			const id = ArtifactId.make(mount.artifact_id)
@@ -275,6 +275,13 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 				{ base: base.files, current: newest.files, older: mount.older_copies ?? [] },
 				{ files, remove },
 			)
+			const unheld = merged.older.slice(MAX_OLDER_COPIES)
+			if (unheld.length > 0) {
+				return yield* reject(
+					409,
+					`Nothing was saved. Other sessions replaced or removed more copies of files in ${saveTo} than this session can remember, ${MAX_OLDER_COPIES}, so it could put an old one back: ${[...new Set(unheld.map(({ path }) => path))].join(", ")}. To go on, mount the artifact in a new session.`,
+				)
+			}
 			if (merged.conflicts.length > 0) {
 				return yield* reject(
 					409,
@@ -298,22 +305,6 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 				return yield* reject(400, ARTIFACT_SIZE_LIMITS)
 			}
 			return { mount, id, current, files: all, merged }
-		})
-
-	const moveMount = (
-		sessionId: string,
-		mountId: string,
-		to: Pick<ReturnType<typeof artifactsOf>[number], "version" | "manifest" | "older_copies">,
-	) =>
-		Effect.gen(function* () {
-			const resources = yield* resourcesOf(sessionId)
-			yield* sessions.forSession(sessionId).patchDetails({
-				resources_json: JSON.stringify(
-					resources.map((resource) =>
-						resource.id === mountId ? { ...resource, ...to } : resource,
-					),
-				),
-			})
 		})
 
 	return {
@@ -379,10 +370,15 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						const built = yield* build(update.files)
 						const saved = (version: number, changed: boolean) =>
 							Effect.as(
-								moveMount(sessionId, mount.id, {
-									version,
-									manifest: built.manifest_hash,
-									older_copies: update.merged.older,
+								sessions.forSession(sessionId).changeMount({
+									type: "move",
+									id: mount.id,
+									to: {
+										version,
+										manifest: built.manifest_hash,
+										older_copies: update.merged.older,
+										saved_in_turn: turn,
+									},
 								}),
 								{
 									ok: true as const,

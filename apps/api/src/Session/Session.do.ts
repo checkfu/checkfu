@@ -44,7 +44,7 @@ import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
-import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeAlarmJobs, saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
@@ -59,7 +59,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -87,6 +87,7 @@ import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
 	decodeIdleWebhook,
+	decodeOutputsWebhook,
 	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
@@ -128,6 +129,7 @@ const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
+const ARCHIVE_JOB_KIND = "session_archive"
 const TOOL_URL_JOB_KIND = "session_tool_url"
 const toolUrlJobId = (id: string) => `session:tool-url:${id}`
 const SCHEDULED_INPUT_JOB_KIND = "session_scheduled_input"
@@ -1089,6 +1091,8 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	// A stream drops a live row that is not above its cursor, so rows must be published in commit order:
+	// call this after the commit with nothing awaited in between except storage.
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -1208,9 +1212,6 @@ export const makeSessionObjectController = (
 				Layer.succeed(TenantClient, tenants),
 				Layer.succeed(FileStore, options.fileStore),
 				digestLayer,
-				...(options.webhookEvents === undefined
-					? []
-					: [Layer.succeed(WebhookEvents, options.webhookEvents)]),
 			]),
 		)
 		return Layer.buildWithScope(saverLayer, instanceScope).pipe(
@@ -1377,6 +1378,23 @@ export const makeSessionObjectController = (
 		}
 	}
 
+	const publishOutputsWebhook = async (event: ReturnType<typeof decodeOutputsWebhook>) => {
+		if (options.webhookEvents !== undefined) {
+			await runEffect(
+				options.webhookEvents
+					.publish({
+						event_id: `evt_session_outputs_${event.sessionId}_${event.turn}`,
+						event_type: "session.outputs_recorded",
+						resource_type: "session",
+						resource_id: event.sessionId,
+						occurred_at: event.occurred_at,
+						workspace_id: WorkspaceId.make(event.workspaceId),
+					})
+					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
+			)
+		}
+	}
+
 	/** Sends a stored webhook without holding the turn. If this fails, the outbox alarm sends the same event id. */
 	const sendIdleWebhook = (webhook: StoredIdleWebhook) => {
 		const sending = publishIdleWebhook(webhook)
@@ -1397,6 +1415,10 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "idle_webhook") {
 			await publishIdleWebhook(decodeIdleWebhook(item.payloadJson))
+			return
+		}
+		if (item.kind === "outputs_webhook") {
+			await publishOutputsWebhook(decodeOutputsWebhook(item.payloadJson))
 			return
 		}
 		if (item.kind === "trace_export") {
@@ -1537,6 +1559,15 @@ export const makeSessionObjectController = (
 			await runEffect(
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
+			// The run was told when the request settled, unless this object stopped or the run was out of reach.
+			const held = store().getRunBudgetReport(payload.requestId)
+			if (held !== null && options.automations !== undefined) {
+				await runEffect(
+					runBudgetStanding(options.automations, held.runId, held.report).pipe(
+						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+					),
+				)
+			}
 			return
 		}
 		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
@@ -1744,6 +1775,18 @@ export const makeSessionObjectController = (
 				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
+			[ARCHIVE_JOB_KIND]: async () => {
+				const meta = currentStore.getSnapshot()?.meta
+				if (meta === undefined || !canBuildInDoRunner()) {
+					return
+				}
+				localSessionId = meta.sessionId
+				await runEffect(
+					withInDoRunner((runner) =>
+						runner.archiveSession(SessionId.make(meta.sessionId), WorkspaceId.make(meta.tenantId)),
+					),
+				)
+			},
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
 			},
@@ -1882,13 +1925,30 @@ export const makeSessionObjectController = (
 		)
 
 	const shape: SessionObjectShape = {
-		init: ({ pendingFork, opening, ...input }) =>
+		init: ({ pendingFork, opening, ends, ...input }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					localSessionId = input.sessionId
 					const currentStore = store()
 					const fresh = currentStore.getSnapshot() === null
 					const result = currentStore.initSession(input)
+					if (fresh && ends !== undefined) {
+						const payload = { workspace_id: input.tenantId }
+						saveAlarmJob(options.sql, {
+							jobId: "session:archive",
+							kind: ARCHIVE_JOB_KIND,
+							dueAt: ends.archive_at,
+							payload,
+							policy: "retry",
+						})
+						await alarms().schedule({
+							jobId: DELETION_CLEANUP_JOB_ID,
+							kind: DELETION_CLEANUP_JOB_KIND,
+							dueAt: ends.delete_at,
+							payload,
+							policy: "retry",
+						})
+					}
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
 						await scheduleCreation("fork", nowMs)
@@ -2034,6 +2094,14 @@ export const makeSessionObjectController = (
 					await publishEventIfBus(store().getMeta().sessionId, cancelled.mark)
 				}
 				return cancelled
+			}),
+		steerPendingInput: (inputId, turn) =>
+			Effect.promise(async () => {
+				const mark = store().steerPendingInput(inputId, turn)
+				if (mark !== null) {
+					await publishEventIfBus(store().getMeta().sessionId, mark)
+				}
+				return mark
 			}),
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>
@@ -2190,6 +2258,7 @@ export const makeSessionObjectController = (
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
+		changeMount: (change) => Effect.sync(() => store().changeMount(change)),
 		putToolConfirmation: (input) =>
 			Effect.promise(async () => {
 				const stored = store().putToolConfirmation(input)
@@ -2227,7 +2296,20 @@ export const makeSessionObjectController = (
 		answerToolCallback,
 		listPendingToolConfirmations: (turn) =>
 			Effect.sync(() => store().listPendingToolConfirmations(turn)),
-		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
+		putSessionOutputs: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const { record, webhook } = currentStore.putSessionOutputs(input)
+					// Nothing may be awaited between the commit and this alarm: together they are one write.
+					await scheduleOutboxFlush(nowMs)
+					// The save that asked is already off the turn, so it waits for this send. The alarm sends what fails.
+					await publishOutputsWebhook(webhook)
+						.then(() => currentStore.deleteOutboxRow(webhook.outboxSeq))
+						.catch(() => undefined)
+					return record
+				}),
+			),
 		getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
 		listSessionOutputs: (opts) => Effect.sync(() => store().listSessionOutputs(opts)),
 		admitModelRequest: (input) =>
@@ -2357,6 +2439,11 @@ export const makeSessionObjectController = (
 			withInDoRunner((runner) => {
 				localSessionId = input.session_id
 				return runner.sendUserMessage(input)
+			}),
+		runnerSteerQueuedMessage: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.steerQueuedMessage(input)
 			}),
 		runnerSendSystemMessage: (input) =>
 			withInDoRunner((runner) => {
@@ -2678,6 +2765,7 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
+					steerPendingInput: controller.steerPendingInput,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
 					wakeForProcess: controller.wakeForProcess,
@@ -2712,6 +2800,7 @@ export const SessionDOLive = SessionDO.make(
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
 					selectRuntime: controller.selectRuntime,
+					changeMount: controller.changeMount,
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
 					callToolUrl: controller.callToolUrl,
@@ -2745,6 +2834,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerOpenSession: controller.runnerOpenSession,
 					runnerSendInitialMessages: controller.runnerSendInitialMessages,
 					runnerSendUserMessage: controller.runnerSendUserMessage,
+					runnerSteerQueuedMessage: controller.runnerSteerQueuedMessage,
 					runnerSendSystemMessage: controller.runnerSendSystemMessage,
 					runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
 					runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,
