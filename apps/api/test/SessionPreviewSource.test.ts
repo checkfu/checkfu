@@ -47,3 +47,29 @@ it("drops queued packets for an already stopped request", () => {
 	).toEqual([])
 	expect(order.preview({ event, offset: 0, request })).toEqual([])
 })
+
+it("sends nothing of a preview after the message it led to", () => {
+	const order = sessionPreviewOrder(SessionId.make("sess_preview"), ["agent.message"])
+	const request = { turn: 1, segment: 1 }
+	const start = { type: "event_start", event: { type: "agent.message", id: "preview" } } as const
+	const delta = {
+		type: "event_delta",
+		event_id: "preview",
+		delta: { type: "content_delta", index: 0, content: { type: "text", text: "x" } },
+	} as const
+	order.advance(1, {
+		turn: 1,
+		preview: {
+			request_id: "sess_preview:turn:1:req:1",
+			stopped_request_id: null,
+			finished_message_id: null,
+			finished_thinking_id: null,
+		},
+	})
+	expect(order.preview({ event: start, offset: 0, request })).toEqual([start])
+	expect(order.preview({ event: delta, offset: 1, request })).toEqual([delta])
+	order.committed("preview")
+	expect(order.preview({ event: delta, offset: 2, request })).toEqual([])
+	expect(order.preview({ event: start, offset: 0, request })).toEqual([])
+	expect(order.preview({ event: delta, offset: 1, request })).toEqual([])
+})

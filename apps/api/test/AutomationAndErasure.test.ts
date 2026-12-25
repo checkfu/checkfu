@@ -1,4 +1,5 @@
 import {
+	createAutomation,
 	publishRevision,
 	reconcileRevision,
 	REVISION_JOB,
@@ -753,11 +754,75 @@ it("rolls back a partial publication and repairs Agent references from the commi
 		}
 		expect(
 			await jobs().runDue(pending.dueAt, {
-				[REVISION_JOB]: () => Effect.runPromise(reconcileRevision(committed, tenants.service)),
+				[REVISION_JOB]: () =>
+					Effect.runPromise(Effect.asVoid(reconcileRevision(committed, tenants.service))),
 			}),
 		).toMatchObject({ succeeded: 1 })
 		expect(archive("agnt_new")).toBe("in_use")
 		expect(archive("agnt_old")).toBe("ok")
+	} finally {
+		tenants.close()
+		close()
+	}
+})
+
+it("erases an automation cut before it was listed, once its workspace is being erased", async () => {
+	const { sql, close } = makeTestDoSql()
+	const tenants = makeTenantClientMemory()
+	try {
+		const workspace = "ws_erased"
+		const id = "auto_cut_create"
+		const jobs = makeAlarmJobs(sql, { setAlarm: () => {} })
+		const store = makeAutomationStore(sql)
+		const offline = {
+			...tenants.service,
+			forTenant: (workspaceId: string) => ({
+				...tenants.service.forTenant(workspaceId),
+				recordListingRows: () => Effect.die(new Error("Tenant offline")),
+			}),
+		}
+		const create = createAutomation(
+			store,
+			offline,
+			{
+				automationId: id,
+				workspace,
+				parentSessionId: null,
+				scheduleCron: null,
+				metadata: "{}",
+				marks: {},
+				definition: {
+					name: "Cut",
+					agent_id: "",
+					agent_version: 0,
+					environment_id: "",
+					text: "",
+					description: null,
+					schedule_json: null,
+					polling_json: null,
+					platform_config_json: null,
+					session_inputs_json: "{}",
+					graph_json: "",
+				},
+			},
+			jobs,
+		)
+		expect(Exit.isFailure(await Effect.runPromiseExit(create))).toBe(true)
+		expect(store.getConfig()?.name).toBe("Cut")
+		tenants.storeFor(workspace).beginRecordErasure(workspace)
+		const pending = jobs.list()[0]
+		if (pending === undefined) {
+			throw new Error("missing repair job")
+		}
+		await jobs.runDue(pending.dueAt, {
+			[REVISION_JOB]: () =>
+				Effect.runPromise(Effect.asVoid(reconcileRevision(store, tenants.service))),
+		})
+		expect(store.getConfig()).toBeNull()
+		expect(jobs.list()).toEqual([])
+		expect(
+			await Effect.runPromise(tenants.service.directory.lookupAutomationWorkspace(id)),
+		).toBeNull()
 	} finally {
 		tenants.close()
 		close()

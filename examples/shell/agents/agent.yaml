@@ -1,5 +1,5 @@
 name: Shell
-model: o3
+model: gpt-6.2-sol
 system: "Use bash to inspect the workspace and run the requested commands. Ask before destructive operations. Report exit codes and relevant output."
 tools:
   - type: agent_toolset

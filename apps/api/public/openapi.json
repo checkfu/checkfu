@@ -14510,6 +14510,64 @@
 											"type": "boolean",
 											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 										},
+										"effect": {
+											"type": "object",
+											"properties": {
+												"daily_average_units": {
+													"anyOf": [
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+												},
+												"reaches_limit_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+												},
+												"blocks_now": {
+													"type": "boolean",
+													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_sessions": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+												},
+												"running_automation_runs": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													},
+													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+												}
+											},
+											"required": [
+												"daily_average_units",
+												"reaches_limit_at",
+												"blocks_now",
+												"running_sessions",
+												"running_automation_runs"
+											],
+											"additionalProperties": false,
+											"description": "What the change would do. Present only in the answer to an update with dry_run."
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -15279,6 +15337,64 @@
 														"type": "boolean",
 														"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 													},
+													"effect": {
+														"type": "object",
+														"properties": {
+															"daily_average_units": {
+																"anyOf": [
+																	{
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+															},
+															"reaches_limit_at": {
+																"anyOf": [
+																	{
+																		"type": "string"
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+															},
+															"blocks_now": {
+																"type": "boolean",
+																"description": "Whether the budget would refuse model requests as soon as the change is saved."
+															},
+															"running_sessions": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+															},
+															"running_automation_runs": {
+																"type": "array",
+																"items": {
+																	"type": "string"
+																},
+																"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+															}
+														},
+														"required": [
+															"daily_average_units",
+															"reaches_limit_at",
+															"blocks_now",
+															"running_sessions",
+															"running_automation_runs"
+														],
+														"additionalProperties": false,
+														"description": "What the change would do. Present only in the answer to an update with dry_run."
+													},
 													"created_at": {
 														"type": "string"
 													},
@@ -15872,6 +15988,64 @@
 											"type": "boolean",
 											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 										},
+										"effect": {
+											"type": "object",
+											"properties": {
+												"daily_average_units": {
+													"anyOf": [
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+												},
+												"reaches_limit_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+												},
+												"blocks_now": {
+													"type": "boolean",
+													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_sessions": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+												},
+												"running_automation_runs": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													},
+													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+												}
+											},
+											"required": [
+												"daily_average_units",
+												"reaches_limit_at",
+												"blocks_now",
+												"running_sessions",
+												"running_automation_runs"
+											],
+											"additionalProperties": false,
+											"description": "What the change would do. Present only in the answer to an update with dry_run."
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -16439,6 +16613,64 @@
 											"type": "boolean",
 											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 										},
+										"effect": {
+											"type": "object",
+											"properties": {
+												"daily_average_units": {
+													"anyOf": [
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+												},
+												"reaches_limit_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+												},
+												"blocks_now": {
+													"type": "boolean",
+													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_sessions": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+												},
+												"running_automation_runs": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													},
+													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+												}
+											},
+											"required": [
+												"daily_average_units",
+												"reaches_limit_at",
+												"blocks_now",
+												"running_sessions",
+												"running_automation_runs"
+											],
+											"additionalProperties": false,
+											"description": "What the change would do. Present only in the answer to an update with dry_run."
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -16971,7 +17203,7 @@
 						}
 					}
 				},
-				"description": "Update a budget's name, thresholds, or enforcement action.",
+				"description": "Update a budget's name, thresholds, or enforcement action. dry_run previews the change.",
 				"summary": "Update a budget",
 				"requestBody": {
 					"content": {
@@ -17001,6 +17233,15 @@
 										"type": "string",
 										"enum": ["alert", "block"],
 										"description": "Updated hard-limit action: \"alert\" or \"block\"."
+									},
+									"dry_run": {
+										"type": "boolean",
+										"description": "Answer with the budget as it would be, and with its effect, and save nothing."
+									},
+									"reason": {
+										"type": "string",
+										"maxLength": 500,
+										"description": "Why the budget changes, kept in the audit log."
 									}
 								},
 								"additionalProperties": false
@@ -17137,6 +17378,64 @@
 										"blocked_by_unpriced_request": {
 											"type": "boolean",
 											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+										},
+										"effect": {
+											"type": "object",
+											"properties": {
+												"daily_average_units": {
+													"anyOf": [
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+												},
+												"reaches_limit_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+												},
+												"blocks_now": {
+													"type": "boolean",
+													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_sessions": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+												},
+												"running_automation_runs": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													},
+													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+												}
+											},
+											"required": [
+												"daily_average_units",
+												"reaches_limit_at",
+												"blocks_now",
+												"running_sessions",
+												"running_automation_runs"
+											],
+											"additionalProperties": false,
+											"description": "What the change would do. Present only in the answer to an update with dry_run."
 										},
 										"created_at": {
 											"type": "string"
@@ -17706,6 +18005,64 @@
 											"type": "boolean",
 											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 										},
+										"effect": {
+											"type": "object",
+											"properties": {
+												"daily_average_units": {
+													"anyOf": [
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+												},
+												"reaches_limit_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+												},
+												"blocks_now": {
+													"type": "boolean",
+													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_sessions": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+												},
+												"running_automation_runs": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													},
+													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+												}
+											},
+											"required": [
+												"daily_average_units",
+												"reaches_limit_at",
+												"blocks_now",
+												"running_sessions",
+												"running_automation_runs"
+											],
+											"additionalProperties": false,
+											"description": "What the change would do. Present only in the answer to an update with dry_run."
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -18273,6 +18630,64 @@
 										"blocked_by_unpriced_request": {
 											"type": "boolean",
 											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+										},
+										"effect": {
+											"type": "object",
+											"properties": {
+												"daily_average_units": {
+													"anyOf": [
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+												},
+												"reaches_limit_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+												},
+												"blocks_now": {
+													"type": "boolean",
+													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_sessions": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+												},
+												"running_automation_runs": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													},
+													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+												}
+											},
+											"required": [
+												"daily_average_units",
+												"reaches_limit_at",
+												"blocks_now",
+												"running_sessions",
+												"running_automation_runs"
+											],
+											"additionalProperties": false,
+											"description": "What the change would do. Present only in the answer to an update with dry_run."
 										},
 										"created_at": {
 											"type": "string"
@@ -26201,6 +26616,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -27958,6 +28377,10 @@
 														"url": {
 															"type": "string",
 															"maxLength": 2048
+														},
+														"deferred": {
+															"type": "boolean",
+															"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 														}
 													},
 													"required": ["type", "name", "description", "input_schema"],
@@ -29540,6 +29963,10 @@
 																		"url": {
 																			"type": "string",
 																			"maxLength": 2048
+																		},
+																		"deferred": {
+																			"type": "boolean",
+																			"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																		}
 																	},
 																	"required": ["type", "name", "description", "input_schema"],
@@ -31281,6 +31708,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -32975,6 +33406,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -34757,6 +35192,10 @@
 														"url": {
 															"type": "string",
 															"maxLength": 2048
+														},
+														"deferred": {
+															"type": "boolean",
+															"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 														}
 													},
 													"required": ["type", "name", "description", "input_schema"],
@@ -36363,6 +36802,10 @@
 																		"url": {
 																			"type": "string",
 																			"maxLength": 2048
+																		},
+																		"deferred": {
+																			"type": "boolean",
+																			"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																		}
 																	},
 																	"required": ["type", "name", "description", "input_schema"],
@@ -38099,6 +38542,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -39856,6 +40303,10 @@
 														"url": {
 															"type": "string",
 															"maxLength": 2048
+														},
+														"deferred": {
+															"type": "boolean",
+															"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 														}
 													},
 													"required": ["type", "name", "description", "input_schema"],
@@ -41375,6 +41826,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -43063,6 +43518,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -44866,6 +45325,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -46687,6 +47150,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -86226,6 +86693,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -87440,6 +87911,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -89379,6 +89854,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -91507,6 +91986,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -92728,6 +93211,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -94711,6 +95198,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -95925,6 +96416,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -97852,6 +98347,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -99066,6 +99565,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -100964,6 +101467,10 @@
 																"url": {
 																	"type": "string",
 																	"maxLength": 2048
+																},
+																"deferred": {
+																	"type": "boolean",
+																	"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																}
 															},
 															"required": ["type", "name", "description", "input_schema"],
@@ -102874,6 +103381,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -104088,6 +104599,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -109345,6 +109860,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -132181,6 +132700,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -133395,6 +133918,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -135319,6 +135846,10 @@
 																"url": {
 																	"type": "string",
 																	"maxLength": 2048
+																},
+																"deferred": {
+																	"type": "boolean",
+																	"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																}
 															},
 															"required": ["type", "name", "description", "input_schema"],
@@ -136740,6 +137271,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -137954,6 +138489,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -141162,6 +141701,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -142376,6 +142919,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -242011,6 +242558,24 @@
 										"properties": {
 											"type": {
 												"type": "string",
+												"enum": ["requires_action"]
+											},
+											"event_ids": {
+												"type": "array",
+												"items": {
+													"type": "string"
+												},
+												"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
+											}
+										},
+										"required": ["type", "event_ids"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
 												"enum": [
 													"end_turn",
 													"interrupted",
@@ -242023,24 +242588,6 @@
 											}
 										},
 										"required": ["type"],
-										"additionalProperties": false
-									},
-									{
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
-												"enum": ["requires_action"]
-											},
-											"event_ids": {
-												"type": "array",
-												"items": {
-													"type": "string"
-												},
-												"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
-											}
-										},
-										"required": ["type", "event_ids"],
 										"additionalProperties": false
 									}
 								]
@@ -243172,6 +243719,24 @@
 								"properties": {
 									"type": {
 										"type": "string",
+										"enum": ["requires_action"]
+									},
+									"event_ids": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
+									}
+								},
+								"required": ["type", "event_ids"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
 										"enum": [
 											"end_turn",
 											"interrupted",
@@ -243184,24 +243749,6 @@
 									}
 								},
 								"required": ["type"],
-								"additionalProperties": false
-							},
-							{
-								"type": "object",
-								"properties": {
-									"type": {
-										"type": "string",
-										"enum": ["requires_action"]
-									},
-									"event_ids": {
-										"type": "array",
-										"items": {
-											"type": "string"
-										},
-										"description": "The IDs of the tool call events waiting for an answer. Send a user.tool_confirmation for each agent.mcp_tool_use and a user.custom_tool_result for each agent.custom_tool_use."
-									}
-								},
-								"required": ["type", "event_ids"],
 								"additionalProperties": false
 							},
 							{
@@ -244833,6 +245380,10 @@
 												"url": {
 													"type": "string",
 													"maxLength": 2048
+												},
+												"deferred": {
+													"type": "boolean",
+													"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 												}
 											},
 											"required": ["type", "name", "description", "input_schema"],

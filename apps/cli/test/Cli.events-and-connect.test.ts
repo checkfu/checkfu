@@ -1486,6 +1486,57 @@ describe("CLI sessions:events and sessions connect", () => {
 		),
 	)
 
+	it.live.each([2000, 2001])(
+		"allows a call of %i characters from the terminal only when all of it was shown",
+		(length) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const input = { text: "x".repeat(length - '{"text":""}'.length) }
+					const cut = length > 2000
+					const cli = yield* makeTestServer({
+						asks: (args) =>
+							args.turn === 1
+								? [{ tool_use_id: "tu_write", name: "write", mcp_server_name: "docs", input }]
+								: [],
+					})
+					const sessionId = yield* createReadySession(cli)
+					const shown = yield* Deferred.make<void>()
+					const replied = yield* Deferred.make<void>()
+					let stderr = ""
+					const result = yield* cli
+						.run(["sessions", "connect", "--session-id", sessionId], {
+							stdinIsTerminal: true,
+							terminalReads: [
+								Effect.succeed("write it"),
+								Deferred.await(shown).pipe(
+									Effect.andThen(Effect.sleep("100 millis")),
+									Effect.as("/allow"),
+								),
+								...(cut ? [Effect.succeed("/show"), Effect.succeed("/allow")] : []),
+								Deferred.await(replied).pipe(Effect.as("/exit")),
+							],
+							onStderrChunk: (chunk) => {
+								stderr += chunk
+								return stderr.includes("  or type: ")
+									? Deferred.succeed(shown, undefined).pipe(Effect.asVoid)
+									: Effect.void
+							},
+							onStdoutChunk: (chunk) =>
+								chunk.includes("Echo: write it")
+									? Deferred.succeed(replied, undefined).pipe(Effect.asVoid)
+									: Effect.void,
+						})
+						.pipe(Effect.timeout("20 seconds"))
+					expect(result.stderr.includes("  or type: /allow")).toBe(!cut)
+					expect(result.stderr.includes("Only the start of this call's arguments was shown.")).toBe(
+						cut,
+					)
+					expect(result.stderr).toContain(JSON.stringify(input))
+					expect(result.stderr.split("Answer sent for ")).toHaveLength(2)
+				}),
+			),
+	)
+
 	it("opens inside a pause knowing what still waits, less the answers its cursor already covers", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
