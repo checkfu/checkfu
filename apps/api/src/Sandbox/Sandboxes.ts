@@ -130,5 +130,7 @@ export class Sandboxes extends Context.Service<
 			boot?: MachineBoot,
 		) => Effect.Effect<Sandbox, SandboxError>
 		readonly remove: (key: string) => Effect.Effect<void, SandboxError>
+		/** Whether that machine no longer runs, on a platform that can tell without starting one. */
+		readonly gone?: (key: string, incarnation: string) => Effect.Effect<boolean, SandboxError>
 	}
 >()("@checkfu/api/Sandboxes") {}

@@ -143,6 +143,23 @@ export const sandboxesContract: ReadonlyArray<SandboxesClause> = [
 			}),
 	},
 	{
+		name: "a platform that can tell says a removed machine is gone, and a running one is not",
+		check: (key) =>
+			inMachine(key, ({ incarnation }) =>
+				Effect.gen(function* () {
+					const sandboxes = yield* Sandboxes
+					if (sandboxes.gone === undefined) {
+						return
+					}
+					yield* holds(!(yield* sandboxes.gone(key, incarnation)), "a running machine is gone")
+					yield* sandboxes.remove(key)
+					yield* holds(yield* sandboxes.gone(key, incarnation), "a removed machine still runs")
+					yield* sandboxes.open(key)
+					yield* holds(yield* sandboxes.gone(key, incarnation), "its replacement passes for it")
+				}),
+			),
+	},
+	{
 		name: "files are written and read back byte for byte, creating their directories",
 		check: (key) =>
 			inMachine(key, (sandbox) =>

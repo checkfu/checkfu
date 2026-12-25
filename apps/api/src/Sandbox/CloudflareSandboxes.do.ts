@@ -437,6 +437,11 @@ class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 							}
 							return yield* run(machine, argv, command)
 						}).pipe(Semaphore.withPermits(commands, 1), Effect.orDie),
+					gone: (incarnation: string) =>
+						Effect.map(
+							machine.running,
+							(running) => !running || started()?.incarnation !== incarnation,
+						).pipe(Semaphore.withPermits(commands, 1), Effect.orDie),
 					remove: () =>
 						Effect.gen(function* () {
 							storage.kv.delete(MACHINE)
@@ -537,6 +542,7 @@ export const SandboxesCloudflare = Layer.effect(
 			open: (key, size, boot) =>
 				Effect.map(asked(objectOf(key).open(size, boot)), (opened) => sandboxOf(key, opened, boot)),
 			remove: (key) => asked(objectOf(key).remove()),
+			gone: (key, incarnation) => asked(objectOf(key).gone(incarnation)),
 		}
 	}),
 )
