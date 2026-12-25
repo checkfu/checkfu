@@ -499,7 +499,7 @@ it.skipIf(!required && !chrome)(
 							{
 								error: {
 									type: "model_authentication_error",
-									message: rejection,
+									message: `${rejection}. The request used the saved provider credential ${editorCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${editorCredential}.`,
 									retry_status: { type: "exhausted" },
 								},
 							},

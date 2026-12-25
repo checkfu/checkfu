@@ -185,7 +185,10 @@ export const planProject = (
 							file,
 							action: "blocked",
 							id: entry.id,
-							reason: "Resource was archived or deleted. Use --force to replace it.",
+							reason:
+								current === null
+									? "This workspace has no such resource. If the lock file belongs to another workspace, pass --lock-file with a new name. If the resource was deleted, use --force to create it again."
+									: "Resource was archived. Use --force to replace it.",
 						}
 			} else if (deferredReferences.length === 0 && matchesConfiguration(current, desired)) {
 				row = { file, action: "unchanged", id: current.id }

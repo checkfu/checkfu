@@ -636,10 +636,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 
 describe("a session's context", () => {
 	/** Follows each read with a write to the context that is due as soon as the reader pauses. */
-	const writesAfterEachRead = (
-		store: ReturnType<typeof makeSessionStore>,
-		read: "getDetails" | "getSnapshot",
-	) => {
+	const writesAfterEachRead = (store: ReturnType<typeof makeSessionStore>) => {
 		const client = makeSessionClientFromStores(() => store)
 		const written: Record<string, number> = {}
 		const contextNow = () => decodeSessionExtendedContext(store.getDetails().system_context_json)
@@ -660,9 +657,7 @@ describe("a session's context", () => {
 			...client,
 			forSession: (id) => {
 				const stub = client.forSession(id)
-				return read === "getDetails"
-					? { ...stub, getDetails: () => Effect.tap(stub.getDetails(), () => write) }
-					: { ...stub, getSnapshot: () => Effect.tap(stub.getSnapshot(), () => write) }
+				return { ...stub, getSnapshot: () => Effect.tap(stub.getSnapshot(), () => write) }
 			},
 		})
 		return { layer, written, contextNow }
@@ -670,10 +665,7 @@ describe("a session's context", () => {
 
 	it("keeps what another fiber writes to it while a system message is added", async () => {
 		using db = new DatabaseSync(":memory:")
-		const { layer, written, contextNow } = writesAfterEachRead(
-			makeSessionStore(makeNodeDoSql(db)),
-			"getDetails",
-		)
+		const { layer, written, contextNow } = writesAfterEachRead(makeSessionStore(makeNodeDoSql(db)))
 		const tenants = makeTenantClientMemory()
 		const sessionId = SessionId.make("sesn_context_write")
 		await Effect.runPromise(
@@ -705,10 +697,7 @@ describe("a session's context", () => {
 
 	it("keeps what another fiber writes to it while a turn asks the model", async () => {
 		using db = new DatabaseSync(":memory:")
-		const { layer, written, contextNow } = writesAfterEachRead(
-			makeSessionStore(makeNodeDoSql(db)),
-			"getSnapshot",
-		)
+		const { layer, written, contextNow } = writesAfterEachRead(makeSessionStore(makeNodeDoSql(db)))
 		const tenants = makeTenantClientMemory()
 		const sessionId = SessionId.make("sesn_context_turn")
 		await Effect.runPromise(

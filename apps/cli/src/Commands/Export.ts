@@ -509,6 +509,11 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				return rows
 			}),
 		)
+		if (Option.isNone(options.include)) {
+			yield* writeStderrLine(
+				"Not exported: Artifacts, Files, Eval Sets, Goals and incoming integrations. References to them keep this workspace's IDs.",
+			)
+		}
 		return yield* renderOutput(written)
 	})
 

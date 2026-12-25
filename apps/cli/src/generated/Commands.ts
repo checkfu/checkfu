@@ -14147,7 +14147,7 @@ const sessionsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, model spend limit, MCP servers or tools, or move it to another version of its Agent; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14395,7 +14395,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -14534,7 +14534,7 @@ const sessionsInputsCancelCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsInputsCancelCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+		"Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Taking back a repeating message stops it: it is not sent again. Answers 404 once the message joined a turn.",
 	),
 )
 
@@ -18470,7 +18470,7 @@ const workspacesUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(workspacesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a workspace's name, description, metadata, or admission of new work. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a workspace's name, description, metadata or limits, set its default models, or pause and resume its new work. A pause with stop_running_work also stops everything that runs in the workspace: running turns are interrupted and unfinished automation runs are cancelled. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

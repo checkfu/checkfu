@@ -115,6 +115,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
 				getSettledSpend: w0("getSettledSpend", c.getSettledSpend),
 				slot: w0("slot", c.slot),
+				archive: w0("archive", c.archive),
 				applyAction: w1("applyAction", c.applyAction),
 				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
 				endTurnSegment: w1("endTurnSegment", c.endTurnSegment),
@@ -1009,6 +1010,157 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				repoMem.close()
 			}
 		},
+	)
+
+	it.each(["message", "first messages", "system message", "archive"] as const)(
+		"stores a sent %s whole or not at all wherever the object dies, and once when it is sent again",
+		async (kind) => {
+			const runKilledAt = async (at: number) => {
+				const db = new DatabaseSync(":memory:")
+				let clockMs = 1_700_960_000_000
+				const now = () => clockMs
+				const tenantMem = makeTenantClientMemory(now)
+				const repoMem = makeRepoClientMemory(now)
+				const sessionId = SessionId.make("sesn_sent_again")
+				const running = Latch.makeUnsafe(false)
+				const killed = killedAtWrite(db, at)
+				const open = (sql: DoSql) =>
+					makeSessionObjectController({
+						sql,
+						alarmPlatform: NOOP_ALARM,
+						now,
+						tenants: tenantMem.service,
+						repos: repoMem.service,
+						harness: makeStubHarness(() => Effect.andThen(running.open, Effect.never)),
+					})
+				let object = open(killed.sql)
+				const rpc = makeSimulatedDoRpcClient(() => object)
+				try {
+					return await Effect.runPromise(
+						Effect.gen(function* () {
+							const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+							const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+							const send = Effect.suspend((): Effect.Effect<unknown> => {
+								switch (kind) {
+									case "message":
+										return runner.sendUserMessage({
+											...ids,
+											text: "one",
+											event_id: "evt_sent",
+											run_spend_limit_micro_usd: 70,
+											output: { schema: { type: "object" }, retries: 1 },
+										})
+									case "first messages":
+										return runner.sendInitialMessages({
+											...ids,
+											messages: [{ text: "one", event_id: "evt_sent" }, { text: "two" }],
+										})
+									case "system message":
+										return runner.sendSystemMessage({ ...ids, text: "one", event_id: "evt_sent" })
+									case "archive":
+										return runner.archiveSession(sessionId, WORKSPACE_ID)
+								}
+							})
+							const read = Effect.map(
+								Effect.suspend(() => object.listEvents({ limit: 100, order: "asc" })),
+								({ data }) => {
+									const snapshot = object.store.getSnapshot()
+									const context = JSON.parse(snapshot?.details.system_context_json ?? "{}") as {
+										readonly run_spend_limits?: object
+										readonly output_contracts?: object
+										readonly system_messages?: ReadonlyArray<string>
+									}
+									return {
+										turn: snapshot?.state.turn,
+										status: snapshot?.state.status,
+										archived: snapshot?.details.archived,
+										limits: context.run_spend_limits,
+										outputs: context.output_contracts,
+										system: context.system_messages,
+										events: data
+											.map(({ type, turn }) => `${type} ${turn}`)
+											.filter((event) =>
+												/^(?:user\.message|system\.message|session\.status_terminated|session\.archived) /u.test(
+													event,
+												),
+											),
+									}
+								},
+							)
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							if (kind === "archive") {
+								yield* runner.sendUserMessage({ ...ids, text: "one" })
+								yield* running.await
+							}
+							const before = yield* read
+							killed.arm()
+							yield* Effect.exit(send)
+							// The step is over when the object has died or writes nothing more.
+							for (let quiet = 0, seen = -1; quiet < 15; quiet += 1) {
+								if (seen !== killed.writes()) {
+									seen = killed.writes()
+									quiet = 0
+								}
+								yield* Effect.sleep("2 millis")
+							}
+							const died = killed.disarm()
+							if (died) {
+								object = open(makeNodeDoSql(db))
+							}
+							const cut = yield* read
+							clockMs += 1000
+							yield* send
+							return { died, before, cut, after: yield* read }
+						}).pipe(Effect.scoped),
+					)
+				} finally {
+					db.close()
+					tenantMem.close()
+					repoMem.close()
+				}
+			}
+			const runs: Array<Awaited<ReturnType<typeof runKilledAt>>> = []
+			for (let died = true; died;) {
+				const run = await runKilledAt(runs.length + 1)
+				runs.push(run)
+				died = run.died
+			}
+			expect(runs.length).toBeGreaterThan(2)
+			const whole = runs.at(-1)?.after
+			expect(whole).toMatchObject(
+				{
+					message: {
+						turn: 1,
+						status: "running",
+						limits: { "1": 70 },
+						outputs: { "1": { schema: { type: "object" } } },
+						events: ["user.message 1"],
+					},
+					"first messages": {
+						turn: 1,
+						status: "running",
+						events: ["user.message 1", "user.message 1"],
+					},
+					"system message": { turn: 0, system: ["one"], events: ["system.message 0"] },
+					archive: {
+						turn: 1,
+						status: "terminated",
+						archived: true,
+						events: ["user.message 1", "session.status_terminated 1", "session.archived 1"],
+					},
+				}[kind],
+			)
+			for (const { before, cut, after } of runs) {
+				expect(after).toEqual(whole)
+				if (kind === "first messages" && cut.turn === 0) {
+					// Messages may be stored before the turn that reads them starts, never after.
+					expect(cut.status).toBe("idle")
+				} else {
+					expect([before, whole]).toContainEqual(cut)
+				}
+			}
+		},
+		60_000,
 	)
 
 	it.each(["reply", "stop", "pause"] as const)(
