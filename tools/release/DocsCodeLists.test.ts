@@ -1,0 +1,82 @@
+import { readFileSync } from "node:fs"
+import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
+import { expect, it } from "vitest"
+import { PACKAGE_REGISTRY_HOSTS } from "../../packages/authoring/src/EnvironmentSetup.ts"
+
+// Each list below is written out by hand on a page and owned by code. A name the code gains without
+// its place on the page, or a name the page keeps after the code dropped it, fails here.
+
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
+const alphabetical = (left: string, right: string) => left.localeCompare(right)
+const captures = (source: string, pattern: RegExp): Array<string> =>
+	[...source.matchAll(pattern)].flatMap(([, value]) => (value === undefined ? [] : [value]))
+
+it("lists every webhook event type in the Webhooks page's event table, and no other", () => {
+	const section =
+		read("apps/docs/concepts/webhooks.mdx").split("\n## Events\n")[1]?.split("\n## ")[0] ?? ""
+	const rows = section
+		.split("\n")
+		.filter((line) => line.startsWith("| **"))
+		.join("\n")
+	expect(captures(rows, /`([a-z_]+\.[a-z_]+)`/gu).sort(alphabetical)).toEqual(
+		[...WEBHOOK_EVENT_TYPES].sort(alphabetical),
+	)
+})
+
+it("lists every metric the Workers write in the metrics page's table, and no other", () => {
+	const written = [
+		...captures(read("apps/api/src/Metrics.ts"), /\brecord\(\s*"([a-z_]+)"/gu),
+		...captures(read("apps/api/src/Sqlite/ObjectAlarms.ts"), /indexes: \["([a-z_]+)"\]/gu),
+	].sort(alphabetical)
+	const table =
+		read("apps/docs/self-hosting/metrics.mdx").split("\n| Metric ")[1]?.split("\n\n")[0] ?? ""
+	expect(written).toContain("turn_finished")
+	expect(written).toContain("alarm_job_failed")
+	expect(captures(table, /^\| `([a-z_]+)`/gmu).sort(alphabetical)).toEqual(written)
+})
+
+it("lists the built-in tools that stay off until enabled by name as the runtime has them", () => {
+	const declared =
+		read("packages/pi/src/Protocol/BuiltinTools.ts")
+			.split("const OPT_IN_BUILTIN_TOOLS")[1]
+			?.split("])")[0] ?? ""
+	const optIn = captures(declared, /"([a-z_]+)"/gu).sort(alphabetical)
+	const row =
+		read("apps/docs/concepts/tools.mdx")
+			.split("\n")
+			.find((line) => line.includes("| Disabled until enabled by name")) ?? ""
+	expect(optIn).toContain("web_fetch")
+	expect(captures(row, /`([a-z_]+)`/gu).sort(alphabetical)).toEqual(optIn)
+})
+
+it("lists the package registry hosts that allow_package_managers opens as the machine's egress has them", () => {
+	const sentence =
+		read("apps/docs/concepts/environments.mdx")
+			.split("\n")
+			.find((line) => line.includes("these registry hosts are allowed:")) ?? ""
+	expect(captures(sentence, /`([a-z0-9.]+\.[a-z]+)`/gu).sort(alphabetical)).toEqual(
+		[...PACKAGE_REGISTRY_HOSTS].sort(alphabetical),
+	)
+})
+
+it("lists the Dashboard's sections in the sidebar's groups and order", () => {
+	const sidebar =
+		read("apps/app/src/effect-ui/CoreDashboard.ts")
+			.split("export const coreSidebarGroups")[1]
+			?.split("\n]\n")[0] ?? ""
+	const sections = sidebar
+		.split('label: "')
+		.slice(1)
+		.flatMap((group) => {
+			const label = group.split('"')[0] ?? ""
+			return captures(group, /title: "([^"]+)"/gu).map((title) => `${label} / ${title}`)
+		})
+	const listed = read("apps/docs/dashboard.mdx")
+		.split("\n")
+		.flatMap((line) => {
+			const [, group, title] = /^\| (\w+) +\| \*\*([^*]+)\*\* /u.exec(line) ?? []
+			return group === undefined || title === undefined ? [] : [`${group} / ${title}`]
+		})
+	expect(sections).toContain("Work / Sessions")
+	expect(listed).toEqual(sections)
+})
