@@ -5917,7 +5917,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 				"summary": "Update an agent",
 				"requestBody": {
 					"content": {
@@ -31169,7 +31169,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+				"description": "Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 				"summary": "Pause an automation",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "pause",
@@ -32847,7 +32847,7 @@
 								"cancelled",
 								"waiting"
 							],
-							"description": "Only runs with this status."
+							"description": "Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed."
 						},
 						"required": false
 					},
@@ -34576,7 +34576,7 @@
 								"cancelled",
 								"waiting"
 							],
-							"description": "Only runs with this status."
+							"description": "Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed."
 						},
 						"required": false
 					},
@@ -34860,7 +34860,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+				"description": "Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
 				"summary": "Create an expiring download link for one file in an artifact version",
 				"requestBody": {
 					"content": {
@@ -36089,7 +36089,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+				"description": "Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
 				"summary": "Create an expiring download link for a file",
 				"requestBody": {
 					"content": {
@@ -59937,7 +59937,7 @@
 							"agent_ms",
 							"storage_bytes"
 						],
-						"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent working, a process left running included, \"agent_ms\", the milliseconds their turns spent running, or \"storage_bytes\", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert)."
+						"description": "Tracked unit: \"total_spend_micro_usd\" (default), millionths of a US dollar, \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent working, a process left running included, \"agent_ms\", the milliseconds their turns spent running, or \"storage_bytes\", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert)."
 					},
 					"window_kind": {
 						"type": "string",
@@ -59948,13 +59948,13 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1)."
+						"description": "Warning threshold in the same units as hard_limit (defaults to 80% of it, and at least 1)."
 					},
 					"hard_limit": {
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 9007199254740991,
-						"description": "Maximum threshold in metric units before the configured action fires."
+						"description": "Maximum threshold in metric units before the configured action fires. For total_spend_micro_usd the unit is a millionth of a US dollar: 5000000 is 5 dollars."
 					},
 					"action": {
 						"type": "string",
@@ -64208,6 +64208,11 @@
 							"$ref": "#/components/schemas/RunIndexGroup"
 						},
 						"description": "Runs per group_by value, most runs first, at most 100. Present only when group_by is set."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them."
 					}
 				},
 				"required": ["data", "next_page"],
@@ -64306,6 +64311,11 @@
 							"$ref": "#/components/schemas/UsageGroup"
 						},
 						"description": "Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
 					},
 					"data": {
 						"type": "array",
@@ -69472,7 +69482,7 @@
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 9007199254740991,
-						"description": "Updated hard threshold in metric units."
+						"description": "Updated hard threshold in metric units. For total_spend_micro_usd, 5000000 is 5 dollars."
 					},
 					"action": {
 						"type": "string",

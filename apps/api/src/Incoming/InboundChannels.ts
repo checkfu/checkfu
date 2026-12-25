@@ -1834,6 +1834,10 @@ const channelObject = Effect.gen(function* () {
 						...(conversation === undefined ? {} : { channel_conversation_id: conversation }),
 					},
 				}
+				if (experimentId !== undefined) {
+					// Before the session opens: a retry finds it open and stops above.
+					yield* tenant.recordExperimentSession(experimentId, session, version)
+				}
 				return yield* sessionRunner
 					.openSession({
 						session_id: session,
@@ -2940,6 +2944,8 @@ const channelObject = Effect.gen(function* () {
 					)
 				})
 				const triedAt = yield* Clock.currentTimeMillis
+				/** Set once this try gave a slow file up: the channel waits meanwhile, so its other files get less time. */
+				let readMs: number | undefined
 				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
 					const now = yield* Clock.currentTimeMillis
 					const waited = now - job.receivedAt
@@ -2948,6 +2954,9 @@ const channelObject = Effect.gen(function* () {
 							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
 						waited >= ADMIT_MS - ADMIT_MARGIN_MS
 					) {
+						if (now - triedAt >= SLOW_READ_MS) {
+							readMs = SLOW_READ_MS
+						}
 						return false
 					}
 					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
@@ -3005,6 +3014,7 @@ const channelObject = Effect.gen(function* () {
 								{ ...view, resources },
 								job.deliveryId,
 								index,
+								readMs,
 							)
 							.pipe(orRetry)
 						if (prepared === "retry") {

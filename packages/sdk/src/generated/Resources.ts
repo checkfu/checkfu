@@ -3309,7 +3309,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
 		params: RequestBody<"agents", "update">,
@@ -3822,7 +3822,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		params: RequestBody<"artifacts", "createLink">,
@@ -5349,7 +5349,7 @@ export class EffectAutomationsResource {
 		})
 	}
 
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PathParam<"automations", "pause", "automation_id">,
 		options: WithResponseRequestOptions<never>,
@@ -7755,7 +7755,7 @@ export class EffectFilesResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		fileId: PathParam<"files", "createLink", "file_id">,
 		params: RequestBody<"files", "createLink">,
