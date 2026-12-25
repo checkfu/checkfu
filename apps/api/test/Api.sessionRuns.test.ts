@@ -1295,6 +1295,7 @@ describe("Messaging an agent", () => {
 					for (const actor of ["alice", "bob", undefined]) {
 						const { body } = yield* message({ input: "Hi", key: "shared", actor })
 						const run = yield* sendRequest(apiFetch, {
+							method: "GET",
 							path: `/v1/sessions/${body.session_id}/runs/${body.run_id}`,
 							headers: AUTH_HEADERS,
 						})
