@@ -570,7 +570,7 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		)
 	})
 
-	it("counts a run when its Automation can, and tells of its end once", async () => {
+	it("counts a run once and tells of its end once, before and after its Automation updates", async () => {
 		await withApi(({ send, stored, startRun, ring, lag }) =>
 			Effect.gen(function* () {
 				const hook = yield* send("POST", "/v1/webhooks", {
@@ -603,6 +603,13 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				for (const run of runs) {
 					yield* until(statusOf(stored, run), (now) => now === "completed")
 				}
+				const counted = Effect.forEach([parent.body.id, child.body.id], (id) =>
+					Effect.map(
+						readAutomationStats(stored.forAutomation(id)),
+						({ workflow_usage }) => workflow_usage?.metered_runs,
+					),
+				)
+				yield* until(counted, (runs) => runs.every((count) => count === 1))
 				lag({})
 				const now = yield* Clock.currentTimeMillis
 				for (const hours of [1, 2]) {
@@ -610,15 +617,9 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 						yield* ring(run, now + hours * 3_600_000)
 					}
 				}
-				for (const id of [parent.body.id, child.body.id]) {
-					const automation = stored.forAutomation(id)
-					const { workflow_usage } = yield* until(
-						readAutomationStats(automation),
-						(stats) => stats.workflow_usage !== undefined,
-					)
-					expect(workflow_usage?.metered_runs).toBe(1)
-					expect((yield* automation.getDetails()).runs_count).toBe(1)
-				}
+				expect(yield* counted).toEqual([1, 1])
+				const { last_run_at } = yield* readAutomationStats(stored.forAutomation(parent.body.id))
+				expect(last_run_at).not.toBeNull()
 				const deliveries = yield* send("GET", `/v1/webhooks/${hook.body.id}/deliveries`)
 				expect(deliveries.body.data).toHaveLength(2)
 			}),

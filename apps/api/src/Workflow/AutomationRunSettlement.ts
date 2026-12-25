@@ -1,9 +1,12 @@
 import {
+	INTERNAL_STATS_CURSOR_KEY,
 	nodeVisitKey,
+	parseAutomationStats,
 	parseRunTrigger,
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
+	withEndedRun,
 } from "./AutomationRunRecords.ts"
 import { AutomationId } from "@checkfu/domain/Automation"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
@@ -12,6 +15,7 @@ import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import { isObjectUpdating } from "../Placement.ts"
 import { readInlineBranchSteps } from "./AutomationRunSteps.ts"
 import type { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
@@ -171,6 +175,23 @@ export const makeRunSettlement = ({
 			),
 		)
 
+	// An object of v0.0.9 has marked the run finished by now, and its upgrade marks finished runs
+	// counted, so a settlement repeated after the upgrade does not count this one again.
+	const countRunV009 = (run: EndedRun, settlement: AutomationRunSettlement) =>
+		Effect.gen(function* () {
+			const automation = automations.forAutomation(run.automationId)
+			const stats = parseAutomationStats(
+				yield* automation.getPollingCursor(INTERNAL_STATS_CURSOR_KEY),
+			)
+			yield* automation.setPollingCursor(
+				INTERNAL_STATS_CURSOR_KEY,
+				JSON.stringify({
+					...withEndedRun(stats, settlement),
+					last_run_at: Math.max(stats.last_run_at ?? 0, run.createdAt),
+				}),
+			)
+		})
+
 	// Each step can be repeated: a slot is released once, and events and joins are named by the run.
 	const deliverSettlement = (run: EndedRun, settlement: AutomationRunSettlement) =>
 		Effect.gen(function* () {
@@ -238,9 +259,14 @@ export const makeRunSettlement = ({
 					occurredAt: yield* Clock.currentTimeMillis,
 					automationId: run.automationId,
 				})
-				// Last, because an Automation object still on the release before this one cannot count. The
-				// run object's alarm asks again.
-				yield* automations.forAutomation(run.automationId).countRun(run.runId, settlement)
+				yield* automations
+					.forAutomation(run.automationId)
+					.countRun(run.runId, settlement)
+					.pipe(
+						Effect.catchDefect((defect) =>
+							isObjectUpdating(defect) ? countRunV009(run, settlement) : Effect.die(defect),
+						),
+					)
 			}
 		})
 

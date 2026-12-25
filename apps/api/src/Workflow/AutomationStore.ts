@@ -10,7 +10,6 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import {
-	addRunUsage,
 	automationRunId,
 	automationRunPosition,
 	decodeAutomationPolling,
@@ -52,6 +51,7 @@ import {
 	isRunInputFingerprint,
 	parseAutomationStats,
 	runInputFingerprint,
+	withEndedRun,
 	withoutRunContents,
 } from "./AutomationRunRecords.ts"
 import type { AutomationInternalStats } from "./AutomationRunRecords.ts"
@@ -714,7 +714,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	/** Adds an ended run to the automation's totals, once however often its settlement is repeated. */
 	const countRun = (
 		runId: string,
-		{ public_status, usage }: Pick<AutomationRunSettlement, "public_status" | "usage">,
+		settlement: Pick<AutomationRunSettlement, "public_status" | "usage">,
 	): void =>
 		sql.transaction(() => {
 			const first = sqlOne(
@@ -726,14 +726,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			if (first === undefined) {
 				return
 			}
-			updateStats((stats) => ({
-				...stats,
-				started_count: stats.started_count + (public_status === "started" ? 1 : 0),
-				skipped_count: stats.skipped_count + (public_status === "skipped" ? 1 : 0),
-				...(usage === undefined
-					? {}
-					: { workflow_usage: addRunUsage(stats.workflow_usage, usage) }),
-			}))
+			updateStats((stats) => withEndedRun(stats, settlement))
 		})
 
 	/**

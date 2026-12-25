@@ -2,6 +2,7 @@ import {
 	AutomationDelivery,
 	PlatformAutomationOrigin,
 	WorkflowStateWrites,
+	addRunUsage,
 	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
@@ -21,7 +22,7 @@ import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
-import type { AutomationRunMeta } from "./AutomationStore.ts"
+import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 
 const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
@@ -543,6 +544,16 @@ export const parseAutomationStats = (
 		...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
 	}
 }
+
+export const withEndedRun = (
+	stats: AutomationInternalStats,
+	{ public_status, usage }: Pick<AutomationRunSettlement, "public_status" | "usage">,
+): AutomationInternalStats => ({
+	...stats,
+	started_count: stats.started_count + (public_status === "started" ? 1 : 0),
+	skipped_count: stats.skipped_count + (public_status === "skipped" ? 1 : 0),
+	...(usage === undefined ? {} : { workflow_usage: addRunUsage(stats.workflow_usage, usage) }),
+})
 
 export const readAutomationStats = (stub: AutomationStub): Effect.Effect<AutomationInternalStats> =>
 	Effect.map(
