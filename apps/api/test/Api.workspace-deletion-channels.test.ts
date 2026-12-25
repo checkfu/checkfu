@@ -401,6 +401,38 @@ it(
 		),
 )
 
+it.each(["vaults", "records"] as const)(
+	"erases the channels of a deletion an earlier walk saved at its %s page",
+	{ timeout: 90_000 },
+	(phase) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { channels, host } = world
+				const gone = yield* openWorkspace(world, "Upgraded")
+				const channel = yield* usedChannel(world, gone, "UOLD")
+				const { directory } = yield* TenantClient
+				yield* directory.beginWorkspaceErasure(gone.workspace, false)
+				const step = (saved: WorkspaceDeletionStep) =>
+					runWorkspaceDeletionStep(saved).pipe(Effect.provideService(InboundChannels, channels))
+				let page = yield* step({
+					workspace_id: gone.workspace,
+					phase,
+					after: null,
+					step: 7,
+					walk: 2,
+				})
+				expect(page).toMatchObject({ phase: "runs", step: 8, walk: 3 })
+				while (page !== null) {
+					page = yield* step(page)
+				}
+				expect((yield* directory.getWorkspace(gone.workspace))?.status).toBe("erased")
+				const left = yield* host.held(channel.id)
+				expect(left).not.toContain(channel.user)
+				expect(left).not.toContain(channel.secret)
+			}),
+		),
+)
+
 it(
 	"stores nothing of a channel whose creation is under way when its workspace is deleted",
 	{ timeout: 90_000 },
