@@ -10,6 +10,6 @@ Then deploy the server with the `checkfu` command of this release. At the same t
 
 After the server, upgrade the runners on your own machines, the TypeScript Promise client and the Python client. An upgraded client sends a request again when its answer is lost, and a server of 0.0.9 can start a second paid run for it. When you upgrade the TypeScript SDK, delete `allowUnknownEventTypes`.
 
-Going back to 0.0.9 is possible, with two limits. A session that ran a turn on this release runs no more turns on 0.0.9; it goes on once this release is back. A session on `workspace-default` or `workspace-fast` ends for good with its first message on 0.0.9, so give those agents and sessions a model of their own first.
+Test the upgrade on a separate stage first. `checkfu deploy --rollback` goes back to 0.0.9 only when the release manifest names it in `rollback_to`, and it keeps the stored data as this release left it. A session that ran a turn on this release runs no more turns on 0.0.9; it goes on once this release is back. A session on `workspace-default` or `workspace-fast` ends for good with its first message on 0.0.9, so give those agents and sessions a model of their own first.
 
 Config changes: none
