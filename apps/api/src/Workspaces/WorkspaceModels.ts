@@ -20,7 +20,7 @@ export const workspaceModelIn = (
 	isWorkspaceModelAlias(modelId) ? (workspace?.[settingOf(modelId)] ?? undefined) : undefined
 
 /** The model the workspace names now, for an agent that runs on it; undefined for any other agent, or when the workspace names none. */
-export const workspaceModelFor = (
+const workspaceModelFor = (
 	tenants: Pick<TenantClientService, "directory">,
 	workspaceId: string,
 	modelId: string,
