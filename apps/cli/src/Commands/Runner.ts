@@ -196,6 +196,7 @@ export const runnerCommand = Command.make(
 					ownNetwork === undefined
 						? yield* scopedEgressNetwork({
 								runnerId,
+								environmentId,
 								image,
 								...(platform === undefined ? {} : { platform }),
 								proxyHost: flags.containerProxyHost,

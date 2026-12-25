@@ -18,11 +18,6 @@ import { request as httpsRequest } from "node:https"
 import { isIP, connect as netConnect } from "node:net"
 import type { Socket } from "node:net"
 
-export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
-export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-conversation"
-export const RUNNER_RELAY_PATH_PREFIX = "/v1/runner/relay"
-export const RUNNER_KEY_HEADER = "x-checkfu-runner-key"
-export const RUNNER_ENVIRONMENT_HEADER = "x-checkfu-environment-id"
 export const DEFAULT_MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
 /**
  * A session's machine reaches `https://<host>/<path>` through Checkfu, which adds the session's
@@ -159,86 +154,6 @@ const extractRawPath = (rawUrl: string | undefined): string => {
 	return withoutQuery
 }
 
-const validateRelayUrl = (
-	rawUrl: string | undefined,
-	target: URL,
-	relayBase: string,
-): string | null => {
-	const rawPath = extractRawPath(rawUrl)
-	const pathname = target.pathname
-	if (
-		rawPath === "" ||
-		!rawPath.startsWith("/") ||
-		!pathname.startsWith("/") ||
-		rawPath.includes("\\") ||
-		pathname.includes("\\") ||
-		rawPath.includes("//") ||
-		pathname.includes("//") ||
-		hasControlChar(rawPath) ||
-		hasControlChar(pathname) ||
-		ENCODED_TRAVERSAL_PATTERN.test(rawPath) ||
-		ENCODED_TRAVERSAL_PATTERN.test(pathname)
-	) {
-		return null
-	}
-	for (const segment of rawPath.split("/")) {
-		if (segment === "." || segment === "..") {
-			return null
-		}
-	}
-	for (const segment of pathname.split("/")) {
-		let decoded: string
-		try {
-			decoded = decodeURIComponent(segment)
-		} catch {
-			return null
-		}
-		if (
-			decoded === "." ||
-			decoded === ".." ||
-			decoded.includes("/") ||
-			decoded.includes("\\") ||
-			hasControlChar(decoded) ||
-			ENCODED_TRAVERSAL_PATTERN.test(decoded)
-		) {
-			return null
-		}
-		if (decoded.includes("%")) {
-			let twice: string
-			try {
-				twice = decodeURIComponent(decoded)
-			} catch {
-				return null
-			}
-			if (
-				twice === "." ||
-				twice === ".." ||
-				twice.includes("/") ||
-				twice.includes("\\") ||
-				hasControlChar(twice)
-			) {
-				return null
-			}
-		}
-	}
-	const relayUrl = `${relayBase}${RUNNER_RELAY_PATH_PREFIX}${pathname}${target.search}`
-	try {
-		const baseUrl = new URL(relayBase)
-		const expectedPrefix = `${baseUrl.pathname.replace(/\/+$/u, "")}${RUNNER_RELAY_PATH_PREFIX}`
-		const parsedRelay = new URL(relayUrl)
-		if (
-			parsedRelay.origin !== baseUrl.origin ||
-			(parsedRelay.pathname !== expectedPrefix &&
-				!parsedRelay.pathname.startsWith(`${expectedPrefix}/`))
-		) {
-			return null
-		}
-		return relayUrl
-	} catch {
-		return null
-	}
-}
-
 const isRelayMethod = Schema.is(RelayMethod)
 
 // The machine's body goes on as it arrives, so a large push is not held in memory.
@@ -320,10 +235,17 @@ const parseConnectAuthority = (
 	}
 }
 
+/** Names Checkfu gives its own requests, which a machine must not send for it. */
+const RESERVED_HEADERS = new Set([
+	"x-checkfu-conversation",
+	"x-checkfu-runner-key",
+	"x-checkfu-environment-id",
+])
+
 const forwardHeaders = (incoming: IncomingMessage["headers"]): Headers => {
 	const headers = new Headers()
 	for (const [key, value] of Object.entries(incoming)) {
-		if (value === undefined || HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+		if (value === undefined || HOP_BY_HOP_HEADERS.has(key) || RESERVED_HEADERS.has(key)) {
 			continue
 		}
 		if (Array.isArray(value)) {
@@ -867,9 +789,6 @@ export const startRunnerEgressProxy = async (
 					.end(`${method} requests are not relayed.`)
 				return
 			}
-			headers.delete(RUNNER_KEY_HEADER)
-			headers.delete(RUNNER_ENVIRONMENT_HEADER)
-			headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
 			headers.set("authorization", `Bearer ${Redacted.value(options.runnerKey)}`)
 			headers.set(RELAY_METHOD_HEADER, method)
 			headers.set(RELAY_URL_HEADER, destination.href)
@@ -883,41 +802,6 @@ export const startRunnerEgressProxy = async (
 					redirect: "manual",
 				},
 			)
-			await writeResponse(upstream, response)
-			return
-		}
-
-		if (target.origin === NATIVE_RELAY_ORIGIN) {
-			const relayUrl = validateRelayUrl(request.url, target, relayBase)
-			if (relayUrl === null) {
-				response.writeHead(400, { "content-type": "text/plain" }).end("Invalid relay path.")
-				return
-			}
-			let body: Uint8Array<ArrayBuffer> | undefined
-			if (hasBody) {
-				const bodyResult = await readBoundedRequestBody(request, maxRequestBodyBytes)
-				if (!bodyResult.ok) {
-					response
-						.writeHead(413, { "content-type": "text/plain", connection: "close" })
-						.end("Request body exceeds the proxy limit.", () => {
-							request.socket.destroy()
-						})
-					return
-				}
-				body = bodyResult.body
-			}
-			headers.set(RUNNER_KEY_HEADER, Redacted.value(options.runnerKey))
-			headers.set(RUNNER_ENVIRONMENT_HEADER, options.environmentId)
-			headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
-			if (authResult.sessionId !== null) {
-				headers.set(NATIVE_RELAY_CONVERSATION_HEADER, authResult.sessionId)
-			}
-			const upstream = await upstreamFetch(relayUrl, {
-				method,
-				headers,
-				...(body === undefined ? {} : { body }),
-				redirect: "manual",
-			})
 			await writeResponse(upstream, response)
 			return
 		}
@@ -946,9 +830,6 @@ export const startRunnerEgressProxy = async (
 			body = bodyResult.body
 		}
 
-		headers.delete(RUNNER_KEY_HEADER)
-		headers.delete(RUNNER_ENVIRONMENT_HEADER)
-		headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
 		const upstream =
 			options.fetch !== undefined || verdict.pinned === null
 				? await upstreamFetch(target.href, {

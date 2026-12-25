@@ -12537,6 +12537,14 @@ const sessionsCreateTokenCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -12559,11 +12567,17 @@ const sessionsCreateTokenCommand = CommandMake(
 			FlagWithDescription("Token lifetime in seconds (60 to 86400, default 3600)."),
 			FlagOptional,
 		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription(
+				"The person the token speaks for. Its messages, runs and answers are recorded for that person, and naming anyone else is refused with 403. Left out, the token can name no one, and cannot answer for a turn that was started for a person.",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -18010,6 +18024,26 @@ const workspacesMembersUpdateCommand = CommandMake(
 		"Change a workspace role. Changes take effect on the next request made with a member key. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
+
+/** The fields each command reads only from stdin, because they carry a secret. */
+export const stdinOnlyFields = {
+	"automation-runs resume": ["token"],
+	"coding-tasks delegate-task": ["credential"],
+	"inbound-bindings confirm": ["verification_token"],
+	"inbound-bindings set-signing-secret": ["signing_secret"],
+	"inbound-channels create": ["signing_secret", "reply_signing_secret", "verification_token"],
+	"inbound-channels update": ["signing_secret"],
+	"oauth-clients create": ["client_secret"],
+	"oauth-clients update": ["client_secret"],
+	"otel-exporters create": ["headers"],
+	"provider-credentials create": ["key"],
+	"provider-credentials update": ["key"],
+	"sessions create": ["resources"],
+	"sessions:resources update": ["authorization_token"],
+	"vaults:catalog-credentials create": ["token"],
+	"vaults:credentials create": ["auth"],
+	"vaults:credentials update": ["token", "auth"],
+} satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 export const buildGeneratedResourceCommands = <
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
