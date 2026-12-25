@@ -415,6 +415,8 @@ interface DeliveryJob {
 	readonly documentLines?: ReadonlyArray<string>
 	/** When an attachment first could not be read for now. */
 	readonly unreadSince?: number
+	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
+	readonly defectLogged?: true
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -2885,14 +2887,33 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
+				let defectLogged = job.defectLogged === true
+				const orRetry = Effect.catchDefect((defect) => {
+					if (defectLogged) {
+						return Effect.succeed("retry" as const)
+					}
+					defectLogged = true
+					return Effect.as(
+						Effect.logWarning("An attachment could not be prepared", {
+							channel: owned.channel.id,
+							delivery: job.deliveryId,
+							defect,
+						}),
+						"retry" as const,
+					)
+				})
 				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
 					const now = yield* Clock.currentTimeMillis
 					const since = job.unreadSince ?? now
 					if (now - since >= ATTACHMENT_MS || now - job.receivedAt >= ADMIT_MS - ADMIT_MARGIN_MS) {
 						return false
 					}
-					if (job.unreadSince === undefined) {
-						yield* storage.put(jobKey(job.deliveryId), { ...latest, unreadSince: since })
+					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
+						yield* storage.put(jobKey(job.deliveryId), {
+							...latest,
+							unreadSince: since,
+							...(defectLogged ? { defectLogged } : {}),
+						})
 					}
 					return true
 				})
@@ -2905,7 +2926,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					const prepared = yield* images
 						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
-						.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+						.pipe(orRetry)
 					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
 						return "retry"
 					}
@@ -2943,7 +2964,7 @@ const channelObject = Effect.gen(function* () {
 								job.deliveryId,
 								index,
 							)
-							.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+							.pipe(orRetry)
 						if (prepared === "retry") {
 							if (yield* waitsForAttachment(withImage)) {
 								return "retry"

@@ -117,6 +117,7 @@ it.each([
 		inWorld((world) =>
 			Effect.gen(function* () {
 				const { heard, replied, deliver } = yield* openChannel(world)
+				const log = vi.spyOn(console, "log")
 				let reads = 0
 				world.attachments.read = Effect.suspend(() => {
 					reads += 1
@@ -136,6 +137,11 @@ it.each([
 				expect(yield* heard).toEqual([])
 				forward(2 * 60_000)
 				yield* replied(1)
+				expect(
+					log.mock.calls.filter((line) =>
+						line.join(" ").includes("An attachment could not be prepared"),
+					),
+				).toHaveLength(fails === "breaks" ? 1 : 0)
 				expect(yield* heard).toEqual([
 					`Please read this\n[Attachment not delivered: ${facts}, 100 B. ${late}`,
 				])
