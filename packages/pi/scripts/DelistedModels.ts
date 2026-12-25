@@ -11,9 +11,12 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Api, Model } from "@earendil-works/pi-ai"
 import * as Schema from "effect/Schema"
+import type { TableProvider } from "../src/Providers/ModelTables.ts"
 
 /** The library's list for each provider whose models Checkfu describes from a list, by Checkfu's provider ID. */
 const LISTS = {
+	openai: "openai",
+	anthropic: "anthropic",
 	openrouter: "openrouter",
 	"cloudflare-ai-gateway": "cloudflare-ai-gateway",
 	"cloudflare-workers-ai": "cloudflare-workers-ai",
@@ -32,7 +35,17 @@ const LISTS = {
 	together: "together",
 	xai: "xai",
 	xiaomi: "xiaomi",
-} as const
+} satisfies Readonly<
+	Record<
+		| TableProvider
+		| "openai"
+		| "anthropic"
+		| "openrouter"
+		| "cloudflare-ai-gateway"
+		| "cloudflare-workers-ai",
+		string
+	>
+>
 
 type Models = Readonly<Record<string, Model<Api>>>
 
@@ -67,8 +80,8 @@ export const readDelistedModels = (
 		Object.entries(LISTS).map(([provider, list]) => {
 			const listed = chatModels(INSTALLED, list)
 			const known = Object.entries({
-				...saved[provider],
 				...(olderLibrary === undefined ? {} : chatModels(olderLibrary, list)),
+				...saved[provider],
 			})
 			return [
 				provider,

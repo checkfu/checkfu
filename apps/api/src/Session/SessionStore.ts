@@ -3,8 +3,10 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { upcomingOccurrences } from "@checkfu/domain/Automation"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
+import { MessageRepeat } from "@checkfu/sdk/Schemas"
 import type {
 	BudgetStop,
 	ModelUsage,
@@ -500,10 +502,20 @@ export interface SubagentSessionRow {
 	readonly turn: number
 }
 
-/** A message held in `SessionDO.scheduled_inputs` until its time comes. */
+const MessageRepeatJson = Schema.fromJsonString(MessageRepeat)
+const encodeMessageRepeat = Schema.encodeSync(MessageRepeatJson)
+const decodeMessageRepeat = Schema.decodeSync(MessageRepeatJson)
+
+const repeatOf = (row: SqlRow): MessageRepeat | null => {
+	const json = rowNullableString(row, "repeat_json")
+	return json === null ? null : decodeMessageRepeat(json)
+}
+
+/** A message held in `SessionDO.scheduled_inputs` until its time comes, or until its next time when it repeats. */
 export interface ScheduledInputRow {
 	readonly inputId: string
 	readonly scheduledFor: number
+	readonly repeat: MessageRepeat | null
 	readonly payload: SessionPendingInputPayload
 	readonly createdAt: number
 }
@@ -1559,6 +1571,7 @@ export const makeSessionStore = (
 		}
 		if (action.type === "archive" || transition.state.status === "terminated") {
 			sql.exec("DELETE FROM pending_inputs")
+			sql.exec("DELETE FROM scheduled_inputs")
 		}
 		if ((transition.state.status === "paused") !== (before.status === "paused")) {
 			// Only an older release that takes over the object reads this column.
@@ -1638,10 +1651,11 @@ export const makeSessionStore = (
 	const listScheduledInputs = (): ReadonlyArray<ScheduledInputRow> =>
 		sqlAll(
 			sql,
-			"SELECT input_id, scheduled_for, payload_json, created_at FROM scheduled_inputs ORDER BY scheduled_for ASC, created_at ASC",
+			"SELECT input_id, scheduled_for, payload_json, created_at, repeat_json FROM scheduled_inputs ORDER BY scheduled_for ASC, created_at ASC",
 		).map((row) => ({
 			inputId: rowString(row, "input_id"),
 			scheduledFor: rowNumber(row, "scheduled_for"),
+			repeat: repeatOf(row),
 			payload: decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 			createdAt: rowNumber(row, "created_at"),
 		}))
@@ -1652,6 +1666,7 @@ export const makeSessionStore = (
 		readonly images: SessionPendingInputPayload["images"]
 		readonly eventPayload: unknown
 		readonly scheduledFor: number
+		readonly repeat?: MessageRepeat | undefined
 		readonly maxScheduled: number
 		readonly atMs: number
 	}): ScheduleUserMessageResult =>
@@ -1677,7 +1692,7 @@ export const makeSessionStore = (
 				return { status: "full" as const, count }
 			}
 			sql.exec(
-				"INSERT INTO scheduled_inputs (input_id, scheduled_for, payload_json, event_json, created_at) VALUES (?, ?, ?, ?, ?)",
+				"INSERT INTO scheduled_inputs (input_id, scheduled_for, payload_json, event_json, created_at, repeat_json) VALUES (?, ?, ?, ?, ?, ?)",
 				input.inputId,
 				input.scheduledFor,
 				encodeSessionPendingInputPayload({
@@ -1688,9 +1703,82 @@ export const makeSessionStore = (
 				}),
 				JSON.stringify(input.eventPayload),
 				input.atMs,
+				input.repeat === undefined ? null : encodeMessageRepeat(input.repeat),
 			)
 			return { status: "scheduled" as const, turn }
 		})
+
+	const scheduledTime = (inputId: string): number | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT scheduled_for FROM scheduled_inputs WHERE input_id = ?",
+			inputId,
+		)
+		return row === undefined ? null : rowNumber(row, "scheduled_for")
+	}
+
+	/** The message a scheduled one was sent as, while it still waits for its turn. */
+	const waitingFromSchedule = (inputId: string) => {
+		const sentAs = `${inputId}_`
+		const waiting = listPendingInputs().find(
+			(pending) =>
+				pending.inputId === inputId ||
+				(pending.inputId.startsWith(sentAs) && !pending.inputId.slice(sentAs.length).includes("_")),
+		)
+		const event =
+			waiting === undefined
+				? undefined
+				: sqlOne(
+						sql,
+						"SELECT event_id, payload_json FROM events WHERE event_id = ?",
+						waiting.inputId,
+					)
+		return event === undefined
+			? null
+			: { eventId: rowString(event, "event_id"), payloadJson: rowString(event, "payload_json") }
+	}
+
+	/**
+	 * Takes a due message out of the schedule, or moves one that repeats to its next time, and answers
+	 * the ID it is sent under. Null when it is not due, or when the one sent before it still waits.
+	 */
+	const takeDueInTx = (inputId: string, atMs: number) => {
+		const row = sqlOne(
+			sql,
+			"DELETE FROM scheduled_inputs WHERE input_id = ? AND (repeat_json IS NULL OR scheduled_for <= ?) RETURNING scheduled_for, payload_json, event_json, created_at, repeat_json",
+			inputId,
+			atMs,
+		)
+		if (row === undefined) {
+			return null
+		}
+		const due = {
+			eventId: inputId,
+			payload: decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+			eventJson: rowString(row, "event_json"),
+		}
+		const repeat = repeatOf(row)
+		if (repeat === null) {
+			return due
+		}
+		const next = upcomingOccurrences(repeat.expression, repeat.timezone, atMs, 1)[0]
+		if (next !== undefined) {
+			sql.exec(
+				"INSERT INTO scheduled_inputs (input_id, scheduled_for, payload_json, event_json, created_at, repeat_json) VALUES (?, ?, ?, ?, ?, ?)",
+				inputId,
+				next,
+				rowString(row, "payload_json"),
+				due.eventJson,
+				rowNumber(row, "created_at"),
+				encodeMessageRepeat(repeat),
+			)
+		}
+		if (waitingFromSchedule(inputId) !== null) {
+			return null
+		}
+		const eventId = `${inputId}_${rowNumber(row, "scheduled_for")}`
+		return { ...due, eventId, payload: { ...due.payload, event_id: eventId } }
+	}
 
 	/**
 	 * Moves a scheduled message whose time has come into the queue, with its user.message event, as
@@ -1700,41 +1788,40 @@ export const makeSessionStore = (
 	 */
 	const releaseScheduledInput = (inputId: string, atMs: number): SessionEventRow | null =>
 		sql.transaction(() => {
-			const row = sqlOne(
-				sql,
-				"DELETE FROM scheduled_inputs WHERE input_id = ? RETURNING payload_json, event_json",
-				inputId,
-			)
 			const snapshot = getSnapshot()
 			if (
-				row === undefined ||
 				snapshot === null ||
 				snapshot.details.deleted ||
 				snapshot.details.archived ||
 				snapshot.state.status === "terminated"
 			) {
+				sql.exec("DELETE FROM scheduled_inputs WHERE input_id = ?", inputId)
 				return null
 			}
-			const payload = decodeSessionPendingInputPayload(rowString(row, "payload_json"))
-			const eventJson = rowString(row, "event_json")
-			const turn = turnForInput(actorOf(JSON.parse(eventJson)), snapshot.state.turn)
-			sql.exec(
-				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
-				inputId,
-				encodeSessionPendingInputPayload({ ...payload, turn }),
-				atMs,
-			)
-			if (snapshot.state.status === "idle") {
+			const before = scheduledTime(inputId)
+			const due = takeDueInTx(inputId, atMs)
+			if (snapshot.state.status === "idle" && scheduledTime(inputId) !== before) {
 				sql.exec(
 					"UPDATE session_meta SET state_json = ? WHERE id = 1",
 					JSON.stringify({ ...snapshot.state, lastStopReason: null }),
 				)
 			}
+			if (due === null) {
+				return null
+			}
+			const { eventId, payload, eventJson } = due
+			const turn = turnForInput(actorOf(JSON.parse(eventJson)), snapshot.state.turn)
+			sql.exec(
+				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+				eventId,
+				encodeSessionPendingInputPayload({ ...payload, turn }),
+				atMs,
+			)
 			const bytes = textEncoder.encode(eventJson).byteLength
 			const inserted = sqlOne(
 				sql,
 				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, NULL, ?, NULL, ?) RETURNING seq",
-				inputId,
+				eventId,
 				turn,
 				eventJson,
 				bytes,
@@ -1744,7 +1831,7 @@ export const makeSessionStore = (
 				? null
 				: {
 						seq: rowNumber(inserted, "seq"),
-						eventId: inputId,
+						eventId,
 						turn,
 						type: "user.message",
 						payloadJson: eventJson,
@@ -4593,7 +4680,9 @@ FROM session_meta WHERE id=1`,
 		listSubagentSessions,
 		listScheduledInputs,
 		scheduleUserMessage,
+		scheduledTime,
 		releaseScheduledInput,
+		waitingFromSchedule,
 		countPendingInputs,
 		importHistory,
 		clearPendingInputs,
