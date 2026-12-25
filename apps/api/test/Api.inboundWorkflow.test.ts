@@ -4941,8 +4941,8 @@ const approvalFixture =
 		options: {
 			/** The session object ignores the turn filter, as an earlier release does. */
 			readonly ignoresTurn?: true
-			/** The session takes the first message, but the channel never hears that it did. */
-			readonly losesReceipt?: true
+			/** The session takes the first message, but the channel never hears that it did and tries again after this long. */
+			readonly losesReceiptForMs?: number
 		} = {},
 	) =>
 	async () => {
@@ -4996,7 +4996,8 @@ const approvalFixture =
 						}),
 			},
 		)
-		let receiptLost = options.losesReceipt === undefined
+		let clock: { readonly mockRestore: () => void } | undefined
+		let receiptLost = options.losesReceiptForMs === undefined
 		const unexpected = () => Effect.die("Unexpected Vault call in the approval fixture.")
 		try {
 			await Effect.runPromise(
@@ -5015,6 +5016,9 @@ const approvalFixture =
 												return Effect.succeed(sent)
 											}
 											receiptLost = true
+											const now = Date.now.bind(Date)
+											const waited = options.losesReceiptForMs ?? 0
+											clock = vi.spyOn(Date, "now").mockImplementation(() => now() + waited)
 											return Effect.die(new Error("The receipt was lost."))
 										}),
 								}),
@@ -5198,6 +5202,7 @@ const approvalFixture =
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
+			clock?.mockRestore()
 			await closeAll()
 		}
 	}
@@ -5367,20 +5372,24 @@ it(
 	),
 )
 
-it(
-	"answers a message once when the session's receipt for it was lost",
+it.each([
+	["tried again soon after", 0],
+	["tried again after the time to send it has passed", 11 * 60 * 1000],
+])(
+	"answers a message once when the session's receipt for it was lost, %s",
 	{ timeout: 90_000 },
-	approvalFixture(
-		({ replies, send, until }) =>
-			Effect.gen(function* () {
-				yield* send(654_321, "Hello")
-				yield* until(() => replies.length === 1)
-				yield* send(654_321, "Again")
-				yield* until(() => replies.length === 2)
-				expect(replies.map(({ text }) => text)).toEqual(["Reply to Hello", "Reply to Again"])
-			}),
-		{ losesReceipt: true },
-	),
+	(_, losesReceiptForMs) =>
+		approvalFixture(
+			({ replies, send, until }) =>
+				Effect.gen(function* () {
+					yield* send(654_321, "Hello")
+					yield* until(() => replies.length === 1)
+					yield* send(654_321, "Again")
+					yield* until(() => replies.length === 2)
+					expect(replies.map(({ text }) => text)).toEqual(["Reply to Hello", "Reply to Again"])
+				}),
+			{ losesReceiptForMs },
+		)(),
 )
 
 it(

@@ -1407,19 +1407,13 @@ const channelObject = Effect.gen(function* () {
 				return yield* identityFor(owned, sender)
 			})
 
-			const sessionFor = Effect.fnUntraced(function* (
+			const sessionIdFor = Effect.fnUntraced(function* (
 				owned: Binding,
-				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
-				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
+				job: Pick<DeliveryJob, "thread" | "kind" | "sender">,
 			) {
 				// A shared conversation never runs with one member's vaults.
 				const identity =
 					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
-				const [connectVault, ...otherVaults] = identity?.vaultIds ?? []
-				const sessionInputs =
-					identity === undefined
-						? owned.sessionInputs
-						: { ...owned.sessionInputs, vault_ids: identity.vaultIds }
 				const session = SessionId.make(
 					yield* idempotentId(digest, "sess", [
 						"channel",
@@ -1434,6 +1428,20 @@ const channelObject = Effect.gen(function* () {
 						...(identity === undefined ? [] : ["identity", ...identity.vaultIds]),
 					]),
 				)
+				return { identity, session }
+			})
+
+			const sessionFor = Effect.fnUntraced(function* (
+				owned: Binding,
+				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
+				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
+			) {
+				const { identity, session } = yield* sessionIdFor(owned, job)
+				const [connectVault, ...otherVaults] = identity?.vaultIds ?? []
+				const sessionInputs =
+					identity === undefined
+						? owned.sessionInputs
+						: { ...owned.sessionInputs, vault_ids: identity.vaultIds }
 				const current = yield* sessionRunner.getSession(session)
 				if (current !== null) {
 					if (current.workspace_id !== owned.workspaceId || current.status === "terminated") {
@@ -1837,10 +1845,10 @@ const channelObject = Effect.gen(function* () {
 				const owned = yield* binding
 				if (job.state === "sending") {
 					// The channel stopped during this send. It may have arrived, so it is not repeated.
-					yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
 					if (owned !== undefined) {
 						yield* reportFailure(owned, job.thread, key, REPLY_FAILURES.uncertain)
 					}
+					yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
 					return
 				}
 				const now = yield* Clock.currentTimeMillis
@@ -2183,8 +2191,34 @@ const channelObject = Effect.gen(function* () {
 				if (owned === undefined) {
 					return null
 				}
+				const commandId = yield* idempotentCommandId(digest, "channel-message", [
+					owned.channel.id,
+					job.deliveryId,
+				])
+				const replyTo = (session: SessionId, turn: number): ReplyJob => ({
+					session,
+					thread: job.thread,
+					turn,
+					receivedAt: job.receivedAt,
+					state: "pending",
+					...(job.address === undefined ? {} : { address: job.address }),
+					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
+				})
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
-					return "message_expired"
+					// An earlier try may have sent it and lost the receipt.
+					const { session } = yield* sessionIdFor(owned, job)
+					const sentTurn = yield* sessionRunner.getSession(session, owned.workspaceId).pipe(
+						Effect.flatMap((view) =>
+							view === null
+								? Effect.undefined
+								: Effect.map(
+										readSessionMessageState(session, view.turn, commandId),
+										(state) => state.sentTurn,
+									),
+						),
+						Effect.catchDefect(() => Effect.undefined),
+					)
+					return sentTurn === undefined ? "message_expired" : replyTo(session, sentTurn)
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
@@ -2201,10 +2235,6 @@ const channelObject = Effect.gen(function* () {
 				if (session === null) {
 					return "session_unavailable"
 				}
-				const commandId = yield* idempotentCommandId(digest, "channel-message", [
-					owned.channel.id,
-					job.deliveryId,
-				])
 				let image = job.image ?? null
 				if (job.file !== undefined && job.image === undefined) {
 					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
@@ -2264,18 +2294,9 @@ const channelObject = Effect.gen(function* () {
 					return "session_unavailable"
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
-				const replyTo = (turn: number): ReplyJob => ({
-					session,
-					thread: job.thread,
-					turn,
-					receivedAt: job.receivedAt,
-					state: "pending",
-					...(job.address === undefined ? {} : { address: job.address }),
-					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
-				})
 				// Taken by an earlier try whose receipt was lost.
 				if (messageState.sentTurn !== undefined) {
-					return replyTo(messageState.sentTurn)
+					return replyTo(session, messageState.sentTurn)
 				}
 				if (image !== null && snapshot.status === "running") {
 					const next = [...messageState.unsentImages, image]
@@ -2312,7 +2333,7 @@ const channelObject = Effect.gen(function* () {
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
 				}
-				return replyTo(sent.turn)
+				return replyTo(session, sent.turn)
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
 				const job = yield* storage.get<DeliveryJob>(jobKey(id))
