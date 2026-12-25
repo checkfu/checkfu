@@ -37,6 +37,7 @@ import {
 	resolveTextOrFile,
 } from "./Input.ts"
 import type { StdinNeed, InputLimit, StructuredRecord, StructuredValue } from "./Input.ts"
+import { writeOutputNotes } from "./OutputNotes.ts"
 import { getClient, renderOutput } from "./RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStderrLine } from "./TerminalOutput.ts"
 
@@ -554,6 +555,7 @@ export const invokeGeneratedOperation = (
 							)
 						: result,
 			)
+			yield* writeOutputNotes(spec.cliLabel, parts.query, result)
 		}
 	})
 
