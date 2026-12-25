@@ -2194,7 +2194,7 @@ const artifactsCreateCommand = CommandMake(
 		files: FlagString("file").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+				"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 			),
 			FlagBetween(0, 1000),
 		),
@@ -2529,7 +2529,7 @@ const artifactsVersionsCreateCommand = CommandMake(
 		files: FlagString("file").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+				"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 			),
 			FlagBetween(0, 1000),
 		),

@@ -11776,7 +11776,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 					examples: [
 						{
@@ -11891,7 +11891,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 				},
 			})
