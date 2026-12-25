@@ -28,6 +28,7 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
+import type { SessionMountChange } from "./SessionMountChange.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
@@ -431,6 +432,8 @@ export type SessionObjectShape = {
 	readonly selectRuntime: (
 		next: Pick<SessionRuntime, "harness" | "model">,
 	) => Effect.Effect<RuntimeSelection>
+	/** Changes one mount and leaves the others as they are. Null once stored, or why it is refused. */
+	readonly changeMount: (change: SessionMountChange) => Effect.Effect<string | null>
 	readonly putToolConfirmation: (input: {
 		readonly id: string
 		readonly turn: number

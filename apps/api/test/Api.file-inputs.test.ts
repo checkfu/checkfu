@@ -578,6 +578,43 @@ describe("Files in a session", () => {
 			}),
 		))
 
+	it("keeps every file when several are added and removed at once", () =>
+		withSessions((apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const names = Array.from({ length: 8 }, (_, index) => `added-${index}.txt`)
+				const kept = yield* upload("kept.txt", "kept")
+				const gone = yield* upload("gone.txt", "gone")
+				const session = yield* json<SessionBody>(
+					yield* createSession([
+						{ type: "file", file_id: kept.id, mount_path: "kept.txt" },
+						{ type: "file", file_id: gone.id, mount_path: "gone.txt" },
+					]),
+				)
+				const resources = `/v1/sessions/${session.id}/resources`
+				const statuses = yield* Effect.all(
+					[
+						request(apiFetch, "DELETE", `${resources}/${session.resources[1]?.id}`),
+						...names.map((name) =>
+							request(apiFetch, "POST", resources, {
+								type: "file",
+								file_id: kept.id,
+								mount_path: name,
+							}),
+						),
+					],
+					{ concurrency: "unbounded" },
+				)
+				expect(statuses.map(({ status }) => status)).toEqual([200, ...names.map(() => 201)])
+				const listed = yield* json<{ data: ReadonlyArray<{ mount_path: string }> }>(
+					yield* request(apiFetch, "GET", resources),
+				)
+				expect(listed.data).toHaveLength(names.length + 1)
+				expect(new Set(listed.data.map(({ mount_path }) => mount_path))).toEqual(
+					new Set([...names, "kept.txt"].map((name) => `${UPLOADS}/${name}`)),
+				)
+			}),
+		))
+
 	it("refuses an added file that is missing, a taken path, a resource that is not a file, and an ended session", () =>
 		withSessions((apiFetch, { createSession, upload }) =>
 			Effect.gen(function* () {

@@ -297,7 +297,6 @@ import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
 	decodeSessionExtendedContext,
-	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import { runHandedOff } from "../Session/SessionStore.ts"
@@ -540,7 +539,7 @@ const serializeResources = (
 			case "github_repository":
 				return { ...Struct.omit(resource, ["requires_token"]), ...times }
 			case "artifact":
-				return { ...Struct.omit(resource, ["older_copies"]), ...times }
+				return { ...Struct.omit(resource, ["older_copies", "saved_in_turn"]), ...times }
 			case "file":
 				return {
 					...resource,
@@ -4328,12 +4327,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (session.status === "terminated") {
 						return yield* rejectEnded(session.id, session)
 					}
-					const stub = sessions.forSession(session.id)
-					const details = yield* stub.getDetails()
-					const kept = decodeSessionResourcesJson(details.resources_json).filter(
-						(r) => r.id !== resource.id,
-					)
-					yield* stub.patchDetails({ resources_json: JSON.stringify(kept) })
+					yield* sessions.forSession(session.id).changeMount({ type: "remove", id: resource.id })
 					return { id: resource.id, type: "session_resource_deleted" as const }
 				}).pipe(handled),
 			)
