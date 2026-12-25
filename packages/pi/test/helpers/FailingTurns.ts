@@ -20,6 +20,10 @@ export const makeProvider = () => {
 	const provider = {
 		broken: false,
 		onBroken: () => {},
+		beforeSummary: () => Promise.resolve(),
+		/** What the next answers are, before `reads` and `broken` decide: `empty` ones are cut off with no text. */
+		script: new Array<"reads" | "empty" | "ok">(),
+		onScripted: (_left: number) => Promise.resolve(),
 		reads: 0,
 		readsAtOnce: 1,
 		window: Number.POSITIVE_INFINITY,
@@ -40,13 +44,24 @@ export const makeProvider = () => {
 			return failed("400 Your input exceeds the context window of this model.")
 		}
 		if (body.includes("<conversation>")) {
-			summaries.push(body)
-			return makeAssistantReply(model, null, `summary-${summaries.length}.`, 10, 1)
+			const summary = `summary-${summaries.push(body)}.`
+			await provider.beforeSummary()
+			return makeAssistantReply(model, null, summary, 10, 1)
 		}
 		answered.push(body)
 		contexts.push(context.messages)
-		if (provider.reads > 0) {
-			provider.reads--
+		const scripted = provider.script.shift()
+		if (scripted !== undefined) {
+			await provider.onScripted(provider.script.length)
+		}
+		if (scripted === "empty") {
+			return { ...reply, content: [], stopReason: "length" as const }
+		}
+		if (scripted === "ok") {
+			return reply
+		}
+		if (scripted === "reads" || provider.reads > 0) {
+			provider.reads = Math.max(0, provider.reads - 1)
 			return {
 				...reply,
 				stopReason: "toolUse",
@@ -54,7 +69,7 @@ export const makeProvider = () => {
 					{ type: "thinking" as const, thinking: "Look.", thinkingSignature: "signed-thought" },
 					...Array.from({ length: provider.readsAtOnce }, (_, index) => ({
 						type: "toolCall" as const,
-						id: `tc_${provider.reads}_${index}`,
+						id: `tc_${answered.length}_${index}`,
 						name: "read_file",
 						arguments: {},
 					})),

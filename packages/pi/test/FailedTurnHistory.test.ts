@@ -1,9 +1,9 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
-import { CompactionEntry } from "@earendil-works/pi-durable"
+import { CompactionEntry, LiveDoc, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import * as Effect from "effect/Effect"
-import { describe, expect, it } from "vitest"
-import { changePiContext, exportPiContext } from "../src/Pi/PiDurableEngine.ts"
+import { describe, expect, it, vi } from "vitest"
+import { changePiContext, exportPiContext, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import type { InMemoryStorage } from "../src/Testing/PiMemory.ts"
 import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import { HISTORY, count, makeProvider, openSession, setUp } from "./helpers/FailingTurns.ts"
@@ -196,6 +196,19 @@ const callsAndResults = (messages: Messages) => ({
 	),
 })
 
+/** A session with room left in the window, so that a failing turn makes no summary of its own. */
+const shortSession = async () => {
+	const provider = makeProvider()
+	const session = { ...provider, ...(await openSession(provider)) }
+	for (let index = 1; index <= 8; index++) {
+		expect(await session.send(`published-${index}. ${"x".repeat(15_000)}`)).toBe(true)
+	}
+	return session
+}
+
+const compactNow = (session: Session): Promise<string> =>
+	Effect.runPromise(changePiContext(session.backend, { _tag: "Compact" }))
+
 describe("the history before a failed turn", () => {
 	it("can be summarized again when the failed turn's own results filled the window", async () => {
 		const session = await setUp()
@@ -251,18 +264,15 @@ describe("the history before a failed turn", () => {
 			await forked.close()
 
 			const compacted = await open(lost.tables, full.window, true)
-			// Before the switch only the failed turn's results follow its summary: nothing is old enough to summarize.
-			const switched = entriesIn(lost.tables, "checkfu.published-history") > 0
-			expect(await Effect.runPromise(changePiContext(compacted.backend, { _tag: "Compact" }))).toBe(
-				switched ? "changed" : "unchanged",
-			)
+			// A failed turn that has ended is left out before the compact reads the context.
+			expect(await compactNow(compacted)).toBe("changed")
 			await endFailedTurn(compacted)
 			expect(await compacted.send("again.")).toBe(true)
 			const last = JSON.stringify(compacted.contexts.at(-1))
 			expect(count(last, "failed-")).toBe(0)
 			expect(count(last, `published-${HISTORY}.`)).toBe(1)
-			expect(count(last, "published-1.")).toBe(switched ? 0 : 1)
-			expect(count(last, "summary-")).toBe(switched ? 1 : 0)
+			expect(count(last, "published-1.")).toBe(0)
+			expect(count(last, "summary-")).toBe(1)
 			await compacted.close()
 			if (lost.result !== "gone") {
 				break
@@ -437,4 +447,157 @@ describe("the history before a failed turn", () => {
 			}
 		},
 	)
+
+	it("refuses a compact while a turn runs, pays nothing for it, and takes it once the turn has failed", async () => {
+		const session = await shortSession()
+		try {
+			let compact: Promise<string> | undefined
+			session.provider.onBroken = () => {
+				compact = compactNow(session)
+			}
+			expect(await failTurn(session)).toBe(false)
+			expect(await compact).toBe("running")
+			expect(session.summaries).toHaveLength(0)
+
+			expect(await compactNow(session)).toBe("changed")
+			expect(session.summaries).toHaveLength(1)
+			expect(count(session.summaries[0], "published-1.")).toBe(1)
+			expect(count(session.summaries[0], "failed-")).toBe(0)
+			expect(await session.send("again.")).toBe(true)
+			expect(count(session.answered.at(-1), "failed-")).toBe(0)
+		} finally {
+			await session.close()
+		}
+	})
+
+	it("leaves a message that waits in a running turn alone when the context is read", async () => {
+		const session = await shortSession()
+		try {
+			const turn = session.progress().turn + 1
+			let read: Promise<unknown> | undefined
+			session.provider.script.push("reads", "ok")
+			session.provider.onScripted = async (left) => {
+				if (left !== 1) {
+					return
+				}
+				const operation = `turn:${turn}`
+				expect(
+					await Effect.runPromise(
+						steerPiDurableTurn(session.backend, operation, `${operation}:steer:0`, "waiting-1."),
+					),
+				).toBe("steered")
+				read = Effect.runPromise(
+					exportPiContext(session.backend, { turn, unpublishedOperationIds: [] }),
+				)
+				await read
+			}
+			expect(await session.send("asked.")).toBe(true)
+			expect(await read).not.toBeNull()
+			expect(count(session.answered.at(-1), "waiting-1.")).toBe(1)
+		} finally {
+			await session.close()
+		}
+	})
+
+	it.each(["after the turn", "while the turn runs"] as const)(
+		"keeps the summary of a compact taken before a turn that fails, made %s",
+		async (made) => {
+			const session = await shortSession()
+			let release = () => {}
+			try {
+				session.provider.beforeSummary = () =>
+					new Promise<void>((resolve) => {
+						release = resolve
+					})
+				const compact = compactNow(session)
+				await vi.waitFor(() => expect(session.summaries).toHaveLength(1))
+				if (made === "while the turn runs") {
+					session.provider.script.push("reads", "reads")
+					session.provider.onScripted = async (left) => {
+						if (left === 1) {
+							release()
+							const pi = await session.backend.pi()
+							await vi.waitFor(async () => {
+								const live = await pi.snapshot(LiveDoc, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+								expect(live?.compactions ?? []).toHaveLength(0)
+							})
+						}
+					}
+				}
+				expect(await failTurn(session)).toBe(false)
+				release()
+				expect(await compact).toBe("changed")
+				const conversation = await (
+					await session.backend.pi()
+				).conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+				const starts = async () => (await conversation?.context(BACKGROUND_CONTEXT))?.head
+				const summary = await starts()
+				expect(summary !== undefined && CompactionEntry.is(summary)).toBe(true)
+
+				expect(await session.send("again.")).toBe(true)
+				expect((await starts())?.id).toBe(summary?.id)
+				expect(session.summaries).toHaveLength(1)
+				const context = session.answered.at(-1)
+				expect(count(context, "summary-1.")).toBe(1)
+				expect(count(context, "published-1.")).toBe(0)
+				expect(count(context, "published-8.")).toBe(1)
+				expect(count(context, "failed-")).toBe(0)
+				for (let index = 1; index <= 8; index++) {
+					expect(count(`${session.summaries[0]}${context}`, `published-${index}.`)).toBe(1)
+				}
+			} finally {
+				release()
+				await session.close()
+			}
+		},
+	)
+
+	it.each([
+		["one late message to a turn without an answer", 1, false],
+		["two late messages to a turn without an answer", 2, false],
+		["two late messages to an answered turn", 2, true],
+	] as const)("leaves out what %s did, whoever summarized it", async (_, steers, answered) => {
+		const session = await setUp()
+		try {
+			session.provider.window += 40_000
+			session.provider.readsAtOnce = 5
+			const before = shown(session.contexts.at(-1))
+			const turn = `turn:${HISTORY + 1}`
+			const steerIds = Array.from({ length: steers }, (_steer, index) => `${turn}:steer:${index}`)
+			const main = answered ? (["ok"] as const) : (["reads", "empty", "empty", "empty"] as const)
+			const late = ["reads", "ok"] as const
+			session.provider.script.push(...main, ...late)
+			let ended: Promise<unknown> | undefined
+			session.provider.onScripted = async (left) => {
+				if (left !== late.length) {
+					return
+				}
+				for (const [index, steer] of steerIds.entries()) {
+					expect(
+						await Effect.runPromise(
+							steerPiDurableTurn(session.backend, turn, steer, `failed-steer-${index}.`),
+						),
+					).toBe("steered")
+				}
+				// The turn ends its late messages under this lock: Pi answers them first.
+				ended = Effect.runPromise(
+					session.backend.withLock(
+						Effect.forEach(steerIds, (id) => Effect.promise(() => session.backend.wait(id))),
+					),
+				)
+			}
+			expect(await session.send(answered ? "asked." : "failed-1.")).toBe(answered)
+			expect(await ended).toEqual(steerIds.map(() => ({ status: "done" })))
+			expect(session.provider.script).toEqual([])
+			expect(session.summaries.length).toBeGreaterThanOrEqual(answered ? 1 : 2)
+
+			expect(await session.send("again.")).toBe(true)
+			const context = shown(session.contexts.at(-1))
+			expect(context.slice(0, before.length)).toEqual(before)
+			expect(count(session.answered.at(-1), "failed-")).toBe(0)
+			expect(count(session.answered.at(-1), "asked.")).toBe(answered ? 1 : 0)
+		} finally {
+			await session.close()
+		}
+	})
 })
