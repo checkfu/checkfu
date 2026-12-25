@@ -281,6 +281,17 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				expect(outputs.join("\n")).toContain("written")
 				expect(readFileSync(join(out, "report.txt"), "utf8")).toBe("written\n")
 				expect(statSync(join(out, "report.txt")).uid).toBe(process.getuid?.())
+				const machine = () =>
+					spawnSync("docker", ["ps", "-aq", "--filter", `label=checkfu.session=${session.id}`], {
+						encoding: "utf8",
+					}).stdout.trim()
+				const left = machine()
+				expect(left).not.toBe("")
+				const capabilities = spawnSync(
+					"docker",
+					["inspect", "-f", '{{join .HostConfig.CapAdd " "}}', left],
+					{ encoding: "utf8" },
+				).stdout.trim()
 				// GitHub's user has the agent's id already, so the image's user is given another one here.
 				const renumbered = spawnSync(
 					"docker",
@@ -288,9 +299,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 						"run",
 						"--rm",
 						"--cap-drop=ALL",
-						...["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID"].map(
-							(capability) => `--cap-add=${capability}`,
-						),
+						...capabilities.split(" ").map((capability) => `--cap-add=${capability}`),
 						"--security-opt=no-new-privileges",
 						image,
 						"sh",
@@ -301,12 +310,6 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				)
 				expect(renumbered.stdout, renumbered.stderr).toBe("4321\n")
 
-				const machine = () =>
-					spawnSync("docker", ["ps", "-aq", "--filter", `label=checkfu.session=${session.id}`], {
-						encoding: "utf8",
-					}).stdout.trim()
-				const left = machine()
-				expect(left).not.toBe("")
 				running.kill("SIGKILL")
 				await exited(running)
 				expect(machine()).toBe(left)
