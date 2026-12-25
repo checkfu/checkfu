@@ -120,7 +120,8 @@ export interface SessionModelRequestPage {
 	readonly next_cursor: string | null
 }
 
-const DEFAULT_DETAILS: SessionDetailsRecord = {
+/** The details of a session that has no details row. */
+export const DEFAULT_SESSION_DETAILS: SessionDetailsRecord = {
 	title: null,
 	metadata_json: "{}",
 	overrides_json: "{}",
@@ -139,7 +140,8 @@ const DEFAULT_DETAILS: SessionDetailsRecord = {
 	interrupted: false,
 }
 
-const decodeDetails = (row: SqlRow): SessionDetailsRecord => ({
+/** The session details in a row that holds their columns. */
+export const decodeSessionDetails = (row: SqlRow): SessionDetailsRecord => ({
 	title: rowNullableString(row, "title"),
 	metadata_json: rowString(row, "metadata_json"),
 	overrides_json: rowString(row, "overrides_json"),
@@ -248,7 +250,7 @@ export const makeSessionRuntimeStore = (
 	let lastIdempotencyPruneAt: number | null = options?.initialIdempotencyPruneAt ?? null
 	const getDetails = (): SessionDetailsRecord => {
 		const row = sqlOne(sql, "SELECT * FROM session_details WHERE id = 1")
-		return row === undefined ? DEFAULT_DETAILS : decodeDetails(row)
+		return row === undefined ? DEFAULT_SESSION_DETAILS : decodeSessionDetails(row)
 	}
 
 	const patchDetails = (patch: Partial<SessionDetailsRecord>): SessionDetailsRecord => {
@@ -286,7 +288,7 @@ export const makeSessionRuntimeStore = (
 		if (row === undefined) {
 			throw new Error("Failed to update session_details")
 		}
-		return decodeDetails(row)
+		return decodeSessionDetails(row)
 	}
 
 	const putToolConfirmation = (input: {

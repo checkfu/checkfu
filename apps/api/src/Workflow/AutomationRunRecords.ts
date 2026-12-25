@@ -325,27 +325,6 @@ const StoredScheduleSchema = Schema.Union([
 	}),
 ])
 
-const LightweightNodeSchema = Schema.Struct({
-	type: Schema.String,
-	result: Schema.optionalKey(Schema.String),
-	key: Schema.optionalKey(Schema.String),
-	value: Schema.optionalKey(Schema.Json),
-	for: Schema.optionalKey(Schema.Finite),
-	then: Schema.optionalKey(
-		Schema.Struct({
-			out: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		}),
-	),
-	branches: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-})
-export type LightweightNode = typeof LightweightNodeSchema.Type
-
-const LightweightGraphSchema = Schema.Struct({
-	start: Schema.String,
-	nodes: Schema.Record(Schema.String, LightweightNodeSchema),
-})
-export type LightweightGraph = typeof LightweightGraphSchema.Type
-
 const ResolveWaitPayloadSchema = Schema.Struct({
 	resolution: Schema.optionalKey(Schema.String),
 	token: Schema.optionalKey(Schema.String),
@@ -377,9 +356,6 @@ const decodeStoredScheduleJson = Schema.decodeUnknownOption(
 const decodeJsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 export const decodeSessionPositionJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(AutomationSessionPositionSchema),
-)
-export const decodeLightweightGraphJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(LightweightGraphSchema),
 )
 export const decodeResolveWaitPayload = Schema.decodeUnknownOption(ResolveWaitPayloadSchema)
 export const decodeChildRunOutcomeJson = Schema.decodeUnknownOption(

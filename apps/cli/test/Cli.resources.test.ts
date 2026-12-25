@@ -845,6 +845,15 @@ describe("CLI help, errors, and resource commands", () => {
 					const missing = yield* cli.run(["agents", "list", "--transform", "data.0.missing"])
 					expect(missing.exitCode).toBe(0)
 					expect(missing.stdout.trim()).toBe("null")
+					const missingRaw = yield* cli.run([
+						"agents",
+						"list",
+						"--transform",
+						"data.0.missing",
+						"-r",
+					])
+					expect(missingRaw.exitCode).toBe(0)
+					expect(missingRaw.stdout.trim()).toBe("")
 					for (const [expression, part] of [
 						["data.#(name==x).id", "#(name==x)"],
 						["data.@reverse", "@reverse"],

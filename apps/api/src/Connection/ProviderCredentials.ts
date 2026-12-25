@@ -4,6 +4,7 @@ import {
 	deriveStoredProvider,
 } from "@checkfu/pi/catalog-providers"
 import type { CatalogInferenceRoute, CatalogProvider } from "@checkfu/pi/catalog-providers"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
@@ -411,6 +412,15 @@ export const makeProviderCredentials = (
 					)
 		})
 
+	/** A stored key that cannot be opened is one the new key replaces. */
+	const holdsKey = (id: ProviderCredentialId, secret: string): boolean => {
+		const row = Option.getOrNull(
+			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
+		)
+		const opened = row === null ? undefined : cipher.open(row.secret, aad(id))
+		return opened?.ok === true && opened.value === secret
+	}
+
 	const update = (
 		id: ProviderCredentialId,
 		change: ProviderCredentialChange,
@@ -430,6 +440,8 @@ export const makeProviderCredentials = (
 			if (metadata === undefined) {
 				return { status: "metadata_limit" }
 			}
+			const displayName = change.display_name ?? current.display_name
+			const keyReplaced = change.secret !== undefined && !holdsKey(id, change.secret)
 			if (change.secret !== undefined) {
 				sql.exec(
 					"UPDATE provider_credentials SET secret = ?, models = ? WHERE id = ?",
@@ -438,13 +450,21 @@ export const makeProviderCredentials = (
 					id,
 				)
 			}
-			sql.exec(
-				"UPDATE provider_credentials SET display_name = ?, metadata = ?, updated_at = ? WHERE id = ?",
-				change.display_name ?? current.display_name,
-				metadata,
-				new Date(now()).toISOString(),
-				id,
-			)
+			if (
+				keyReplaced ||
+				displayName !== current.display_name ||
+				canonicalJson(JSON.parse(metadata)) !== canonicalJson(current.metadata)
+			) {
+				// The audit log tells one change from the next by this time, so no two changes share it.
+				const at = Math.max(now(), Date.parse(current.updated_at) + 1)
+				sql.exec(
+					"UPDATE provider_credentials SET display_name = ?, metadata = ?, updated_at = ? WHERE id = ?",
+					displayName,
+					metadata,
+					new Date(at).toISOString(),
+					id,
+				)
+			}
 			const credential = get(id, workspaceId)
 			return credential === null ? { status: "missing" } : { status: "updated", credential }
 		})

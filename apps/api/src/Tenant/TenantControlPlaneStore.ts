@@ -171,9 +171,17 @@ export type TenantAuditChainAppendInput = {
 	readonly occurred_at_ms: number
 }
 
-/** Compare-and-swap result of appending a row to the workspace audit hash chain. */
+/**
+ * Compare-and-swap result of appending a row to the workspace audit hash chain. `repeated` says that
+ * the chain already held a record with this ID, and that nothing was written.
+ */
 export type TenantAuditChainAppendResult =
-	| { readonly ok: true; readonly sequence: number; readonly head_hash: string }
+	| {
+			readonly ok: true
+			readonly sequence: number
+			readonly head_hash: string
+			readonly repeated?: true
+	  }
 	| { readonly ok: false; readonly actual_sequence: number }
 
 /** Resource granularity at which a workspace budget is scoped. */
@@ -1245,6 +1253,20 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		input: TenantAuditChainAppendInput,
 	): TenantAuditChainAppendResult =>
 		sql.transaction(() => {
+			const held = sqlOne(
+				sql,
+				"SELECT sequence, head_hash FROM audit_records WHERE id = ? AND workspace_id = ?",
+				input.id,
+				input.workspace_id,
+			)
+			if (held !== undefined) {
+				return {
+					ok: true as const,
+					sequence: rowNumber(held, "sequence"),
+					head_hash: rowString(held, "head_hash"),
+					repeated: true as const,
+				}
+			}
 			const head = getAuditChainHead(input.workspace_id)
 			if (head.sequence !== input.expected_sequence) {
 				return { ok: false as const, actual_sequence: head.sequence }
