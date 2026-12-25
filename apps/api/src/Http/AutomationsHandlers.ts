@@ -29,7 +29,6 @@ import {
 	runProbabilities,
 	scheduleFromPublic,
 	sessionIdOfNextRun,
-	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -87,7 +86,7 @@ import {
 	readAutomationStats,
 	readAutomationUserState,
 	resetAutomationUserState,
-	toDomainTrigger,
+	storedTriggerContext,
 	withoutRunContents,
 	withoutStepContents,
 	nodeVisitKey,
@@ -1229,13 +1228,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							model: decision.model ?? DEFAULT_DECIDE_MODEL,
 							state: renderTemplate(
 								sample.decision.input,
-								triggerContext({
-									trigger: toDomainTrigger(sample.trigger.trigger_type),
-									scheduled_at: sample.trigger.scheduled_at,
-									...(sample.trigger.delivery === undefined
-										? {}
-										: { delivery: sample.trigger.delivery }),
-								}),
+								storedTriggerContext(sample.trigger),
 								sample.steps,
 							),
 							question: decision.question,
