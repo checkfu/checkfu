@@ -848,6 +848,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							? {}
 							: { model_spend_limit_micro_usd: args.model_spend_limit_micro_usd }),
 						...(args.budget_run_id === undefined ? {} : { budget_run_id: args.budget_run_id }),
+						...(args.ends_run_id === undefined ? {} : { ends_run_id: args.ends_run_id }),
 						title: args.title,
 						metadata_json: "{}",
 						resources: given.resources,

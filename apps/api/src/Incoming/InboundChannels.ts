@@ -556,6 +556,8 @@ interface ReplyJob {
 	readonly messageId?: string
 	/** The tool calls whose wait for approval the conversation was already told about. */
 	readonly asked?: ReadonlyArray<string>
+	/** The earlier reply of the conversation that is still being sent, which this one waits for. */
+	readonly behind?: string
 	/** When a press last let the turn go on, so its end is looked for quickly again. */
 	readonly resumedAt?: number
 }
@@ -571,6 +573,7 @@ interface SentMessage {
 	readonly address?: ChannelAddress
 	readonly messageId?: string
 }
+const unsent = ({ state }: ReplyJob) => state === "pending" || state === "sending"
 const sentPrefix = (session: SessionId, turn: number) => `sent:${session}:${turn}:`
 
 /** A message its session took: the wait for its turn's reply, and the message to keep under that turn. */
@@ -727,12 +730,19 @@ const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
 				})
 	return summary === null ? notice : `${notice}\n${summary}`
 }
-const MAX_REPLY_ATTEMPTS = 5
+/** With the doubling waits, about 18 minutes. */
+const MAX_REPLY_ATTEMPTS = 10
+const PROMPT_REPLY_ATTEMPTS = 5
 const REPLY_BACKOFF_MS = 2000
-const MAX_REPLY_BACKOFF_MS = 60_000
-/** The wait before a part the vendor put off is sent again: its own, or a doubling one. */
-const replyWaitMs = (attempts: number, asked: number | undefined) =>
-	asked ?? Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
+const MAX_REPLY_BACKOFF_MS = 5 * 60_000
+/**
+ * The wait before a part the vendor put off is sent again. The vendor's own wait replaces a doubling
+ * one at first, and later only lengthens it, so short ones do not use up every try in an outage.
+ */
+const replyWaitMs = (attempts: number, asked: number | undefined) => {
+	const doubling = Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
+	return attempts < PROMPT_REPLY_ATTEMPTS ? (asked ?? doubling) : Math.max(asked ?? 0, doubling)
+}
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
@@ -812,7 +822,7 @@ function canonicalStandardKey(secret: string): string | null {
 		: null
 }
 
-const replyKey = (session: SessionId, turn: number) => `reply:${session}:${turn}`
+const replyKey = (session: SessionId, turn: number | "") => `reply:${session}:${turn}`
 const missing: ChannelReply = { status: 404, body: { error: "Incoming channel not found." } }
 const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
 const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
@@ -2222,9 +2232,31 @@ const channelObject = Effect.gen(function* () {
 					: { ...taken, wait: { ...wait, turn } }
 			})
 
+			/** The key of an earlier reply that is ready but not sent, so a conversation reads in order. */
+			const replyAhead = Effect.fnUntraced(function* (job: ReplyJob) {
+				if (job.behind !== undefined) {
+					const known = yield* storage.get<ReplyJob>(job.behind)
+					if (known !== undefined && unsent(known)) {
+						return job.behind
+					}
+				}
+				const waits = yield* storage.list<ReplyJob>({ prefix: replyKey(job.session, "") })
+				for (const [key, wait] of waits) {
+					if (
+						wait.thread === job.thread &&
+						wait.turn < job.turn &&
+						unsent(wait) &&
+						(yield* readPublishedTurnReply(job.session, wait.turn))?.text !== undefined
+					) {
+						return key
+					}
+				}
+				return undefined
+			})
+
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
-				if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
+				if (job === undefined || !unsent(job)) {
 					return
 				}
 				const owned = yield* binding
@@ -2323,6 +2355,18 @@ const channelObject = Effect.gen(function* () {
 							job.messageId,
 							`${key}:typing:${polls}`,
 						).pipe(Effect.catchDefect(() => Effect.void))
+					}
+					yield* reschedule(reply, key, key, later)
+					return
+				}
+				// Held past its token, a Discord reply needs the bot's own right to post, which it may lack.
+				const behind =
+					owned.channel.type === "discord" && discordTokenUsable(job.receivedAt, now)
+						? undefined
+						: yield* replyAhead(job)
+				if (behind !== undefined) {
+					if (behind !== job.behind) {
+						yield* storage.put(key, { ...job, behind } satisfies ReplyJob)
 					}
 					yield* reschedule(reply, key, key, later)
 					return

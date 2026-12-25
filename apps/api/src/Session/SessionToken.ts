@@ -14,6 +14,8 @@ const SessionTokenClaims = Schema.Struct({
 	scopes: Schema.Array(SessionTokenScopeSchema),
 	/** The person the token speaks for; left out, it speaks for no one. */
 	actor: Schema.optionalKey(Actor),
+	/** The workspace member whose key made the token; left out for any other key. */
+	memberId: Schema.optionalKey(Schema.String),
 	iat: Schema.Finite,
 	exp: Schema.Finite,
 })
