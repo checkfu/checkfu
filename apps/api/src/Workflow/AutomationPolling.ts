@@ -10,7 +10,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import { providedRuntime } from "../ProvidedRuntime.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
 import type { AutomationRunExecutorService } from "./AutomationRunExecutorService.ts"
 import type { AutomationConfigRecord } from "./AutomationStore.ts"
@@ -80,12 +80,7 @@ export type PollRearm = { readonly type: "arm"; readonly dueAt: number } | { rea
 export const makeAutomationPoll = Effect.gen(function* () {
 	const catalog = Option.getOrUndefined(yield* Effect.serviceOption(CatalogPoll))
 	const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
-	const runtime = yield* Effect.serviceOption(RuntimeContext)
-	const withRuntime = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A, E> =>
-		Option.match(runtime, {
-			onNone: () => effect.pipe(Effect.provide(RuntimeContext.phantom)),
-			onSome: (ctx) => effect.pipe(Effect.provideService(RuntimeContext, ctx)),
-		})
+	const withRuntime = yield* providedRuntime
 	return (
 		automations: AutomationClientService,
 		startRun: AutomationRunExecutorService["startRun"],

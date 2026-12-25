@@ -264,7 +264,7 @@ interface RunnerBeginModelUsageInput {
 
 /** Wire-safe outcome returned by `SessionDO.runnerBeginModelUsage`. */
 type RunnerBeginModelUsageResult =
-	| { readonly allowed: true }
+	| { readonly allowed: true; readonly capped?: true }
 	| {
 			readonly allowed: false
 			readonly reason: "budget_reached" | "budget_unavailable" | "turn_ended" | "not_found"

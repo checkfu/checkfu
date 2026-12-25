@@ -2501,9 +2501,11 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("spend past the budget")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_first", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_parallel", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					expect(
 						yield* runner.settleModelUsage(settlement(sessionId, "req_first", 1500)),
@@ -2536,6 +2538,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 						yield* runner.beginModelUsage(request(sessionId, "req_after_raise", next)),
 					).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					yield* finishTurn
 				}),
@@ -2571,6 +2574,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("spend past the budget")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_spends", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					yield* runner.settleModelUsage(settlement(sessionId, "req_spends", 1500))
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
@@ -2664,6 +2668,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					})
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_fresh", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					yield* runner.settleModelUsage(settlement(sessionId, "req_fresh", 0))
 					yield* finishTurn
@@ -2680,6 +2685,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("call an unpriced model")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_unpriced", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					expect(
 						yield* runner.settleModelUsage(settlement(sessionId, "req_unpriced", null)),
@@ -2704,6 +2710,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					const turn = yield* startTurn("race the settlement")
 					expect(yield* runner.beginModelUsage(request(sessionId, "req_spends", turn))).toEqual({
 						allowed: true,
+						capped: true,
 					})
 					const held = yield* holdNextTenantCall
 					const racing = yield* Effect.forkChild(
@@ -2782,7 +2789,7 @@ describe("Model usage a harness reports to the session's own object", () => {
 			expect(await begin({ pricing_json: '{"type":"priced"}' })).toEqual({ ok: false })
 			expect(await begin({ turn: 2 })).toEqual({ ok: false, turn_ended: true })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
-			expect(await begin({})).toEqual({ ok: true })
+			expect(await begin({})).toEqual({ ok: true, capped: false })
 
 			expect(await settle("sesn_someone_else")).toEqual({ ok: false, abortRunaway: false })
 			expect(await settle(sessionId)).toEqual({ ok: true, abortRunaway: false })
@@ -3794,7 +3801,11 @@ describe("Messages scheduled for later", () => {
 					yield* ended("sixth", 4)
 					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
 					expect(heard).toEqual(["build", "first ended.", "build again"])
-					expect(answers).toEqual([{ allowed: true }, { allowed: true }, { allowed: true }])
+					expect(answers).toEqual([
+						{ allowed: true, capped: true },
+						{ allowed: true, capped: true },
+						{ allowed: true, capped: true },
+					])
 				}).pipe(Effect.scoped),
 			)
 		} finally {
