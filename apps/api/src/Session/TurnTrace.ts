@@ -1,3 +1,4 @@
+import { isContextChangeRequest } from "@checkfu/pi/session-protocol"
 import { TraceParent } from "@checkfu/sdk/Schemas"
 import type { SessionTurnTrace, TraceAttribute, TraceSpan } from "@checkfu/sdk/Traces"
 import * as Digest from "effect/crypto/Digest"
@@ -240,7 +241,7 @@ export const readTurnTrace = (
 				limit: 200,
 				...(after === undefined ? {} : { after }),
 			})
-			requests.push(...page.data)
+			requests.push(...page.data.filter((request) => !isContextChangeRequest(request.request_id)))
 			if (page.next_cursor === null) {
 				break
 			}

@@ -18710,7 +18710,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+				"description": "Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API.",
 				"summary": "Delete a session",
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "delete",
@@ -23650,7 +23650,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+				"description": "Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
 				"summary": "Compact a session's context",
 				"requestBody": {
 					"content": {
@@ -52900,6 +52900,25 @@
 						"type": "string",
 						"maxLength": 65536
 					},
+					"absent_references": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"node": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								"path": {
+									"type": "string"
+								}
+							},
+							"required": ["node", "path"],
+							"additionalProperties": false
+						},
+						"description": "References in the previewed steps that name no field of the sample, such as a misspelled one, with the step and the path as written. Each renders as empty text. A field that is present with null or an empty value is not listed, nor is one that an exists condition asks about. A field of trigger.item is listed when no item has it. Left out when there are none."
+					},
 					"error": {
 						"anyOf": [
 							{
@@ -55058,10 +55077,7 @@
 							"stream_idle_timeout_seconds": {
 								"anyOf": [
 									{
-										"type": "integer",
-										"minimum": 5,
-										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+										"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 									},
 									{
 										"type": "null"
@@ -56159,10 +56175,7 @@
 						"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 					},
 					"stream_idle_timeout_seconds": {
-						"type": "integer",
-						"minimum": 5,
-						"maximum": 600,
-						"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+						"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 					},
 					"max_identical_tool_calls": {
 						"type": "integer",
@@ -56259,6 +56272,12 @@
 					"$ref": "#/components/schemas/SkillMountParams"
 				},
 				"maxItems": 16
+			},
+			"AgentStreamIdleTimeoutSeconds": {
+				"type": "integer",
+				"minimum": 5,
+				"maximum": 600,
+				"description": "A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version."
 			},
 			"AgentSubagents": {
 				"type": "object",
@@ -58955,7 +58974,7 @@
 										"type": "null"
 									}
 								],
-								"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
+								"description": "What the budget's scope used per day over the last seven days, in units of its metric. A scope whose first use is more recent is averaged over the UTC days since then, today included. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 							},
 							"reaches_limit_at": {
 								"anyOf": [
@@ -59642,10 +59661,7 @@
 						"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 					},
 					"stream_idle_timeout_seconds": {
-						"type": "integer",
-						"minimum": 5,
-						"maximum": 600,
-						"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+						"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 					},
 					"max_identical_tool_calls": {
 						"type": "integer",
@@ -69387,10 +69403,7 @@
 					"stream_idle_timeout_seconds": {
 						"anyOf": [
 							{
-								"type": "integer",
-								"minimum": 5,
-								"maximum": 600,
-								"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+								"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 							},
 							{
 								"type": "null"

@@ -6,6 +6,7 @@ import {
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,
 } from "../session-scope.ts"
+import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import type { JsonWebhook, JsonWebhookDelivery } from "../src/api.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
@@ -782,6 +783,91 @@ it("lets operators correct a fresh Webhook registration rejected by the API", as
 		expect(await page.findByRole("region", { name: "Webhook created" })).toBeTruthy()
 		const creates = sent.filter(({ path, method }) => path === "/v1/webhooks" && method === "POST")
 		expect(new Set(creates.map(({ headers }) => headers.get("idempotency-key"))).size).toBe(2)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("finds a webhook event by what it tells and keeps the chosen ones in the list", async () => {
+	stubApi(({ path }) =>
+		path === "/auth/session"
+			? { status: 204, body: null }
+			: { body: { data: [], next_page: null } },
+	)
+	const page = await mountRoute("/webhooks")
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Add webhook" }))
+		const search = await page.findByLabelText("Search events")
+		const offered = () =>
+			[...page.container.querySelectorAll("fieldset label")].map((label) => label.textContent)
+		expect(offered()).toHaveLength(WEBHOOK_EVENT_TYPES.length)
+		expect(page.getByRole("group", { name: "Automation runs" })).toBeTruthy()
+
+		fireEvent.input(search, { target: { value: "fails" } })
+		await waitFor(() =>
+			expect(offered()).toEqual(["automation_run.failed", "session.status_idled"]),
+		)
+		fireEvent.click(page.getByLabelText("automation_run.failed"))
+		fireEvent.input(search, { target: { value: "agent waits" } })
+		await waitFor(() =>
+			expect(offered()).toEqual(["automation_run.failed", "session.status_idled"]),
+		)
+		expect(page.getByLabelText("automation_run.failed")).toHaveProperty("checked", true)
+		expect(page.getByText("Events (1)")).toBeTruthy()
+
+		fireEvent.click(page.getByLabelText("automation_run.failed"))
+		fireEvent.input(search, { target: { value: "no such event" } })
+		expect(await page.findByText("No event matches.")).toBeTruthy()
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("changes the events of a webhook and keeps its secret", async () => {
+	let shown: JsonWebhook = { ...webhook, event_types: ["automation_run.failed"] }
+	const sent = stubApi(({ path, method, body }) => {
+		if (path === endpointPath && method !== "GET") {
+			shown = { ...shown, ...(body as Partial<JsonWebhook>) }
+		}
+		return path === endpointPath
+			? { body: shown }
+			: { body: path === "/auth/session" ? {} : { data: [], next_page: null } }
+	})
+	const page = await mountRoute("/webhooks/" + webhook.id)
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Edit events" }))
+		expect(await page.findByLabelText("automation_run.failed")).toHaveProperty("checked", true)
+		fireEvent.click(page.getByLabelText("session.status_idled"))
+		await page.findByText("Events (2)")
+		fireEvent.click(page.getByRole("button", { name: "Save events" }))
+		await waitFor(() =>
+			expect(page.getByRole("region", { name: "Receives" }).textContent).toContain(
+				"Eventsautomation_run.failed, session.status_idled",
+			),
+		)
+		expect(page.queryByRole("button", { name: "Save events" })).toBeNull()
+		expect(
+			sent
+				.filter(({ path, method }) => path === endpointPath && method !== "GET")
+				.map(({ body }) => body),
+		).toEqual([{ event_types: ["automation_run.failed", "session.status_idled"] }])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("names a stored event that is no longer offered before it is removed", async () => {
+	const shown: JsonWebhook = { ...webhook, event_types: ["api_key.created", "agent.updated"] }
+	stubApi(({ path }) =>
+		path === endpointPath
+			? { body: shown }
+			: { body: path === "/auth/session" ? {} : { data: [], next_page: null } },
+	)
+	const page = await mountRoute("/webhooks/" + webhook.id)
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Edit events" }))
+		await page.findByText("No longer offered, and removed when you save: api_key.created.")
+		expect(page.getByLabelText("agent.updated")).toHaveProperty("checked", true)
 	} finally {
 		await page.unmount()
 	}
