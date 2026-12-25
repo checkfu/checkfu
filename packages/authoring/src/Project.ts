@@ -56,6 +56,7 @@ type SavedAutomation = Pick<
 	| "start"
 	| "nodes"
 	| "connections"
+	| "run_budget_micro_usd"
 	| "platform_triggers"
 	| "polling"
 >
@@ -101,6 +102,7 @@ export const savedAutomationDefinition = ({
 	start,
 	nodes,
 	connections,
+	run_budget_micro_usd,
 	platform_triggers,
 	polling,
 }: SavedAutomation) => ({
@@ -131,6 +133,7 @@ export const savedAutomationDefinition = ({
 		...(Object.keys(metadata).length === 0 ? {} : { metadata }),
 		...unlessDefaultGraph(start, nodes),
 		...(connections === undefined || Object.keys(connections).length === 0 ? {} : { connections }),
+		...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
 		...unlessEmpty("platform_triggers", platform_triggers),
 		...(polling === undefined ? {} : { polling }),
 	},
@@ -153,6 +156,7 @@ export const automationProjectDefinition = ({
 	start,
 	nodes,
 	connections,
+	run_budget_micro_usd,
 	platform_triggers,
 	polling,
 }: CreateAutomationBody) => ({
@@ -205,6 +209,7 @@ export const automationProjectDefinition = ({
 		...(metadata === undefined || Object.keys(metadata).length === 0 ? {} : { metadata }),
 		...unlessDefaultGraph(start, nodes),
 		...(connections === undefined || Object.keys(connections).length === 0 ? {} : { connections }),
+		...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
 		...unlessEmpty("platform_triggers", platform_triggers),
 		...(polling === undefined || polling === null ? {} : { polling }),
 	},

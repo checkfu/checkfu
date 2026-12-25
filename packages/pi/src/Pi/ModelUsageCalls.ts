@@ -16,6 +16,8 @@ export const ModelUsageCalls = {
 			Schema.Struct({
 				ok: Schema.Literal(false),
 				stop_reason: Schema.optionalKey(ModelSpendStopReason),
+				/** The session no longer runs the turn that asked. */
+				turn_ended: Schema.optionalKey(Schema.Literal(true)),
 			}),
 		]),
 	},
@@ -41,6 +43,33 @@ export class ModelSpendRefused extends Schema.TaggedError<
 /** Type guard testing whether a value is a `ModelSpendRefused` error. */
 export const isModelSpendRefused = Schema.is(ModelSpendRefused)
 
+/** Tagged error raised when the turn a model request belongs to is over. */
+export class ModelTurnEnded extends Schema.TaggedError<
+	ModelTurnEnded,
+	{ readonly brand: unique symbol }
+>()("ModelTurnEnded", {}) {
+	override get message(): string {
+		return "The model request's turn has ended."
+	}
+}
+
+/** Tests whether an error says that the request's turn is over. */
+export const isModelTurnEnded = Schema.is(ModelTurnEnded)
+
+/** Tagged error raised when the ledger could not be asked, which says nothing about its answer. */
+class ModelUsageUnreachable extends Schema.TaggedError<
+	ModelUsageUnreachable,
+	{ readonly brand: unique symbol }
+>()("ModelUsageUnreachable", { cause: Schema.Unknown }) {}
+
+/** Tests whether an error says that the ledger could not be asked. */
+export const isModelUsageUnreachable: (error: unknown) => boolean = Schema.is(ModelUsageUnreachable)
+
+const reach = <A>(asked: Promise<A>): Promise<A> =>
+	asked.catch((error: unknown) => {
+		throw new ModelUsageUnreachable({ cause: error })
+	})
+
 /** Request payload type for beginning a model usage entry. */
 export type BeginUsageInput = (typeof ModelUsageCalls.beginModelUsage.args.Type)[0]
 /** Request payload type for settling a completed model usage entry. */
@@ -48,31 +77,36 @@ export type SettleUsageInput = (typeof ModelUsageCalls.settleModelUsage.args.Typ
 
 /** Interface recording model request admission and settlement against a usage ledger. */
 export interface ModelUsageRecorder {
-	readonly begin: (input: BeginUsageInput) => Promise<void>
+	/** Stops asking once `signal` aborts. */
+	readonly begin: (input: BeginUsageInput, signal?: AbortSignal) => Promise<void>
 	/** Answers `stopped` when spend stopped the turn. */
 	readonly settle: (input: SettleUsageInput) => Promise<"stopped" | undefined>
 }
 
-/** Wraps raw begin/settle ledger calls into a `ModelUsageRecorder` that throws on refusal. */
+/** Wraps raw begin/settle ledger calls into a `ModelUsageRecorder` that throws on refusal and on a lost ledger. */
 export const makeModelUsageRecorder = (ledger: {
 	readonly begin: (
 		input: BeginUsageInput,
+		signal?: AbortSignal,
 	) => Promise<typeof ModelUsageCalls.beginModelUsage.result.Type>
 	readonly settle: (
 		input: SettleUsageInput,
 	) => Promise<typeof ModelUsageCalls.settleModelUsage.result.Type>
 }): ModelUsageRecorder => ({
-	begin: async (input) => {
-		const receipt = await ledger.begin(input)
+	begin: async (input, signal) => {
+		const receipt = await reach(ledger.begin(input, signal))
 		if (!receipt.ok) {
 			if (receipt.stop_reason !== undefined) {
 				throw new ModelSpendRefused({ reason: receipt.stop_reason })
+			}
+			if (receipt.turn_ended === true) {
+				throw new ModelTurnEnded()
 			}
 			throw new Error("Model usage admission refused.")
 		}
 	},
 	settle: async (input) => {
-		const receipt = await ledger.settle(input)
+		const receipt = await reach(ledger.settle(input))
 		if (!receipt.ok) {
 			throw new Error("Model usage settlement refused.")
 		}

@@ -318,7 +318,7 @@ const world = async <A>(
 		make,
 	options?: Pick<
 		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
-		"interruptTimeout" | "builtinTools"
+		"interruptTimeout" | "builtinTools" | "wrapSessionClient"
 	>,
 ): Promise<A> => {
 	ran.length = 0
@@ -509,6 +509,40 @@ it("preserves user message blocks on send, history, and retries", async () => {
 		}),
 	)
 }, 30_000)
+
+it.each(["deploy", "mixed"])(
+	"sends a live stream every event of a turn that waits after %s, in order and without a gap",
+	async (prompt) => {
+		await world((call, _harness, apiFetch) =>
+			Effect.gen(function* () {
+				const id = yield* session(call, [
+					LOOKUP,
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "docs",
+						default_config: { permission_policy: { type: "always_ask" } },
+					},
+				])
+				const stream = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: `/v1/sessions/${id}/events/stream`,
+					headers: AUTH_HEADERS,
+				})
+				yield* send(call, id, [message(prompt)])
+				const frames = yield* Effect.promise(() =>
+					readSseUntil(stream, (event) => event.type === "session.status_idle"),
+				)
+				const stored = yield* events(call, id)
+				expect(idles(stored).at(-1)?.stop_reason.type).toBe("requires_action")
+				expect(stored.map(({ type }) => type)).toContain("agent.mcp_tool_use")
+				expect(frames.map(({ data }) => [data.seq, data.type])).toEqual(
+					stored.map(({ seq, type }) => [seq, type]),
+				)
+			}),
+		)
+	},
+	30_000,
+)
 
 it("publishes each assistant text block through the reply size limit", async () => {
 	await world((call, _harness, apiFetch) =>
@@ -872,6 +906,71 @@ describe("tool calls that wait on an answer", () => {
 				})
 				expect((yield* send(call, id, [confirm(use.tool_use_id, "deny")])).status).toBe(409)
 			}),
+		)
+	}, 30_000)
+
+	it("refuses another model while a call waits for its answer, and takes it once the turn has ended", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const path = `/v1/sessions/${id}`
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const use = find(yield* until(call, id, waiting(1), "no pause"), "agent.mcp_tool_use")
+				const waitingSession = (yield* call("GET", path)).body
+				expect(waitingSession.status).toBe("idle")
+
+				expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).status).toBe(409)
+				expect((yield* call("GET", path)).body.runtime).toEqual(waitingSession.runtime)
+
+				expect((yield* send(call, id, [confirm(use.id, "allow", null)])).status).toBe(200)
+				yield* until(call, id, ended, "turn did not end")
+				expect(yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).toMatchObject({
+					status: 200,
+					body: { runtime: { model: { id: "gpt-4o" } } },
+				})
+			}),
+		)
+	}, 30_000)
+
+	it("refuses another model when a turn starts after the Session was read, and the turn keeps its waiting call", async () => {
+		let between: Effect.Effect<unknown> | undefined
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const path = `/v1/sessions/${id}`
+					const before = (yield* call("GET", path)).body.runtime
+					between = Effect.andThen(
+						send(call, id, [message("deploy")]),
+						until(call, id, waiting(1), "no pause"),
+					)
+
+					expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).status).toBe(409)
+					expect(between).toBeUndefined()
+					expect((yield* call("GET", path)).body.runtime).toEqual(before)
+
+					const use = find(yield* events(call, id), "agent.mcp_tool_use")
+					expect((yield* send(call, id, [confirm(use.id, "allow", null)])).status).toBe(200)
+					expect(lastMessage(yield* until(call, id, ended, "turn did not end"))).toBe(
+						"saw ok:deployed prod",
+					)
+				}),
+			undefined,
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							selectRuntime: (next) => {
+								const first = between ?? Effect.void
+								between = undefined
+								return Effect.andThen(first, stub.selectRuntime(next))
+							},
+						}
+					},
+				}),
+			},
 		)
 	}, 30_000)
 

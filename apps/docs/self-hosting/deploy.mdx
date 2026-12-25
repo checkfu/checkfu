@@ -62,7 +62,7 @@ A Worker in the same Cloudflare account cannot `fetch` a `workers.dev` Checkfu d
 checkfu deploy --stage staging
 ```
 
-Each stage is an isolated deployment with its own Durable Objects, R2 bucket, and root API key (default first stage: `live`). The CLI remembers the last deployed stage in `deploy/active.json`, so pass `--stage` explicitly when switching back.
+Each stage is an isolated deployment with its own Durable Objects, R2 bucket, and root API key (default first stage: `live`). The CLI remembers the last deployed stage (in `deploy/active.json` of its config directory, or in `.checkfu/stage` of a source checkout), so pass `--stage` explicitly when switching back.
 
 - **`production` stage:** Enables `RemovalPolicy.protect` to block destructive updates or replacements.
 - **`production`, `live`, and managed deployments (`CHECKFU_MANAGED_DEPLOYMENT`):** Enforce `keepDurableObjects`, preventing any Durable Object class from being dropped without an explicit retirement entry.

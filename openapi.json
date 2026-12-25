@@ -2675,7 +2675,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+				"description": "Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again.",
 				"summary": "Rewrap stored secrets",
 				"requestBody": {
 					"content": {
@@ -3626,6 +3626,12 @@
 					"409": {
 						"$ref": "#/components/responses/ConflictError"
 					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
+					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
 					},
@@ -3973,6 +3979,158 @@
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
 					"key_scope": "audit:read"
+				}
+			}
+		},
+		"/v1/activity": {
+			"get": {
+				"tags": ["activity"],
+				"operationId": "activity.list",
+				"parameters": [
+					{
+						"name": "from",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out."
+						},
+						"required": false
+					},
+					{
+						"name": "to",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out."
+						},
+						"required": false
+					},
+					{
+						"name": "agent_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Only the calls of this agent."
+						},
+						"required": false
+					},
+					{
+						"name": "session_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Only the calls of this session."
+						},
+						"required": false
+					},
+					{
+						"name": "actor",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only the calls of runs for this person."
+						},
+						"required": false
+					},
+					{
+						"name": "include",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["inputs"],
+							"description": "inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included."
+						},
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of results to return (1-100, default 50)"
+						},
+						"required": false
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "The next_page value of the previous page, to read the page after it."
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "ListActivityResponse",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ListActivityResponse"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/InvalidRequestError"
+					},
+					"401": {
+						"$ref": "#/components/responses/AuthenticationError"
+					},
+					"403": {
+						"$ref": "#/components/responses/PermissionError"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFoundError"
+					},
+					"409": {
+						"$ref": "#/components/responses/ConflictError"
+					},
+					"429": {
+						"$ref": "#/components/responses/RateLimitError"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					}
+				},
+				"description": "List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+				"summary": "List tool calls across sessions",
+				"x-forge-group-name": "activity",
+				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					"groupDescription": "List what agents did across sessions",
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 100,
+							"metavar": "N"
+						}
+					}
+				},
+				"x-checkfu-endpoint": {
+					"group": "activity",
+					"endpoint": "list"
+				},
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "activity:read"
 				}
 			}
 		},
@@ -6240,7 +6398,12 @@
 													},
 													"replaced_by": {
 														"type": "string",
-														"description": "For a retired model, the model to use instead."
+														"description": "The model to use instead, for a retired model and one whose provider named the day it retires."
+													},
+													"retires_on": {
+														"type": "string",
+														"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
+														"format": "date"
 													},
 													"context_window": {
 														"anyOf": [
@@ -6550,7 +6713,12 @@
 										},
 										"replaced_by": {
 											"type": "string",
-											"description": "For a retired model, the model to use instead."
+											"description": "The model to use instead, for a retired model and one whose provider named the day it retires."
+										},
+										"retires_on": {
+											"type": "string",
+											"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
+											"format": "date"
 										},
 										"context_window": {
 											"anyOf": [
@@ -11365,7 +11533,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"description": "Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 				"summary": "Update a bound incoming channel",
 				"requestBody": {
 					"content": {
@@ -11430,6 +11598,44 @@
 											}
 										],
 										"description": "Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest."
+									},
+									"sender_vaults": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["create"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it."
+									},
+									"connection_requests": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["reply"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it."
 									},
 									"credential": {
 										"type": "object",
@@ -12349,6 +12555,99 @@
 				}
 			}
 		},
+		"/v1/inbound_channels/{channel_id}/pairing_codes": {
+			"post": {
+				"tags": ["inbound_channels"],
+				"operationId": "inbound_channels.create_pairing_code",
+				"parameters": [
+					{
+						"name": "channel_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^inc_[0-9a-f]{24}$"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ChannelPairingCode"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/InvalidRequestError"
+					},
+					"401": {
+						"$ref": "#/components/responses/AuthenticationError"
+					},
+					"403": {
+						"$ref": "#/components/responses/PermissionError"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFoundError"
+					},
+					"409": {
+						"$ref": "#/components/responses/ConflictError"
+					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
+					},
+					"429": {
+						"$ref": "#/components/responses/RateLimitError"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					}
+				},
+				"description": "Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
+				"summary": "Make a pairing code for a channel",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateChannelPairingCode"
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "inboundChannels.pairingCodes",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": {
+					"group": "inbound_channels",
+					"endpoint": "create_pairing_code"
+				},
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					"groupDescription": "Make codes people type to link themselves to vaults"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
+				}
+			}
+		},
 		"/v1/incoming/{binding_id}/{kind}/{nonce}": {
 			"post": {
 				"tags": ["inbound_deliveries"],
@@ -12967,6 +13266,21 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/EnvironmentRunner"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -13483,7 +13797,7 @@
 					"fileFields": ["description"],
 					"examples": [
 						{
-							"command": "checkfu environments create --name \"default\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
+							"command": "checkfu environments create --name \"Open network\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
 							"description": "Create a cloud environment"
 						}
 					]
@@ -13656,6 +13970,21 @@
 														"allOf": [
 															{
 																"description": "Latest setup build, included when retrieving a cloud environment with setup."
+															}
+														]
+													},
+													"runner": {
+														"anyOf": [
+															{
+																"$ref": "#/components/schemas/EnvironmentRunner"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"allOf": [
+															{
+																"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 															}
 														]
 													},
@@ -14388,6 +14717,21 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/EnvironmentRunner"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -14810,6 +15154,21 @@
 											"allOf": [
 												{
 													"description": "Latest setup build, included when retrieving a cloud environment with setup."
+												}
+											]
+										},
+										"runner": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/EnvironmentRunner"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 												}
 											]
 										},
@@ -15635,6 +15994,21 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/EnvironmentRunner"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -16244,6 +16618,21 @@
 											"allOf": [
 												{
 													"description": "Latest setup build, included when retrieving a cloud environment with setup."
+												}
+											]
+										},
+										"runner": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/EnvironmentRunner"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 												}
 											]
 										},
@@ -19364,7 +19753,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 				"summary": "Mint a scoped session token",
 				"requestBody": {
 					"content": {
@@ -19971,7 +20360,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 				"summary": "Run a prompt without keeping a session",
 				"requestBody": {
 					"content": {
@@ -21113,7 +21502,20 @@
 			"post": {
 				"tags": ["sessions"],
 				"operationId": "sessions.createEvalRun",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
 				"security": [
 					{
 						"bearer": []
@@ -21164,7 +21566,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+				"description": "Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 				"summary": "Run an eval set",
 				"requestBody": {
 					"content": {
@@ -23254,23 +23656,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -24034,7 +24433,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+				"description": "Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 				"summary": "Fork a session",
 				"requestBody": {
 					"content": {
@@ -25555,8 +25954,8 @@
 							"description": "Stream all events as JSONL"
 						},
 						{
-							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							"description": "Resume after sequence 5 and extract message text"
+							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							"description": "Resume after sequence 5 and print each event's number and type"
 						}
 					]
 				},
@@ -26975,6 +27374,9 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"$ref": "#/components/schemas/AutomationRunBudget"
+									},
 									"start": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
@@ -27161,6 +27563,9 @@
 								"properties": {
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
+									},
+									"run_budget_micro_usd": {
+										"$ref": "#/components/schemas/AutomationRunBudget"
 									},
 									"start": {
 										"type": "string",
@@ -27522,6 +27927,9 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"$ref": "#/components/schemas/AutomationRunBudget"
 										},
 										"platform_triggers": {
 											"$ref": "#/components/schemas/AutomationPlatformTriggers"
@@ -28093,6 +28501,9 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"$ref": "#/components/schemas/AutomationRunBudget"
+									},
 									"platform_triggers": {
 										"type": "array",
 										"items": {
@@ -28618,6 +29029,9 @@
 													},
 													"connections": {
 														"$ref": "#/components/schemas/AutomationConnections"
+													},
+													"run_budget_micro_usd": {
+														"$ref": "#/components/schemas/AutomationRunBudget"
 													},
 													"platform_triggers": {
 														"$ref": "#/components/schemas/AutomationPlatformTriggers"
@@ -29291,6 +29705,9 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"$ref": "#/components/schemas/AutomationRunBudget"
+										},
 										"platform_triggers": {
 											"$ref": "#/components/schemas/AutomationPlatformTriggers"
 										},
@@ -29930,6 +30347,9 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"$ref": "#/components/schemas/AutomationRunBudget"
+										},
 										"platform_triggers": {
 											"$ref": "#/components/schemas/AutomationPlatformTriggers"
 										},
@@ -30535,6 +30955,17 @@
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
+									},
+									"run_budget_micro_usd": {
+										"anyOf": [
+											{
+												"$ref": "#/components/schemas/AutomationRunBudget"
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The most each later run may spend on models, or null to remove the budget."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -31954,6 +32385,9 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"$ref": "#/components/schemas/AutomationRunBudget"
+										},
 										"platform_triggers": {
 											"$ref": "#/components/schemas/AutomationPlatformTriggers"
 										},
@@ -32594,6 +33028,9 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"$ref": "#/components/schemas/AutomationRunBudget"
 										},
 										"platform_triggers": {
 											"$ref": "#/components/schemas/AutomationPlatformTriggers"
@@ -33246,6 +33683,9 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"$ref": "#/components/schemas/AutomationRunBudget"
+										},
 										"platform_triggers": {
 											"$ref": "#/components/schemas/AutomationPlatformTriggers"
 										},
@@ -33782,6 +34222,102 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_runWithInput"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
+				}
+			}
+		},
+		"/v1/runs/batch": {
+			"post": {
+				"tags": ["automations"],
+				"operationId": "automations.createBatchRun",
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AutomationRunQueued"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/InvalidRequestError"
+					},
+					"401": {
+						"$ref": "#/components/responses/AuthenticationError"
+					},
+					"403": {
+						"$ref": "#/components/responses/PermissionError"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFoundError"
+					},
+					"409": {
+						"$ref": "#/components/responses/ConflictError"
+					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
+					},
+					"429": {
+						"$ref": "#/components/responses/RateLimitError"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					}
+				},
+				"description": "Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run.",
+				"summary": "Run a prompt over a list of items",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateBatchRunBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "runs",
+				"x-forge-method-name": "batch",
+				"x-checkfu-endpoint": {
+					"group": "automations",
+					"endpoint": "createBatchRun"
+				},
+				"x-checkfu-mcp": {
+					"name": "runs_batch",
+					"destructive": false
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
@@ -35935,6 +36471,16 @@
 							"description": "The node to run from; left out, the workflow's entry or its one default agent node."
 						},
 						"required": false
+					},
+					{
+						"name": "items",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["failed"],
+							"description": "Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -37789,7 +38335,7 @@
 					"repeatArrayField": {
 						"field": "files",
 						"flag": "file",
-						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)"
+						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)"
 					},
 					"examples": [
 						{
@@ -38305,7 +38851,7 @@
 					"repeatArrayField": {
 						"field": "files",
 						"flag": "file",
-						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)"
+						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)"
 					}
 				},
 				"x-checkfu-access": {
@@ -38653,23 +39199,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -38756,23 +39299,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -38972,7 +39512,7 @@
 							"minLength": 3,
 							"maxLength": 128,
 							"pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(?:; ?[ -~]+)?$",
-							"description": "Media type; inferred from the filename extension when omitted"
+							"description": "Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension"
 						},
 						"required": false
 					},
@@ -39635,23 +40175,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -40169,23 +40706,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -45671,8 +46205,8 @@
 										},
 										"protocol": {
 											"type": "string",
-											"enum": ["otlp_http_json"],
-											"description": "Send trace data as JSON over HTTPS."
+											"enum": ["otlp_http_json", "otlp_http_protobuf"],
+											"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 										},
 										"enabled": {
 											"type": "boolean",
@@ -45778,7 +46312,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a trace exporter for this workspace. Delivery credentials are never returned.",
+				"description": "Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned.",
 				"summary": "Create a trace exporter",
 				"requestBody": {
 					"content": {
@@ -45799,8 +46333,8 @@
 									},
 									"protocol": {
 										"type": "string",
-										"enum": ["otlp_http_json"],
-										"description": "Send trace data as JSON over HTTPS."
+										"enum": ["otlp_http_json", "otlp_http_protobuf"],
+										"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 									},
 									"enabled": {
 										"type": "boolean",
@@ -45886,8 +46420,8 @@
 													},
 													"protocol": {
 														"type": "string",
-														"enum": ["otlp_http_json"],
-														"description": "Send trace data as JSON over HTTPS."
+														"enum": ["otlp_http_json", "otlp_http_protobuf"],
+														"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 													},
 													"enabled": {
 														"type": "boolean",
@@ -46140,8 +46674,8 @@
 										},
 										"protocol": {
 											"type": "string",
-											"enum": ["otlp_http_json"],
-											"description": "Send trace data as JSON over HTTPS."
+											"enum": ["otlp_http_json", "otlp_http_protobuf"],
+											"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 										},
 										"enabled": {
 											"type": "boolean",
@@ -47708,6 +48242,9 @@
 					"413": {
 						"$ref": "#/components/responses/PayloadTooLarge"
 					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
+					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
 					},
@@ -47786,6 +48323,9 @@
 					},
 					"413": {
 						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
 					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
@@ -47874,6 +48414,9 @@
 					},
 					"413": {
 						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
 					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
@@ -49661,7 +50204,7 @@
 							},
 							"output": {
 								"type": "string",
-								"description": "The item's reply, up to 2,048 characters."
+								"description": "The item's reply, up to 2,048 characters. With an output_schema, the whole JSON value as text."
 							}
 						},
 						"required": ["index", "status", "session_id", "output"],
@@ -50040,7 +50583,7 @@
 						"$ref": "#/components/schemas/AutomationEachNode_1"
 					},
 					{
-						"$ref": "#/components/schemas/AutomationBatchNode"
+						"$ref": "#/components/schemas/AutomationBatchNode_1"
 					},
 					{
 						"$ref": "#/components/schemas/AutomationTransformNode_1"
@@ -51475,7 +52018,7 @@
 				"additionalProperties": false,
 				"description": "Map fields or filter items in an input list without running a model or an action."
 			},
-			"AutomationBatchNode": {
+			"AutomationBatchNode_1": {
 				"type": "object",
 				"properties": {
 					"type": {
@@ -51539,6 +52082,10 @@
 						"minimum": 0,
 						"maximum": 999999999999999,
 						"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
+					},
+					"output_schema": {
+						"type": "object",
+						"description": "A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters."
 					},
 					"then": {
 						"type": "object",
@@ -53022,6 +53569,9 @@
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
 					},
+					"run_budget_micro_usd": {
+						"$ref": "#/components/schemas/AutomationRunBudget"
+					},
 					"platform_triggers": {
 						"type": "array",
 						"items": {
@@ -54434,6 +54984,9 @@
 				"additionalProperties": false,
 				"description": "Map fields or filter items in an input list without running a model or an action."
 			},
+			"AutomationBatchNode": {
+				"$ref": "#/components/schemas/AutomationBatchNode_1"
+			},
 			"AutomationEachNode": {
 				"type": "object",
 				"properties": {
@@ -55398,6 +55951,9 @@
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
 					},
+					"run_budget_micro_usd": {
+						"$ref": "#/components/schemas/AutomationRunBudget"
+					},
 					"platform_triggers": {
 						"$ref": "#/components/schemas/AutomationPlatformTriggers"
 					},
@@ -56259,28 +56815,7 @@
 						"$ref": "#/components/schemas/UserMessageEventReceipt"
 					},
 					{
-						"type": "object",
-						"properties": {
-							"type": {
-								"type": "string",
-								"enum": ["user.interrupt"]
-							},
-							"id": {
-								"type": "string"
-							},
-							"processed_at": {
-								"anyOf": [
-									{
-										"type": "string"
-									},
-									{
-										"type": "null"
-									}
-								]
-							}
-						},
-						"required": ["type", "id", "processed_at"],
-						"additionalProperties": false
+						"$ref": "#/components/schemas/UserInterruptEventReceipt"
 					},
 					{
 						"$ref": "#/components/schemas/UserToolConfirmationEventReceipt"
@@ -58155,6 +58690,174 @@
 				"additionalProperties": false,
 				"description": "The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>."
 			},
+			"ListActivityResponse": {
+				"type": "object",
+				"properties": {
+					"data": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ActivityToolCall"
+						}
+					},
+					"unreadable_calls": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991,
+						"description": "How many calls this page leaves out because their stored event can no longer be read."
+					},
+					"next_page": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Token for the next page, or null when there are no more. A page can be empty and still have a next one."
+					}
+				},
+				"required": ["data", "unreadable_calls", "next_page"],
+				"additionalProperties": false
+			},
+			"ActivityToolCall": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["tool_call"]
+					},
+					"id": {
+						"type": "string",
+						"description": "The ID of the tool call's event."
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"agent_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"agent_version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"session_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"run_id": {
+						"type": "string"
+					},
+					"actor": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The person the run is for. Null when its opening message named no one."
+					},
+					"name": {
+						"type": "string",
+						"description": "The tool."
+					},
+					"mcp_server_name": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The MCP server the tool belongs to. Null for a built-in or custom tool."
+					},
+					"permission": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["allow", "ask"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "allow: the call ran without asking. ask: it waited for a confirmation. Null when no permission was recorded for it."
+					},
+					"permission_source": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["configured", "default", "annotation", "method"],
+								"description": "Why the call was allowed or asked. configured: set on this tool. default: the toolset default. annotation: the server's read-only hint. method: the HTTP method of an OpenAPI operation."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"approved": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The answer to a call that waited for a confirmation: true when it was allowed, false when it was denied. Null when no one answered."
+					},
+					"approved_by": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The actor that answer named. Null when it named no one."
+					},
+					"is_error": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Whether the call's result was an error. Null when the call has no result."
+					},
+					"input": {
+						"type": "string",
+						"description": "The call's input as JSON, cut to 2000 characters. Present only with include=inputs."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"created_at",
+					"agent_id",
+					"agent_version",
+					"session_id",
+					"run_id",
+					"actor",
+					"name",
+					"mcp_server_name",
+					"permission",
+					"permission_source",
+					"approved",
+					"approved_by",
+					"is_error"
+				],
+				"additionalProperties": false
+			},
 			"DecisionsResponse": {
 				"type": "object",
 				"properties": {
@@ -58418,7 +59121,7 @@
 			"Admission": {
 				"type": "string",
 				"enum": ["reject", "queue"],
-				"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+				"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 			},
 			"AgentCustomToolUseSessionEvent": {
 				"type": "object",
@@ -59822,6 +60525,10 @@
 									},
 									"required": ["type"],
 									"additionalProperties": false
+								},
+								"take_replies": {
+									"type": "boolean",
+									"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 								}
 							},
 							"required": ["name"],
@@ -60125,13 +60832,18 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
-						"description": "Artifact whose files to mount, read-only"
+						"description": "Artifact whose files to mount"
 					},
 					"version": {
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 9007199254740991,
 						"description": "Version to mount (default: the current version)"
+					},
+					"access": {
+						"type": "string",
+						"enum": ["read_only", "read_write"],
+						"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 					},
 					"mount_path": {
 						"type": "string",
@@ -60978,6 +61690,18 @@
 				"required": ["type", "url"],
 				"additionalProperties": false
 			},
+			"AutomationRunBudget": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 999999999999999,
+				"description": "Millionths of one US dollar",
+				"allOf": [
+					{
+						"exclusiveMinimum": 0,
+						"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+					}
+				]
+			},
 			"AutomationRunQueued": {
 				"type": "object",
 				"properties": {
@@ -61291,7 +62015,7 @@
 										"type": "null"
 									}
 								],
-								"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+								"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 							},
 							"reaches_limit_at": {
 								"anyOf": [
@@ -61302,11 +62026,23 @@
 										"type": "null"
 									}
 								],
-								"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+								"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 							},
 							"blocks_now": {
 								"type": "boolean",
 								"description": "Whether the budget would refuse model requests as soon as the change is saved."
+							},
+							"running_session_count": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+							},
+							"running_automation_run_count": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 							},
 							"running_sessions": {
 								"type": "array",
@@ -61315,23 +62051,17 @@
 									"minLength": 1,
 									"maxLength": 256
 								},
-								"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+								"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 							},
 							"running_automation_runs": {
 								"type": "array",
 								"items": {
 									"type": "string"
 								},
-								"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+								"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 							}
 						},
-						"required": [
-							"daily_average_units",
-							"reaches_limit_at",
-							"blocks_now",
-							"running_sessions",
-							"running_automation_runs"
-						],
+						"required": ["blocks_now", "running_session_count", "running_automation_run_count"],
 						"additionalProperties": false,
 						"description": "What the change would do. Present only in the answer to an update with dry_run."
 					},
@@ -61520,6 +62250,10 @@
 						"type": "string",
 						"enum": ["received", "deduplicated", "ignored", "replied", "failed"]
 					},
+					"paired": {
+						"type": "boolean",
+						"description": "True when the message was a pairing code that linked its sender to vaults. The agent does not see it."
+					},
 					"reason": {
 						"type": "string",
 						"enum": [
@@ -61609,6 +62343,28 @@
 					}
 				},
 				"required": ["type", "id", "conversation_id", "created_at"],
+				"additionalProperties": false
+			},
+			"ChannelPairingCode": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["channel_pairing_code"]
+					},
+					"channel_id": {
+						"type": "string",
+						"pattern": "^inc_[0-9a-f]{24}$"
+					},
+					"code": {
+						"type": "string",
+						"description": "What the person types to the bot in a direct message. It is in this answer only and works once."
+					},
+					"expires_at": {
+						"type": "string"
+					}
+				},
+				"required": ["type", "channel_id", "code", "expires_at"],
 				"additionalProperties": false
 			},
 			"CodingTaskInput": {
@@ -62091,6 +62847,97 @@
 				"required": ["version"],
 				"additionalProperties": false
 			},
+			"CreateBatchRunBody": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "Name of the automation that keeps the batch, \"Batch run\" when left out."
+					},
+					"agent": {
+						"anyOf": [
+							{
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							{
+								"type": "object",
+								"properties": {
+									"profile": {
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_-]{0,47}$",
+										"description": "Agent profile name"
+									},
+									"type": {
+										"type": "string",
+										"enum": ["agent"]
+									},
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["type", "id"],
+								"additionalProperties": false
+							}
+						],
+						"description": "The Agent that answers each item. Pass an ID for its latest version, or an object with type \"agent\", id, and a version or profile."
+					},
+					"environment_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "The Environment of each item's Session."
+					},
+					"prompt": {
+						"type": "string",
+						"maxLength": 4096,
+						"description": "The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step."
+					},
+					"items": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 1000,
+						"description": "The items, each a JSON value. Together they take up to 64 KiB as JSON."
+					},
+					"output_schema": {
+						"type": "object",
+						"description": "A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters."
+					},
+					"concurrency": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50,
+						"description": "How many items' Sessions run at once; 10 when absent. The next item starts as one finishes."
+					},
+					"timeout": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 86400,
+						"description": "How many seconds an item's Session may take, 3600 when left out."
+					},
+					"item_spend_limit_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
+					},
+					"run_budget_micro_usd": {
+						"$ref": "#/components/schemas/AutomationRunBudget"
+					}
+				},
+				"required": ["agent", "environment_id", "prompt", "items"],
+				"additionalProperties": false
+			},
 			"CreateBudgetBody": {
 				"type": "object",
 				"properties": {
@@ -62175,6 +63022,29 @@
 					}
 				},
 				"required": ["sender", "vault_ids"],
+				"additionalProperties": false
+			},
+			"CreateChannelPairingCode": {
+				"type": "object",
+				"properties": {
+					"vault_ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"maxItems": 20,
+						"minItems": 1,
+						"description": "The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it."
+					},
+					"expires_in_seconds": {
+						"type": "integer",
+						"minimum": 60,
+						"maximum": 3600,
+						"description": "How long the code can be typed: 60 to 3,600 seconds. 600 when left out."
+					}
+				},
+				"required": ["vault_ids"],
 				"additionalProperties": false
 			},
 			"CreateDecisionsBody": {
@@ -63268,7 +64138,7 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "Secrets no configured key opens. Rotation leaves them as they are."
+						"description": "Secrets no configured key opens, which stay as they are, and those of a part of the deployment that still runs the previous deploy, which can take up to 24 hours. A later sweep reaches the second kind."
 					},
 					"next_cursor": {
 						"anyOf": [
@@ -63634,6 +64504,37 @@
 				},
 				"additionalProperties": false,
 				"description": "Packages installed each time the session's machine starts, before the agent's first command and before the setup script: apt as root, then npm, pip, cargo and go as the agent."
+			},
+			"EnvironmentRunner": {
+				"type": "object",
+				"properties": {
+					"mounts": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+									"description": "The folder is at /mnt/host/<name> in the machine"
+								},
+								"access": {
+									"type": "string",
+									"enum": ["read_write", "read_only"]
+								}
+							},
+							"required": ["name", "access"],
+							"additionalProperties": false
+						},
+						"maxItems": 8,
+						"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+					},
+					"seen_at": {
+						"type": "string"
+					}
+				},
+				"required": ["mounts", "seen_at"],
+				"additionalProperties": false
 			},
 			"EnvironmentServiceStatus": {
 				"type": "object",
@@ -64644,7 +65545,7 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "Optional event sequence number at which to branch the forked session."
+						"description": "Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork."
 					},
 					"title": {
 						"anyOf": [
@@ -65890,6 +66791,27 @@
 						"minimum": 0,
 						"maximum": 25,
 						"description": "Seconds to wait for work before answering with no items (default 25)"
+					},
+					"mounts": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+									"description": "The folder is at /mnt/host/<name> in the machine"
+								},
+								"access": {
+									"type": "string",
+									"enum": ["read_write", "read_only"]
+								}
+							},
+							"required": ["name", "access"],
+							"additionalProperties": false
+						},
+						"maxItems": 8,
+						"description": "Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)"
 					}
 				},
 				"required": ["runner_id"],
@@ -68468,6 +69390,12 @@
 										"type": {
 											"type": "string",
 											"enum": ["user.interrupt"]
+										},
+										"actor": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 200,
+											"description": "The person stopping the turn, in your own words. Anyone may stop any person's turn; the event records who did."
 										}
 									},
 									"required": ["type"],
@@ -69179,6 +70107,11 @@
 							},
 							"mount_path": {
 								"$ref": "#/components/schemas/ArtifactMountPath"
+							},
+							"access": {
+								"type": "string",
+								"enum": ["read_write"],
+								"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 							},
 							"created_at": {
 								"type": "string"
@@ -71136,6 +72069,10 @@
 								"type": "integer",
 								"minimum": 1,
 								"maximum": 10000
+							},
+							"when_full": {
+								"type": "string",
+								"enum": ["reject", "queue"]
 							}
 						},
 						"additionalProperties": false,
@@ -71609,6 +72546,36 @@
 				],
 				"additionalProperties": false
 			},
+			"UserInterruptEventReceipt": {
+				"type": "object",
+				"properties": {
+					"actor": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+					},
+					"type": {
+						"type": "string",
+						"enum": ["user.interrupt"]
+					},
+					"id": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": ["type", "id", "processed_at"],
+				"additionalProperties": false
+			},
 			"UserInterruptSessionEvent": {
 				"type": "object",
 				"properties": {
@@ -71636,6 +72603,12 @@
 								"type": "null"
 							}
 						]
+					},
+					"actor": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 					}
 				},
 				"required": ["id", "seq", "type", "created_at", "processed_at"],
@@ -72944,7 +73917,12 @@
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 10000,
-						"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+						"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+					},
+					"when_full": {
+						"type": "string",
+						"enum": ["reject", "queue"],
+						"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 					}
 				},
 				"required": ["requests_per_minute", "max_running_sessions"],
@@ -73555,6 +74533,10 @@
 		{
 			"name": "audit",
 			"description": "Inspect, verify, and export the workspace audit chain."
+		},
+		{
+			"name": "activity",
+			"description": "List the tool calls agents made."
 		},
 		{
 			"name": "agents",

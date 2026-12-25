@@ -181,6 +181,7 @@ export type AuditAction =
 	| WebhookPublicationEventType
 	| `invite.${"created" | "accepted" | "revoked"}`
 	| `membership.${"create" | "update" | "delete" | "sync"}`
+	| "activity.listed"
 	| "api_key.archived"
 	| "api_key.created"
 	| "budget.archived"
@@ -188,6 +189,8 @@ export type AuditAction =
 	| "budget.paused"
 	| "budget.resumed"
 	| "budget.updated"
+	| "channel_identity.created"
+	| "channel_pairing_code.created"
 	| "custody.rewrapped"
 	| "environment.created"
 	| "environment.networking_changed"

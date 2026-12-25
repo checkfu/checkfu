@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { DEFAULT_WORKSPACE_ID, MemoryId, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeVersionedMemoryStoreFromStub } from "../src/Memory/VersionedMemoryStore.ts"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -174,6 +175,252 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 				expect((yield* call("DELETE", `/v1/memory_stores/${store.body.id}`)).status).toBe(200)
 				expect(yield* versions.listRefs()).toEqual([])
 				expect(yield* versions.getCommit(saved)).toBeNull()
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("keeps every redaction made beside other redactions and writes", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const send = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(send(method, path, body), (response) =>
+						Effect.promise(() => response.json() as Promise<A>),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "Beside",
+				})
+				const base = `/v1/memory_stores/${store.id}/memories`
+				const { id } = yield* call<Memory>("POST", base, { path: "/a.md", content: "one" })
+				const memory = `${base}/${id}`
+				for (const content of ["two", "three", "four"]) {
+					yield* call("POST", memory, { content })
+				}
+				const { data } = yield* call<VersionPage>("GET", `${memory}/versions`)
+				yield* Effect.all(
+					[
+						...data
+							.slice(1)
+							.map((version) =>
+								call("POST", `${memory}/redact`, { reason: "private", version_id: version.id }),
+							),
+						call("POST", base, { path: "/b.md", content: "beside" }),
+					],
+					{ concurrency: "unbounded" },
+				)
+				const redacted = Effect.map(call<VersionPage>("GET", `${memory}/versions`), (page) =>
+					page.data.map((version) => version.redacted),
+				)
+				expect(yield* redacted).toEqual([false, true, true, true])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("refuses a write under the store's own folder, and deletes an old memory there without touching the store's files", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const created = yield* call("POST", "/v1/memory_stores", { name: "Own" })
+				const { id } = yield* Effect.promise(
+					() => created.json() as Promise<{ readonly id: string }>,
+				)
+				const base = `/v1/memory_stores/${id}/memories`
+				const write = (path: string) =>
+					Effect.map(call("POST", base, { path, content: "mine" }), ({ status }) => status)
+				expect(yield* write("/.checkfu")).toBe(409)
+				expect(yield* write("/.checkfu/a.md")).toBe(409)
+				expect(yield* write("/.checkfu-notes.md")).toBe(201)
+
+				const tenants = yield* TenantClient
+				const store = yield* tenants.getMemoryStoreById(id)
+				const repo = (yield* RepoClient).forLineage(store?.lineage_id ?? "")
+				const main = "refs/heads/main"
+				yield* repo.applyFileChanges({
+					refName: main,
+					author: "store",
+					message: "kept by the store",
+					writes: [{ path: ".checkfu/a.md", bytes: new Uint8Array([1]) }],
+				})
+				const old = MemoryId.make("mem_e123456789abcdef01234567")
+				yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).writeMemoryV2({
+					id: old,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					memory_store_id: id,
+					path: "/.checkfu/a.md",
+					content: "mine",
+					content_sha256: "0".repeat(64),
+					content_size_bytes: 4,
+					precondition: { type: "if_not_exists" },
+					max_memories: 10,
+				})
+				expect((yield* call("DELETE", `${base}/${old}`)).status).toBe(200)
+				expect((yield* call("GET", `${base}/${old}`)).status).toBe(404)
+				const kept = yield* repo.readFileAtRef(main, ".checkfu/a.md")
+				expect(Array.from(kept?.bytes ?? [])).toEqual([1])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it.each(["{}", "# not a record", null])(
+	"rebuilds the store's record of redactions from its history when the record holds %s",
+	async (held) => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) => Effect.promise(() => response.json() as Promise<A>),
+						)
+					const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+						name: "Rebuilt",
+					})
+					const base = `/v1/memory_stores/${store.id}/memories`
+					const { id } = yield* call<Memory>("POST", base, { path: "/a.md", content: "one" })
+					yield* call("POST", `${base}/${id}`, { content: "two" })
+					yield* call("POST", `${base}/${id}`, { content: "three" })
+
+					const main = "refs/heads/main"
+					const record = yield* (yield* TenantClient).getMemoryStoreById(store.id)
+					const repo = (yield* RepoClient).forLineage(record?.lineage_id ?? "")
+					const [three, two, one] = yield* repo.listCommitHistory(main)
+					const redact = (commitId: string | undefined, reason: string) =>
+						makeVersionedMemoryStoreFromStub(repo).redactVersion({
+							commitId: commitId ?? "",
+							reason,
+							author: "api",
+						})
+					yield* redact(one?.commitId, "a name")
+					const path = ".checkfu/memory-redactions.json"
+					const overwrite = repo.applyFileChanges({
+						refName: main,
+						author: "api",
+						message: "not a redaction",
+						...(held === null
+							? { deletes: [path] }
+							: { writes: [{ path, bytes: new TextEncoder().encode(held) }] }),
+					})
+					yield* overwrite
+					yield* redact(two?.commitId, "a password")
+					const written = yield* repo.readFileAtRef(main, path)
+					expect(Object.keys(JSON.parse(new TextDecoder().decode(written?.bytes)))).toEqual([
+						one?.commitId,
+						two?.commitId,
+					])
+					yield* overwrite
+
+					const versions = Effect.map(
+						call<VersionPage>("GET", `${base}/${id}/versions`),
+						({ data }) => data.map((version) => [version.id, version.redaction_reason]),
+					)
+					const expected = [
+						[three?.commitId, null],
+						[two?.commitId, "a password"],
+						[one?.commitId, "a name"],
+					]
+					expect(yield* versions).toEqual(expected)
+					const head = yield* repo.getRef(main)
+					expect(yield* versions).toEqual(expected)
+					expect(yield* repo.getRef(main)).toEqual(head)
+					expect(
+						yield* call<Version>("GET", `${base}/${id}/versions/${one?.commitId}`),
+					).toMatchObject({ redacted: true, content: null })
+					expect(
+						yield* call<Version>("GET", `${base}/${id}/versions/${three?.commitId}`),
+					).toMatchObject({ redacted: false, content: "three" })
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it("answers 409 to a redaction when other changes to the store come first each time", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const repos = yield* RepoClient
+				let tries = 0
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(RepoClient, {
+						forLineage: (lineage) => {
+							const versions = repos.forLineage(lineage)
+							return {
+								...versions,
+								commitRef: (input) =>
+									input.refName === "refs/heads/main"
+										? Effect.andThen(
+												versions.applyFileChanges({
+													refName: input.refName,
+													author: "beside",
+													message: "beside",
+													writes: [{ path: "beside.md", bytes: new Uint8Array([(tries += 1)]) }],
+												}),
+												versions.commitRef(input),
+											)
+										: versions.commitRef(input),
+							}
+						},
+					}),
+				)
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+				const store = yield* json<{ readonly id: string }>(
+					yield* call("POST", "/v1/memory_stores", { name: "Busy" }),
+				)
+				const base = `/v1/memory_stores/${store.id}/memories`
+				const { id } = yield* json<Memory>(
+					yield* call("POST", base, { path: "/a.md", content: "one" }),
+				)
+				const refused = yield* call("POST", `${base}/${id}/redact`, { reason: "private" })
+				expect(refused.status).toBe(409)
+				expect(tries).toBe(16)
+				const kept = yield* json<Memory>(yield* call("GET", `${base}/${id}`))
+				expect(kept.content).toBe("one")
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {

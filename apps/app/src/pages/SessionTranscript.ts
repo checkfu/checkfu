@@ -7,22 +7,23 @@ import { Component } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import type { AnswerEdit, AnswerKind } from "../effect-ui/SessionActions.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionPath, sessionToolAnchor } from "../session-navigation.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 
 const SessionError = Component.lazy("SessionError", () =>
-	import("./SessionError.ts").then(({ SessionError }) => SessionError),
+	import("./SessionError.ts").then((module) => module.SessionError),
 )
 const SessionToolCall = Component.lazy("SessionToolCall", () =>
-	import("./SessionToolCall.ts").then(({ SessionToolCall }) => SessionToolCall),
+	import("./SessionToolCall.ts").then((module) => module.SessionToolCall),
 )
 const SessionTurnInspector = Component.lazy("SessionTurnInspector", () =>
-	import("./SessionTurnInspector.ts").then(({ SessionTurnInspector }) => SessionTurnInspector),
+	import("./SessionTurnInspector.ts").then((module) => module.SessionTurnInspector),
 )
 const CopyReply = Component.lazy("CopyReply", () =>
-	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
+	import("@checkfu/ui/clipboard").then((module) => module.CopyButton),
 )
 
 const styles = stylex.create({
@@ -52,16 +53,13 @@ const styles = stylex.create({
 
 export interface AnswerView<M> {
 	readonly fields: Readonly<Record<string, string>>
-	readonly editedField: (field: string, value: string) => M
 	readonly draft: string
 	readonly failed: boolean
+	readonly selection: ReadonlyArray<string>
 	readonly disabled: boolean
 	readonly error: string | null
-	readonly changed: (value: string) => M
-	readonly markedFailed: (checked: boolean) => M
-	readonly selection: ReadonlyArray<string>
-	readonly picked: (value: string, picked: boolean) => M
-	readonly send: (kind: "allow" | "deny" | "result" | "answer", reply?: string) => M
+	readonly edited: (edit: AnswerEdit) => M
+	readonly send: (kind: AnswerKind, reply?: string) => M
 }
 interface ToolReview {
 	readonly id: string
@@ -83,7 +81,7 @@ const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
 		reason === "limit_reached"
 			? `${named} reached its hard limit.`
 			: `${named} stopped it: a request of unknown price settled under it this window.`
-	} Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.`
+	} Raise its limit or pause it on the Budgets page, then send a message to continue.`
 }
 
 const textOf = (
@@ -339,10 +337,7 @@ function entry<M>(
 								},
 				},
 				onEmit: {
-					EditedField: ({ field, value }) => edit?.editedField(field, value),
-					Edited: ({ value }) => edit?.changed(value),
-					Marked: ({ checked }) => edit?.markedFailed(checked),
-					Picked: ({ value, picked }) => edit?.picked(value, picked),
+					Edited: ({ edit: change }) => edit?.edited(change),
 					Requested: ({ kind, reply }) => edit?.send(kind, reply),
 				},
 				fallback: () => h.p.attrs(sx(ui.controlHint)).children(call.name),

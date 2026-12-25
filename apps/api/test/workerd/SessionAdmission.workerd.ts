@@ -8,6 +8,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
 import { AUTH_HEADERS, apiAt, sha256Hex, startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const startAdmissionFixture = () => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -35,7 +36,7 @@ it(
 		try {
 			const agent = await createResource("/v1/agents", {
 				name: "Admission fixture",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment = await createResource("/v1/environments", {
 				name: "Admission fixture",
@@ -157,7 +158,7 @@ it(
 			return { id, input: { type, artifact_id: id, version: 1 } satisfies MountInput }
 		}
 		try {
-			const agent = await create("/v1/agents", { name: "Mounted admission", model: "gpt-4o-mini" })
+			const agent = await create("/v1/agents", { name: "Mounted admission", model: TEST_MODEL })
 			const environment = await create("/v1/environments", { name: "Mounted admission" })
 			const mounts: Array<{ id: string; input: MountInput }> = []
 			const longest = Math.max(...mountLimits.map(({ count }) => count))

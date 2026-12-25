@@ -123,6 +123,8 @@ it("retries throttling and service unavailability and aligns each typed answer",
 
 it.each([
 	{ providerStatus: 401, error: "judgment_credential_rejected", unrecoverable: true, attempts: 1 },
+	{ providerStatus: 400, error: "judgment_request_refused", unrecoverable: false, attempts: 1 },
+	{ providerStatus: 402, error: "judgment_failed", unrecoverable: false, attempts: 1 },
 	{ providerStatus: 502, error: "judgment_failed", unrecoverable: false, attempts: 3 },
 ])(
 	"handles HTTP $providerStatus in $attempts attempt(s)",

@@ -5,6 +5,7 @@ import type { JsonObject } from "effect/Schema"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const token = "xoxb-local-channel-token"
 const secret = "local-slack-signed-channel-fixture"
@@ -144,7 +145,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Slack fixture agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Slack fixture agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Slack fixture environment" }),
 				api.createResource("/v1/vaults", { display_name: "Slack fixture vault" }),
 			])
@@ -521,7 +522,7 @@ it(
 			const [agent, environment, vault] = await Promise.all([
 				api.createResource("/v1/agents", {
 					name: "Support desk agent for the whole Fixture workspace",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 				}),
 				api.createResource("/v1/environments", { name: "Slack manifest environment" }),
 				api.createResource("/v1/vaults", { display_name: "Slack manifest vault" }),
@@ -659,7 +660,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Pending Slack agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Pending Slack agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Pending Slack environment" }),
 				api.createResource("/v1/vaults", { display_name: "Pending Slack vault" }),
 			])

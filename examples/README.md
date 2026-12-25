@@ -1,6 +1,6 @@
 # Agent starters
 
-Choose an example, then follow the guide in its directory. Run `checkfu apply` from that directory to preview and create one agent.
+Choose an example, then follow the guide in its directory. Run `checkfu apply .` from that directory to preview and create one agent.
 
 | Example | Tools |
 | --- | --- |

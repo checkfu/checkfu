@@ -8,7 +8,7 @@ import {
 	mcpAddressAllowed,
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
-import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentSubagents, RunnerMounts, WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
 	MAX_IMAGE_INPUT_BYTES,
 	UNANSWERED_RESULT,
@@ -158,7 +158,7 @@ const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
 	Option.getOrElse(decodeCustomToolResultJson(raw), () => ({}))
 import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Session/ImageInputs.ts"
-import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
+import { hostFolderPath, WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
@@ -399,6 +399,17 @@ const describeUnavailableRepositories = (
 				),
 			].join("\n")
 
+const describeHostFolders = (folders: RunnerMounts = []): string | null =>
+	folders.length === 0
+		? null
+		: [
+				"Folders of the user's own machine. Changes there are changes to the user's files at once. They are not part of /workspace: they are not saved, shown in diffs or restored.",
+				...folders.map(
+					({ name, access }) =>
+						`- ${hostFolderPath(name)} (${access === "read_only" ? "read-only" : "read and write"})`,
+				),
+			].join("\n")
+
 const describeMounts = (
 	system: string | null,
 	repositories: ReadonlyArray<RepositoryMount>,
@@ -453,7 +464,7 @@ const describeMounts = (
 						"Files mounted in your workspace, read-only:",
 						...artifacts.map(
 							(artifact) =>
-								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})`,
+								`- ${artifact.mount_path}: ${artifact.name} (version ${artifact.version})${!repliesOnly && artifact.access === "read_write" ? ". To change it, put new and changed files in a directory and call save_artifact with save_to set to this path" : ""}`,
 						),
 					].join("\n"),
 				]),
@@ -548,6 +559,12 @@ export const SessionHarnessLive = boundedHarness(
 					...buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details),
 					connect_vault: decodeSessionExtendedContext(snapshot.details.system_context_json)
 						.connect_vault,
+					storage: {
+						tenantId: snapshot.meta.tenantId,
+						lineageId: snapshot.meta.lineageId,
+						refName: snapshot.meta.refName,
+						headCommitId: snapshot.state.headCommitId,
+					},
 				}
 			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
@@ -1355,6 +1372,12 @@ export const SessionHarnessLive = boundedHarness(
 										environmentConfig,
 										args.environment_id,
 										gitIdentity,
+										sessionView === null
+											? undefined
+											: {
+													storage: sessionView.storage,
+													machine_credentials: sessionView.machine_credentials.length > 0,
+												},
 									)
 									.pipe(Effect.filterOrFail(machineStarted, machineUnavailable)),
 							).pipe(
@@ -1437,6 +1460,7 @@ export const SessionHarnessLive = boundedHarness(
 					const systemContext = [
 						repliesOnly ? null : WORKSPACE_PROMPT,
 						mounts,
+						describeHostFolders(prepared.host_folders),
 						describeUnavailableRepositories(unavailableRepositories),
 						machine,
 						args.system_context,

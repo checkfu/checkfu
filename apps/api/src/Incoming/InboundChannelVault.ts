@@ -118,7 +118,9 @@ interface ChannelTransport {
 export type ChannelSendFailure =
 	| { readonly status: "refused" | "credential" | "uncertain" }
 	| { readonly status: "throttled" | "unavailable"; readonly retryAfterMs?: number }
-export type ChannelSendOutcome = { readonly status: "sent" } | ChannelSendFailure
+export type ChannelSendOutcome =
+	| { readonly status: "sent"; readonly messageId?: string }
+	| ChannelSendFailure
 
 const SENT: ChannelSendOutcome = { status: "sent" }
 const REFUSED: ChannelSendOutcome = { status: "refused" }
@@ -215,7 +217,14 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			return { status: "uncertain" }
 		}
 		if (!parsed.ok) {
-			return { status: parsed.reconnect === true ? "credential" : "uncertain" }
+			return {
+				status:
+					parsed.reconnect === true
+						? "credential"
+						: parsed.no_effect === true
+							? "unavailable"
+							: "uncertain",
+			}
 		}
 		return statuses.includes(parsed.status)
 			? {
@@ -851,7 +860,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 					? readChannelReply(source, answer.response)
 					: readChannelAction(source, answer.response),
 			)
-			return read.ok ? SENT : REFUSED
+			return !read.ok ? REFUSED : read.id === null ? SENT : { ...SENT, messageId: read.id }
 		}),
 		/** Replaces a message's buttons with text; null where the vendor cannot edit a message. */
 		update: Effect.fnUntraced(function* (
