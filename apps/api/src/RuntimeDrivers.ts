@@ -1,5 +1,6 @@
 import { PlatformDriver } from "./Workflow/PlatformDispatch.ts"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { FileExpiredDriver } from "./Files/FileObjects.do.ts"
 import { fileDeletedEvent, makeResourceEvents } from "./ResourceEvents.ts"
 import { McpEventRunner } from "./Incoming/McpEventRunner.ts"
@@ -56,7 +57,9 @@ export const fileDrivers = (ready: Effect.Effect<Context.Context<never>>) =>
 	Layer.succeed(FileExpiredDriver, (fileId, workspaceId, deletedAt) =>
 		Effect.flatMap(ready, (services) =>
 			makeResourceEvents.pipe(
-				Effect.flatMap((publish) => publish(fileDeletedEvent(fileId, workspaceId, deletedAt))),
+				Effect.flatMap((publish) =>
+					publish(fileDeletedEvent(fileId, WorkspaceId.make(workspaceId), deletedAt)),
+				),
 				Effect.provide(services),
 			),
 		),
